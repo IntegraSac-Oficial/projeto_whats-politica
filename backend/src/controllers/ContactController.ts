@@ -1,0 +1,579 @@
+import * as Yup from "yup";
+import { Request, Response } from "express";
+import { getIO } from "../libs/socket";
+import { head } from "lodash";
+import ListContactsService from "../services/ContactServices/ListContactsService";
+import CreateContactService from "../services/ContactServices/CreateContactService";
+import ShowContactService from "../services/ContactServices/ShowContactService";
+import UpdateContactService from "../services/ContactServices/UpdateContactService";
+import DeleteContactService from "../services/ContactServices/DeleteContactService";
+import GetContactService from "../services/ContactServices/GetContactService";
+import CheckContactNumber from "../services/WbotServices/CheckNumber";
+import GetProfilePicUrl from "../services/WbotServices/GetProfilePicUrl";
+import AppError from "../errors/AppError";
+import SimpleListService, {
+  SearchContactParams
+} from "../services/ContactServices/SimpleListService";
+import ToggleAcceptAudioContactService from "../services/ContactServices/ToggleAcceptAudioContactService";
+import BlockUnblockContactService from "../services/ContactServices/BlockUnblockContactService";
+import { ImportContactsService } from "../services/ContactServices/ImportContactsService";
+import NumberSimpleListService from "../services/ContactServices/NumberSimpleListService";
+import CreateOrUpdateContactServiceForImport from "../services/ContactServices/CreateOrUpdateContactServiceForImport";
+import UpdateContactWalletsService from "../services/ContactServices/UpdateContactWalletsService";
+import FindContactTags from "../services/ContactServices/FindContactTags";
+import ToggleDisableBotContactService from "../services/ContactServices/ToggleDisableBotContactService";
+import GetDefaultWhatsApp from "../helpers/GetDefaultWhatsApp";
+import Contact from "../models/Contact";
+import Tag from "../models/Tag";
+import ContactTag from "../models/ContactTag";
+import logger from "../utils/logger";
+import * as Sentry from "@sentry/node";
+import { publishMessage } from "../rabbitmq";
+
+type IndexQuery = {
+  searchParam: string;
+  pageNumber: string;
+  contactTag: string;
+  isGroup?: string;
+};
+
+type IndexGetContactQuery = {
+  name: string;
+  number: string;
+};
+
+interface ExtraInfo {
+  name: string;
+  value: string;
+}
+
+interface ContactData {
+  name: string;
+  number: string;
+  email?: string;
+  extraInfo?: ExtraInfo[];
+  disableBot?: boolean;
+  remoteJid?: string;
+}
+
+export const importXls = async (
+  req: Request,
+  res: Response
+): Promise<Response> => {
+  const { companyId } = req.user;
+  const { number, name, email, validateContact, tags } = req.body;
+  const simpleNumber = String(number).replace(/[^\d.-]+/g, "");
+  let validNumber = simpleNumber;
+
+  if (validateContact === "true") {
+    validNumber = await CheckContactNumber(simpleNumber, companyId);
+  }
+
+  const profilePicPromise = GetProfilePicUrl(validNumber, companyId);
+  const whatsappPromise = GetDefaultWhatsApp(companyId);
+
+  let profilePicUrl = "";
+  let whatsappId = null;
+
+  try {
+    const [profilePicUrlResult, defaultWhatsapp] = await Promise.all([
+      profilePicPromise,
+      whatsappPromise
+    ]);
+    profilePicUrl = profilePicUrlResult;
+    whatsappId = defaultWhatsapp.id;
+  } catch (error) {
+    logger.error("Erro ao obter a foto do perfil ou WhatsApp padrão:", error);
+  }
+
+  const contactData = {
+    name: `${name}`,
+    number: validNumber,
+    profilePicUrl,
+    isGroup: false,
+    email,
+    companyId,
+    whatsappId
+  };
+
+  const contact = await CreateOrUpdateContactServiceForImport(contactData);
+
+  if (tags) {
+    const tagList = tags.split(",").map(tag => tag.trim());
+
+    for (const tagName of tagList) {
+      try {
+        let [tag, created] = await Tag.findOrCreate({
+          where: { name: tagName, companyId, color: "#A4CCCC", kanban: 0 }
+        });
+
+        await ContactTag.findOrCreate({
+          where: {
+            contactId: contact.id,
+            tagId: tag.id
+          }
+        });
+      } catch (error) {
+        logger.info("Erro ao criar Tags", error);
+      }
+    }
+  }
+  const io = getIO();
+
+  io.of(String(companyId)).emit(`company-${companyId}-contact`, {
+    action: "create",
+    contact
+  });
+
+  return res.status(200).json(contact);
+};
+
+export const index = async (req: Request, res: Response): Promise<Response> => {
+  const {
+    searchParam,
+    pageNumber,
+    contactTag: tagIdsStringified,
+    isGroup
+  } = req.query as IndexQuery;
+  const { id: userId, companyId } = req.user;
+
+  let tagsIds: number[] = [];
+
+  if (tagIdsStringified) {
+    tagsIds = JSON.parse(tagIdsStringified);
+  }
+
+  const { contacts, count, hasMore } = await ListContactsService({
+    searchParam,
+    pageNumber,
+    companyId,
+    tagsIds,
+    isGroup,
+    userId: Number(userId)
+  });
+
+  return res.json({ contacts, count, hasMore });
+};
+
+export const getContact = async (
+  req: Request,
+  res: Response
+): Promise<Response> => {
+  const { name, number } = req.body as IndexGetContactQuery;
+  const { companyId } = req.user;
+
+  const contact = await GetContactService({
+    name,
+    number,
+    companyId
+  });
+
+  return res.status(200).json(contact);
+};
+
+export const store = async (req: Request, res: Response): Promise<Response> => {
+  const { companyId } = req.user;
+  const newContact: ContactData = req.body;
+
+  const findContact = await Contact.findOne({
+    where: {
+      number: newContact.number.replace("-", "").replace(" ", ""),
+      companyId
+    }
+  });
+  if (findContact) {
+    throw new AppError("Contact already exists");
+  }
+
+  newContact.number = newContact.number.replace("-", "").replace(" ", "");
+
+  const schema = Yup.object().shape({
+    name: Yup.string().required(),
+    number: Yup.string()
+      .required()
+      .matches(/^\d+$/, "Invalid number format. Only numbers are allowed."),
+    extraInfo: Yup.array().of(
+      Yup.object().shape({
+        name: Yup.string().required(),
+        value: Yup.string().required()
+      })
+    )
+  });
+
+  try {
+    await schema.validate(newContact);
+  } catch (err: any) {
+    throw new AppError(err.message);
+  }
+
+  const validNumber = await CheckContactNumber(newContact.number, companyId);
+
+  const contact = await CreateContactService({
+    ...newContact,
+    number: validNumber,
+    companyId
+  });
+
+  const io = getIO();
+  io.of(String(companyId)).emit(`company-${companyId}-contact`, {
+    action: "create",
+    contact
+  });
+
+  return res.status(200).json(contact);
+};
+
+export const show = async (req: Request, res: Response): Promise<Response> => {
+  const { contactId } = req.params;
+  const { companyId } = req.user;
+
+  const contact = await ShowContactService(contactId, companyId);
+
+  return res.status(200).json(contact);
+};
+
+export const update = async (
+  req: Request,
+  res: Response
+): Promise<Response> => {
+  const contactData: ContactData = req.body;
+  const { companyId } = req.user;
+  const { contactId } = req.params;
+
+  const schema = Yup.object().shape({
+    name: Yup.string(),
+    number: Yup.string().matches(
+      /^\d+$/,
+      "Invalid number format. Only numbers are allowed."
+    ),
+    extraInfo: Yup.array().of(
+      Yup.object().shape({
+        name: Yup.string().required(),
+        value: Yup.string().required()
+      })
+    )
+  });
+
+  try {
+    await schema.validate(contactData);
+  } catch (err: any) {
+    throw new AppError(err.message);
+  }
+
+  const oldContact = await ShowContactService(contactId, companyId);
+
+  if (
+    contactData.number &&
+    oldContact.number != contactData.number &&
+    oldContact.channel == "whatsapp"
+  ) {
+    const isGroup =
+      oldContact && oldContact.remoteJid
+        ? oldContact.remoteJid.endsWith("@g.us")
+        : oldContact.isGroup;
+    const validNumber = await CheckContactNumber(
+      contactData.number,
+      companyId,
+      isGroup
+    );
+    const number = validNumber;
+    contactData.number = number;
+  }
+
+  const contact = await UpdateContactService({
+    contactData,
+    contactId,
+    companyId
+  });
+
+  const io = getIO();
+  io.of(String(companyId)).emit(`company-${companyId}-contact`, {
+    action: "update",
+    contact
+  });
+
+  return res.status(200).json(contact);
+};
+
+export const remove = async (
+  req: Request,
+  res: Response
+): Promise<Response> => {
+  const { contactId } = req.params;
+  const { companyId } = req.user;
+
+  await ShowContactService(contactId, companyId);
+
+  await DeleteContactService(contactId);
+
+  const io = getIO();
+  io.of(String(companyId)).emit(`company-${companyId}-contact`, {
+    action: "delete",
+    contactId
+  });
+
+  return res.status(200).json({ message: "Contact deleted" });
+};
+
+export const list = async (req: Request, res: Response): Promise<Response> => {
+  const { name } = req.query as unknown as SearchContactParams;
+  const { companyId } = req.user;
+
+  const contacts = await SimpleListService({ name, companyId });
+
+  return res.json(contacts);
+};
+
+export const toggleAcceptAudio = async (
+  req: Request,
+  res: Response
+): Promise<Response> => {
+  var { contactId } = req.params;
+  const { companyId } = req.user;
+  const contact = await ToggleAcceptAudioContactService({ contactId });
+
+  const io = getIO();
+  io.of(String(companyId)).emit(`company-${companyId}-contact`, {
+    action: "update",
+    contact
+  });
+
+  return res.status(200).json(contact);
+};
+
+export const blockUnblock = async (
+  req: Request,
+  res: Response
+): Promise<Response> => {
+  var { contactId } = req.params;
+  const { companyId } = req.user;
+  const { active } = req.body;
+
+  const contact = await BlockUnblockContactService({
+    contactId,
+    companyId,
+    active
+  });
+
+  const io = getIO();
+  io.of(String(companyId)).emit(`company-${companyId}-contact`, {
+    action: "update",
+    contact
+  });
+
+  return res.status(200).json(contact);
+};
+
+export const upload = async (req: Request, res: Response) => {
+  const files = req.files as Express.Multer.File[];
+  const file: Express.Multer.File = head(files) as Express.Multer.File;
+  const { companyId } = req.user;
+
+  const response = await ImportContactsService(companyId, file);
+
+  const io = getIO();
+
+  io.of(String(companyId)).emit(`company-${companyId}-contact`, {
+    action: "reload",
+    records: response
+  });
+
+  return res.status(200).json(response);
+};
+
+export const getContactProfileURL = async (req: Request, res: Response) => {
+  const { number: rawNumber } = req.params;
+  const { companyId } = req.user;
+
+  let profilePicUrl = "";
+  let contactId = 0;
+  let isWhatsappValid = false;
+  let numberForPicCheck = rawNumber.replace(/\\D/g, "");
+
+  try {
+    try {
+      const checkedNumberResult = await CheckContactNumber(rawNumber, companyId, false);
+      isWhatsappValid = true;
+      numberForPicCheck = checkedNumberResult.includes("@") ? checkedNumberResult.split("@")[0] : checkedNumberResult;
+    } catch (checkError) {
+    }
+
+    try {
+      profilePicUrl = await GetProfilePicUrl(numberForPicCheck, companyId);
+
+      if (!isWhatsappValid && profilePicUrl && !profilePicUrl.includes("nopicture.png") && !profilePicUrl.endsWith("/nopicture.png")) {
+        isWhatsappValid = true;
+      }
+
+    } catch (picError) {
+      logger.error(`GetProfilePicUrl falhou para ${numberForPicCheck} (company: ${companyId}): ${picError.message}`);
+      profilePicUrl = `${process.env.FRONTEND_URL}/nopicture.png`;
+    }
+
+    const finalNumberToSearchInDb = numberForPicCheck;
+
+    const contactInstance = await NumberSimpleListService({
+      number: finalNumberToSearchInDb,
+      companyId: companyId
+    });
+
+    if (contactInstance.length > 0) {
+      contactId = contactInstance[0].id;
+    }
+
+    return res.status(200).json({
+      contactId,
+      profilePicUrl: profilePicUrl || `${process.env.FRONTEND_URL}/nopicture.png`,
+      isWhatsappValid
+    });
+
+  } catch (err) {
+    logger.error(`Erro geral em getContactProfileURL para ${rawNumber} (company: ${companyId}): ${err.message}`);
+    Sentry.captureException(err);
+    return res.status(200).json({
+      contactId: 0,
+      profilePicUrl: `${process.env.FRONTEND_URL}/nopicture.png`,
+      isWhatsappValid: false,
+      error: "Erro ao processar o perfil do contato."
+    });
+  }
+};
+
+export const getContactVcard = async (
+  req: Request,
+  res: Response
+): Promise<Response> => {
+  const { name, number } = req.query as IndexGetContactQuery;
+  const { companyId } = req.user;
+
+  let vNumber = number;
+  const numberDDI = vNumber.toString().substr(0, 2);
+  const numberDDD = vNumber.toString().substr(2, 2);
+  const numberUser = vNumber.toString().substr(-8, 8);
+
+  if (numberDDD <= "30" && numberDDI === "55") {
+    vNumber = `${numberDDI + numberDDD + 9 + numberUser}@s.whatsapp.net`;
+  } else if (numberDDD > "30" && numberDDI === "55") {
+    vNumber = `${numberDDI + numberDDD + numberUser}@s.whatsapp.net`;
+  } else {
+    vNumber = `${number}@s.whatsapp.net`;
+  }
+
+  const contact = await GetContactService({
+    name,
+    number,
+    companyId
+  });
+
+  return res.status(200).json(contact);
+};
+
+export const getContactTags = async (
+  req: Request,
+  res: Response
+): Promise<Response> => {
+  const { contactId } = req.params;
+
+  const contactTags = await FindContactTags({ contactId });
+
+  let tags = false;
+
+  if (contactTags.length > 0) {
+    tags = true;
+  }
+
+  return res.status(200).json({ tags: tags });
+};
+
+export const toggleDisableBot = async (
+  req: Request,
+  res: Response
+): Promise<Response> => {
+  var { contactId } = req.params;
+  const { companyId } = req.user;
+  const contact = await ToggleDisableBotContactService({ contactId });
+
+  const io = getIO();
+  io.of(String(companyId)).emit(`company-${companyId}-contact`, {
+    action: "update",
+    contact
+  });
+
+  return res.status(200).json(contact);
+};
+
+export const updateContactWallet = async (
+  req: Request,
+  res: Response
+): Promise<Response> => {
+  const { wallets } = req.body;
+  const { contactId } = req.params;
+  const { companyId } = req.user;
+
+  const contact = await UpdateContactWalletsService({
+    wallets,
+    contactId,
+    companyId
+  });
+
+  return res.status(200).json(contact);
+};
+
+export const listWhatsapp = async (
+  req: Request,
+  res: Response
+): Promise<Response> => {
+  const { name } = req.query as unknown as SearchContactParams;
+  const { companyId } = req.user;
+
+  const contactsAll = await SimpleListService({ name, companyId });
+
+  const contacts = contactsAll.filter(contact => contact.channel == "whatsapp");
+
+  return res.json(contacts);
+};
+
+export const removeAll = async (
+  req: Request,
+  res: Response
+): Promise<Response> => {
+  const { companyId, id: userId, profile } = req.user;
+
+  if (profile !== "admin") {
+    throw new AppError(
+      "Apenas administradores podem excluir todos os contatos.",
+      403
+    );
+  }
+
+  try {
+    logger.info(`Solicitação de exclusão em massa de contatos: companyId=${companyId}, userId=${userId}`);
+
+    await publishMessage('maintenance', {
+      companyId,
+      maintenanceType: "deleteAllContacts",
+      whatsappId: 0,
+      body: "Solicitação de exclusão de todos os contatos",
+      timestamp: new Date(),
+      type: "maintenance",
+      userId: Number(userId)
+    });
+
+    const io = getIO();
+    io.of(String(companyId)).emit(`company-${companyId}-maintenance`, {
+      action: "deleteAllContacts",
+      status: "queued",
+      timestamp: new Date()
+    });
+
+    return res.status(200).json({ message: "Solicitação de exclusão em massa enviada para processamento em segundo plano." });
+
+  } catch (error) {
+    Sentry.captureException(error);
+    logger.error(`Erro ao solicitar exclusão em massa de contatos para empresa ${companyId} pelo usuário ${userId}: ${error.message}`);
+    throw new AppError(
+      "Não foi possível iniciar a exclusão em massa de contatos. Tente novamente mais tarde.",
+      500
+    );
+  }
+};

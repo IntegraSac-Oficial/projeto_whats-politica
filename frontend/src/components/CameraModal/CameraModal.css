@@ -1,0 +1,161 @@
+.camera-container {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+  border-radius: 12px;
+}
+
+.react-html5-camera-photo {
+  width: 100%;
+  height: 100%;
+  border-radius: 12px;
+  overflow: hidden;
+}
+
+.react-html5-camera-photo > video {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  border-radius: 12px;
+}
+
+.react-html5-camera-photo > img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  border-radius: 12px;
+}
+
+.camera-controls {
+  position: absolute;
+  bottom: 20px;
+  left: 0;
+  right: 0;
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  gap: 20px;
+  z-index: 10;
+}
+
+.camera-button {
+  background-color: rgba(255, 255, 255, 0.2);
+  border: none;
+  width: 50px;
+  height: 50px;
+  border-radius: 50%;
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  cursor: pointer;
+  color: white;
+  font-size: 18px;
+  backdrop-filter: blur(5px);
+  transition: all 0.2s ease;
+}
+
+.camera-button:hover {
+  background-color: rgba(255, 255, 255, 0.3);
+  transform: scale(1.05);
+}
+
+.close-button {
+  position: absolute;
+  top: 15px;
+  right: 15px;
+  width: 36px;
+  height: 36px;
+  background-color: rgba(0, 0, 0, 0.5);
+}
+
+.switch-button {
+  position: absolute;
+  top: 15px;
+  left: 15px;
+  width: 36px;
+  height: 36px;
+  background-color: rgba(0, 0, 0, 0.5);
+}
+
+.preview-container {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+}
+
+.captured-image {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  border-radius: 12px;
+}
+
+.preview-controls {
+  position: absolute;
+  bottom: 20px;
+  left: 0;
+  right: 0;
+  display: flex;
+  justify-content: center;
+  gap: 20px;
+  padding: 0 15px;
+}
+
+.preview-button {
+  padding: 12px 20px;
+  border-radius: 30px;
+  border: none;
+  font-weight: 500;
+  font-size: 14px;
+  cursor: pointer;
+  transition: all 0.2s ease;
+  flex: 1;
+  max-width: 120px;
+}
+
+.confirm-button {
+  background-color: var(--success-color, #4caf50);
+  color: var(--text-white, white);
+}
+
+.confirm-button:hover {
+  background-color: var(--success-hover-color, #3e8e41);
+}
+
+.cancel-button {
+  background-color: rgba(255, 255, 255, 0.8);
+  color: var(--text-secondary-light, #333);
+}
+
+.cancel-button:hover {
+  background-color: var(--bg-light, rgba(255, 255, 255, 1));
+}
+
+.react-html5-camera-photo > button {
+  background-color: white !important;
+  border: 3px solid rgba(255, 255, 255, 0.8) !important;
+  box-shadow: 0 0 10px rgba(0, 0, 0, 0.2) !important;
+  width: 60px !important;
+  height: 60px !important;
+}
+
+@media screen and (max-width: 480px) {
+  .camera-controls {
+    bottom: 15px;
+  }
+
+  .preview-controls {
+    bottom: 15px;
+  }
+
+  .preview-button {
+    padding: 10px 15px;
+    font-size: 13px;
+  }
+}

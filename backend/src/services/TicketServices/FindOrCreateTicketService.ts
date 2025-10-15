@@ -1,0 +1,179 @@
+import { Op } from "sequelize";
+import { sub } from "date-fns";
+import Contact from "../../models/Contact";
+import Ticket from "../../models/Ticket";
+import ShowTicketService from "./ShowTicketService";
+import { isNil } from "lodash";
+import Whatsapp from "../../models/Whatsapp";
+import CreateLogTicketService from "./CreateLogTicketService";
+
+const FindOrCreateTicketService = async (
+  contact: Contact,
+  whatsapp: Whatsapp,
+  unreadMessages: number,
+  companyId: number,
+  queueId: number = null,
+  userId: number = null,
+  groupContact?: Contact,
+  channel?: string,
+  isImported?: boolean,
+  isForward?: boolean,
+  settings?: any,
+  isTransfered?: boolean,
+  isCampaign: boolean = false
+): Promise<Ticket> => {
+  let openAsLGPD = false;
+  if (settings.enableLGPD) {
+    openAsLGPD =
+      !isCampaign &&
+      !isTransfered &&
+      settings.enableLGPD === "enabled" &&
+      settings.lgpdMessage !== "" &&
+      (settings.lgpdConsent === "enabled" ||
+        (settings.lgpdConsent === "disabled" &&
+          isNil(contact?.lgpdAcceptedAt)));
+  }
+
+  const DirectTicketsToWallets = settings.DirectTicketsToWallets;
+
+  let ticket = await Ticket.findOne({
+    where: {
+      status: {
+        [Op.or]: ["open", "pending", "group", "nps", "lgpd"]
+      },
+      contactId: groupContact ? groupContact.id : contact.id,
+      companyId,
+      whatsappId: whatsapp.id
+    },
+    order: [["id", "DESC"]]
+  });
+
+  if (ticket) {
+    if (isCampaign) {
+      await ticket.update({
+        userId: userId !== ticket.userId ? ticket.userId : userId,
+        queueId: queueId !== ticket.queueId ? ticket.queueId : queueId
+      });
+    } else {
+      await ticket.update({ unreadMessages, isBot: false });
+    }
+
+    ticket = await ShowTicketService(ticket.id, companyId);
+
+    return ticket;
+  }
+
+  const timeCreateNewTicket = whatsapp.timeCreateNewTicket;
+
+  if (!ticket && timeCreateNewTicket !== 0) {
+    // @ts-ignore: Unreachable code error
+    if (timeCreateNewTicket !== 0 && timeCreateNewTicket !== "0") {
+      ticket = await Ticket.findOne({
+        where: {
+          updatedAt: {
+            [Op.between]: [
+              +sub(new Date(), {
+                minutes: Number(timeCreateNewTicket)
+              }),
+              +new Date()
+            ]
+          },
+          contactId: contact.id,
+          companyId,
+          whatsappId: whatsapp.id
+        },
+        order: [["updatedAt", "DESC"]]
+      });
+    }
+
+    if (ticket && ticket.status !== "nps") {
+      await ticket.update({
+        status: "pending",
+        unreadMessages,
+        companyId
+      });
+    }
+  }
+
+  if (!ticket) {
+    const ticketData: any = {
+      contactId: groupContact ? groupContact.id : contact.id,
+      status:
+        !isImported &&
+        !isNil(settings.enableLGPD) &&
+        openAsLGPD &&
+        !groupContact
+          ? "lgpd"
+          : whatsapp.groupAsTicket === "enabled" || !groupContact
+          ? "pending"
+          : "group",
+      isGroup: !!groupContact,
+      unreadMessages,
+      whatsappId: whatsapp.id,
+      companyId,
+      isBot: groupContact ? false : true,
+      channel,
+      imported: isImported ? new Date() : null,
+      isActiveDemand: false
+    };
+
+    if (DirectTicketsToWallets && contact.id) {
+      const wallet: any = contact;
+      const wallets = await wallet.getWallets();
+      if (wallets && wallets[0]?.id) {
+        (ticketData.status =
+          !isImported &&
+          !isNil(settings.enableLGPD) &&
+          openAsLGPD &&
+          !groupContact
+            ? "lgpd"
+            : whatsapp.groupAsTicket === "enabled" || !groupContact
+            ? "open"
+            : "group"),
+          (ticketData.userId = wallets[0].id);
+      }
+    }
+
+    try {
+      ticket = await Ticket.create(ticketData);
+    } catch (e: any) {
+      if (e?.name === "SequelizeUniqueConstraintError") {
+        const existing = await Ticket.findOne({
+          where: {
+            contactId: groupContact ? groupContact.id : contact.id,
+            companyId,
+            whatsappId: whatsapp.id,
+            status: ["open", "pending", "group", "nps", "lgpd"]
+          },
+          order: [["updatedAt", "DESC"]]
+        });
+        if (existing) {
+          ticket = existing;
+        } else {
+          throw e;
+        }
+      } else {
+        throw e;
+      }
+    }
+  }
+
+  if (!isNil(queueId) && queueId != 0) {
+    await ticket.update({ queueId: queueId });
+  }
+
+  if (!isNil(userId) && userId != 0) {
+    await ticket.update({ userId: userId });
+  }
+
+  ticket = await ShowTicketService(ticket.id, companyId);
+
+  await CreateLogTicketService({
+    ticketId: ticket.id,
+    type: openAsLGPD ? "lgpd" : "create"
+  });
+
+  return ticket;
+};
+
+export default FindOrCreateTicketService;

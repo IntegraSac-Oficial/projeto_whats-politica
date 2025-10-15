@@ -1,0 +1,193 @@
+import { Request, Response } from "express";
+import CreateFlowBuilderService from "../services/FlowBuilderService/CreateFlowBuilderService";
+import ListFlowBuildersService from "../services/FlowBuilderService/ListFlowBuildersService";
+import ShowFlowBuilderService from "../services/FlowBuilderService/ShowFlowBuilderService";
+import UpdateFlowBuilderService from "../services/FlowBuilderService/UpdateFlowBuilderService";
+import DeleteFlowBuilderService from "../services/FlowBuilderService/DeleteFlowBuilderService";
+
+type IndexQuery = {
+  searchParam?: string;
+  pageNumber?: string;
+};
+
+// List all flowbuilders
+export const index = async (req: Request, res: Response): Promise<Response> => {
+  const { searchParam, pageNumber } = req.query as IndexQuery;
+  const { companyId } = req.user;
+
+  const { flowBuilders, count, hasMore } = await ListFlowBuildersService({
+    companyId,
+    searchParam,
+    pageNumber
+  });
+
+  return res.json({ flowBuilders, count, hasMore });
+};
+
+// Create a new flowbuilder
+export const store = async (req: Request, res: Response): Promise<Response> => {
+  const { name, flow, variables, active } = req.body;
+  const { id, companyId } = req.user;
+
+  const flowBuilder = await CreateFlowBuilderService({
+    name,
+    flow,
+    variables,
+    userId: +id, // Convert string to number
+    companyId,
+    active
+  });
+
+  return res.status(201).json(flowBuilder);
+};
+
+// Show a specific flowbuilder
+export const show = async (req: Request, res: Response): Promise<Response> => {
+  const { id } = req.params;
+  const { companyId } = req.user;
+
+  const flowBuilder = await ShowFlowBuilderService({
+    id,
+    companyId
+  });
+
+  return res.status(200).json({ flow: flowBuilder });
+};
+
+// Show flow details (for FlowBuilderConfig page)
+export const showFlow = async (req: Request, res: Response): Promise<Response> => {
+  const { id } = req.params;
+  const { companyId } = req.user;
+
+  const flowBuilder = await ShowFlowBuilderService({
+    id,
+    companyId
+  });
+
+  return res.status(200).json({ 
+    id: flowBuilder.id,
+    name: flowBuilder.name,
+    active: flowBuilder.active,
+    flow: flowBuilder.flow || { nodes: [], connections: [] },
+    variables: flowBuilder.variables || {}
+  });
+};
+
+// Show full flow details
+export const showFlowFull = async (req: Request, res: Response): Promise<Response> => {
+  const { id } = req.params;
+  const { companyId } = req.user;
+
+  const flowBuilder = await ShowFlowBuilderService({
+    id,
+    companyId
+  });
+
+  return res.status(200).json({ 
+    id: flowBuilder.id,
+    name: flowBuilder.name,
+    active: flowBuilder.active,
+    flow: flowBuilder.flow || { nodes: [], connections: [] },
+    variables: flowBuilder.variables || {},
+    userId: flowBuilder.userId,
+    companyId: flowBuilder.companyId,
+    createdAt: flowBuilder.createdAt,
+    updatedAt: flowBuilder.updatedAt
+  });
+};
+
+// Save/Update flow (used when editing the flow canvas)
+export const saveFlow = async (req: Request, res: Response): Promise<Response> => {
+  const { flowBuilderId, nodes, connections, variables } = req.body;
+  const { companyId } = req.user;
+
+  const flowBuilder = await UpdateFlowBuilderService({
+    id: flowBuilderId.toString(),
+    companyId,
+    flow: { nodes, connections },
+    variables
+  });
+
+  return res.status(200).json({ message: "Flow saved successfully", flow: flowBuilder });
+};
+
+// Update a flowbuilder
+export const update = async (req: Request, res: Response): Promise<Response> => {
+  const { id } = req.params;
+  const { name, flow, variables, active } = req.body;
+  const { companyId } = req.user;
+
+  const flowBuilder = await UpdateFlowBuilderService({
+    id,
+    companyId,
+    name,
+    flow,
+    variables,
+    active
+  });
+
+  return res.status(200).json(flowBuilder);
+};
+
+// Delete a flowbuilder
+export const remove = async (req: Request, res: Response): Promise<Response> => {
+  const { id } = req.params;
+  const { companyId } = req.user;
+
+  await DeleteFlowBuilderService({
+    id,
+    companyId
+  });
+
+  return res.status(200).json({ message: "FlowBuilder deleted successfully" });
+};
+
+// Duplicate a flowbuilder
+export const duplicate = async (req: Request, res: Response): Promise<Response> => {
+  const { flowId } = req.body;
+  const { id: userId, companyId } = req.user;
+
+  // Get the original flow
+  const originalFlow = await ShowFlowBuilderService({
+    id: flowId.toString(),
+    companyId
+  });
+
+  // Create a copy with a new name
+  const duplicatedFlow = await CreateFlowBuilderService({
+    name: `${originalFlow.name} (cópia)`,
+    flow: originalFlow.flow || { nodes: [], connections: [] },
+    variables: originalFlow.variables || {},
+    userId: +userId,
+    companyId,
+    active: false // Duplicated flows start as inactive
+  });
+
+  return res.status(201).json({ 
+    message: "Flow duplicated successfully", 
+    flow: duplicatedFlow 
+  });
+};
+
+// Execute a flowbuilder
+export const execute = async (req: Request, res: Response): Promise<Response> => {
+  const { id: flowId } = req.params;
+  const { ticketId, contactId, message } = req.body;
+  const { companyId } = req.user;
+
+  const ExecuteFlowBuilderService = (await import("../services/FlowBuilderService/ExecuteFlowBuilderService")).default;
+  const executor = new ExecuteFlowBuilderService();
+
+  await executor.execute({
+    flowId,
+    ticketId,
+    contactId,
+    message,
+    companyId
+  });
+
+  return res.status(200).json({ 
+    message: "Flow execution started successfully"
+  });
+};
+

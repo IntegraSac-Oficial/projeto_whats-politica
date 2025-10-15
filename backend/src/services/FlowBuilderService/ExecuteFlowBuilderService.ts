@@ -1,0 +1,659 @@
+import AppError from "../../errors/AppError";
+import FlowBuilder from "../../models/FlowBuilder";
+import Ticket from "../../models/Ticket";
+import Contact from "../../models/Contact";
+import Message from "../../models/Message";
+import SendWhatsAppMessage from "../WbotServices/SendWhatsAppMessage";
+import { getIO } from "../../libs/socket";
+import logger from "../../utils/logger";
+import {
+  TNodes,
+  IStartNode,
+  IMenuNode,
+  ISingleBlockNode,
+  IEndNode,
+  IIfNode,
+  IInputNode,
+  ISetVariableNode,
+  IIntervalNode,
+  IConnections,
+  ISqlNode,
+  IHttpNode,
+  IIAAgentNode,
+  ITagNode,
+  ILaneNode,
+  ITicketNode
+} from "@shared/types/FlowbuilderNodes";
+import { SqlNodeExecutor } from "./NodeExecutors/SqlNodeExecutor";
+import { HttpNodeExecutor } from "./NodeExecutors/HttpNodeExecutor";
+import { IAAgentNodeExecutor } from "./NodeExecutors/IAAgentNodeExecutor";
+
+interface ExecuteRequest {
+  flowId: number | string;
+  ticketId: number;
+  contactId: number;
+  message?: string;
+  companyId: number;
+}
+
+interface FlowContext {
+  ticket: Ticket;
+  contact: Contact;
+  variables: Record<string, any>;
+  currentNodeId: string | null;
+  userInput?: string;
+  flowId: number;
+  companyId: number;
+}
+
+class ExecuteFlowBuilderService {
+  private flowBuilder: FlowBuilder | null = null;
+  private nodes: TNodes[] = [];
+  private connections: IConnections[] = [];
+  private context: FlowContext;
+
+  constructor() {
+    this.context = {} as FlowContext;
+  }
+
+  /**
+   * Main execution method
+   */
+  async execute({
+    flowId,
+    ticketId,
+    contactId,
+    message,
+    companyId
+  }: ExecuteRequest): Promise<void> {
+    try {
+      // Load flow
+      await this.loadFlow(flowId, companyId);
+      
+      // Load ticket and contact
+      const ticket = await Ticket.findByPk(ticketId);
+      const contact = await Contact.findByPk(contactId);
+
+      if (!ticket || !contact) {
+        throw new AppError("Ticket or Contact not found", 404);
+      }
+
+      // Initialize context
+      this.initializeContext(ticket, contact, message, +flowId, companyId);
+
+      logger.info(`Starting flow execution: flowId=${flowId}, ticketId=${ticketId}`);
+
+      // Emit flow start event
+      this.emitFlowEvent("flow:started", {
+        flowId: +flowId,
+        flowName: this.flowBuilder?.name,
+        ticketId,
+        contactId
+      });
+
+      // Get start node
+      const startNode = this.getStartNode();
+      if (!startNode) {
+        throw new AppError("Start node not found in flow", 400);
+      }
+
+      // Execute flow
+      await this.executeNode(startNode);
+
+      // Emit flow completed event
+      this.emitFlowEvent("flow:completed", {
+        flowId: +flowId,
+        ticketId,
+        contactId
+      });
+
+      logger.info(`Flow execution completed: flowId=${flowId}, ticketId=${ticketId}`);
+
+    } catch (error) {
+      logger.error(`Error executing flow ${flowId}: ${error}`);
+      
+      // Emit flow error event
+      this.emitFlowEvent("flow:error", {
+        flowId: +flowId,
+        ticketId,
+        contactId,
+        error: error.message || String(error)
+      });
+      
+      throw error;
+    }
+  }
+
+  /**
+   * Load flow from database
+   */
+  private async loadFlow(flowId: number | string, companyId: number): Promise<void> {
+    this.flowBuilder = await FlowBuilder.findOne({
+      where: {
+        id: flowId,
+        companyId,
+        active: true
+      }
+    });
+
+    if (!this.flowBuilder) {
+      throw new AppError("Flow not found or inactive", 404);
+    }
+
+    const flow = this.flowBuilder.flow as any;
+    this.nodes = flow?.nodes || [];
+    this.connections = flow?.connections || [];
+
+    logger.info(`Flow ${flowId} loaded with ${this.nodes.length} nodes`);
+  }
+
+  /**
+   * Initialize execution context
+   */
+  private initializeContext(
+    ticket: Ticket,
+    contact: Contact,
+    message: string | undefined,
+    flowId: number,
+    companyId: number
+  ): void {
+    const variables = (this.flowBuilder?.variables as Record<string, any>) || {};
+    
+    // Add system variables
+    this.context = {
+      ticket,
+      contact,
+      flowId,
+      companyId,
+      currentNodeId: null,
+      userInput: message,
+      variables: {
+        ...variables,
+        // System variables
+        firstName: contact.name?.split(" ")[0] || "",
+        name: contact.name || "",
+        number: contact.number || "",
+        ticketId: ticket.id,
+        user: ticket.userId || "",
+        ms: Date.now(),
+        hour: new Date().getHours(),
+        date: new Date().toLocaleDateString("pt-BR"),
+        dataHora: new Date().toLocaleString("pt-BR"),
+        weekDay: new Date().getDay(),
+        queue: ticket.queueId || "",
+        connection: ticket.whatsappId || ""
+      }
+    };
+  }
+
+  /**
+   * Get start node from flow
+   */
+  private getStartNode(): TNodes | null {
+    return this.nodes.find(node => node.type === "start") || null;
+  }
+
+  /**
+   * Get next node by connection
+   */
+  private getNextNode(currentNodeId: string, handle?: string): TNodes | null {
+    const connection = this.connections.find(
+      conn => conn.source === currentNodeId && 
+               (!handle || conn.sourceHandle === handle)
+    );
+
+    if (!connection) {
+      return null;
+    }
+
+    return this.nodes.find(node => node.id === connection.target) || null;
+  }
+
+  /**
+   * Execute a specific node
+   */
+  private async executeNode(node: TNodes): Promise<void> {
+    logger.info(`Executing node ${node.id} of type ${node.type}`);
+
+    this.context.currentNodeId = node.id;
+
+    // Emit node execution event
+    this.emitFlowEvent("node:executing", {
+      nodeId: node.id,
+      nodeType: node.type,
+      ticketId: this.context.ticket.id
+    });
+
+    try {
+      switch (node.type) {
+        case "start":
+          await this.executeStartNode(node as IStartNode);
+          break;
+        case "singleBlock":
+          await this.executeSingleBlockNode(node as ISingleBlockNode);
+          break;
+        case "menu":
+          await this.executeMenuNode(node as IMenuNode);
+          break;
+        case "if":
+          await this.executeIfNode(node as IIfNode);
+          break;
+        case "input":
+          await this.executeInputNode(node as IInputNode);
+          break;
+        case "setVariable":
+          await this.executeSetVariableNode(node as ISetVariableNode);
+          break;
+        case "interval":
+          await this.executeIntervalNode(node as IIntervalNode);
+          break;
+        case "sql":
+          await this.executeSqlNode(node as ISqlNode);
+          break;
+        case "http":
+          await this.executeHttpNode(node as IHttpNode);
+          break;
+        case "iaAgent":
+          await this.executeIAAgentNode(node as IIAAgentNode);
+          break;
+        case "tag":
+          await this.executeTagNode(node as ITagNode);
+          break;
+        case "lane":
+          await this.executeLaneNode(node as ILaneNode);
+          break;
+        case "ticket":
+          await this.executeTicketNode(node as ITicketNode);
+          break;
+        case "end":
+          await this.executeEndNode(node as IEndNode);
+          break;
+        default:
+          logger.warn(`Node type ${node.type} not implemented yet`);
+          await this.continueToNextNode(node.id);
+      }
+    } catch (error) {
+      logger.error(`Error executing node ${node.id}: ${error}`);
+      throw error;
+    }
+  }
+
+  /**
+   * Continue to next node
+   */
+  private async continueToNextNode(currentNodeId: string, handle?: string): Promise<void> {
+    const nextNode = this.getNextNode(currentNodeId, handle);
+    
+    if (nextNode) {
+      await this.executeNode(nextNode);
+    } else {
+      logger.info(`Flow execution completed. No more nodes after ${currentNodeId}`);
+    }
+  }
+
+  /**
+   * Execute START node
+   */
+  private async executeStartNode(node: IStartNode): Promise<void> {
+    logger.info("Flow started");
+    await this.continueToNextNode(node.id);
+  }
+
+  /**
+   * Execute SINGLE BLOCK node (send message)
+   */
+  private async executeSingleBlockNode(node: ISingleBlockNode): Promise<void> {
+    // Execute elements in sequence
+    for (const elementId of node.data.seq || []) {
+      const element = node.data.elements.find(el => el.number === elementId);
+      
+      if (!element) continue;
+
+      if (element.type === "message") {
+        const message = this.replaceVariables(element.value || "");
+        await this.sendMessage(message);
+      } else if (element.type === "interval") {
+        const seconds = parseInt(element.value || "0", 10);
+        await this.delay(seconds * 1000);
+      }
+      // TODO: Implement img, audio, video types
+    }
+    
+    await this.continueToNextNode(node.id);
+  }
+
+  /**
+   * Execute MENU node
+   */
+  private async executeMenuNode(node: IMenuNode): Promise<void> {
+    let menuText = this.replaceVariables(node.data.message || "");
+    
+    // Add options
+    node.data.arrayOption?.forEach((option) => {
+      menuText += `\n${option.number} - ${option.value}`;
+    });
+
+    await this.sendMessage(menuText);
+    
+    // TODO: Wait for user response and route to correct option
+    // For now, just end execution (will be completed in next phase)
+    logger.info("Menu sent. Waiting for user response...");
+  }
+
+  /**
+   * Execute IF node (conditional)
+   */
+  private async executeIfNode(node: IIfNode): Promise<void> {
+    let result = false;
+
+    try {
+      // Evaluate all conditions (simplified - takes first condition)
+      if (node.data.conditions && node.data.conditions.length > 0) {
+        const condition = node.data.conditions[0];
+        const variableValue = this.replaceVariables(`{{${condition.variable}}}`);
+        const compareValue = this.replaceVariables(condition.value);
+        
+        result = this.evaluateCondition(variableValue, condition.operator, compareValue);
+        
+        // TODO: Implement AND/OR logic with andConditions and orConditions
+      }
+    } catch (error) {
+      logger.error(`Error evaluating condition: ${error}`);
+    }
+
+    // Route to true or false path
+    const handle = result ? "true" : "false";
+    await this.continueToNextNode(node.id, handle);
+  }
+
+  /**
+   * Execute INPUT node (wait for user input)
+   */
+  private async executeInputNode(node: IInputNode): Promise<void> {
+    const message = this.replaceVariables(node.data.userMessage || "");
+    
+    await this.sendMessage(message);
+    
+    // TODO: Save state and wait for next message
+    // The user input will be saved in the variable specified in node.data.variableName
+    // For now, just log
+    logger.info(`Input requested. Waiting for user to provide: ${node.data.variableName}`);
+  }
+
+  /**
+   * Execute SET VARIABLE node
+   */
+  private async executeSetVariableNode(node: ISetVariableNode): Promise<void> {
+    const variableName = node.data.variableName || "";
+    const value = this.replaceVariables(node.data.value || "");
+
+    this.context.variables[variableName] = value;
+    
+    logger.info(`Variable ${variableName} set to: ${value}`);
+    await this.continueToNextNode(node.id);
+  }
+
+  /**
+   * Execute INTERVAL node (delay)
+   */
+  private async executeIntervalNode(node: IIntervalNode): Promise<void> {
+    const seconds = parseInt(node.data.sec || "0", 10);
+    
+    logger.info(`Waiting ${seconds} seconds...`);
+    await this.delay(seconds * 1000);
+    
+    await this.continueToNextNode(node.id);
+  }
+
+  /**
+   * Execute END node
+   */
+  private async executeEndNode(node: IEndNode): Promise<void> {
+    logger.info("Flow execution ended");
+    
+    // End node just marks the end of flow
+    // Ticket closing logic can be added here if needed
+  }
+
+  /**
+   * Helper: Send message via WhatsApp
+   */
+  private async sendMessage(text: string): Promise<void> {
+    try {
+      await SendWhatsAppMessage({
+        body: text,
+        ticket: this.context.ticket,
+        quotedMsg: undefined
+      });
+
+      // Emit socket event for real-time update
+      const io = getIO();
+      io.to(`company-${this.context.companyId}-ticket-${this.context.ticket.id}`)
+        .emit("appMessage", {
+          action: "create",
+          message: {
+            body: text,
+            ticketId: this.context.ticket.id,
+            fromMe: true
+          }
+        });
+
+    } catch (error) {
+      logger.error(`Error sending message: ${error}`);
+      throw error;
+    }
+  }
+
+  /**
+   * Helper: Emit flow event via WebSocket
+   */
+  private emitFlowEvent(event: string, data: any): void {
+    try {
+      const io = getIO();
+      io.to(`company-${this.context.companyId}-ticket-${this.context.ticket.id}`)
+        .emit("flowBuilder", {
+          event,
+          data,
+          timestamp: new Date()
+        });
+    } catch (error) {
+      logger.error(`Error emitting flow event: ${error}`);
+    }
+  }
+
+  /**
+   * Helper: Replace variables in text
+   */
+  private replaceVariables(text: string): string {
+    let result = text;
+
+    // Replace {{variableName}} with actual values
+    Object.keys(this.context.variables).forEach(key => {
+      const placeholder = `{{${key}}}`;
+      const value = String(this.context.variables[key] || "");
+      result = result.split(placeholder).join(value);
+    });
+
+    return result;
+  }
+
+  /**
+   * Helper: Evaluate condition
+   */
+  private evaluateCondition(left: string, operator: string, right: string): boolean {
+    switch (operator) {
+      case "equals_to":
+        return left === right;
+      case "not_equals_to":
+        return left !== right;
+      case "contains":
+        return left.includes(right);
+      case "greater_than":
+        return Number(left) > Number(right);
+      case "less_than":
+        return Number(left) < Number(right);
+      case "greater_than_or_equals":
+        return Number(left) >= Number(right);
+      case "less_than_or_equals":
+        return Number(left) <= Number(right);
+      default:
+        return false;
+    }
+  }
+
+  /**
+   * Execute SQL node
+   */
+  private async executeSqlNode(node: ISqlNode): Promise<void> {
+    const result = await SqlNodeExecutor.execute(node, this.context.variables);
+    
+    if (result.success) {
+      logger.info(`SQL query executed successfully. Rows: ${result.rowCount}`);
+    } else {
+      logger.error(`SQL query failed: ${result.error}`);
+    }
+    
+    await this.continueToNextNode(node.id);
+  }
+
+  /**
+   * Execute HTTP node
+   */
+  private async executeHttpNode(node: IHttpNode): Promise<void> {
+    const result = await HttpNodeExecutor.execute(node, this.context.variables);
+    
+    if (result.success) {
+      logger.info(`HTTP request successful. Status: ${result.status}`);
+    } else {
+      logger.error(`HTTP request failed: ${result.error}`);
+    }
+    
+    await this.continueToNextNode(node.id);
+  }
+
+  /**
+   * Execute IA Agent node
+   */
+  private async executeIAAgentNode(node: IIAAgentNode): Promise<void> {
+    const result = await IAAgentNodeExecutor.execute(node, this.context.variables);
+    
+    if (result.success && result.response) {
+      await this.sendMessage(result.response);
+      logger.info(`IA Agent responded`);
+    } else {
+      logger.error(`IA Agent failed: ${result.error}`);
+    }
+    
+    await this.continueToNextNode(node.id);
+  }
+
+  /**
+   * Execute TAG node
+   */
+  private async executeTagNode(node: ITagNode): Promise<void> {
+    const { tagIds, method } = node.data;
+    
+    try {
+      const TicketTag = (await import("../../models/TicketTag")).default;
+      const Tag = (await import("../../models/Tag")).default;
+      
+      if (method === "add") {
+        // Add tags to ticket
+        for (const tagId of tagIds) {
+          await TicketTag.findOrCreate({
+            where: {
+              ticketId: this.context.ticket.id,
+              tagId
+            }
+          });
+        }
+        logger.info(`Added ${tagIds.length} tags to ticket ${this.context.ticket.id}`);
+      } else if (method === "remove") {
+        // Remove tags from ticket
+        await TicketTag.destroy({
+          where: {
+            ticketId: this.context.ticket.id,
+            tagId: tagIds
+          }
+        });
+        logger.info(`Removed ${tagIds.length} tags from ticket ${this.context.ticket.id}`);
+      }
+    } catch (error) {
+      logger.error(`Error executing TAG node: ${error}`);
+    }
+    
+    await this.continueToNextNode(node.id);
+  }
+
+  /**
+   * Execute LANE node (Queue)
+   */
+  private async executeLaneNode(node: ILaneNode): Promise<void> {
+    const { laneId, method } = node.data;
+    
+    try {
+      if (method === "move" && laneId !== "default") {
+        await this.context.ticket.update({ queueId: laneId as number });
+        logger.info(`Moved ticket ${this.context.ticket.id} to queue ${laneId}`);
+        
+        // Emit socket event
+        const io = getIO();
+        io.to(`company-${this.context.companyId}-ticket-${this.context.ticket.id}`)
+          .emit("ticket", {
+            action: "update",
+            ticket: this.context.ticket
+          });
+      }
+    } catch (error) {
+      logger.error(`Error executing LANE node: ${error}`);
+    }
+    
+    await this.continueToNextNode(node.id);
+  }
+
+  /**
+   * Execute TICKET node
+   */
+  private async executeTicketNode(node: ITicketNode): Promise<void> {
+    const { queue, user } = node.data;
+    
+    try {
+      const updateData: any = {};
+      
+      if (queue) {
+        updateData.queueId = queue.id;
+      }
+      
+      if (user) {
+        updateData.userId = user.id;
+        updateData.status = "open"; // Assign ticket when user is set
+      }
+      
+      await this.context.ticket.update(updateData);
+      
+      logger.info(`Updated ticket ${this.context.ticket.id}`);
+      
+      // Emit socket event
+      const io = getIO();
+      io.to(`company-${this.context.companyId}-ticket-${this.context.ticket.id}`)
+        .emit("ticket", {
+          action: "update",
+          ticket: this.context.ticket
+        });
+    } catch (error) {
+      logger.error(`Error executing TICKET node: ${error}`);
+    }
+    
+    await this.continueToNextNode(node.id);
+  }
+
+  /**
+   * Helper: Delay
+   */
+  private delay(ms: number): Promise<void> {
+    return new Promise(resolve => setTimeout(resolve, ms));
+  }
+}
+
+export default ExecuteFlowBuilderService;
+

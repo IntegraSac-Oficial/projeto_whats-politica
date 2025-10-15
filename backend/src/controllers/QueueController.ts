@@ -1,0 +1,168 @@
+import { Request, Response } from "express";
+import { getIO } from "../libs/socket";
+import CreateQueueService from "../services/QueueService/CreateQueueService";
+import DeleteQueueService from "../services/QueueService/DeleteQueueService";
+import ListQueuesService from "../services/QueueService/ListQueuesService";
+import ShowQueueService from "../services/QueueService/ShowQueueService";
+import UpdateQueueService from "../services/QueueService/UpdateQueueService";
+import ListQueuesByUserService from "../services/QueueService/ListQueuesByUserService";
+
+import { isNil } from "lodash";
+
+type QueueFilter = {
+  companyId: number;
+};
+
+export const index = async (req: Request, res: Response): Promise<Response> => {
+  const { companyId: userCompanyId } = req.user;
+  const { companyId: queryCompanyId } = req.query as unknown as QueueFilter;
+  let companyId = userCompanyId;
+
+  if (!isNil(queryCompanyId)) {
+    companyId = +queryCompanyId;
+  }
+
+  const queues = await ListQueuesService({ companyId });
+
+  return res.status(200).json(queues);
+};
+
+type QueueFilterByUser = {
+  id?: string;
+};
+
+export const listeByUer = async (req: Request, res: Response): Promise<Response> => {
+  const userIdFromReq = req.user.id as string;
+  const { id: queryUserId } = req.query as unknown as QueueFilterByUser;
+
+  let userId: number = parseInt(userIdFromReq, 10);
+
+  if (!isNil(queryUserId)) {
+    userId = parseInt(queryUserId, 10);
+  }
+
+  try {
+    const queues = await ListQueuesByUserService({ userId });
+    return res.status(200).json(queues);
+  } catch (error) {
+    return res.status(500).json({ error: "Erro ao listar as filas." });
+  }
+};
+
+export const store = async (req: Request, res: Response): Promise<Response> => {
+  const {
+    name,
+    color,
+    greetingMessage,
+    outOfHoursMessage,
+    schedules,
+    chatbots,
+    orderQueue, 
+    tempoRoteador, 
+    ativarRoteador,
+    integrationId,
+    fileListId,
+    closeTicket
+  } = req.body;
+  const { companyId } = req.user;
+
+  const queue = await CreateQueueService({
+    name,
+    color,
+    greetingMessage,
+    companyId,
+    outOfHoursMessage, 
+    tempoRoteador: tempoRoteador ===""? 0 : tempoRoteador, 
+    ativarRoteador,
+    schedules,
+    chatbots, 
+    orderQueue: orderQueue === "" ? null : orderQueue,
+    integrationId: integrationId === "" ? null : integrationId,
+    fileListId: fileListId === "" ? null : fileListId,
+    closeTicket
+  });
+
+  const io = getIO();
+  io.of(String(companyId))
+  .emit(`company-${companyId}-queue`, {
+    action: "update",
+    queue
+  });
+
+  return res.status(200).json(queue);
+};
+
+export const show = async (req: Request, res: Response): Promise<Response> => {
+  const { queueId } = req.params;
+  const { companyId } = req.user;
+
+  const queue = await ShowQueueService(queueId, companyId);
+
+  return res.status(200).json(queue);
+};
+
+export const update = async (
+  req: Request,
+  res: Response
+): Promise<Response> => {
+  const { queueId } = req.params;
+  const { companyId } = req.user;
+
+  const {
+    name,
+    color,
+    greetingMessage,
+    outOfHoursMessage,
+    schedules,
+    chatbots,
+    orderQueue, 
+    tempoRoteador, 
+    ativarRoteador,
+    integrationId,
+    fileListId,
+    closeTicket
+  } = req.body;
+
+  const queue = await UpdateQueueService(queueId, 
+    {name,
+    color,
+    greetingMessage,
+    outOfHoursMessage, 
+    tempoRoteador: tempoRoteador ===""? 0 : tempoRoteador, 
+    ativarRoteador,
+    schedules,
+    chatbots, 
+    orderQueue: orderQueue === "" ? null : orderQueue,
+    integrationId: integrationId === "" ? null : integrationId,
+    fileListId: fileListId === "" ? null : fileListId,
+    closeTicket},
+    companyId);
+
+  const io = getIO();
+  io.of(String(companyId))
+  .emit(`company-${companyId}-queue`, {
+    action: "update",
+    queue
+  });
+
+  return res.status(201).json(queue);
+};
+
+export const remove = async (
+  req: Request,
+  res: Response
+): Promise<Response> => {
+  const { queueId } = req.params;
+  const { companyId } = req.user;
+
+  await DeleteQueueService(queueId, companyId);
+
+  const io = getIO();
+  io.of(String(companyId))
+  .emit(`company-${companyId}-queue`, {
+    action: "delete",
+    queueId: +queueId
+  });
+
+  return res.status(200).send();
+};

@@ -1,0 +1,477 @@
+import { IQueue } from "../models/interfaces/Queue";
+
+export interface IConnections {
+  source: string;
+  sourceHandle: null | string;
+  target: string;
+  targetHandle: null | string;
+  id: string;
+}
+
+// NODES
+export interface IBaseNode {
+  id: string;
+  position: { x: number; y: number };
+  type: string;
+  style: { backgroundColor: string; color: string };
+  width: number;
+  height: number;
+  selected: boolean;
+  positionAbsolute: { x: number; y: number };
+  dragging: boolean;
+}
+
+// START NODE
+export interface IStartNode extends IBaseNode {
+  type: "start";
+  data: { 
+    label: "Inicio do fluxo";
+    scheduled?: boolean;
+    scheduleType?: 'days' | 'weekdays';
+    days?: number;
+    daysOfWeek?: number[];
+    scheduleAt?: string;
+  };
+}
+
+// INTERVAL NODE
+export interface IIntervalNode extends IBaseNode {
+  type: "interval";
+  data: { label: string; sec: string };
+}
+
+// RANDOMIZER NODE
+interface IRandomizerNodeData {
+  percentages?: number[];
+  percent?: number;
+}
+
+export interface IRandomizerNode extends IBaseNode {
+  type: "randomizer";
+  data: IRandomizerNodeData;
+}
+
+// MENU NODE
+export interface IMenuNode extends IBaseNode {
+  type: "menu";
+  data: {
+    message: string;
+    arrayOption: Array<{ number: number; value: string }>;
+    customErrorMessage?: string;
+    showOptionsOnError?: boolean;
+  };
+}
+
+// SINGLE BLOCK NODE
+interface ISingleBlockElementBase {
+  type: string;
+  value: string;
+  number: string;
+  original?: string;
+  record?: boolean;
+}
+
+interface ISingleBlockMessageElement extends ISingleBlockElementBase {
+  type: "message";
+}
+
+interface ISingleBlockIntervalElement extends ISingleBlockElementBase {
+  type: "interval";
+}
+
+interface ISingleBlockImgElement extends ISingleBlockElementBase {
+  type: "img";
+  original: string;
+}
+
+interface ISingleBlockAudioElement extends ISingleBlockElementBase {
+  type: "audio";
+  record: boolean;
+}
+
+interface ISingleBlockVideoElement extends ISingleBlockElementBase {
+  type: "video";
+  original: string;
+}
+
+type TSingleBlockElements =
+  | ISingleBlockMessageElement
+  | ISingleBlockIntervalElement
+  | ISingleBlockImgElement
+  | ISingleBlockAudioElement
+  | ISingleBlockVideoElement;
+
+export interface ISingleBlockNode extends IBaseNode {
+  type: "singleBlock";
+  data: {
+    seq: string[]; // Array com a sequência de elementos (message1, interval1, img1, etc)
+    elements: TSingleBlockElements[];
+  };
+}
+
+// TICKET NODE
+interface ITicketNodeQueue extends IQueue {
+  ativarRoteador: boolean;
+  tempoRoteador: number;
+}
+
+export interface ITicketNode extends IBaseNode {
+  type: "ticket";
+  data: {
+    queue: ITicketNodeQueue;
+    user?: {
+      email: string;
+      id: number;
+      name: string;
+      queues: Array<ITicketNodeQueue>;
+    };
+  };
+}
+
+// SQL NODE
+export type TSqlNodeType = "PostgreSQL" | "MySQL";
+
+export interface ISqlNode extends IBaseNode {
+  type: "sql";
+  data: {
+    database: string;
+    host: string;
+    password: string;
+    port: string;
+    query: string;
+    setters: Record<string, string>;
+    type: TSqlNodeType;
+    user: string;
+    variablesTestValues: Record<string, string>;
+  };
+}
+
+// HTTP NODE
+export type THttpMethod = "GET" | "POST" | "PUT" | "DELETE" | "PATCH";
+
+interface IHttpKeyValue {
+  key: string;
+  value: string;
+}
+
+export interface IHttpNode extends IBaseNode {
+  type: "http";
+  data: {
+    body: string;
+    headers: IHttpKeyValue[];
+    method: THttpMethod;
+    queryParams: IHttpKeyValue[];
+    setters: Record<string, string>;
+    url: string;
+    variablesTestValues: Record<string, string>;
+  };
+}
+
+// MCP CLIENT NODE
+export interface IMcpClientNode extends IBaseNode {
+  type: "mcpClient";
+  data: {
+    endpoint: string;
+    authType: "bearer" | "header" | "none";
+    authToken?: string;
+    authHeader?: string;
+    authHeaderValue?: string;
+    toolsMode: "all" | "selected" | "except";
+    selectedTools?: string[];
+    excludedTools?: string[];
+    parameters: Record<string, string>;
+    setters: Record<string, string>;
+    variablesTestValues: Record<string, string>;
+  };
+}
+
+// FLOW NODE
+export interface IFlowNode extends IBaseNode {
+  type: "flow";
+  data: {
+    flowId: number;
+    flowName: string;
+  };
+}
+
+// IF NODE
+export type IIfNodeOperators =
+  | "equals_to"
+  | "not_equals_to"
+  | "contains"
+  | "greater_than"
+  | "less_than"
+  | "greater_than_or_equals"
+  | "less_than_or_equals";
+
+export interface IIfNodeSubCondition {
+  operator: IIfNodeOperators;
+  value: string;
+  variable: string;
+}
+
+export interface IIfNodeCondition extends IIfNodeSubCondition {
+  andConditions: IIfNodeSubCondition[];
+  orConditions: IIfNodeSubCondition[];
+}
+
+export interface IIfNode extends IBaseNode {
+  type: "if";
+  data: {
+    conditions: IIfNodeCondition[];
+  };
+}
+
+// INPUT NODE
+export interface IInputNode extends IBaseNode {
+  type: "input";
+  data: {
+    userMessage: string;
+    variableName: string;
+  };
+}
+
+// SET VARIABLE NODE
+export interface ISetVariableNode extends IBaseNode {
+  type: "setVariable";
+  data: {
+    value: string;
+    variableName: string;
+  };
+}
+
+// TAG NODE
+export interface ITagNode extends IBaseNode {
+  type: "tag";
+  data: {
+    tagIds: number[];
+    method: "add" | "remove";
+  };
+}
+
+// SCHEDULE NODE
+export interface IScheduleNode extends IBaseNode {
+  type: "schedule";
+  data: {
+    daysOfWeek: number[];
+    days?: number;
+    scheduleAt?: string;
+  };
+}
+
+export interface ILaneNode extends IBaseNode {
+  type: "lane";
+  data: {
+    laneId: number | "default";
+    method: "move";
+  };
+}
+
+// CARTEIRA NODE
+export interface ICarteiraNode extends IBaseNode {
+  type: "carteira";
+  data: {
+    userIds: number[];
+  };
+}
+
+// END NODE
+export interface IEndNode extends IBaseNode {
+  type: "end";
+  data: {};
+}
+
+// Adicionar interface para o novo node
+export interface IActiveMessageNodeData {
+  seq: string[];
+  elements: TSingleBlockElements[];
+  phoneNumbers: string[];
+  groupName?: string;
+  whatsappId?: number;
+}
+
+export interface IActiveMessageNode extends IBaseNode {
+  type: "activeMessage";
+  data: IActiveMessageNodeData;
+}
+
+export type TIAModel = 'openai' | 'anthropic' | 'gemini' | 'ollama' | 'custom' | 'groq';
+
+export interface IIAAgentNodeData {
+  model: TIAModel;
+  modelName: string;
+  enableMemory: boolean;
+  memoryTurnLimit?: number; // Número de turnos a manter
+  memoryContextWindow?: number; // Tamanho do contexto em tokens
+  systemPrompt: string;
+  userPromptTemplate?: string;
+  temperature: number;
+  maxTokens: number;
+  tools: Array<{
+    name: string;
+    enabled: boolean;
+    config?: Record<string, any>;
+  }>;
+  openaiApiKey?: string;
+  anthropicApiKey?: string;
+  geminiApiKey?: string;
+  groqApiKey?: string;
+  customEndpoint?: string;
+  setters?: Record<string, string>;
+  customHeaders?: Record<string, string>;
+  apiKey?: string;
+}
+
+export interface IIAAgentNode extends IBaseNode {
+  type: 'iaAgent';
+  data: IIAAgentNodeData;
+}
+
+// CLASSIFIER NODE
+export interface IClassifierNodeData {
+  model: TIAModel;
+  modelName: string;
+  systemPrompt: string;
+  userPromptTemplate?: string;
+  temperature: number;
+  maxTokens: number;
+  openaiApiKey?: string;
+  anthropicApiKey?: string;
+  geminiApiKey?: string;
+  groqApiKey?: string;
+  customEndpoint?: string;
+  customHeaders?: Record<string, string>;
+  apiKey?: string;
+  outputs: Array<{
+    id: string;
+    label: string;
+    value: string;
+  }>;
+  variablesTestValues?: Record<string, string>;
+}
+
+export interface IClassifierNode extends IBaseNode {
+  type: 'classifier';
+  data: IClassifierNodeData;
+}
+
+// ASAAS NODE
+export type TAsaasCategory = 'payments' | 'pix' | 'customers' | 'invoices' | 'subscriptions' | 'transfers' | 'refunds';
+
+export type TAsaasEndpoint = 
+  // Payments
+  | 'createPayment'
+  | 'getPayment'
+  | 'listPayments'
+  | 'updatePayment'
+  | 'deletePayment'
+  | 'restorePayment'
+  | 'getPaymentStatus'
+  | 'getBankSlipBarCode'
+  | 'getPixQRCode'
+  | 'confirmReceiveInCash'
+  | 'undoReceivedInCash'
+  // Pagamentos com Cartão de Crédito
+  | 'createPaymentWithCreditCard'
+  | 'payWithCreditCard'
+  | 'captureAuthorizedPayment'
+  | 'tokenizeCreditCard'
+  // PIX
+  | 'createPixKey'
+  | 'listPixKeys'
+  | 'getPixKey'
+  | 'deletePixKey'
+  | 'createStaticQrCode'
+  | 'deleteStaticQrCode'
+  // Transações PIX
+  | 'payQRCode'
+  | 'decodeQRCode'
+  | 'getTransaction'
+  | 'listTransactions'
+  | 'cancelScheduledTransaction'
+  // PIX Recorrente
+  | 'listRecurrences'
+  | 'getRecurrence'
+  | 'cancelRecurrence'
+  | 'listRecurrenceItems'
+  | 'cancelRecurrenceItem'
+  // Customers
+  | 'createCustomer'
+  | 'listCustomers'
+  | 'getCustomer'
+  | 'updateCustomer'
+  | 'deleteCustomer'
+  | 'restoreCustomer'
+  // Invoices (Notas Fiscais)
+  | 'scheduleInvoice'
+  | 'listInvoices'
+  | 'updateInvoice'
+  | 'getInvoice'
+  | 'issueInvoice'
+  | 'cancelInvoice'
+  // Subscriptions (Assinaturas)
+  | 'createSubscription'
+  | 'listSubscriptions'
+  | 'createSubscriptionWithCreditCard'
+  | 'getSubscription'
+  | 'updateSubscription'
+  | 'deleteSubscription'
+  | 'updateCreditCardWithoutCharge'
+  | 'listSubscriptionPayments'
+  | 'generateSubscriptionBooklet'
+  | 'createInvoiceConfiguration'
+  | 'getInvoiceConfiguration'
+  | 'deleteInvoiceConfiguration'
+  | 'updateInvoiceConfiguration'
+  | 'listSubscriptionInvoices'
+  // Transfers (Transferências)
+  | 'transferToBank'
+  | 'listTransfers'
+  | 'transferToAsaas'
+  | 'getTransfer'
+  | 'cancelTransfer'
+  // Refunds (Estornos)
+  | 'listPaymentRefunds'
+  | 'refundBankSlip'
+  | 'refundCreditCard'
+  | 'refundPix';
+
+export interface IAsaasNode extends IBaseNode {
+  type: 'asaas';
+  data: {
+    apiKey: string;
+    environment: 'sandbox' | 'production';
+    category: TAsaasCategory;
+    endpoint: TAsaasEndpoint;
+    parameters: Record<string, any>;
+    setters: Record<string, string>;
+    variablesTestValues: Record<string, string>;
+  };
+}
+
+export type TNodes =
+  | IStartNode
+  | IMenuNode
+  | ISingleBlockNode
+  | IActiveMessageNode
+  | IRandomizerNode
+  | IIntervalNode
+  | ITicketNode
+  | ISqlNode
+  | IHttpNode
+  | IMcpClientNode
+  | IFlowNode
+  | IIfNode
+  | IInputNode
+  | IEndNode
+  | ISetVariableNode
+  | ITagNode
+  | ILaneNode
+  | ICarteiraNode
+  | IScheduleNode
+  | IIAAgentNode
+  | IClassifierNode
+  | IAsaasNode;
+
+export type TNodeTypes = Pick<TNodes, "type">;
+

@@ -1,0 +1,95 @@
+name: 🧹 Repository Maintenance
+
+on:
+  schedule:
+    - cron: "0 3 * * 0" # every Sunday at 03:00 UTC
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  packages: write
+
+concurrency:
+  group: entrega-oplanov2-maintenance
+  cancel-in-progress: false
+
+jobs:
+  prune-ghcr-images:
+    name: Prune GHCR images (keep latest and development)
+    runs-on: ubuntu-latest
+    steps:
+      - name: Login to GHCR
+        uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Delete GHCR container images for backend and frontend
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          ORG: ${{ github.repository_owner }}
+          PACKAGE_BACKEND: entrega-oplanov2%2Fbackend
+          PACKAGE_FRONTEND: entrega-oplanov2%2Ffrontend
+        run: |
+          set -euo pipefail
+
+          prune_package() {
+            local package_enc="$1" # URL-encoded package name (e.g., entrega-oplanov2%2Fbackend)
+            local page=1
+            while :; do
+              resp=$(gh api -H "Accept: application/vnd.github+json" \
+                "/orgs/$ORG/packages/container/$package_enc/versions?per_page=100&page=$page" || echo "[]")
+              count=$(echo "$resp" | jq 'length')
+              if [ "$count" -eq 0 ]; then break; fi
+              echo "$resp" | jq -r '.[] | [.id, ((.metadata.container.tags // []) | join(","))] | @tsv' \
+                | while IFS=$'\t' read -r id tags; do
+                    if echo ",$tags," | grep -qiE ',(latest|develop|ultramessenger|automatus),'; then
+                      echo "Keeping version id=$id tags=[$tags]"
+                    else
+                      echo "Deleting version id=$id tags=[$tags]"
+                      gh api --method DELETE -H "Accept: application/vnd.github+json" \
+                        "/orgs/$ORG/packages/container/$package_enc/versions/$id" || true
+                    fi
+                  done
+              page=$((page+1))
+            done
+          }
+
+          echo "Pruning backend images (ghcr.io/$ORG/entrega-oplanov2/backend)"
+          prune_package "$PACKAGE_BACKEND"
+          echo "Pruning frontend images (ghcr.io/$ORG/entrega-oplanov2/frontend)"
+          prune_package "$PACKAGE_FRONTEND"
+
+  cleanup-actions-cache:
+    name: Cleanup old GitHub Actions caches
+    runs-on: ubuntu-latest
+    permissions:
+      actions: write
+      contents: read
+    steps:
+      - name: Cleanup caches older than 24h (all branches)
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          cutoff=$(date -u -d "1 day ago" +%s)
+          page=1
+          while :; do
+            resp=$(gh api -H "Accept: application/vnd.github+json" \
+              "/repos/$REPO/actions/caches?per_page=100&page=$page")
+            count=$(echo "$resp" | jq '.actions_caches | length')
+            if [ "$count" -eq 0 ]; then break; fi
+            echo "$resp" | jq -r '.actions_caches[] | [.id, .key, .last_accessed_at] | @tsv' \
+              | while IFS=$'\t' read -r id key last_used; do
+                  ts=$(date -u -d "$last_used" +%s 2>/dev/null || echo 0)
+                  if [ "$ts" -gt 0 ] && [ "$ts" -lt "$cutoff" ]; then
+                    echo "Deleting cache id: $id key: $key (last used: $last_used)"
+                    gh api --method DELETE \
+                      -H "Accept: application/vnd.github+json" \
+                      "/repos/$REPO/actions/caches/$id" || true
+                  fi
+                done
+            page=$((page+1))
+          done

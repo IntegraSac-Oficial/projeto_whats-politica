@@ -1,0 +1,39 @@
+import express from "express";
+import isAuth from "../middleware/isAuth";
+
+import * as FlowBuilderController from "../controllers/FlowBuilderController";
+
+const flowBuilderRoutes = express.Router();
+
+// List all flowbuilders
+flowBuilderRoutes.get("/flowbuilder", isAuth, FlowBuilderController.index);
+
+// Create a new flowbuilder (initial creation with name only)
+flowBuilderRoutes.post("/flowbuilder", isAuth, FlowBuilderController.store);
+
+// Get flowbuilder by ID (simplified - used for variables hook)
+flowBuilderRoutes.get("/flowbuilder/:id", isAuth, FlowBuilderController.show);
+
+// Get flow details (GET /flowbuilder/flow/:id)
+flowBuilderRoutes.get("/flowbuilder/flow/:id", isAuth, FlowBuilderController.showFlow);
+
+// Get full flow details (GET /flowbuilder/flow/full/:id)
+flowBuilderRoutes.get("/flowbuilder/flow/full/:id", isAuth, FlowBuilderController.showFlowFull);
+
+// Save/Update flow (POST /flowbuilder/flow)
+flowBuilderRoutes.post("/flowbuilder/flow", isAuth, FlowBuilderController.saveFlow);
+
+// Update flowbuilder
+flowBuilderRoutes.put("/flowbuilder/:id", isAuth, FlowBuilderController.update);
+
+// Delete flowbuilder
+flowBuilderRoutes.delete("/flowbuilder/:id", isAuth, FlowBuilderController.remove);
+
+// Duplicate flowbuilder
+flowBuilderRoutes.post("/flowbuilder/duplicate", isAuth, FlowBuilderController.duplicate);
+
+// Execute flowbuilder
+flowBuilderRoutes.post("/flowbuilder/:id/execute", isAuth, FlowBuilderController.execute);
+
+export default flowBuilderRoutes;
+

@@ -1,0 +1,6055 @@
+import path, { join } from "path";
+import { promisify } from "util";
+import { readFile, writeFile } from "fs";
+import fs from "fs";
+import * as Sentry from "@sentry/node";
+import { isNil, isNull } from "lodash";
+import {
+  downloadMediaMessage,
+  extractMessageContent,
+  getContentType,
+  GroupMetadata,
+  jidNormalizedUser,
+  delay,
+  MessageUpsertType,
+  proto,
+  WAMessage,
+  WAMessageStubType,
+  WAMessageUpdate,
+  WASocket,
+  WAMessageKey,
+  MessageUserReceiptUpdate
+} from "baileys";
+import Contact from "../../models/Contact";
+import Ticket from "../../models/Ticket";
+import Message from "../../models/Message";
+import { Mutex } from "async-mutex";
+import { getIO } from "../../libs/socket";
+import CreateMessageService from "../MessageServices/CreateMessageService";
+import logger from "../../utils/logger";
+import CreateOrUpdateContactService from "../ContactServices/CreateOrUpdateContactService";
+import FindOrCreateTicketService from "../TicketServices/FindOrCreateTicketService";
+import ShowWhatsAppService from "../WhatsappService/ShowWhatsAppService";
+import { debounce } from "../../helpers/Debounce";
+import UpdateTicketService from "../TicketServices/UpdateTicketService";
+import formatBody from "../../helpers/Mustache";
+import TicketTraking from "../../models/TicketTraking";
+import UserRating from "../../models/UserRating";
+import SendWhatsAppMessage from "./SendWhatsAppMessage";
+import sendFaceMessage from "../FacebookServices/sendFacebookMessage";
+import moment from "moment";
+import Queue from "../../models/Queue";
+import FindOrCreateATicketTrakingService from "../TicketServices/FindOrCreateATicketTrakingService";
+import VerifyCurrentSchedule from "../CompanyService/VerifyCurrentSchedule";
+import CampaignShipping from "../../models/CampaignShipping";
+import { Op } from "sequelize";
+import { publishDelayedCampaign } from "../../rabbitmq/producers/delayedProducer";
+import Campaign from "../../models/Campaign";
+import { publishMessage } from "../../rabbitmq";
+import User from "../../models/User";
+import { sayChatbot } from "./ChatBotListener";
+import { formatMediaLastMessage } from "../../helpers/mediaTypeHelper";
+import MarkDeleteWhatsAppMessage from "./MarkDeleteWhatsAppMessage";
+import ListUserQueueServices from "../UserQueueServices/ListUserQueueServices";
+import cacheLayer from "../../libs/cache";
+import { addLogs } from "../../helpers/addLogs";
+import SendWhatsAppMedia, { getMessageOptions } from "./SendWhatsAppMedia";
+import { handleFlowExecution } from "../../helpers/FlowBuilderHelper";
+
+import ShowQueueIntegrationService from "../QueueIntegrationServices/ShowQueueIntegrationService";
+import { createDialogflowSessionWithModel } from "../QueueIntegrationServices/CreateSessionDialogflow";
+import { queryDialogFlow } from "../QueueIntegrationServices/QueryDialogflow";
+import CompaniesSettings from "../../models/CompaniesSettings";
+import CreateLogTicketService from "../TicketServices/CreateLogTicketService";
+import Whatsapp from "../../models/Whatsapp";
+import QueueIntegrations from "../../models/QueueIntegrations";
+import ShowFileService from "../FileServices/ShowService";
+
+import OpenAI from "openai";
+import ffmpeg from "fluent-ffmpeg";
+import {
+  SpeechConfig,
+  SpeechSynthesizer,
+  AudioConfig
+} from "microsoft-cognitiveservices-speech-sdk";
+import typebotListener from "../TypebotServices/typebotListener";
+import Tag from "../../models/Tag";
+import TicketTag from "../../models/TicketTag";
+import { msgDB } from "../../libs/wbot";
+import CheckDiskQuotaService from "../CompanyService/CheckDiskQuotaService";
+import {
+  applyGroupParticipantFallbackToMessage,
+  getGroupParticipantFallbackFromContact,
+  sanitizeNumber,
+  serializeMessageWithFallback,
+  setGroupParticipantFallbackOnContact
+} from "../../helpers/groupParticipantFallback";
+
+const os = require("os");
+
+const loggedLottieStickerMessages = new Set<string>();
+const loggedAssociatedChildMessages = new Set<string>();
+
+type AlbumChildItem = {
+  id: number;
+  mediaUrl: string | null;
+  mediaType: string;
+  fromMe: boolean;
+  createdAt: string | Date;
+  contact?: any;
+};
+
+type AlbumState = {
+  expected: number;
+  collected: AlbumChildItem[];
+  headerWid?: string;
+  remoteJid: string;
+  fromMe: boolean;
+  companyId: number;
+  createdAt?: number;
+  ticketId?: number;
+  contactId?: number;
+  forwarded?: boolean;
+  timer?: NodeJS.Timeout;
+};
+
+const ongoingAlbums: Map<string, AlbumState> = new Map();
+
+import {
+  getGroupMetadataCached,
+  invalidateGroupMetadata
+} from "./getGroupMetadataCached";
+
+const request = require("request");
+(() => {
+  try {
+    let resolvedPath: string | undefined;
+    try {
+      const staticPath = require("ffmpeg-static");
+      if (staticPath && typeof staticPath === "string") {
+        resolvedPath = staticPath;
+      }
+    } catch {}
+
+    if (!resolvedPath) {
+      try {
+        const installer = require("@ffmpeg-installer/ffmpeg");
+        if (installer?.path && typeof installer.path === "string") {
+          resolvedPath = installer.path;
+        }
+      } catch {}
+    }
+
+    if (resolvedPath) {
+      ffmpeg.setFfmpegPath(resolvedPath);
+    } else {
+      logger.warn(
+        "ffmpeg não encontrado via ffmpeg-static/@ffmpeg-installer. O sistema tentará usar o PATH do SO."
+      );
+    }
+  } catch (e) {
+    logger.warn(
+      { e },
+      "Falha ao configurar ffmpeg por libs; tentando PATH do SO"
+    );
+  }
+})();
+
+let i = 0;
+
+setInterval(() => {
+  i = 0;
+}, 5000);
+
+type Session = WASocket & {
+  id?: number;
+  authState?: any;
+  accountLid?: string;
+  accountJid?: string;
+};
+
+interface VerifyContactOptions {
+  persist?: boolean;
+  fallbackContact?: Contact;
+}
+
+const finalizeAlbum = async (
+  albumKey: string,
+  participant?: string,
+  fallbackTimestamp?: number
+) => {
+  try {
+    const album = ongoingAlbums.get(albumKey);
+    if (!album || album.collected.length < 2) return;
+    ongoingAlbums.delete(albumKey);
+
+    const companyId = album.companyId;
+    const io = getIO();
+
+    let syntheticTicket: Ticket | null = null;
+    if (album.ticketId) {
+      syntheticTicket = await Ticket.findByPk(album.ticketId, {
+        include: [
+          { model: Queue, as: "queue" },
+          { model: User, as: "user" },
+          { model: Contact, as: "contact" },
+          { model: Whatsapp, as: "whatsapp" }
+        ]
+      });
+    } else {
+      syntheticTicket = await Ticket.findOne({
+        include: [
+          { model: Queue, as: "queue" },
+          { model: User, as: "user" },
+          { model: Whatsapp, as: "whatsapp" },
+          {
+            model: Contact,
+            as: "contact",
+            where: { remoteJid: album.remoteJid, companyId }
+          }
+        ],
+        order: [["id", "DESC"]]
+      });
+    }
+
+    const groupId = `album-${album.headerWid || Date.now()}`;
+    const publicBase = process.env.BACKEND_URL
+      ? `${process.env.BACKEND_URL}/public/company${companyId}/`
+      : `/public/company${companyId}/`;
+    const normalizedItems = album.collected.map((it, idx) => ({
+      id: it.id || Number(`${Date.now()}${idx}`),
+      mediaUrl: it.mediaUrl
+        ? it.mediaUrl.startsWith("http")
+          ? it.mediaUrl
+          : `${publicBase}${it.mediaUrl}`
+        : null,
+      mediaType: it.mediaType,
+      fromMe: it.fromMe,
+      createdAt: it.createdAt
+    }));
+
+    const imagesCount = normalizedItems.filter(
+      it => it.mediaType === "image"
+    ).length;
+    const videosCount = normalizedItems.filter(
+      it => it.mediaType === "video"
+    ).length;
+    const parts: string[] = [];
+    if (imagesCount > 0)
+      parts.push(`${imagesCount} ${imagesCount > 1 ? "fotos" : "foto"}`);
+    if (videosCount > 0)
+      parts.push(`${videosCount} ${videosCount > 1 ? "vídeos" : "vídeo"}`);
+    const summary = parts.join(", ");
+    const forwardedHint = album.forwarded ? "Encaminhada: " : "";
+
+    const effectiveTicketId = album.ticketId || syntheticTicket?.id;
+
+    try {
+      if (syntheticTicket) {
+        await syntheticTicket.update({
+          lastMessage: `${forwardedHint}${summary}`
+        });
+      }
+    } catch {}
+
+    try {
+      await CreateMessageService({
+        messageData: {
+          wid: groupId,
+          ticketId: effectiveTicketId,
+          body: `${forwardedHint}${summary}`,
+          fromMe: album.fromMe,
+          read: true,
+          mediaType: "mediaGroup",
+          mediaUrl: undefined,
+          ack: 2,
+          remoteJid: album.remoteJid,
+          participant,
+          dataJson: JSON.stringify({
+            kind: "mediaGroup",
+            albumItems: normalizedItems
+          }),
+          createdAt: new Date(
+            (album.createdAt || fallbackTimestamp || Date.now()) * 1000
+          ).toISOString(),
+          ticketImported: true,
+          isForwarded: !!album.forwarded,
+          isPrivate: false
+        },
+        companyId
+      });
+    } catch (persistGroupErr) {
+      logger.error(
+        `[ALBUM][debounce] erro ao persistir mediaGroup: ${
+          persistGroupErr?.message || persistGroupErr
+        }`
+      );
+    }
+
+    io.of(String(companyId)).emit(`company-${companyId}-appMessage`, {
+      action: "create",
+      message: {
+        id: groupId,
+        wid: groupId,
+        ticketId: effectiveTicketId,
+        fromMe: album.fromMe,
+        mediaType: "mediaGroup",
+        body: `${forwardedHint}${summary}`,
+        createdAt: new Date(
+          (album.createdAt || fallbackTimestamp || Date.now()) * 1000
+        ).toISOString(),
+        albumItems: normalizedItems,
+        isForwarded: !!album.forwarded,
+        isPrivate: false
+      },
+      ticket: syntheticTicket || undefined,
+      contact: syntheticTicket?.contact || undefined
+    });
+  } catch (e) {
+    logger.error(`[ALBUM][debounce] finalizeAlbum error: ${e?.message || e}`);
+  }
+};
+
+interface ImessageUpsert {
+  messages: proto.IWebMessageInfo[];
+  type: MessageUpsertType;
+}
+
+interface IMe {
+  name: string;
+  id: string;
+  isGroupParticipant?: boolean;
+}
+
+interface SessionOpenAi extends OpenAI {
+  id?: number;
+}
+const sessionsOpenAi: SessionOpenAi[] = [];
+
+const writeFileAsync = promisify(writeFile);
+
+const getTimestampMessage = (msgTimestamp: any): number => {
+  try {
+    if (msgTimestamp === null || msgTimestamp === undefined) return 0;
+    if (typeof msgTimestamp === "number") return msgTimestamp;
+    if (typeof msgTimestamp === "string") {
+      const n = parseInt(msgTimestamp, 10);
+      return Number.isFinite(n) ? n : 0;
+    }
+    if (typeof msgTimestamp === "object") {
+      const anyTs: any = msgTimestamp as any;
+      if (typeof anyTs.toNumber === "function") {
+        const n = anyTs.toNumber();
+        return Number.isFinite(n) ? n : 0;
+      }
+      if (typeof anyTs.toString === "function") {
+        const n = parseInt(anyTs.toString(), 10);
+        if (Number.isFinite(n)) return n;
+      }
+      if (anyTs.low !== undefined && anyTs.high !== undefined) {
+        const lowNum = Number(anyTs.low);
+        if (Number.isFinite(lowNum) && lowNum > 0) return lowNum;
+      }
+    }
+  } catch {}
+  return 0;
+};
+
+const multVecardGet = function (param: any) {
+  try {
+    let output = " ";
+    const lines = param.split("\n").filter(line => line.trim() !== "");
+
+    const fnLine = lines.find(line => line.startsWith("FN:"));
+    let name = fnLine ? fnLine.replace("FN:", "").trim() : "";
+
+    if (!name) {
+      const nLine = lines.find(line => line.startsWith("N:"));
+      if (nLine) {
+        const nameParts = nLine.replace("N:", "").split(";");
+        if (nameParts.length >= 2) {
+          name = `${nameParts[1]} ${nameParts[0]}`.trim();
+        }
+      }
+    }
+
+    const telLine = lines.find(line => line.includes("TEL"));
+    let number = "";
+
+    if (telLine) {
+      if (telLine.includes("waid=")) {
+        const waidMatch = telLine.match(/waid=([0-9]+)/);
+        number = waidMatch ? waidMatch[1] : "";
+      } else {
+        const telParts = telLine.split(":");
+        if (telParts.length >= 2) {
+          number = telParts[1].replace(/[^0-9+]/g, "");
+        }
+      }
+    }
+
+    if (name && number) {
+      output = `${name}: 📞${number}\n`;
+    } else if (name) {
+      output = `${name}: 📞Número não disponível\n`;
+    } else if (number) {
+      output = `Contato: 📞${number}\n`;
+    } else {
+      output = "Contato sem informações\n";
+    }
+
+    return output;
+  } catch (error) {
+    logger.error("Erro ao processar vCard:", error);
+    return "Erro ao processar contato\n";
+  }
+};
+
+async function publishMessageToCampaignDelayed(
+  campaignId: number,
+  campaignShippingId: number
+) {
+  try {
+    const campaign = await Campaign.findByPk(campaignId);
+    if (!campaign) return;
+    const cs = await CampaignShipping.findByPk(campaignShippingId);
+    if (!cs) return;
+    await publishDelayedCampaign(
+      {
+        type: "campaign",
+        whatsappId: campaign.whatsappId,
+        companyId: campaign.companyId,
+        campaignId: campaign.id,
+        contactId: cs.contactId,
+        body: cs.message || "",
+        timestamp: new Date(),
+        campaignShippingId,
+        stage: "main"
+      } as any,
+      1000
+    );
+  } catch (err) {
+    // ignora erros
+  }
+}
+
+const contactsArrayMessageGet = (msg: any) => {
+  try {
+    let contactsArray = msg.message?.contactsArrayMessage?.contacts;
+    if (
+      !contactsArray ||
+      !Array.isArray(contactsArray) ||
+      contactsArray.length === 0
+    ) {
+      return "Contatos não encontrados";
+    }
+
+    let vcardData = contactsArray.map(item => item.vcard).join("\n\n");
+
+    let vcardMulti = contactsArray.map(item => item.vcard);
+
+    let finalContacts = "";
+    for (const vcard of vcardMulti) {
+      const contactInfo = vcard.split("BEGIN:")[1];
+      if (contactInfo) {
+        finalContacts += multVecardGet("BEGIN:" + contactInfo);
+      }
+    }
+    return vcardData;
+  } catch (error) {
+    logger.error("Erro ao processar contactsArrayMessage:", error);
+    return "Erro ao processar múltiplos contatos";
+  }
+};
+
+const getTypeMessage = (msg: proto.IWebMessageInfo): string => {
+  if (msg.message?.viewOnceMessageV2) {
+    return "viewOnceMessageV2";
+  }
+  if (msg.message?.templateMessage) {
+    return "templateMessage";
+  }
+  if (msg.message?.lottieStickerMessage) {
+    return "lottieStickerMessage";
+  }
+  if (msg.message?.associatedChildMessage) {
+    return "associatedChildMessage";
+  }
+  if ((msg.message as any)?.albumMessage) {
+    return "albumMessage" as any;
+  }
+
+  const msgType = getContentType(msg.message);
+  return msgType;
+};
+const getAd = (msg: any): string => {
+  if (
+    msg.key.fromMe &&
+    msg.message?.listResponseMessage?.contextInfo?.externalAdReply
+  ) {
+    let bodyMessage = `*${msg.message?.listResponseMessage?.contextInfo?.externalAdReply?.title}*`;
+
+    bodyMessage += `\n\n${msg.message?.listResponseMessage?.contextInfo?.externalAdReply?.body}`;
+
+    return bodyMessage;
+  }
+};
+
+const getBodyButton = (msg: any): string => {
+  try {
+    if (
+      msg?.messageType === "buttonsMessage" ||
+      msg?.message?.buttonsMessage?.contentText
+    ) {
+      let bodyMessage = `[BUTTON]\n\n*${msg?.message?.buttonsMessage?.contentText}*\n\n`;
+      // eslint-disable-next-line no-restricted-syntax
+      for (const button of msg.message?.buttonsMessage?.buttons) {
+        bodyMessage += `*${button.buttonId}* - ${button.buttonText.displayText}\n`;
+      }
+
+      return bodyMessage;
+    }
+    if (
+      msg?.messageType === "listMessage" ||
+      msg?.message?.listMessage?.description
+    ) {
+      let bodyMessage = `[LIST]\n\n*${msg?.message?.listMessage?.description}*\n\n`;
+      // eslint-disable-next-line no-restricted-syntax
+      for (const button of msg.message?.listMessage?.sections[0]?.rows) {
+        bodyMessage += `${button.title}\n`;
+      }
+
+      return bodyMessage;
+    }
+  } catch (error) {
+    logger.error(error);
+  }
+};
+
+const getTemplateButtons = (msg: any): string => {
+  try {
+    if (msg.message?.templateMessage?.interactiveMessageTemplate) {
+      const interactiveTemplate =
+        msg.message.templateMessage.interactiveMessageTemplate;
+      logger.info(
+        `Template (interactive) detectado: ${JSON.stringify(
+          interactiveTemplate,
+          null,
+          2
+        )}`
+      );
+
+      let contentText = "";
+      if (interactiveTemplate.body?.text) {
+        contentText = interactiveTemplate.body.text;
+      } else if (interactiveTemplate.caption?.text) {
+        contentText = interactiveTemplate.caption.text;
+      }
+
+      const formattedContent = contentText.replace(/\\n/g, "\n");
+      let bodyMessage = `Template\n\n${formattedContent}\n\n`;
+
+      if (interactiveTemplate.footer?.text) {
+        bodyMessage += `_${interactiveTemplate.footer.text}_\n\n`;
+      }
+
+      const buttons =
+        interactiveTemplate.nativeFlowMessage?.buttons ||
+        interactiveTemplate.buttons;
+      if (buttons && Array.isArray(buttons)) {
+        for (const button of buttons) {
+          let buttonText = button.name;
+          if (button.buttonParamsJson) {
+            try {
+              const params = JSON.parse(button.buttonParamsJson);
+              if (params.display_text) {
+                buttonText = params.display_text;
+              }
+            } catch (e) {
+              logger.warn(
+                "Erro ao parsear buttonParamsJson para template interativo:",
+                e
+              );
+            }
+          }
+          bodyMessage += `🔘 ${buttonText}\n`;
+        }
+        if (buttons.length > 0) bodyMessage += "\n";
+      }
+
+      if (
+        formattedContent.trim() === "" &&
+        (!interactiveTemplate.footer ||
+          interactiveTemplate.footer.text.trim() === "") &&
+        (!buttons || buttons.length === 0)
+      ) {
+        return "[Mensagem de Template Interativo (vazio ou sem texto/rodapé/botões extraíveis)]";
+      }
+      return bodyMessage.trim();
+    }
+
+    const hydratedTemplate =
+      msg.message?.templateMessage?.hydratedTemplate ||
+      msg.message?.templateMessage?.hydratedFourRowTemplate;
+
+    if (hydratedTemplate) {
+      logger.info(
+        `Template (hydrated/hydratedFourRow) detectado: ${JSON.stringify(
+          hydratedTemplate,
+          null,
+          2
+        )}`
+      );
+      const contentText = hydratedTemplate.hydratedContentText || "";
+      const formattedContent = contentText.replace(/\\n/g, "\n");
+      let bodyMessage = `Template\n\n${formattedContent}\n\n`;
+      let buttonsSection = "";
+      if (
+        hydratedTemplate.hydratedButtons &&
+        Array.isArray(hydratedTemplate.hydratedButtons)
+      ) {
+        for (const button of hydratedTemplate.hydratedButtons) {
+          if (button.urlButton) {
+            buttonsSection += `🔗 *${button.urlButton.displayText}*\n${button.urlButton.url}\n\n`;
+          } else if (button.callButton) {
+            buttonsSection += `📞 *${button.callButton.displayText}*\n${button.callButton.phoneNumber}\n\n`;
+          } else if (button.quickReplyButton) {
+            buttonsSection += `⚡ *${button.quickReplyButton.displayText}*\n\n`;
+          }
+        }
+      }
+      if (hydratedTemplate.hydratedFooterText) {
+        bodyMessage += `_${hydratedTemplate.hydratedFooterText}_\n\n`;
+      }
+      bodyMessage += buttonsSection;
+
+      if (
+        formattedContent.trim() === "" &&
+        buttonsSection.trim() === "" &&
+        (!hydratedTemplate.hydratedFooterText ||
+          hydratedTemplate.hydratedFooterText.trim() === "")
+      ) {
+        const rawContent = JSON.stringify(msg.message?.templateMessage);
+        const contentMatch = rawContent.match(
+          /"(hydratedContentText|text|caption|title|description)":"([^"]+)"/
+        );
+        if (contentMatch && contentMatch[2] && contentMatch[2].trim() !== "") {
+          return `Template\n\n${contentMatch[2].replace(/\\n/g, "\n")}\n\n`;
+        }
+        return "[Mensagem de Template Hydrated (sem conteúdo principal, botões ou rodapé extraíveis)]";
+      }
+      return bodyMessage.trim();
+    }
+
+    if (msg.message?.templateMessage?.fourRowTemplate) {
+      const fourRow = msg.message.templateMessage.fourRowTemplate;
+      logger.info(
+        `Template (fourRow) detectado: ${JSON.stringify(fourRow, null, 2)}`
+      );
+      let mainContent = "";
+      if (fourRow.content?.text) {
+        mainContent = fourRow.content.text;
+      } else if (fourRow.highlyStructuredMessage?.text) {
+        mainContent = fourRow.highlyStructuredMessage.text;
+      }
+
+      const formattedContent = mainContent.replace(/\\n/g, "\n");
+      let bodyMessage = `Template\n\n${formattedContent}\n\n`;
+
+      if (fourRow.footer?.text) {
+        bodyMessage += `_${fourRow.footer.text.replace(/\\n/g, "\n")}_\n\n`;
+      }
+
+      if (fourRow.buttons && Array.isArray(fourRow.buttons)) {
+        for (const button of fourRow.buttons) {
+          if (button.urlButton) {
+            bodyMessage += `🔗 *${button.urlButton.displayText}*\n${button.urlButton.url}\n\n`;
+          } else if (button.callButton) {
+            bodyMessage += `📞 *${button.callButton.displayText}*\n${button.callButton.phoneNumber}\n\n`;
+          } else if (button.quickReplyButton) {
+            bodyMessage += `⚡ *${button.quickReplyButton.displayText}*\n\n`;
+          }
+        }
+      }
+
+      if (
+        formattedContent.trim() === "" &&
+        (!fourRow.footer || fourRow.footer.text.trim() === "") &&
+        (!fourRow.buttons || fourRow.buttons.length === 0)
+      ) {
+        return "[Mensagem de Template FourRow (sem conteúdo principal, rodapé ou botões extraíveis)]";
+      }
+      return bodyMessage.trim();
+    }
+
+    if (msg.message?.templateMessage?.highlyStructuredMessage) {
+      const hsm = msg.message.templateMessage.highlyStructuredMessage;
+      logger.info(
+        `Template (highlyStructuredMessage direto) detectado: ${JSON.stringify(
+          hsm,
+          null,
+          2
+        )}`
+      );
+      if (hsm.text && hsm.text.trim() !== "") {
+        return `Template\n\n${hsm.text.replace(/\\n/g, "\n")}\n\n`;
+      }
+      return "[Mensagem de Template HSM (sem texto extraível)]";
+    }
+
+    logger.warn(
+      `Tipo de templateMessage não tratado explicitamente. Tentando extração genérica: ${JSON.stringify(
+        msg.message?.templateMessage,
+        null,
+        2
+      )}`
+    );
+    if (msg.message?.templateMessage) {
+      const rawMessage = JSON.stringify(msg.message.templateMessage);
+      const contentMatch = rawMessage.match(
+        /"(contentText|text|caption|title|description|body|footer)":"([^"]+)"/i
+      );
+      if (contentMatch && contentMatch[2] && contentMatch[2].trim() !== "") {
+        const content = contentMatch[2].replace(/\\n/g, "\n");
+        logger.info(`Fallback genérico extraiu: ${content}`);
+        return `Template\n\n${content}\n\n`;
+      }
+    }
+
+    logger.error(
+      `Falha total ao extrair conteúdo do templateMessage: ${JSON.stringify(
+        msg.message,
+        null,
+        2
+      )}`
+    );
+    return "[Mensagem de Template (tipo desconhecido ou conteúdo não extraível)]";
+  } catch (error) {
+    logger.error(
+      `Erro crítico ao processar template: ${error}. Msg: ${JSON.stringify(
+        msg.message
+      )}`
+    );
+    return "[Erro ao processar mensagem de template]";
+  }
+};
+
+const msgLocation = (image, latitude, longitude) => {
+  if (image) {
+    var b64 = Buffer.from(image).toString("base64");
+
+    let data = `data:image/png;base64, ${b64} | https://maps.google.com/maps?q=${latitude}%2C${longitude}&z=17&hl=pt-BR|${latitude}, ${longitude} `;
+    return data;
+  }
+};
+
+export const getBodyMessage = (msg: proto.IWebMessageInfo): string | null => {
+  try {
+    let type = getTypeMessage(msg);
+
+    if (type === undefined) logger.warn(JSON.stringify(msg));
+
+    if (type === "templateMessage") {
+      return getTemplateButtons(msg);
+    }
+
+    if (type === "lottieStickerMessage") {
+      const messageId = msg.key.id;
+      if (messageId && !loggedLottieStickerMessages.has(messageId)) {
+        loggedLottieStickerMessages.add(messageId);
+        logger.debug(
+          `DEBUG: Mensagem do tipo lottieStickerMessage recebida (ID: ${messageId}): ${JSON.stringify(
+            msg.message.lottieStickerMessage
+          )}`
+        );
+
+        if (loggedLottieStickerMessages.size > 1000) {
+          loggedLottieStickerMessages.clear();
+        }
+      }
+    }
+
+    if (type === "associatedChildMessage") {
+      const messageId = msg.key.id;
+      if (messageId && !loggedAssociatedChildMessages.has(messageId)) {
+        loggedAssociatedChildMessages.add(messageId);
+        try {
+          logger.debug(
+            `DEBUG: Mensagem do tipo associatedChildMessage recebida (ID: ${messageId}): ${JSON.stringify(
+              msg.message.associatedChildMessage,
+              null,
+              2
+            )}`
+          );
+        } catch {}
+
+        if (loggedAssociatedChildMessages.size > 1000) {
+          loggedAssociatedChildMessages.clear();
+        }
+      }
+    }
+
+    if (type === "albumMessage") {
+      const expectedImageCount =
+        (msg as any)?.message?.albumMessage?.expectedImageCount || 0;
+      const expectedVideoCount =
+        (msg as any)?.message?.albumMessage?.expectedVideoCount || 0;
+      return `Álbum: ${expectedImageCount} fotos, ${expectedVideoCount} vídeos`;
+    }
+
+    const types = {
+      conversation: msg.message?.conversation,
+      imageMessage: msg.message?.imageMessage?.caption,
+      videoMessage: msg.message?.videoMessage?.caption,
+      extendedTextMessage: msg?.message?.extendedTextMessage?.text,
+      buttonsResponseMessage:
+        msg.message?.buttonsResponseMessage?.selectedDisplayText,
+      listResponseMessage:
+        msg.message?.listResponseMessage?.title ||
+        msg.message?.listResponseMessage?.singleSelectReply?.selectedRowId,
+      templateButtonReplyMessage:
+        msg.message?.templateButtonReplyMessage?.selectedId,
+      messageContextInfo:
+        msg.message?.buttonsResponseMessage?.selectedButtonId ||
+        msg.message?.listResponseMessage?.title,
+      buttonsMessage:
+        getBodyButton(msg) || msg.message?.listResponseMessage?.title,
+      stickerMessage: "sticker",
+      contactMessage: msg.message?.contactMessage?.vcard || null,
+      contactsArrayMessage:
+        msg.message?.contactsArrayMessage?.contacts &&
+        contactsArrayMessageGet(msg),
+      locationMessage: msgLocation(
+        msg.message?.locationMessage?.jpegThumbnail,
+        msg.message?.locationMessage?.degreesLatitude,
+        msg.message?.locationMessage?.degreesLongitude
+      ),
+      liveLocationMessage: `Latitude: ${msg.message?.liveLocationMessage?.degreesLatitude} - Longitude: ${msg.message?.liveLocationMessage?.degreesLongitude}`,
+      documentMessage: msg.message?.documentMessage?.caption,
+      audioMessage: "Áudio",
+      listMessage:
+        getBodyButton(msg) || msg.message?.listResponseMessage?.title,
+      viewOnceMessage: getBodyButton(msg),
+      reactionMessage: msg.message?.reactionMessage?.text || "reaction",
+      documentWithCaptionMessage:
+        msg.message?.documentWithCaptionMessage?.message?.documentMessage
+          ?.caption,
+      viewOnceMessageV2:
+        msg.message?.viewOnceMessageV2?.message?.imageMessage?.caption,
+      editedMessage:
+        msg?.message?.protocolMessage?.editedMessage?.conversation ||
+        msg?.message?.editedMessage?.message?.protocolMessage?.editedMessage
+          ?.conversation,
+      ephemeralMessage:
+        msg.message?.ephemeralMessage?.message?.extendedTextMessage?.text,
+      imageWhitCaptionMessage:
+        msg?.message?.ephemeralMessage?.message?.imageMessage,
+      highlyStructuredMessage: msg.message?.highlyStructuredMessage,
+      protocolMessage:
+        msg?.message?.protocolMessage?.editedMessage?.conversation,
+      advertising:
+        getAd(msg) ||
+        msg.message?.listResponseMessage?.contextInfo?.externalAdReply?.title,
+      templateMessage: "Template",
+      lottieStickerMessage: "Lottie Sticker",
+      associatedChildMessage: null
+    };
+
+    const objKey = Object.keys(types).find(key => key === type);
+
+    if (!objKey) {
+      logger.warn(
+        `#### Nao achou o type 152: ${type} ${JSON.stringify(msg.message)}`
+      );
+      Sentry.setExtra("Mensagem", { BodyMsg: msg.message, msg, type });
+      Sentry.captureException(
+        new Error("Novo Tipo de Mensagem em getTypeMessage")
+      );
+    }
+    return types[type];
+  } catch (error) {
+    Sentry.setExtra("Error getTypeMessage", { msg, BodyMsg: msg.message });
+    Sentry.captureException(error);
+    logger.error(error);
+  }
+};
+
+export const getQuotedMessage = (msg: proto.IWebMessageInfo) => {
+  const body = extractMessageContent(msg.message)[
+    Object.keys(msg?.message).values().next().value
+  ];
+
+  if (!body?.contextInfo?.quotedMessage) return;
+  const quoted = extractMessageContent(
+    body?.contextInfo?.quotedMessage[
+      Object.keys(body?.contextInfo?.quotedMessage).values().next().value
+    ]
+  );
+
+  return quoted;
+};
+
+export const getQuotedMessageId = (msg: proto.IWebMessageInfo) => {
+  const body = extractMessageContent(msg.message)[
+    Object.keys(msg?.message).values().next().value
+  ];
+  let reaction = msg?.message?.reactionMessage
+    ? msg?.message?.reactionMessage?.key?.id
+    : "";
+
+  return reaction ? reaction : body?.contextInfo?.stanzaId;
+};
+
+const getMeSocket = (wbot: Session): IMe => {
+  return {
+    id: jidNormalizedUser((wbot as WASocket).user.id),
+    name: (wbot as WASocket).user.name
+  };
+};
+
+const getSenderMessage = (
+  msg: proto.IWebMessageInfo,
+  wbot: Session
+): string => {
+  const me = getMeSocket(wbot);
+  if (msg.key.fromMe) return me.id;
+
+  const senderId =
+    msg.participant || msg.key.participant || msg.key.remoteJid || undefined;
+
+  return senderId && jidNormalizedUser(senderId);
+};
+
+const normalizeLid = (value?: string): string | undefined => {
+  if (typeof value !== "string") return undefined;
+  const normalized = value.trim().toLowerCase();
+  if (!normalized.includes("@lid")) return undefined;
+
+  const sanitized = normalized.replace(/:\d+(?=@lid$)/, "");
+  return sanitized.endsWith("@lid") ? sanitized : undefined;
+};
+
+const getOwnAccountInfo = (wbot: Session) => {
+  try {
+    const jidCandidate =
+      wbot.accountJid ||
+      ((wbot as WASocket).user?.id
+        ? jidNormalizedUser((wbot as WASocket).user.id)
+        : undefined);
+    const authState: any = wbot.authState;
+    const lidCandidate =
+      wbot.accountLid ||
+      (authState?.creds && authState.creds.account
+        ? authState.creds.account.lid
+        : undefined);
+    const normalizedLid = normalizeLid(lidCandidate);
+    return {
+      jid: jidCandidate,
+      lid: normalizedLid,
+      rawLid: typeof lidCandidate === "string" ? lidCandidate : undefined
+    };
+  } catch {
+    return { jid: undefined, lid: undefined, rawLid: undefined };
+  }
+};
+
+const collectLidsFromMessage = (msg: proto.IWebMessageInfo): string[] => {
+  const lids: string[] = [];
+  const push = (value?: string) => {
+    const normalized = normalizeLid(value);
+    if (normalized && !lids.includes(normalized)) {
+      lids.push(normalized);
+    }
+  };
+
+  const keyAny: any = msg?.key || {};
+  push(keyAny.remoteJid);
+  push(keyAny.participant);
+  push((msg as any).participant);
+  push(keyAny.sender);
+  push(keyAny.device);
+  push(keyAny.deviceJid);
+  push(keyAny.device_jid);
+  push(keyAny.senderLid);
+  push(keyAny.participantLid);
+  push(keyAny.sender_lid);
+  push(keyAny.participant_lid);
+  push((msg as any).author);
+  push((msg as any).chatId);
+
+  const deviceSent: any =
+    (msg as any)?._deviceSent || (msg as any)?.message?.deviceSentMessage;
+  if (deviceSent?.deviceContext) {
+    push(deviceSent.deviceContext.deviceJid);
+    push(deviceSent.deviceContext.jid);
+    push(deviceSent.deviceContext.userJid);
+  }
+
+  return lids;
+};
+
+const ensureOwnMessageFlags = (msg: proto.IWebMessageInfo, wbot: Session) => {
+  if (!msg?.key) return;
+
+  const deviceSent: any = (msg as any)?.message?.deviceSentMessage;
+  if (deviceSent) {
+    try {
+      logger.debug(
+        `[WPP][LID][deviceSent] id=${msg?.key?.id} destination=${deviceSent?.destinationJid} participant=${msg?.key?.participant}`
+      );
+    } catch {}
+
+    (msg as any)._deviceSent = deviceSent;
+    if (deviceSent.destinationJid) {
+      msg.key.remoteJid = deviceSent.destinationJid;
+    }
+    if (deviceSent.message) {
+      msg.message = deviceSent.message;
+    }
+    msg.key.fromMe = true;
+    const { jid } = getOwnAccountInfo(wbot);
+    if (jid) {
+      msg.key.participant = jid;
+    }
+    try {
+      logger.debug(
+        `[WPP][LID][deviceSent] classified-fromMe id=${msg?.key?.id} remoteJid=${msg?.key?.remoteJid} participant=${msg?.key?.participant}`
+      );
+    } catch {}
+    return;
+  }
+
+  if (msg.key.fromMe) return;
+
+  const { lid, jid, rawLid } = getOwnAccountInfo(wbot);
+  if (!lid) {
+    try {
+      logger.debug(
+        `[WPP][LID][identity-miss] id=${msg?.key?.id} remoteJid=${
+          msg?.key?.remoteJid
+        } participant=${msg?.key?.participant} ownJid=${jid || "-"} ownLid=${
+          rawLid || "-"
+        }`
+      );
+    } catch {}
+    return;
+  }
+
+  const lidsInMessage = collectLidsFromMessage(msg);
+  try {
+    logger.debug(
+      `[WPP][LID][message] id=${msg?.key?.id} lids=${
+        lidsInMessage.length ? lidsInMessage.join(",") : "-"
+      } remoteJid=${msg?.key?.remoteJid} participant=${
+        msg?.key?.participant || "-"
+      } fromMe=${msg?.key?.fromMe}`
+    );
+  } catch {}
+
+  if (!lidsInMessage.includes(lid)) {
+    try {
+      logger.debug(
+        `[WPP][LID][no-match] id=${msg?.key?.id} remoteJid=${
+          msg?.key?.remoteJid
+        } participant=${msg?.key?.participant} ownLid=${lid} lids=${
+          lidsInMessage.length ? lidsInMessage.join(",") : "-"
+        }`
+      );
+    } catch {}
+    return;
+  }
+
+  msg.key.fromMe = true;
+  if (jid) {
+    msg.key.participant = jid;
+  }
+
+  if (
+    typeof msg.key.remoteJid === "string" &&
+    normalizeLid(msg.key.remoteJid) === lid
+  ) {
+    const destination = (msg as any)?._deviceSent?.destinationJid;
+    if (destination) {
+      msg.key.remoteJid = destination;
+    }
+  }
+
+  try {
+    logger.debug(
+      `[WPP][LID][classified] id=${msg?.key?.id} remoteJid=${
+        msg?.key?.remoteJid
+      } participant=${msg?.key?.participant} lids=${lidsInMessage.join(",")}`
+    );
+  } catch {}
+};
+
+const getContactMessage = async (msg: proto.IWebMessageInfo, wbot: Session) => {
+  const isGroup = msg.key.remoteJid.includes("g.us");
+  const rawNumber = msg.key.remoteJid.replace(/\D/g, "");
+
+  const isGroupParticipant = Boolean(isGroup && msg.key.participant);
+
+  return isGroup
+    ? {
+        id: getSenderMessage(msg, wbot),
+        name: msg.pushName,
+        isGroupParticipant
+      }
+    : {
+        id: msg.key.remoteJid,
+        name: msg.key.fromMe ? rawNumber : msg.pushName,
+        isGroupParticipant: false
+      };
+};
+
+function findCaption(obj) {
+  if (typeof obj !== "object" || obj === null) {
+    return null;
+  }
+
+  if (obj.message?.editedMessage) {
+    if (obj.message.editedMessage.message === null) {
+      return null;
+    }
+
+    const editedMsg = obj.message.editedMessage.message;
+    if (editedMsg?.conversation) return editedMsg.conversation;
+    if (editedMsg?.extendedTextMessage?.text)
+      return editedMsg.extendedTextMessage.text;
+  }
+
+  for (const key in obj) {
+    if (key === "caption" || key === "text" || key === "conversation") {
+      return obj[key];
+    }
+
+    if (typeof obj[key] === "object" && obj[key] !== null) {
+      const result = findCaption(obj[key]);
+      if (result) {
+        return result;
+      }
+    }
+  }
+
+  return null;
+}
+
+const downloadMedia = async (
+  msg: proto.IWebMessageInfo,
+  isImported: Date = null,
+  wbot: Session
+) => {
+  try {
+    if (msg.message?.stickerMessage) {
+      const urlAnt = "https://web.whatsapp.net";
+      const directPath = msg.message.stickerMessage?.directPath;
+      const newUrl = "https://mmg.whatsapp.net";
+      const final = newUrl + directPath;
+      if (msg.message.stickerMessage.url?.includes(urlAnt)) {
+        msg.message.stickerMessage.url = msg.message.stickerMessage.url.replace(
+          urlAnt,
+          final
+        );
+      }
+    }
+
+    let buffer;
+    try {
+      buffer = await downloadMediaMessage(
+        msg,
+        "buffer",
+        {},
+        {
+          logger,
+          reuploadRequest: wbot.updateMediaMessage
+        }
+      );
+    } catch (err) {
+      if (isImported) {
+        logger.warn(
+          "Falha ao fazer o download de uma mensagem importada, provavelmente a mensagem já não está mais disponível"
+        );
+      } else {
+        logger.error("Erro ao baixar mídia:", err);
+      }
+      throw err;
+    }
+
+    let filename = msg.message?.documentMessage?.fileName || "";
+
+    const mimeTypeMessage =
+      msg.message?.imageMessage ||
+      msg.message?.audioMessage ||
+      msg.message?.videoMessage ||
+      msg.message?.stickerMessage ||
+      msg.message?.ephemeralMessage?.message?.stickerMessage ||
+      msg.message?.documentMessage ||
+      msg.message?.documentWithCaptionMessage?.message?.documentMessage ||
+      msg.message?.ephemeralMessage?.message?.audioMessage ||
+      msg.message?.ephemeralMessage?.message?.documentMessage ||
+      msg.message?.ephemeralMessage?.message?.videoMessage ||
+      msg.message?.ephemeralMessage?.message?.imageMessage ||
+      msg.message?.viewOnceMessage?.message?.imageMessage ||
+      msg.message?.viewOnceMessage?.message?.videoMessage ||
+      msg.message?.ephemeralMessage?.message?.viewOnceMessage?.message
+        ?.imageMessage ||
+      msg.message?.ephemeralMessage?.message?.viewOnceMessage?.message
+        ?.videoMessage ||
+      msg.message?.ephemeralMessage?.message?.viewOnceMessage?.message
+        ?.audioMessage ||
+      msg.message?.ephemeralMessage?.message?.viewOnceMessage?.message
+        ?.documentMessage ||
+      msg.message?.templateMessage?.hydratedTemplate?.imageMessage ||
+      msg.message?.templateMessage?.hydratedTemplate?.documentMessage ||
+      msg.message?.templateMessage?.hydratedTemplate?.videoMessage ||
+      msg.message?.templateMessage?.hydratedFourRowTemplate?.imageMessage ||
+      msg.message?.templateMessage?.hydratedFourRowTemplate?.documentMessage ||
+      msg.message?.templateMessage?.hydratedFourRowTemplate?.videoMessage ||
+      msg.message?.templateMessage?.fourRowTemplate?.imageMessage ||
+      msg.message?.templateMessage?.fourRowTemplate?.documentMessage ||
+      msg.message?.templateMessage?.fourRowTemplate?.videoMessage ||
+      msg.message?.interactiveMessage?.header?.imageMessage ||
+      msg.message?.interactiveMessage?.header?.documentMessage ||
+      msg.message?.interactiveMessage?.header?.videoMessage;
+
+    if (!mimeTypeMessage) {
+      throw new Error(
+        "Tipo de mídia não suportado ou não encontrado na mensagem."
+      );
+    }
+
+    if (!filename) {
+      const ext = mimeTypeMessage.mimetype.split("/")[1].split(";")[0];
+      filename = `${new Date().getTime()}.${ext}`;
+    } else {
+      filename = `${new Date().getTime()}_${filename}`;
+    }
+
+    const media = {
+      data: buffer,
+      mimetype: mimeTypeMessage.mimetype,
+      filename
+    };
+
+    return media;
+  } catch (err) {
+    logger.error("Erro geral ao baixar mídia:", err);
+    return null;
+  }
+};
+
+const profilePicCache = new Map<
+  string,
+  {
+    url: string;
+    timestamp: number;
+  }
+>();
+
+const PROFILE_PIC_CACHE_TTL_MS = 10 * 60 * 1000;
+
+const getProfilePicUrl = async (
+  wbot: Session,
+  jid: string,
+  companyId: number
+): Promise<string> => {
+  const defaultPicUrl = `${process.env.FRONTEND_URL}/nopicture.png`;
+
+  const now = Date.now();
+  const cacheKey = `${companyId}:${jid}`;
+
+  const cached = profilePicCache.get(cacheKey);
+  if (cached && now - cached.timestamp < PROFILE_PIC_CACHE_TTL_MS) {
+    return cached.url;
+  }
+
+  try {
+    const number = jid.replace(/\D/g, "");
+    const contact = await Contact.findOne({ where: { number, companyId } });
+    if (contact) {
+      const twentyFourHoursAgo = new Date();
+      twentyFourHoursAgo.setHours(twentyFourHoursAgo.getHours() - 24);
+      if (
+        contact.lastProfilePictureAttempt &&
+        contact.lastProfilePictureAttempt > twentyFourHoursAgo
+      ) {
+        const cachedUrl = contact.profilePicUrl || defaultPicUrl;
+        profilePicCache.set(cacheKey, { url: cachedUrl, timestamp: now });
+        return cachedUrl;
+      }
+    }
+
+    const profileUrl = await wbot.profilePictureUrl(jid, "image");
+    if (profileUrl) {
+      profilePicCache.set(cacheKey, { url: profileUrl, timestamp: now });
+      return profileUrl;
+    }
+    profilePicCache.set(cacheKey, { url: defaultPicUrl, timestamp: now });
+    return defaultPicUrl;
+  } catch (error) {
+    if (
+      (error as any)?.message &&
+      (error as any).message.includes("not-authorized")
+    ) {
+      try {
+        const number = jid.replace(/\D/g, "");
+        const contactToUpdate = await Contact.findOne({
+          where: { number, companyId }
+        });
+        if (contactToUpdate) {
+          await contactToUpdate.update({
+            lastProfilePictureAttempt: new Date()
+          });
+        }
+      } catch (updateError) {
+        logger.error(
+          `Erro ao atualizar lastProfilePictureAttempt para ${jid}: ${updateError.message}`
+        );
+      }
+      profilePicCache.set(cacheKey, { url: defaultPicUrl, timestamp: now });
+      return defaultPicUrl;
+    }
+    try {
+      logger.warn(
+        `Falha ao buscar foto de perfil para ${jid}: ${
+          (error as any)?.message
+        }. Usando imagem padrão.`
+      );
+    } catch {}
+    profilePicCache.set(cacheKey, { url: defaultPicUrl, timestamp: now });
+    return defaultPicUrl;
+  }
+};
+
+const verifyContact = async (
+  msgContact: IMe,
+  wbot: Session,
+  companyId: number,
+  isGroupParticipant: boolean = false,
+  rawMsg?: proto.IWebMessageInfo,
+  options: VerifyContactOptions = {}
+): Promise<Contact> => {
+  try {
+    const keyAny: any = rawMsg?.key || {};
+    logger.debug(
+      `[WPP][CONTACT][verifyContact] in -> ${JSON.stringify({
+        msgContact,
+        companyId,
+        isGroupParticipant,
+        senderLid: keyAny.senderLid || keyAny.sender_lid,
+        senderPn: keyAny.senderPn || keyAny.sender_pn,
+        participantLid: keyAny.participantLid || keyAny.participant_lid,
+        peerRecipientPn:
+          keyAny.peerRecipientPn || keyAny.peer_recipient_pn || undefined
+      })}`
+    );
+  } catch {}
+  let profilePicUrl: string = "";
+
+  if (isGroupParticipant) {
+    profilePicUrl = `${process.env.FRONTEND_URL}/nopicture.png`;
+  } else {
+    try {
+      profilePicUrl = await getProfilePicUrl(wbot, msgContact.id, companyId);
+    } catch (e) {
+      Sentry.captureException(e);
+      profilePicUrl = `${process.env.FRONTEND_URL}/nopicture.png`;
+    }
+  }
+
+  // JID (@s.whatsapp.net) para chavear contato e salvar LID em coluna própria
+  let resolvedJid = msgContact.id;
+  let resolvedNumber = msgContact.id.replace(/\D/g, "");
+  let lid: string | undefined;
+
+  try {
+    const keyAny: any = rawMsg?.key || {};
+    const contentAny: any = rawMsg?.message
+      ? extractMessageContent(rawMsg.message)
+      : undefined;
+    const ctx: any =
+      contentAny?.contextInfo || contentAny?.quotedMessage?.contextInfo || {};
+
+    const lidCandidates: (string | undefined)[] = [
+      keyAny.senderLid,
+      keyAny.participantLid,
+      ctx?.participantLid,
+      ctx?.senderLid,
+      keyAny.sender_lid,
+      keyAny.participant_lid,
+      ctx?.participant_lid,
+      ctx?.sender_lid,
+      (keyAny.senderPn || keyAny.sender_pn)?.endsWith("@lid")
+        ? keyAny.senderPn || keyAny.sender_pn
+        : undefined,
+      (keyAny.participantPn || keyAny.participant_pn)?.endsWith("@lid")
+        ? keyAny.participantPn || keyAny.participant_pn
+        : undefined,
+      (keyAny.peerRecipientPn || keyAny.peer_recipient_pn)?.endsWith("@lid")
+        ? keyAny.peerRecipientPn || keyAny.peer_recipient_pn
+        : undefined
+    ];
+    for (const cand of lidCandidates) {
+      if (cand && typeof cand === "string" && cand.includes("@lid")) {
+        lid = cand;
+        break;
+      }
+    }
+  } catch {}
+
+  // Se vier @lid, priorize senderPn/participantPn/peerRecipientPn
+  if (resolvedJid?.endsWith("@lid")) {
+    const keyAny: any = rawMsg?.key || {};
+    const senderPn: string | undefined = keyAny.senderPn || keyAny.sender_pn;
+    const participantPn: string | undefined =
+      keyAny.participantPn || keyAny.participant_pn;
+    const peerRecipientPn: string | undefined =
+      keyAny.peerRecipientPn || keyAny.peer_recipient_pn;
+
+    try {
+      logger.debug(
+        `[WPP][CONTACT][verifyContact] @lid detectado; candidatos Pn -> senderPn=${senderPn} participantPn=${participantPn} peerRecipientPn=${peerRecipientPn}`
+      );
+    } catch {}
+
+    const prefer = [senderPn, participantPn, peerRecipientPn].find(
+      v => typeof v === "string" && /@s\.whatsapp\.net$/.test(v)
+    );
+
+    if (prefer) {
+      resolvedJid = prefer;
+      resolvedNumber = prefer.replace(/\D/g, "");
+      try {
+        logger.debug(
+          `[WPP][CONTACT][verifyContact] resolved @lid via *Pn -> JID ${resolvedJid} (number=${resolvedNumber})`
+        );
+      } catch {}
+    } else {
+      try {
+        logger.warn(
+          `[WPP][CONTACT][verifyContact] @lid sem senderPn/participantPn válido. Mantendo id original: ${resolvedJid}`
+        );
+      } catch {}
+    }
+  } else if (
+    resolvedJid &&
+    !resolvedJid.endsWith("@s.whatsapp.net") &&
+    !resolvedJid.endsWith("@g.us")
+  ) {
+    const keyAny: any = rawMsg?.key || {};
+    const senderPn: string | undefined = keyAny.senderPn || keyAny.sender_pn;
+    const participantPn: string | undefined =
+      keyAny.participantPn || keyAny.participant_pn;
+    const peerRecipientPn: string | undefined =
+      keyAny.peerRecipientPn || keyAny.peer_recipient_pn;
+    const prefer = [senderPn, participantPn, peerRecipientPn].find(
+      v => typeof v === "string" && /@s\.whatsapp\.net$/.test(v)
+    );
+    if (prefer) {
+      resolvedJid = prefer;
+      resolvedNumber = prefer.replace(/\D/g, "");
+      try {
+        logger.debug(
+          `[WPP][CONTACT][verifyContact] normalized non-std id via *Pn -> JID ${resolvedJid} (number=${resolvedNumber})`
+        );
+      } catch {}
+    }
+  }
+
+  try {
+    const {
+      jid: ownJid,
+      lid: ownLid,
+      rawLid: ownRawLid
+    } = getOwnAccountInfo(wbot);
+    const resolvedAsLid = normalizeLid(resolvedJid);
+    if (ownJid && ownLid && resolvedAsLid === ownLid) {
+      resolvedJid = ownJid;
+      resolvedNumber = ownJid.replace(/\D/g, "");
+      lid = ownRawLid || ownLid;
+      try {
+        logger.debug(
+          `[WPP][CONTACT][verifyContact] resolved próprio LID -> ${resolvedJid}`
+        );
+      } catch {}
+    }
+  } catch {}
+
+  const contactData: any = {
+    name: msgContact.name || resolvedNumber,
+    number: resolvedNumber,
+    profilePicUrl,
+    isGroup: resolvedJid.includes("g.us"),
+    companyId,
+    remoteJid: resolvedJid,
+    whatsappId: wbot.id,
+    wbot,
+    ...(lid ? { lid } : {})
+  };
+
+  try {
+    logger.debug(
+      `[WPP][CONTACT][verifyContact] contactData -> ${JSON.stringify(
+        contactData
+      )}`
+    );
+  } catch {}
+
+  if (contactData.isGroup) {
+    contactData.number = resolvedJid.replace("@g.us", "");
+  }
+
+  const { persist = true, fallbackContact } = options;
+
+  if (!persist) {
+    try {
+      const existingContact = await Contact.findOne({
+        where: { number: contactData.number, companyId }
+      });
+
+      if (existingContact) {
+        const updates: any = {};
+
+        if (
+          contactData.name &&
+          existingContact.name === existingContact.number &&
+          contactData.name !== existingContact.name
+        ) {
+          updates.name = contactData.name;
+        }
+
+        if (contactData.remoteJid && !existingContact.remoteJid) {
+          updates.remoteJid = contactData.remoteJid;
+        }
+
+        if (
+          contactData.profilePicUrl &&
+          contactData.profilePicUrl !== existingContact.profilePicUrl
+        ) {
+          updates.profilePicUrl = contactData.profilePicUrl;
+        }
+
+        if (contactData.lid && !existingContact.lid) {
+          updates.lid = contactData.lid;
+        }
+
+        if (Object.keys(updates).length > 0) {
+          await existingContact.update(updates);
+        }
+
+        return existingContact;
+      }
+    } catch (lookupError) {
+      try {
+        logger.warn(
+          `[WPP][CONTACT][verifyContact] Falha ao buscar contato existente para participante de grupo: ${
+            (lookupError as Error)?.message || lookupError
+          }`
+        );
+      } catch {}
+    }
+
+    if (fallbackContact) {
+      return fallbackContact;
+    }
+  }
+
+  const contact = await CreateOrUpdateContactService(contactData);
+
+  try {
+    logger.debug(
+      `[WPP][CONTACT][verifyContact] persisted -> id=${contact?.id} number=${contact?.number}`
+    );
+  } catch {}
+
+  return contact;
+};
+
+const verifyQuotedMessage = async (
+  msg: proto.IWebMessageInfo
+): Promise<Message | null> => {
+  if (!msg) return null;
+  const quoted = getQuotedMessageId(msg);
+
+  if (!quoted) return null;
+
+  const quotedMsg = await Message.findOne({
+    where: { wid: quoted }
+  });
+
+  if (!quotedMsg) return null;
+
+  return quotedMsg;
+};
+
+export const verifyMediaMessage = async (
+  msg: proto.IWebMessageInfo,
+  ticket: Ticket,
+  contact: Contact,
+  ticketTraking: TicketTraking,
+  isForwarded: boolean = false,
+  isPrivate: boolean = false,
+  wbot: Session
+): Promise<Message> => {
+  const t = getTypeMessage(msg);
+  const io = getIO();
+  const quotedMsg = await verifyQuotedMessage(msg);
+  const companyId = ticket.companyId;
+  const fallbackParticipant = getGroupParticipantFallbackFromContact(contact);
+  try {
+    try {
+      const mimeTypeMessage =
+        msg.message?.imageMessage ||
+        msg.message?.audioMessage ||
+        msg.message?.videoMessage ||
+        msg.message?.stickerMessage ||
+        msg.message?.documentMessage ||
+        msg.message?.documentWithCaptionMessage?.message?.documentMessage ||
+        msg.message?.ephemeralMessage?.message?.audioMessage ||
+        msg.message?.ephemeralMessage?.message?.documentMessage ||
+        msg.message?.ephemeralMessage?.message?.videoMessage ||
+        msg.message?.ephemeralMessage?.message?.imageMessage ||
+        msg.message?.viewOnceMessage?.message?.imageMessage ||
+        msg.message?.viewOnceMessage?.message?.videoMessage;
+
+      if (msg?.key?.fromMe) {
+        logger.debug(
+          `[WPP][MSG][send][media][whatsappId=${ticket?.whatsappId}] id=${
+            msg?.key?.id
+          } type=${getTypeMessage(msg)} mime=${
+            (mimeTypeMessage as any)?.mimetype || ""
+          } body=${getBodyMessage(msg) || ""} raw=${JSON.stringify(msg)} `
+        );
+      } else {
+        logger.debug(
+          `[WPP][MSG][recv][media][whatsappId=${ticket?.whatsappId}] id=${
+            msg?.key?.id
+          } type=${getTypeMessage(msg)} mime=${
+            (mimeTypeMessage as any)?.mimetype || ""
+          } body=${getBodyMessage(msg) || ""} raw=${JSON.stringify(msg)} `
+        );
+      }
+    } catch {}
+    const k: any = msg?.key || {};
+    logger.debug(
+      `[WPP][MSG][verifyMediaMessage] key extras -> senderLid=${
+        k.senderLid || k.sender_lid || ""
+      } senderPn=${k.senderPn || k.sender_pn || ""} participantLid=${
+        k.participantLid || k.participant_lid || ""
+      } participantPn=${k.participantPn || k.participant_pn || ""}`
+    );
+  } catch {}
+
+  try {
+    const media = await downloadMedia(msg, ticket?.imported, wbot);
+
+    if (!media && ticket.imported) {
+      const body =
+        "*System:* \nFalha no download da mídia verifique no dispositivo";
+      const messageData = {
+        wid: msg.key.id,
+        ticketId: ticket.id,
+        contactId: msg.key.fromMe ? undefined : ticket.contactId,
+        body,
+        reactionMessage: msg.message?.reactionMessage,
+        fromMe: msg.key.fromMe,
+        mediaType: getTypeMessage(msg),
+        read: msg.key.fromMe,
+        quotedMsgId: quotedMsg?.id || msg.message?.reactionMessage?.key?.id,
+        ack: msg.status,
+        companyId: companyId,
+        remoteJid: msg.key.remoteJid,
+        participant: msg.key.participant,
+        timestamp: getTimestampMessage(msg.messageTimestamp),
+        createdAt: new Date(
+          Math.floor(getTimestampMessage(msg.messageTimestamp) * 1000)
+        ).toISOString(),
+        dataJson: serializeMessageWithFallback(msg, fallbackParticipant),
+        ticketImported: ticket.imported,
+        isForwarded,
+        isPrivate
+      };
+
+      await ticket.update({
+        lastMessage: body
+      });
+      logger.error(Error("ERR_WAPP_DOWNLOAD_MEDIA"));
+      const failedMediaMessage = await CreateMessageService({
+        messageData,
+        companyId: companyId
+      });
+      applyGroupParticipantFallbackToMessage(
+        failedMediaMessage,
+        fallbackParticipant
+      );
+      return failedMediaMessage;
+    }
+
+    if (!media) {
+      throw new Error("ERR_WAPP_DOWNLOAD_MEDIA");
+    }
+
+    if (media.data && media.data.length > 0) {
+      const quotaExceeded = await CheckDiskQuotaService({
+        companyId,
+        incomingFileSizeInBytes: media.data.length
+      });
+      if (quotaExceeded) {
+        logger.warn(
+          `Upload de mídia bloqueado para companyId ${companyId} devido à quota de disco excedida. Arquivo: ${
+            media.filename || "desconhecido"
+          }`
+        );
+        const quotaAlertBody = `A mídia (${
+          media.filename || "desconhecido"
+        }) não pôde ser salva pois o limite de armazenamento da empresa foi atingido.`;
+        const messageDataQuota = {
+          wid: `quota_alert_${Date.now()}_${ticket.id}`,
+          ticketId: ticket.id,
+          body: quotaAlertBody,
+          fromMe: true,
+          mediaType: "chat",
+          read: true,
+          ack: 3,
+          companyId: companyId,
+          remoteJid: ticket.contact.remoteJid,
+          timestamp: Math.floor(Date.now() / 1000),
+          isPrivate: true
+        };
+        try {
+          await CreateMessageService({
+            messageData: messageDataQuota,
+            companyId
+          });
+        } catch (e) {
+          logger.error(
+            `Erro ao criar msg de alerta de quota (nota interna) para ticket ${ticket.id}: ${e.message}`
+          );
+        }
+        return;
+      }
+    }
+
+    if (!media.filename) {
+      const ext = media.mimetype.split("/")[1].split(";")[0];
+      media.filename = `${new Date().getTime()}.${ext}`;
+    } else {
+      const ext = media.filename.split(".").pop();
+      const name = media.filename
+        .split(".")
+        .slice(0, -1)
+        .join(".")
+        .replace(/\s/g, "_")
+        .normalize("NFD")
+        .replace(/[\u0300-\u036f]/g, "");
+      media.filename = `${name.trim()}_${new Date().getTime()}.${ext}`;
+    }
+
+    try {
+      const folder = path.resolve(
+        __dirname,
+        "..",
+        "..",
+        "..",
+        "public",
+        `company${companyId}`
+      );
+
+      if (!fs.existsSync(folder)) {
+        fs.mkdirSync(folder, { recursive: true });
+        fs.chmodSync(folder, 0o777);
+      }
+
+      await writeFileAsync(
+        join(folder, media.filename),
+        media.data.toString("base64"),
+        "base64"
+      ).then(() => {
+        if (media.mimetype.includes("audio")) {
+          const inputFile = path.join(folder, media.filename);
+          let outputFile: string;
+
+          if (inputFile.endsWith(".mpeg")) {
+            outputFile = inputFile.replace(".mpeg", ".mp3");
+          } else if (inputFile.endsWith(".ogg")) {
+            outputFile = inputFile.replace(".ogg", ".mp3");
+          } else {
+            return;
+          }
+
+          return new Promise<void>((resolve, reject) => {
+            ffmpeg(inputFile)
+              .toFormat("mp3")
+              .save(outputFile)
+              .on("end", () => {
+                resolve();
+              })
+              .on("error", (err: any) => {
+                reject(err);
+              });
+          });
+        }
+      });
+    } catch (err) {
+      Sentry.setExtra("Erro media", {
+        companyId: companyId,
+        ticket,
+        contact,
+        media,
+        quotedMsg
+      });
+      Sentry.captureException(err);
+      logger.error(err);
+    }
+
+    const body = getBodyMessage(msg);
+    const formattedLastMessage = formatMediaLastMessage(
+      media.mimetype,
+      media.filename,
+      body
+    );
+
+    const messageData = {
+      wid: msg.key.id,
+      ticketId: ticket.id,
+      contactId: msg.key.fromMe ? undefined : contact.id,
+      body: body || media.filename,
+      fromMe: msg.key.fromMe,
+      read: msg.key.fromMe,
+      mediaUrl: media.filename,
+      mediaType: media.mimetype.split("/")[0],
+      quotedMsgId: quotedMsg?.id,
+      ack:
+        Number(
+          String(msg.status).replace("PENDING", "2").replace("NaN", "1")
+        ) || 2,
+      remoteJid: msg.key.remoteJid,
+      participant: msg.key.participant,
+      dataJson: serializeMessageWithFallback(msg, fallbackParticipant),
+      ticketTrakingId: ticketTraking?.id,
+      createdAt: new Date(
+        Math.floor(getTimestampMessage(msg.messageTimestamp) * 1000)
+      ).toISOString(),
+      ticketImported: ticket.imported,
+      isForwarded,
+      isPrivate
+    };
+
+    const tType = getTypeMessage(msg);
+    const preview =
+      tType === "contactMessage" || tType === "contactsArrayMessage"
+        ? "Contato"
+        : formattedLastMessage;
+
+    await ticket.update({
+      lastMessage: preview
+    });
+
+    let newMessage: Message;
+    try {
+      newMessage = await CreateMessageService({
+        messageData,
+        companyId: companyId
+      });
+      applyGroupParticipantFallbackToMessage(newMessage, fallbackParticipant);
+      try {
+        logger.debug(
+          `[WPP][MSG][persist][media] ok ticketId=${ticket?.id} msgId=${newMessage?.id} wid=${messageData.wid} fromMe=${messageData.fromMe} isGroup=${ticket?.isGroup}`
+        );
+      } catch {}
+    } catch (persistErr) {
+      logger.error(
+        `[WPP][MSG][persist][media] fail ticketId=${ticket?.id} wid=${
+          messageData.wid
+        }: ${persistErr?.message || persistErr}`
+      );
+      throw persistErr;
+    }
+
+    try {
+      await publishMessage("maintenance", {
+        companyId: companyId,
+        type: "maintenance",
+        maintenanceType: "invalidateDiskUsageCache",
+        body: `Media ${media.filename} saved for company ${companyId}`,
+        timestamp: new Date(),
+        whatsappId: 0
+      });
+    } catch (rabbitError) {
+      logger.error(
+        `Erro ao publicar mensagem de invalidação de cache para companyId ${companyId} após salvar mídia: ${rabbitError.message}`
+      );
+      Sentry.captureException(rabbitError);
+    }
+
+    if (!msg.key.fromMe && ticket.status === "closed") {
+      await ticket.update({ status: "pending" });
+      await ticket.reload({
+        attributes: [
+          "id",
+          "uuid",
+          "queueId",
+          "isGroup",
+          "channel",
+          "status",
+          "contactId",
+          "useIntegration",
+          "lastMessage",
+          "updatedAt",
+          "unreadMessages",
+          "companyId",
+          "whatsappId",
+          "imported",
+          "lgpdAcceptedAt",
+          "amountUsedBotQueues",
+          "useIntegration",
+          "integrationId",
+          "userId",
+          "amountUsedBotQueuesNPS",
+          "lgpdSendMessageAt",
+          "isBot"
+        ],
+        include: [
+          { model: Queue, as: "queue" },
+          { model: User, as: "user" },
+          { model: Contact, as: "contact" },
+          { model: Whatsapp, as: "whatsapp" }
+        ]
+      });
+
+      io.of(String(companyId)).emit(`company-${companyId}-ticket`, {
+        action: "delete",
+        ticket,
+        ticketId: ticket.id
+      });
+      io.of(String(companyId)).emit(`company-${companyId}-ticket`, {
+        action: "update",
+        ticket,
+        ticketId: ticket.id
+      });
+    }
+
+    return newMessage;
+  } catch (error) {
+    logger.error(error);
+    logger.warn("Erro ao baixar media: ", JSON.stringify(msg));
+  }
+};
+
+export const verifyMessage = async (
+  msg: proto.IWebMessageInfo,
+  ticket: Ticket,
+  contact: Contact,
+  ticketTraking?: TicketTraking,
+  isPrivate?: boolean,
+  isForwarded: boolean = false
+) => {
+  const io = getIO();
+  const quotedMsg = await verifyQuotedMessage(msg);
+  let body = getBodyMessage(msg);
+  try {
+    const msgType = getTypeMessage(msg);
+    if (
+      (!body || body === null || body === undefined || body === "null") &&
+      (msgType === "contactMessage" || msgType === "contactsArrayMessage")
+    ) {
+      let extractedNames: string[] = [];
+      try {
+        const raw =
+          (msg as any)?.message?.contactMessage ||
+          (msg as any)?.message?.contactsArrayMessage;
+        if (raw?.displayName) {
+          extractedNames.push(raw.displayName);
+        }
+        if (raw?.contacts) {
+          for (const c of raw.contacts) {
+            if (c?.displayName) extractedNames.push(c.displayName);
+            else if (c?.vcard) {
+              const lines = String(c.vcard).split(/\r?\n/);
+              const fnLine =
+                lines.find(l => l.toUpperCase().startsWith("FN:")) ||
+                lines.find(l => l.toUpperCase().startsWith("N:"));
+              if (fnLine) {
+                const name = fnLine.split(":").slice(1).join(":").trim();
+                if (name) extractedNames.push(name);
+              }
+            }
+          }
+        }
+        if (raw?.vcard && extractedNames.length === 0) {
+          const lines = String(raw.vcard).split(/\r?\n/);
+          const fnLine =
+            lines.find(l => l.toUpperCase().startsWith("FN:")) ||
+            lines.find(l => l.toUpperCase().startsWith("N:"));
+          if (fnLine) {
+            const name = fnLine.split(":").slice(1).join(":").trim();
+            if (name) extractedNames.push(name);
+          }
+        }
+      } catch {}
+      if (extractedNames.length > 0) {
+        body = extractedNames.join(", ");
+      } else {
+        body = "Contato";
+      }
+    }
+  } catch {}
+  const companyId = ticket.companyId;
+  const fallbackParticipant = getGroupParticipantFallbackFromContact(contact);
+
+  try {
+    const k: any = msg?.key || {};
+    logger.debug(
+      `[WPP][MSG][verifyMessage] key extras -> senderLid=${
+        k.senderLid || k.sender_lid || ""
+      } senderPn=${k.senderPn || k.sender_pn || ""} participantLid=${
+        k.participantLid || k.participant_lid || ""
+      } participantPn=${k.participantPn || k.participant_pn || ""}`
+    );
+  } catch {}
+
+  try {
+    if (msg?.key?.fromMe) {
+      logger.debug(
+        `[WPP][MSG][send][text][whatsappId=${ticket?.whatsappId}] id=${
+          msg?.key?.id
+        } type=${getTypeMessage(msg)} body=${body || ""} raw=${JSON.stringify(
+          msg
+        )} `
+      );
+    } else {
+      logger.debug(
+        `[WPP][MSG][recv][text][whatsappId=${ticket?.whatsappId}] id=${
+          msg?.key?.id
+        } type=${getTypeMessage(msg)} body=${body || ""} raw=${JSON.stringify(
+          msg
+        )} `
+      );
+    }
+  } catch {}
+
+  const tsSeconds = getTimestampMessage(msg.messageTimestamp);
+  let createdAtISO: string;
+  try {
+    const ms = Math.floor(tsSeconds * 1000);
+    const d = new Date(Number.isFinite(ms) && ms > 0 ? ms : Date.now());
+    createdAtISO = d.toISOString();
+  } catch (e) {
+    createdAtISO = new Date().toISOString();
+  }
+
+  const messageData = {
+    wid: msg.key.id,
+    ticketId: ticket.id,
+    contactId: msg.key.fromMe ? undefined : contact.id,
+    body,
+    fromMe: msg.key.fromMe,
+    mediaType: getTypeMessage(msg),
+    read: msg.key.fromMe,
+    quotedMsgId: quotedMsg?.id,
+    ack:
+      Number(String(msg.status).replace("PENDING", "2").replace("NaN", "1")) ||
+      2,
+    remoteJid: msg.key.remoteJid,
+    participant: msg.key.participant,
+    dataJson: serializeMessageWithFallback(msg, fallbackParticipant),
+    ticketTrakingId: ticketTraking?.id,
+    isPrivate,
+    createdAt: createdAtISO,
+    ticketImported: ticket.imported,
+    isForwarded
+  };
+
+  const msgTypeForPreview = getTypeMessage(msg);
+  const lastPreview =
+    msgTypeForPreview === "contactMessage" ||
+    msgTypeForPreview === "contactsArrayMessage"
+      ? "Contato"
+      : body;
+
+  await ticket.update({
+    lastMessage: lastPreview
+  });
+
+  try {
+    const persisted = await CreateMessageService({
+      messageData,
+      companyId: companyId
+    });
+    applyGroupParticipantFallbackToMessage(persisted, fallbackParticipant);
+    try {
+      logger.debug(
+        `[WPP][MSG][persist][text] ok ticketId=${ticket?.id} msgId=${persisted?.id} wid=${messageData.wid} fromMe=${messageData.fromMe} isGroup=${ticket?.isGroup}`
+      );
+    } catch {}
+  } catch (persistErr) {
+    logger.error(
+      `[WPP][MSG][persist][text] fail ticketId=${ticket?.id} wid=${
+        messageData.wid
+      }: ${persistErr?.message || persistErr}`
+    );
+    throw persistErr;
+  }
+
+  if (!msg.key.fromMe && ticket.status === "closed") {
+    await ticket.update({ status: "pending" });
+    await ticket.reload({
+      include: [
+        { model: Queue, as: "queue" },
+        { model: User, as: "user" },
+        { model: Contact, as: "contact" },
+        { model: Whatsapp, as: "whatsapp" }
+      ]
+    });
+
+    if (!ticket.imported) {
+      io.of(String(companyId)).emit(`company-${companyId}-ticket`, {
+        action: "update",
+        ticket,
+        ticketId: ticket.id
+      });
+    }
+  }
+};
+
+const handleReactionMessage = async (
+  msg: proto.IWebMessageInfo,
+  wbot: Session,
+  companyId: number
+): Promise<boolean> => {
+  if (
+    getTypeMessage(msg) !== "reactionMessage" ||
+    !msg.message?.reactionMessage
+  ) {
+    return false;
+  }
+
+  try {
+    const originalMessageId = msg.message.reactionMessage.key.id;
+    const reaction = msg.message.reactionMessage.text || "";
+
+    if (originalMessageId) {
+      const originalMessage = await Message.findOne({
+        where: { wid: originalMessageId },
+        include: [
+          {
+            model: Ticket,
+            as: "ticket",
+            include: ["contact"]
+          }
+        ]
+      });
+
+      if (originalMessage) {
+        await originalMessage.update({
+          reaction: reaction
+        });
+
+        const io = getIO();
+        const ticket = originalMessage.ticket;
+
+        io.of(String(companyId)).emit(`company-${companyId}-appMessage`, {
+          action: "update",
+          message: {
+            ...originalMessage.toJSON(),
+            reaction
+          }
+        });
+
+        io.of(String(companyId)).emit(`company-${companyId}-ticket`, {
+          action: "update",
+          ticket
+        });
+
+        return true;
+      }
+    }
+  } catch (err) {
+    logger.error(`Error processing reaction message: ${err}`);
+    Sentry.captureException(err);
+  }
+
+  return false;
+};
+
+const isValidMsg = (msg: proto.IWebMessageInfo): boolean => {
+  if (msg.key.remoteJid === "status@broadcast") return false;
+  try {
+    const msgType = getTypeMessage(msg);
+    if (!msgType) {
+      logger.warn(
+        `isValidMsg: Tipo de mensagem não determinado para msg ID: ${msg.key.id}`
+      );
+      return false;
+    }
+
+    if (msgType === "associatedChildMessage") {
+      try {
+        logger.debug(
+          `[WPP][MSG][skip][associatedChild] id=${msg?.key?.id} remoteJid=${msg?.key?.remoteJid}`
+        );
+      } catch {}
+      return false;
+    }
+
+    const ifType =
+      msgType === "conversation" ||
+      msgType === "extendedTextMessage" ||
+      msgType === "audioMessage" ||
+      msgType === "videoMessage" ||
+      msgType === "imageMessage" ||
+      msgType === "documentMessage" ||
+      msgType === "stickerMessage" ||
+      msgType === "lottieStickerMessage" ||
+      msgType === "associatedChildMessage" ||
+      (msgType as any) === "albumMessage" ||
+      msgType === "buttonsResponseMessage" ||
+      msgType === "buttonsMessage" ||
+      msgType === "messageContextInfo" ||
+      msgType === "locationMessage" ||
+      msgType === "liveLocationMessage" ||
+      msgType === "contactMessage" ||
+      msgType === "voiceMessage" ||
+      msgType === "mediaMessage" ||
+      msgType === "contactsArrayMessage" ||
+      msgType === "reactionMessage" ||
+      msgType === "ephemeralMessage" ||
+      msgType === "protocolMessage" ||
+      msgType === "listResponseMessage" ||
+      msgType === "listMessage" ||
+      msgType === "viewOnceMessage" ||
+      msgType === "documentWithCaptionMessage" ||
+      msgType === "viewOnceMessageV2" ||
+      msgType === "editedMessage" ||
+      msgType === "advertisingMessage" ||
+      msgType === "templateMessage" ||
+      msgType === "highlyStructuredMessage";
+
+    if (!ifType) {
+      logger.warn(`#### Nao achou o type em isValidMsg: ${msgType}
+${JSON.stringify(msg?.message)}`);
+      Sentry.setExtra("Mensagem", { BodyMsg: msg.message, msg, msgType });
+      Sentry.captureException(new Error("Novo Tipo de Mensagem em isValidMsg"));
+    }
+
+    return !!ifType;
+  } catch (error) {
+    Sentry.setExtra("Error isValidMsg", { msg });
+    Sentry.captureException(error);
+  }
+};
+
+const sendDialogflowAwswer = async (
+  wbot: Session,
+  ticket: Ticket,
+  msg: WAMessage,
+  contact: Contact,
+  inputAudio: string | undefined,
+  companyId: number,
+  queueIntegration: QueueIntegrations
+) => {
+  const session = await createDialogflowSessionWithModel(queueIntegration);
+
+  if (session === undefined) {
+    return;
+  }
+
+  wbot.presenceSubscribe(contact.remoteJid);
+  await delay(500);
+
+  let dialogFlowReply = await queryDialogFlow(
+    session,
+    queueIntegration.projectName,
+    contact.remoteJid,
+    getBodyMessage(msg),
+    queueIntegration.language,
+    inputAudio
+  );
+
+  if (!dialogFlowReply) {
+    wbot.sendPresenceUpdate("composing", contact.remoteJid);
+
+    const bodyDuvida = formatBody(
+      `\u200e*${queueIntegration?.name}:* Não consegui entender sua dúvida.`
+    );
+
+    await delay(1000);
+
+    await wbot.sendPresenceUpdate("paused", contact.remoteJid);
+
+    const sentMessage = await wbot.sendMessage(`${contact.number}@c.us`, {
+      text: bodyDuvida
+    });
+
+    await verifyMessage(sentMessage, ticket, contact);
+    return;
+  }
+
+  if (dialogFlowReply.endConversation) {
+    await ticket.update({
+      contactId: ticket.contact.id,
+      useIntegration: false
+    });
+  }
+
+  const image = dialogFlowReply.parameters.image?.stringValue ?? undefined;
+
+  const react = dialogFlowReply.parameters.react?.stringValue ?? undefined;
+
+  const audio = dialogFlowReply.encodedAudio.toString("base64") ?? undefined;
+
+  wbot.sendPresenceUpdate("composing", contact.remoteJid);
+  await delay(500);
+
+  let lastMessage;
+
+  for (let message of dialogFlowReply.responses) {
+    lastMessage = message.text.text[0] ? message.text.text[0] : lastMessage;
+  }
+  for (let message of dialogFlowReply.responses) {
+    if (message.text) {
+      await sendDelayedMessages(
+        wbot,
+        ticket,
+        contact,
+        message.text.text[0],
+        lastMessage,
+        audio,
+        queueIntegration
+      );
+    }
+  }
+};
+
+async function sendDelayedMessages(
+  wbot: Session,
+  ticket: Ticket,
+  contact: Contact,
+  message: string,
+  lastMessage: string,
+  audio: string | undefined,
+  queueIntegration: QueueIntegrations
+) {
+  const companyId = ticket.companyId;
+  const whatsapp = await ShowWhatsAppService(wbot.id!, companyId);
+  const farewellMessage = whatsapp.farewellMessage.replace(/[_*]/g, "");
+
+  const sentMessage = await wbot.sendMessage(`${contact.number}@c.us`, {
+    text: `\u200e*${queueIntegration?.name}:* ` + message
+  });
+
+  await verifyMessage(sentMessage, ticket, contact);
+  if (message != lastMessage) {
+    await delay(500);
+    wbot.sendPresenceUpdate("composing", contact.remoteJid);
+  } else if (audio) {
+    wbot.sendPresenceUpdate("recording", contact.remoteJid);
+    await delay(500);
+
+    if (farewellMessage && message.includes(farewellMessage)) {
+      await delay(1000);
+      setTimeout(async () => {
+        await ticket.update({
+          contactId: ticket.contact.id,
+          useIntegration: true
+        });
+        await UpdateTicketService({
+          ticketId: ticket.id,
+          ticketData: { status: "closed" },
+          companyId: companyId
+        });
+      }, 3000);
+    }
+  }
+}
+
+const verifyQueue = async (
+  wbot: Session,
+  msg: proto.IWebMessageInfo,
+  ticket: Ticket,
+  contact: Contact,
+  settings?: any,
+  ticketTraking?: TicketTraking
+) => {
+  const companyId = ticket.companyId;
+  const {
+    queues,
+    greetingMessage,
+    maxUseBotQueues,
+    timeUseBotQueues,
+    complationMessage
+  } = await ShowWhatsAppService(wbot.id!, companyId);
+
+  let chatbot = false;
+
+  if (queues.length === 1) {
+    chatbot = queues[0]?.chatbots.length > 1;
+  }
+
+  const enableQueuePosition = settings.sendQueuePosition === "enabled";
+
+  if (queues.length === 1 && !chatbot) {
+    const sendGreetingMessageOneQueues =
+      settings.sendGreetingMessageOneQueues === "enabled" || false;
+
+    if (!msg.key.fromMe && !ticket.isGroup && queues[0].integrationId) {
+      const integrations = await ShowQueueIntegrationService(
+        queues[0].integrationId,
+        companyId
+      );
+
+      await handleMessageIntegration(
+        msg,
+        wbot,
+        companyId,
+        integrations,
+        ticket
+      );
+
+      if (msg.key.fromMe) {
+        await ticket.update({
+          typebotSessionTime: moment().toDate(),
+          useIntegration: true,
+          integrationId: integrations.id
+        });
+      } else {
+        await ticket.update({
+          useIntegration: true,
+          integrationId: integrations.id
+        });
+      }
+
+      // return;
+    }
+
+    if (greetingMessage.length > 1 && sendGreetingMessageOneQueues) {
+      const body = formatBody(`${greetingMessage}`, ticket);
+
+      if (ticket.whatsapp.greetingMediaAttachment !== null) {
+        const filePath = path.resolve(
+          "public",
+          `company${companyId}`,
+          ticket.whatsapp.greetingMediaAttachment
+        );
+
+        const fileExists = fs.existsSync(filePath);
+
+        if (fileExists) {
+          const messagePath = ticket.whatsapp.greetingMediaAttachment;
+          const optionsMsg = await getMessageOptions(
+            messagePath,
+            filePath,
+            String(companyId),
+            body
+          );
+          const debouncedSentgreetingMediaAttachment = debounce(
+            async () => {
+              const sentMessage = await wbot.sendMessage(
+                `${ticket.contact.number}@${
+                  ticket.isGroup ? "g.us" : "s.whatsapp.net"
+                }`,
+                { ...optionsMsg }
+              );
+
+              await verifyMediaMessage(
+                sentMessage,
+                ticket,
+                contact,
+                ticketTraking,
+                false,
+                false,
+                wbot
+              );
+            },
+            1000,
+            ticket.id
+          );
+          debouncedSentgreetingMediaAttachment();
+        } else {
+          await wbot.sendMessage(
+            `${contact.number}@${ticket.isGroup ? "g.us" : "s.whatsapp.net"}`,
+            {
+              text: body
+            }
+          );
+        }
+      } else {
+        await wbot.sendMessage(
+          `${contact.number}@${ticket.isGroup ? "g.us" : "s.whatsapp.net"}`,
+          {
+            text: body
+          }
+        );
+      }
+    }
+
+    if (!isNil(queues[0].fileListId)) {
+      try {
+        const publicFolder = path.resolve(
+          __dirname,
+          "..",
+          "..",
+          "..",
+          "public"
+        );
+
+        const files = await ShowFileService(
+          queues[0].fileListId,
+          ticket.companyId
+        );
+
+        const folder = path.resolve(
+          publicFolder,
+          `company${ticket.companyId}`,
+          "fileList",
+          String(files.id)
+        );
+
+        for (const [index, file] of files.options.entries()) {
+          const mediaSrc = {
+            fieldname: "medias",
+            originalname: file.path,
+            encoding: "7bit",
+            mimetype: file.mediaType,
+            filename: file.path,
+            path: path.resolve(folder, file.path)
+          } as Express.Multer.File;
+
+          await SendWhatsAppMedia({
+            media: mediaSrc,
+            ticket,
+            body: file.name,
+            isPrivate: false,
+            isForwarded: false
+          });
+        }
+      } catch (error) {
+        logger.info(error);
+      }
+    }
+
+    if (queues[0].closeTicket) {
+      await UpdateTicketService({
+        ticketData: {
+          status: "closed",
+          queueId: queues[0].id,
+          sendFarewellMessage: false
+        },
+        ticketId: ticket.id,
+        companyId
+      });
+
+      return;
+    } else {
+      await UpdateTicketService({
+        ticketData: {
+          queueId: queues[0].id,
+          status: ticket.status === "lgpd" ? "pending" : ticket.status
+        },
+        ticketId: ticket.id,
+        companyId
+      });
+    }
+
+    const count = await Ticket.findAndCountAll({
+      where: {
+        userId: null,
+        status: "pending",
+        companyId,
+        queueId: queues[0].id,
+        isGroup: false
+      }
+    });
+
+    if (enableQueuePosition) {
+      const qtd = count.count === 0 ? 1 : count.count;
+      const msgFila = `${settings.sendQueuePositionMessage} *${qtd}*`;
+      const bodyFila = formatBody(`${msgFila}`, ticket);
+      const debouncedSentMessagePosicao = debounce(
+        async () => {
+          await wbot.sendMessage(
+            `${contact.number}@${ticket.isGroup ? "g.us" : "s.whatsapp.net"}`,
+            {
+              text: bodyFila
+            }
+          );
+        },
+        3000,
+        ticket.id
+      );
+      debouncedSentMessagePosicao();
+    }
+
+    return;
+  }
+
+  if (contact.disableBot) {
+    return;
+  }
+
+  let selectedOption = "";
+
+  if (ticket.status !== "lgpd") {
+    selectedOption =
+      msg?.message?.buttonsResponseMessage?.selectedButtonId ||
+      msg?.message?.listResponseMessage?.singleSelectReply.selectedRowId ||
+      getBodyMessage(msg);
+  } else {
+    if (!isNil(ticket.lgpdAcceptedAt))
+      await ticket.update({
+        status: "pending"
+      });
+
+    await ticket.reload();
+  }
+
+  if (String(selectedOption).toLocaleLowerCase() == "sair") {
+    const ticketData = {
+      isBot: false,
+      status: "closed",
+      maxUseBotQueues: 0
+    };
+
+    await ticket.update(ticketData);
+
+    if (complationMessage) {
+      await SendWhatsAppMessage({ body: complationMessage, ticket });
+    }
+
+    const io = getIO();
+    io.of(String(companyId)).emit(`company-${companyId}-ticket`, {
+      action: "delete",
+      ticketId: ticket.id
+    });
+    return;
+  }
+
+  let choosenQueue =
+    chatbot && queues.length === 1
+      ? queues[+selectedOption]
+      : queues[+selectedOption - 1];
+
+  const typeBot = settings?.chatBotType || "text";
+
+  let randomUserId;
+
+  if (choosenQueue) {
+    try {
+      const userQueue = await ListUserQueueServices(choosenQueue.id);
+
+      if (userQueue.userId > -1) {
+        randomUserId = userQueue.userId;
+      }
+    } catch (error) {
+      logger.error(error);
+    }
+  }
+
+  const botText = async () => {
+    if (choosenQueue || (queues.length === 1 && chatbot)) {
+      if (queues.length === 1) choosenQueue = queues[0];
+      const queue = await Queue.findByPk(choosenQueue.id);
+
+      if (ticket.isOutOfHour === false && ticketTraking.chatbotAt !== null) {
+        await ticketTraking.update({
+          chatbotAt: null
+        });
+        await ticket.update({
+          amountUsedBotQueues: 0
+        });
+      }
+
+      let currentSchedule;
+
+      if (settings?.scheduleType === "queue") {
+        currentSchedule = await VerifyCurrentSchedule(companyId, queue.id, 0);
+      }
+
+      if (
+        settings?.scheduleType === "queue" &&
+        ticket.status !== "open" &&
+        !isNil(currentSchedule) &&
+        (ticket.amountUsedBotQueues < maxUseBotQueues ||
+          maxUseBotQueues === 0) &&
+        (!currentSchedule || currentSchedule.inActivity === false) &&
+        (!ticket.isGroup || ticket.whatsapp?.groupAsTicket === "enabled")
+      ) {
+        if (timeUseBotQueues !== "0") {
+          let dataLimite = new Date();
+          let Agora = new Date();
+
+          if (ticketTraking.chatbotAt !== null) {
+            dataLimite.setMinutes(
+              ticketTraking.chatbotAt.getMinutes() + Number(timeUseBotQueues)
+            );
+
+            if (
+              ticketTraking.chatbotAt !== null &&
+              Agora < dataLimite &&
+              timeUseBotQueues !== "0" &&
+              ticket.amountUsedBotQueues !== 0
+            ) {
+              return;
+            }
+          }
+          await ticketTraking.update({
+            chatbotAt: null
+          });
+        }
+
+        const outOfHoursMessage = queue.outOfHoursMessage;
+
+        if (outOfHoursMessage !== "") {
+          const body = formatBody(`${outOfHoursMessage}`, ticket);
+
+          const debouncedSentMessage = debounce(
+            async () => {
+              await wbot.sendMessage(
+                `${ticket.contact.number}@${
+                  ticket.isGroup ? "g.us" : "s.whatsapp.net"
+                }`,
+                {
+                  text: body
+                }
+              );
+            },
+            1000,
+            ticket.id
+          );
+          debouncedSentMessage();
+        }
+        await ticket.update({
+          queueId: queue.id,
+          isOutOfHour: true,
+          amountUsedBotQueues: ticket.amountUsedBotQueues + 1
+        });
+        return;
+      }
+
+      await UpdateTicketService({
+        ticketData: { amountUsedBotQueues: 0, queueId: choosenQueue.id },
+        ticketId: ticket.id,
+        companyId
+      });
+
+      if (choosenQueue.chatbots.length > 0 && !ticket.isGroup) {
+        let options = "";
+        choosenQueue.chatbots.forEach((chatbot, index) => {
+          options += `*[ ${index + 1} ]* - ${chatbot.name}\n`;
+        });
+
+        const body = formatBody(
+          `\u200e${choosenQueue.greetingMessage}\n\n${options}\n*[ # ]* Voltar para o menu principal\n*[ Sair ]* Encerrar atendimento`,
+          ticket
+        );
+
+        const sentMessage = await wbot.sendMessage(
+          `${contact.number}@${ticket.isGroup ? "g.us" : "s.whatsapp.net"}`,
+
+          {
+            text: body
+          }
+        );
+
+        await verifyMessage(sentMessage, ticket, contact, ticketTraking);
+
+        if (settings?.settingsUserRandom === "enabled") {
+          await UpdateTicketService({
+            ticketData: { userId: randomUserId },
+            ticketId: ticket.id,
+            companyId
+          });
+        }
+      }
+
+      if (
+        !choosenQueue.chatbots.length &&
+        choosenQueue.greetingMessage.length !== 0
+      ) {
+        const body = formatBody(
+          `\u200e${choosenQueue.greetingMessage}`,
+          ticket
+        );
+        const sentMessage = await wbot.sendMessage(
+          `${contact.number}@${ticket.isGroup ? "g.us" : "s.whatsapp.net"}`,
+          {
+            text: body
+          }
+        );
+
+        await verifyMessage(sentMessage, ticket, contact, ticketTraking);
+      }
+
+      if (!msg.key.fromMe && !ticket.isGroup && choosenQueue?.integrationId) {
+        const integrations = await ShowQueueIntegrationService(
+          choosenQueue.integrationId,
+          companyId
+        );
+
+        await handleMessageIntegration(
+          msg,
+          wbot,
+          companyId,
+          integrations,
+          ticket
+        );
+
+        if (msg.key.fromMe) {
+          await ticket.update({
+            typebotSessionTime: moment().toDate(),
+            useIntegration: true,
+            integrationId: integrations.id
+          });
+        } else {
+          await ticket.update({
+            useIntegration: true,
+            integrationId: integrations.id
+          });
+        }
+      }
+
+      if (!isNil(choosenQueue.fileListId)) {
+        try {
+          const publicFolder = path.resolve(
+            __dirname,
+            "..",
+            "..",
+            "..",
+            "public"
+          );
+
+          const files = await ShowFileService(
+            choosenQueue.fileListId,
+            ticket.companyId
+          );
+
+          const folder = path.resolve(
+            publicFolder,
+            `company${ticket.companyId}`,
+            "fileList",
+            String(files.id)
+          );
+
+          for (const [index, file] of files.options.entries()) {
+            const mediaSrc = {
+              fieldname: "medias",
+              originalname: file.path,
+              encoding: "7bit",
+              mimetype: file.mediaType,
+              filename: file.path,
+              path: path.resolve(folder, file.path)
+            } as Express.Multer.File;
+
+            const sentMessage = await SendWhatsAppMedia({
+              media: mediaSrc,
+              ticket,
+              body: `\u200e${file.name}`,
+              isPrivate: false,
+              isForwarded: false
+            });
+
+            await verifyMediaMessage(
+              sentMessage,
+              ticket,
+              ticket.contact,
+              ticketTraking,
+              false,
+              false,
+              wbot
+            );
+          }
+        } catch (error) {
+          logger.info(error);
+        }
+      }
+
+      await delay(4000);
+
+      if (choosenQueue.closeTicket) {
+        try {
+          await UpdateTicketService({
+            ticketData: {
+              status: "closed",
+              queueId: choosenQueue.id,
+              sendFarewellMessage: false
+            },
+            ticketId: ticket.id,
+            companyId
+          });
+        } catch (error) {
+          logger.info(error);
+        }
+
+        return;
+      }
+
+      await CreateLogTicketService({
+        ticketId: ticket.id,
+        type: "queue",
+        queueId: choosenQueue.id
+      });
+    } else {
+      if (ticket.isGroup) return;
+
+      if (
+        maxUseBotQueues &&
+        maxUseBotQueues !== 0 &&
+        ticket.amountUsedBotQueues >= maxUseBotQueues
+      ) {
+        return;
+      }
+
+      if (timeUseBotQueues !== "0") {
+        let dataLimite = new Date();
+        let Agora = new Date();
+
+        if (ticketTraking.chatbotAt !== null) {
+          dataLimite.setMinutes(
+            ticketTraking.chatbotAt.getMinutes() + Number(timeUseBotQueues)
+          );
+
+          if (
+            ticketTraking.chatbotAt !== null &&
+            Agora < dataLimite &&
+            timeUseBotQueues !== "0" &&
+            ticket.amountUsedBotQueues !== 0
+          ) {
+            return;
+          }
+        }
+        await ticketTraking.update({
+          chatbotAt: null
+        });
+      }
+
+      wbot.presenceSubscribe(contact.remoteJid);
+
+      let options = "";
+
+      wbot.sendPresenceUpdate("composing", contact.remoteJid);
+
+      queues.forEach((queue, index) => {
+        options += `*[ ${index + 1} ]* - ${queue.name}\n`;
+      });
+      options += `\n*[ Sair ]* - Encerrar atendimento`;
+
+      const body = formatBody(`\u200e${greetingMessage}\n\n${options}`, ticket);
+
+      await CreateLogTicketService({
+        ticketId: ticket.id,
+        type: "chatBot"
+      });
+
+      await delay(1000);
+
+      await wbot.sendPresenceUpdate("paused", contact.remoteJid);
+
+      if (ticket.whatsapp.greetingMediaAttachment !== null) {
+        const filePath = path.resolve(
+          "public",
+          `company${companyId}`,
+          ticket.whatsapp.greetingMediaAttachment
+        );
+
+        const fileExists = fs.existsSync(filePath);
+        if (fileExists) {
+          const messagePath = ticket.whatsapp.greetingMediaAttachment;
+          const optionsMsg = await getMessageOptions(
+            messagePath,
+            filePath,
+            String(companyId),
+            body
+          );
+
+          const debouncedSentgreetingMediaAttachment = debounce(
+            async () => {
+              let sentMessage = await wbot.sendMessage(
+                `${ticket.contact.number}@${
+                  ticket.isGroup ? "g.us" : "s.whatsapp.net"
+                }`,
+                { ...optionsMsg }
+              );
+
+              await verifyMediaMessage(
+                sentMessage,
+                ticket,
+                contact,
+                ticketTraking,
+                false,
+                false,
+                wbot
+              );
+            },
+            1000,
+            ticket.id
+          );
+          debouncedSentgreetingMediaAttachment();
+        } else {
+          const debouncedSentMessage = debounce(
+            async () => {
+              const sentMessage = await wbot.sendMessage(
+                `${contact.number}@${
+                  ticket.isGroup ? "g.us" : "s.whatsapp.net"
+                }`,
+                {
+                  text: body
+                }
+              );
+
+              await verifyMessage(sentMessage, ticket, contact, ticketTraking);
+            },
+            1000,
+            ticket.id
+          );
+          debouncedSentMessage();
+        }
+        await UpdateTicketService({
+          ticketData: { amountUsedBotQueues: ticket.amountUsedBotQueues + 1 },
+          ticketId: ticket.id,
+          companyId
+        });
+
+        return;
+      } else {
+        const debouncedSentMessage = debounce(
+          async () => {
+            const sentMessage = await wbot.sendMessage(
+              `${contact.number}@${ticket.isGroup ? "g.us" : "s.whatsapp.net"}`,
+              {
+                text: body
+              }
+            );
+
+            await verifyMessage(sentMessage, ticket, contact, ticketTraking);
+          },
+          1000,
+          ticket.id
+        );
+
+        await UpdateTicketService({
+          ticketData: { amountUsedBotQueues: ticket.amountUsedBotQueues + 1 },
+          ticketId: ticket.id,
+          companyId
+        });
+
+        debouncedSentMessage();
+      }
+    }
+  };
+
+  if (typeBot === "text") {
+    return botText();
+  }
+
+  if (typeBot === "button" && queues.length > 3) {
+    return botText();
+  }
+};
+
+export const verifyRating = (ticketTraking: TicketTraking) => {
+  if (
+    ticketTraking &&
+    ticketTraking.finishedAt === null &&
+    ticketTraking.closedAt !== null &&
+    ticketTraking.userId !== null &&
+    ticketTraking.ratingAt === null
+  ) {
+    return true;
+  }
+  return false;
+};
+
+export const handleRating = async (
+  rate: number,
+  ticket: Ticket,
+  ticketTraking: TicketTraking
+) => {
+  const io = getIO();
+  const companyId = ticket.companyId;
+
+  const { complationMessage } = await ShowWhatsAppService(
+    ticket.whatsappId,
+
+    companyId
+  );
+
+  let finalRate = rate;
+
+  if (rate < 0) {
+    finalRate = 0;
+  }
+  if (rate > 10) {
+    finalRate = 10;
+  }
+
+  await UserRating.create({
+    ticketId: ticketTraking.ticketId,
+    companyId: ticketTraking.companyId,
+    userId: ticketTraking.userId,
+    rate: finalRate
+  });
+
+  if (
+    !isNil(complationMessage) &&
+    complationMessage !== "" &&
+    !ticket.isGroup
+  ) {
+    const body = formatBody(`\u200e${complationMessage}`, ticket);
+    if (ticket.channel === "whatsapp") {
+      const msg = await SendWhatsAppMessage({ body, ticket });
+
+      await verifyMessage(msg, ticket, ticket.contact, ticketTraking);
+    }
+
+    if (["facebook", "instagram"].includes(ticket.channel)) {
+      await sendFaceMessage({ body, ticket });
+    }
+  }
+
+  await ticket.update({
+    isBot: false,
+    status: "closed",
+    amountUsedBotQueuesNPS: 0
+  });
+
+  await CreateLogTicketService({
+    userId: ticket.userId,
+    queueId: ticket.queueId,
+    ticketId: ticket.id,
+    type: "closed"
+  });
+
+  io.of(String(companyId)).emit(`company-${companyId}-ticket`, {
+    action: "delete",
+    ticket,
+    ticketId: ticket.id
+  });
+
+  io.of(String(companyId)).emit(`company-${companyId}-ticket`, {
+    action: "update",
+    ticket,
+    ticketId: ticket.id
+  });
+};
+
+const sanitizeName = (name: string): string => {
+  let sanitized = name.split(" ")[0];
+  sanitized = sanitized.replace(/[^a-zA-Z0-9]/g, "");
+  return sanitized.substring(0, 60);
+};
+
+const deleteFileSync = (path: string): void => {
+  try {
+    fs.unlinkSync(path);
+  } catch (error) {
+    logger.error("Erro ao deletar o arquivo:", error);
+  }
+};
+
+const convertTextToSpeechAndSaveToFile = (
+  text: string,
+  filename: string,
+  subscriptionKey: string,
+  serviceRegion: string,
+  voice: string = "pt-BR-FabioNeural",
+  audioToFormat: string = "mp3"
+): Promise<void> => {
+  return new Promise((resolve, reject) => {
+    const speechConfig = SpeechConfig.fromSubscription(
+      subscriptionKey,
+      serviceRegion
+    );
+    speechConfig.speechSynthesisVoiceName = voice;
+    const audioConfig = AudioConfig.fromAudioFileOutput(`${filename}.wav`);
+    const synthesizer = new SpeechSynthesizer(speechConfig, audioConfig);
+    synthesizer.speakTextAsync(
+      text,
+      result => {
+        if (result) {
+          convertWavToAnotherFormat(
+            `${filename}.wav`,
+            `${filename}.${audioToFormat}`,
+            audioToFormat
+          )
+            .then(output => {
+              resolve();
+            })
+            .catch(error => {
+              logger.error(error);
+              reject(error);
+            });
+        } else {
+          reject(new Error("No result from synthesizer"));
+        }
+        synthesizer.close();
+      },
+      error => {
+        logger.error(`Error: ${error}`);
+        synthesizer.close();
+        reject(error);
+      }
+    );
+  });
+};
+
+const convertWavToAnotherFormat = (
+  inputPath: string,
+  outputPath: string,
+  toFormat: string
+) => {
+  return new Promise((resolve, reject) => {
+    ffmpeg()
+      .input(inputPath)
+      .toFormat(toFormat)
+      .on("end", () => resolve(outputPath))
+      .on("error", (err: { message: any }) =>
+        reject(new Error(`Error converting file: ${err.message}`))
+      )
+      .save(outputPath);
+  });
+};
+
+const keepOnlySpecifiedChars = (str: string) => {
+  return str.replace(/[^a-zA-Z0-9áéíóúÁÉÍÓÚâêîôûÂÊÎÔÛãõÃÕçÇ!?.,;:\s]/g, "");
+};
+
+const handleOpenAi = async (
+  msg: proto.IWebMessageInfo,
+  wbot: Session,
+  ticket: Ticket,
+  contact: Contact,
+  mediaSent: Message | undefined,
+  ticketTraking: TicketTraking
+): Promise<void> => {
+  if (contact.disableBot) {
+    return;
+  }
+  const bodyMessage = getBodyMessage(msg);
+  if (!bodyMessage) return;
+  const { prompt } = await ShowWhatsAppService(wbot.id, ticket.companyId);
+
+  if (!prompt) return;
+
+  if (msg.messageStubType) return;
+
+  const publicFolder: string = path.resolve(
+    __dirname,
+    "..",
+    "..",
+    "..",
+    "public",
+    `company${ticket.companyId}`
+  );
+
+  let openai: OpenAI | any;
+  const openAiIndex = sessionsOpenAi.findIndex(s => s.id === ticket.id);
+
+  if (openAiIndex === -1) {
+    openai = new OpenAI({ apiKey: prompt.apiKey });
+    openai.id = ticket.id;
+    sessionsOpenAi.push(openai);
+  } else {
+    openai = sessionsOpenAi[openAiIndex];
+  }
+
+  const messages = await Message.findAll({
+    where: { ticketId: ticket.id },
+    order: [["createdAt", "ASC"]],
+    limit: prompt.maxMessages
+  });
+
+  const promptSystem = `Nas respostas utilize o nome ${sanitizeName(
+    contact.name || "Amigo(a)"
+  )} para identificar o cliente.\nSua resposta deve usar no máximo ${
+    prompt.maxTokens
+  } tokens e cuide para não truncar o final.\nSempre que possível, mencione o nome dele para ser mais personalizado o atendimento e mais educado. Quando a resposta requer uma transferência para o setor de atendimento, comece sua resposta com 'Ação: Transferir para o setor de atendimento'.\n
+  ${prompt.prompt}\n`;
+
+  let messagesOpenAi = [];
+
+  if (msg.message?.conversation || msg.message?.extendedTextMessage?.text) {
+    messagesOpenAi = [];
+    messagesOpenAi.push({ role: "system", content: promptSystem });
+    for (let i = 0; i < Math.min(prompt.maxMessages, messages.length); i++) {
+      const message = messages[i];
+      if (
+        message.mediaType === "conversation" ||
+        message.mediaType === "extendedTextMessage"
+      ) {
+        if (message.fromMe) {
+          messagesOpenAi.push({ role: "assistant", content: message.body });
+        } else {
+          messagesOpenAi.push({ role: "user", content: message.body });
+        }
+      }
+    }
+    messagesOpenAi.push({ role: "user", content: bodyMessage! });
+
+    const chat = await openai.chat.completions.create({
+      model: "gpt-3.5-turbo-1106",
+      messages: messagesOpenAi,
+      max_tokens: prompt.maxTokens,
+      temperature: prompt.temperature
+    });
+
+    let response = chat.choices[0].message?.content;
+
+    if (response?.includes("Ação: Transferir para o setor de atendimento")) {
+      await transferQueue(prompt.queueId, ticket, contact);
+      response = response
+        .replace("Ação: Transferir para o setor de atendimento", "")
+        .trim();
+    }
+
+    if (prompt.voice === "texto") {
+      const sentMessage = await wbot.sendMessage(msg.key.remoteJid!, {
+        text: `\u200e${response!}`
+      });
+      await verifyMessage(sentMessage!, ticket, contact);
+    } else {
+      const fileNameWithOutExtension = `${ticket.id}_${Date.now()}`;
+      convertTextToSpeechAndSaveToFile(
+        keepOnlySpecifiedChars(response!),
+        `${publicFolder}/${fileNameWithOutExtension}`,
+        prompt.voiceKey,
+        prompt.voiceRegion,
+        prompt.voice,
+        "mp3"
+      ).then(async () => {
+        try {
+          const sendMessage = await wbot.sendMessage(msg.key.remoteJid!, {
+            audio: { url: `${publicFolder}/${fileNameWithOutExtension}.mp3` },
+            mimetype: "audio/mpeg",
+            ptt: true
+          });
+          await verifyMediaMessage(
+            sendMessage!,
+            ticket,
+            contact,
+            ticketTraking,
+            false,
+            false,
+            wbot
+          );
+          deleteFileSync(`${publicFolder}/${fileNameWithOutExtension}.mp3`);
+          deleteFileSync(`${publicFolder}/${fileNameWithOutExtension}.wav`);
+        } catch (error) {
+          logger.error(`Erro para responder com audio: ${error}`);
+        }
+      });
+    }
+  } else if (msg.message?.audioMessage) {
+    const mediaUrl = mediaSent!.mediaUrl!.split("/").pop();
+    const file = fs.createReadStream(`${publicFolder}/${mediaUrl}`) as any;
+
+    const transcription = await openai.audio.transcriptions.create({
+      model: "whisper-1",
+      file: file
+    });
+
+    messagesOpenAi = [];
+    messagesOpenAi.push({ role: "system", content: promptSystem });
+    for (let i = 0; i < Math.min(prompt.maxMessages, messages.length); i++) {
+      const message = messages[i];
+      if (
+        message.mediaType === "conversation" ||
+        message.mediaType === "extendedTextMessage"
+      ) {
+        if (message.fromMe) {
+          messagesOpenAi.push({ role: "assistant", content: message.body });
+        } else {
+          messagesOpenAi.push({ role: "user", content: message.body });
+        }
+      }
+    }
+    messagesOpenAi.push({ role: "user", content: transcription.text });
+    const chat = await openai.chat.completions.create({
+      model: "gpt-3.5-turbo-1106",
+      messages: messagesOpenAi,
+      max_tokens: prompt.maxTokens,
+      temperature: prompt.temperature
+    });
+    let response = chat.choices[0].message?.content;
+
+    if (response?.includes("Ação: Transferir para o setor de atendimento")) {
+      await transferQueue(prompt.queueId, ticket, contact);
+      response = response
+        .replace("Ação: Transferir para o setor de atendimento", "")
+        .trim();
+    }
+    if (prompt.voice === "texto") {
+      const sentMessage = await wbot.sendMessage(msg.key.remoteJid!, {
+        text: `\u200e${response!}`
+      });
+      await verifyMessage(sentMessage!, ticket, contact);
+    } else {
+      const fileNameWithOutExtension = `${ticket.id}_${Date.now()}`;
+      convertTextToSpeechAndSaveToFile(
+        keepOnlySpecifiedChars(response!),
+        `${publicFolder}/${fileNameWithOutExtension}`,
+        prompt.voiceKey,
+        prompt.voiceRegion,
+        prompt.voice,
+        "mp3"
+      ).then(async () => {
+        try {
+          const sendMessage = await wbot.sendMessage(msg.key.remoteJid!, {
+            audio: { url: `${publicFolder}/${fileNameWithOutExtension}.mp3` },
+            mimetype: "audio/mpeg",
+            ptt: true
+          });
+          await verifyMediaMessage(
+            sendMessage!,
+            ticket,
+            contact,
+            ticketTraking,
+            false,
+            false,
+            wbot
+          );
+          deleteFileSync(`${publicFolder}/${fileNameWithOutExtension}.mp3`);
+          deleteFileSync(`${publicFolder}/${fileNameWithOutExtension}.wav`);
+        } catch (error) {
+          logger.error(`Erro para responder com audio: ${error}`);
+        }
+      });
+    }
+  }
+  messagesOpenAi = [];
+};
+
+const transferQueue = async (
+  queueId: number,
+  ticket: Ticket,
+  contact: Contact
+): Promise<void> => {
+  await UpdateTicketService({
+    ticketData: { queueId: queueId },
+    ticketId: ticket.id,
+    companyId: ticket.companyId
+  });
+};
+
+export const handleMessageIntegration = async (
+  msg: proto.IWebMessageInfo,
+  wbot: Session,
+  companyId: number,
+  queueIntegration: QueueIntegrations,
+  ticket: Ticket
+): Promise<void> => {
+  const msgType = getTypeMessage(msg);
+
+  if (ticket?.contact?.disableBot) {
+    return;
+  }
+
+  if (queueIntegration.type === "n8n" || queueIntegration.type === "webhook") {
+    if (queueIntegration?.urlN8N) {
+      const options = {
+        method: "POST",
+        url: queueIntegration?.urlN8N,
+        headers: {
+          "Content-Type": "application/json"
+        },
+        json: msg
+      };
+      try {
+        request(options, function (error, response) {
+          if (error) {
+            throw new Error(error);
+          } else {
+            logger.info(response.body);
+          }
+        });
+      } catch (error) {
+        throw new Error(error);
+      }
+    }
+  } else if (queueIntegration.type === "dialogflow") {
+    let inputAudio: string | undefined;
+
+    if (msgType === "audioMessage") {
+      let filename = `${msg.messageTimestamp}.ogg`;
+      readFile(
+        join(
+          __dirname,
+          "..",
+          "..",
+          "..",
+          "public",
+          `company${companyId}`,
+          filename
+        ),
+        "base64",
+        (err, data) => {
+          inputAudio = data;
+          if (err) {
+            logger.error(err);
+          }
+        }
+      );
+    } else {
+      inputAudio = undefined;
+    }
+
+    const debouncedSentMessage = debounce(
+      async () => {
+        await sendDialogflowAwswer(
+          wbot,
+          ticket,
+          msg,
+          ticket.contact,
+          inputAudio,
+          companyId,
+          queueIntegration
+        );
+      },
+      500,
+      ticket.id
+    );
+    debouncedSentMessage();
+  } else if (queueIntegration.type === "typebot") {
+    await typebotListener({ ticket, msg, wbot, typebot: queueIntegration });
+  }
+};
+
+const getGroupMetadata = async (
+  wbot: Session,
+  jid: string
+): Promise<GroupMetadata> => getGroupMetadataCached(wbot as any, jid);
+
+const handleMessage = async (
+  msg: proto.IWebMessageInfo,
+  wbot: Session,
+  companyId: number,
+  isImported: boolean = false
+): Promise<void> => {
+  if (!msg || !msg.key) {
+    logger.error(`Mensagem inválida recebida: ${JSON.stringify(msg)}`);
+    return;
+  }
+
+  ensureOwnMessageFlags(msg, wbot);
+
+  const fromQueue = (msg as any)._fromQueue === true;
+
+  if (getTypeMessage(msg) === ("albumMessage" as any)) {
+    try {
+      const expectedImageCount =
+        (msg as any)?.message?.albumMessage?.expectedImageCount || 0;
+      const expectedVideoCount =
+        (msg as any)?.message?.albumMessage?.expectedVideoCount || 0;
+      const expectedTotal =
+        Number(expectedImageCount || 0) + Number(expectedVideoCount || 0);
+      const remoteJid = msg?.key?.remoteJid;
+      const key = `${companyId}:${remoteJid}`;
+      const ctx =
+        (msg as any)?.message?.extendedTextMessage?.contextInfo ||
+        (msg as any)?.message?.contextInfo ||
+        {};
+      const forwardedFlag = !!(
+        ctx?.isForwarded ||
+        ctx?.forwardingScore > 0 ||
+        ctx?.forwardedNewsletterMessageInfo ||
+        (msg as any)?.message?.forwardedMessageInfo
+      );
+
+      const initialState: AlbumState = {
+        expected: expectedTotal > 0 ? expectedTotal : 0,
+        collected: [],
+        headerWid: msg?.key?.id,
+        remoteJid,
+        fromMe: !!msg?.key?.fromMe,
+        companyId,
+        createdAt: getTimestampMessage(msg.messageTimestamp),
+        forwarded: forwardedFlag
+      };
+      ongoingAlbums.set(key, initialState);
+      logger.debug(
+        `AlbumMessage iniciado para ${key} -> esperado=${expectedTotal} (img=${expectedImageCount}, vid=${expectedVideoCount})`
+      );
+      if (expectedTotal === 0) {
+        const alb = ongoingAlbums.get(key);
+        if (alb?.timer) clearTimeout(alb.timer);
+        alb.timer = setTimeout(
+          () =>
+            finalizeAlbum(
+              key,
+              msg.key.participant,
+              getTimestampMessage(msg.messageTimestamp)
+            ),
+          2000
+        );
+        ongoingAlbums.set(key, alb);
+      }
+    } catch (e) {
+      logger.error(`Falha ao iniciar albumMessage: ${e?.message || e}`);
+    }
+    return;
+  }
+
+  if (isImported) {
+    addLogs({
+      fileName: `processImportMessagesWppId${wbot.id}.txt`,
+      text: `Importando Mensagem: ${JSON.stringify(
+        msg,
+        null,
+        2
+      )}>>>>>>>>>>>>>>>>>>>`
+    });
+
+    let wid = msg.key.id;
+    let existMessage = await Message.findOne({
+      where: { wid }
+    });
+    if (existMessage) {
+      await new Promise(r => setTimeout(r, 150));
+      return;
+    } else {
+      await new Promise(r =>
+        setTimeout(r, parseInt(process.env.TIMEOUT_TO_IMPORT_MESSAGE) || 330)
+      );
+    }
+  }
+
+  if (!isValidMsg(msg)) {
+    try {
+      logger.debug(
+        `[WPP][MSG][skip][invalid] id=${msg?.key?.id} type=${getTypeMessage(
+          msg
+        )} remoteJid=${msg?.key?.remoteJid}`
+      );
+    } catch {}
+    return;
+  }
+
+  const isReaction = await handleReactionMessage(msg, wbot, companyId);
+  if (isReaction) {
+    try {
+      logger.debug(
+        `[WPP][MSG][skip][reaction] id=${msg?.key?.id} remoteJid=${msg?.key?.remoteJid}`
+      );
+    } catch {}
+    return;
+  }
+
+  try {
+    let msgContact: IMe;
+    let groupContact: Contact | undefined;
+    let queueId: number = null;
+    let tagsId: number = null;
+    let userId: number = null;
+
+    const msgType = getTypeMessage(msg);
+    const bodyMessage = getBodyMessage(msg);
+
+    if (!msg.key.fromMe) {
+      try {
+        const msgId = msg.key.id;
+        const messageExists = await Message.findOne({
+          where: { wid: msgId }
+        });
+
+        if (messageExists) {
+        } else {
+          const msgType = getTypeMessage(msg);
+          const hasMedia = [
+            "imageMessage",
+            "videoMessage",
+            "audioMessage",
+            "documentMessage",
+            "stickerMessage",
+            "documentWithCaptionMessage",
+            "viewOnceMessage",
+            "viewOnceMessageV2"
+          ].includes(msgType);
+
+          let mediaUrl = undefined;
+
+          if (hasMedia) {
+            try {
+              const mediaInfo = await downloadMedia(msg, null, wbot);
+              if (mediaInfo) {
+                mediaUrl = mediaInfo.filename;
+              }
+            } catch (mediaError) {
+              logger.error(`Erro ao baixar mídia: ${mediaError}`);
+            }
+          }
+
+          const sender = getSenderMessage(msg, wbot);
+          let contactId = null;
+          let number = null;
+
+          if (sender) {
+            number = sender.split("@")[0];
+            const contact = await Contact.findOne({
+              where: { number, companyId }
+            });
+
+            contactId = contact.id;
+          }
+
+          const isGroup = msg.key.remoteJid?.endsWith("@g.us");
+
+          let groupContact = null;
+          if (isGroup) {
+            try {
+              const grupoMeta = await getGroupMetadata(wbot, msg.key.remoteJid);
+              const msgGroupContact = {
+                id: grupoMeta.id,
+                name: grupoMeta.subject
+              };
+              groupContact = await verifyContact(
+                msgGroupContact,
+                wbot,
+                companyId,
+                false,
+                msg
+              );
+            } catch (groupError) {
+              logger.error(
+                `Não foi possível obter metadados do grupo após várias tentativas: ${groupError.message}`
+              );
+              const groupId = msg.key.remoteJid;
+              const msgGroupContact = {
+                id: groupId,
+                name: groupId.split("@")[0]
+              };
+              groupContact = await verifyContact(
+                msgGroupContact,
+                wbot,
+                companyId,
+                false,
+                msg
+              );
+            }
+          }
+
+          let ticketId = null;
+          if (contactId) {
+            const whatsapp = await Whatsapp.findByPk(wbot.id as number);
+
+            if (
+              !isGroup ||
+              (isGroup && whatsapp?.groupAsTicket === "enabled")
+            ) {
+              const ticket = await Ticket.findOne({
+                where: {
+                  status: {
+                    [Op.or]: ["open", "pending", "group", "nps", "lgpd"]
+                  },
+                  contactId: groupContact ? groupContact.id : contactId,
+                  companyId,
+                  whatsappId: whatsapp.id
+                },
+                order: [["id", "DESC"]]
+              });
+
+              if (ticket) {
+                ticketId = ticket.id;
+              }
+            } else {
+            }
+          }
+
+          if (!fromQueue) {
+            const msgForQueue = {
+              ...msg,
+              _fromQueue: true
+            };
+
+            try {
+              await publishMessage("incoming", {
+                whatsappId: wbot.id as number,
+                companyId,
+                contactId,
+                type: "incoming",
+                body: bodyMessage || "",
+                mediaUrl,
+                timestamp: new Date(),
+                messageId: msg.key.id,
+                ticketId,
+                isGroup,
+                groupContact,
+                originalMessage: msgForQueue
+              });
+              try {
+                logger.debug(
+                  `[RabbitMQ][incoming] published ok id=${
+                    msg?.key?.id
+                  } group=${isGroup} contactId=${contactId || "-"} ticketId=${
+                    ticketId || "-"
+                  }`
+                );
+              } catch {}
+              return;
+            } catch (e) {
+              try {
+                logger.error(
+                  `[RabbitMQ][incoming] falha ao publicar, processando localmente: ${
+                    e?.message || e
+                  }`
+                );
+              } catch {}
+              (msg as any)._fromQueue = true;
+            }
+          }
+        }
+      } catch (error) {}
+    }
+
+    const hasMedia =
+      msg.message?.imageMessage ||
+      msg.message?.audioMessage ||
+      msg.message?.videoMessage ||
+      msg.message?.stickerMessage ||
+      msg.message?.documentMessage ||
+      msg.message?.documentWithCaptionMessage?.message?.documentMessage ||
+      msg.message?.ephemeralMessage?.message?.audioMessage ||
+      msg.message?.ephemeralMessage?.message?.documentMessage ||
+      msg.message?.ephemeralMessage?.message?.videoMessage ||
+      msg.message?.ephemeralMessage?.message?.stickerMessage ||
+      msg.message?.ephemeralMessage?.message?.imageMessage ||
+      msg.message?.viewOnceMessage?.message?.imageMessage ||
+      msg.message?.viewOnceMessage?.message?.videoMessage ||
+      msg.message?.ephemeralMessage?.message?.viewOnceMessage?.message
+        ?.imageMessage ||
+      msg.message?.ephemeralMessage?.message?.viewOnceMessage?.message
+        ?.videoMessage ||
+      msg.message?.ephemeralMessage?.message?.viewOnceMessage?.message
+        ?.audioMessage ||
+      msg.message?.ephemeralMessage?.message?.viewOnceMessage?.message
+        ?.documentMessage ||
+      msg.message?.documentWithCaptionMessage?.message?.documentMessage ||
+      msg.message?.templateMessage?.hydratedTemplate?.imageMessage ||
+      msg.message?.templateMessage?.hydratedTemplate?.documentMessage ||
+      msg.message?.templateMessage?.hydratedTemplate?.videoMessage ||
+      msg.message?.templateMessage?.hydratedFourRowTemplate?.imageMessage ||
+      msg.message?.templateMessage?.hydratedFourRowTemplate?.documentMessage ||
+      msg.message?.templateMessage?.hydratedFourRowTemplate?.videoMessage ||
+      msg.message?.templateMessage?.fourRowTemplate?.imageMessage ||
+      msg.message?.templateMessage?.fourRowTemplate?.documentMessage ||
+      msg.message?.templateMessage?.fourRowTemplate?.videoMessage ||
+      msg.message?.interactiveMessage?.header?.imageMessage ||
+      msg.message?.interactiveMessage?.header?.documentMessage ||
+      msg.message?.interactiveMessage?.header?.videoMessage ||
+      msg.message?.highlyStructuredMessage?.hydratedHsm?.hydratedTemplate
+        ?.documentMessage ||
+      msg.message?.highlyStructuredMessage?.hydratedHsm?.hydratedTemplate
+        ?.videoMessage ||
+      msg.message?.highlyStructuredMessage?.hydratedHsm?.hydratedTemplate
+        ?.imageMessage ||
+      msg.message?.highlyStructuredMessage?.hydratedHsm?.hydratedTemplate
+        ?.locationMessage;
+
+    const albumKey = `${companyId}:${msg?.key?.remoteJid}`;
+    let album = ongoingAlbums.get(albumKey);
+    const msgTypeForAlbum = getTypeMessage(msg);
+    const isAlbumMedia =
+      msgTypeForAlbum === "imageMessage" || msgTypeForAlbum === "videoMessage";
+
+    try {
+      if (!album && isAlbumMedia) {
+        const assoc: any = (msg as any)?.message?.messageContextInfo
+          ?.messageAssociation;
+        if (assoc?.associationType === "MEDIA_ALBUM") {
+          const parentId = assoc?.parentMessageKey?.id;
+          const ctxInfo: any =
+            (msg as any)?.message?.imageMessage?.contextInfo ||
+            (msg as any)?.message?.videoMessage?.contextInfo ||
+            {};
+          const forwardedFlag = !!(
+            ctxInfo?.isForwarded ||
+            (Number(ctxInfo?.forwardingScore) || 0) > 0 ||
+            (msg as any)?.message?.forwardedMessageInfo
+          );
+
+          const initialState: AlbumState = {
+            expected: 0,
+            collected: [],
+            headerWid: parentId,
+            remoteJid: msg.key.remoteJid,
+            fromMe: !!msg.key.fromMe,
+            companyId,
+            createdAt: getTimestampMessage(msg.messageTimestamp),
+            forwarded: forwardedFlag
+          };
+          ongoingAlbums.set(albumKey, initialState);
+          album = initialState;
+          try {
+            logger.debug(
+              `[ALBUM][bootstrap] iniciado via child association parentWid=${parentId} key=${albumKey}`
+            );
+          } catch {}
+          if (initialState.expected === 0) {
+            if (initialState.timer) clearTimeout(initialState.timer);
+            initialState.timer = setTimeout(
+              () =>
+                finalizeAlbum(
+                  albumKey,
+                  msg.key.participant,
+                  getTimestampMessage(msg.messageTimestamp)
+                ),
+              4000
+            );
+            ongoingAlbums.set(albumKey, initialState);
+          }
+        }
+      }
+    } catch {}
+    if (album && isAlbumMedia) {
+      try {
+        let mediaUrl: string | null = null;
+        try {
+          let mediaInfo: any = null;
+          let attempt = 0;
+          let lastErr: any = null;
+          while (attempt < 3 && !mediaInfo) {
+            try {
+              mediaInfo = await downloadMedia(msg, null, wbot);
+              if (!mediaInfo || !mediaInfo.data || !mediaInfo.filename) {
+                mediaInfo = null;
+                throw new Error("download vazio");
+              }
+            } catch (err) {
+              lastErr = err;
+              attempt++;
+              if (attempt < 3) {
+                await delay(350);
+              }
+            }
+          }
+
+          if (mediaInfo) {
+            try {
+              const folder = path.resolve(
+                __dirname,
+                "..",
+                "..",
+                "..",
+                "public",
+                `company${companyId}`
+              );
+
+              if (!fs.existsSync(folder)) {
+                fs.mkdirSync(folder, { recursive: true });
+                fs.chmodSync(folder, 0o777);
+              }
+
+              await writeFileAsync(
+                join(folder, mediaInfo.filename),
+                mediaInfo.data.toString("base64"),
+                "base64"
+              );
+              mediaUrl = mediaInfo.filename;
+            } catch (saveErr) {
+              logger.error(
+                `[ALBUM] erro ao salvar arquivo do álbum: ${
+                  saveErr?.message || saveErr
+                }`
+              );
+            }
+          } else {
+            logger.warn(
+              `[ALBUM] download falhou após retries: ${
+                lastErr?.message || lastErr
+              }`
+            );
+          }
+        } catch (e) {
+          logger.error(`Erro ao baixar mídia para álbum: ${e?.message || e}`);
+        }
+
+        album.collected.push({
+          id: Date.now(),
+          mediaUrl,
+          mediaType: msgTypeForAlbum === "imageMessage" ? "image" : "video",
+          fromMe: !!msg.key.fromMe,
+          createdAt: new Date(
+            Math.floor(getTimestampMessage(msg.messageTimestamp) * 1000)
+          ).toISOString()
+        });
+        try {
+          logger.debug(
+            `[ALBUM][collect] childWid=${
+              msg.key.id
+            } type=${msgTypeForAlbum} saved=${mediaUrl ? "yes" : "no"} count=${
+              album.collected.length
+            }/${album.expected || "?"}`
+          );
+        } catch {}
+
+        try {
+          const participantContactData = await getContactMessage(msg, wbot);
+
+          let groupContactForTicket: Contact | undefined = undefined;
+          try {
+            const grupoMeta = await getGroupMetadata(wbot, msg.key.remoteJid);
+            const msgGroupContact = {
+              id: grupoMeta.id,
+              name: grupoMeta.subject
+            };
+            groupContactForTicket = await verifyContact(
+              msgGroupContact,
+              wbot,
+              companyId,
+              false,
+              msg
+            );
+          } catch (groupErr) {
+            logger.error(
+              `Álbum: falha ao obter metadados do grupo; usando fallback. Err: ${
+                groupErr?.message || groupErr
+              }`
+            );
+            const groupId = msg.key.remoteJid;
+            const msgGroupContact = {
+              id: groupId,
+              name: groupId.split("@")[0]
+            };
+            groupContactForTicket = await verifyContact(
+              msgGroupContact,
+              wbot,
+              companyId,
+              false,
+              msg
+            );
+          }
+
+          const skipPersistParticipant = Boolean(
+            participantContactData.isGroupParticipant && groupContactForTicket
+          );
+
+          const contactForTicket = await verifyContact(
+            participantContactData,
+            wbot,
+            companyId,
+            participantContactData.isGroupParticipant || false,
+            msg,
+            skipPersistParticipant
+              ? { persist: false, fallbackContact: groupContactForTicket }
+              : undefined
+          );
+
+          const ticketForMsg = await FindOrCreateTicketService(
+            contactForTicket,
+            await ShowWhatsAppService(wbot.id!, companyId),
+            0,
+            companyId,
+            null,
+            null,
+            groupContactForTicket,
+            "whatsapp",
+            false,
+            true,
+            await CompaniesSettings.findOne({ where: { companyId } })
+          );
+          if (!album.ticketId) {
+            album.ticketId = ticketForMsg.id;
+          }
+          try {
+            if (contactForTicket?.remoteJid) {
+              album.remoteJid = contactForTicket.remoteJid;
+            }
+          } catch {}
+          const groupId = `album-${album.headerWid || Date.now()}`;
+          let syntheticTicket: Ticket | null = null;
+          if (album.ticketId) {
+            syntheticTicket = await Ticket.findByPk(album.ticketId, {
+              include: [
+                { model: Queue, as: "queue" },
+                { model: User, as: "user" },
+                { model: Contact, as: "contact" },
+                { model: Whatsapp, as: "whatsapp" }
+              ]
+            });
+          } else {
+            syntheticTicket = await Ticket.findOne({
+              include: [
+                { model: Queue, as: "queue" },
+                { model: User, as: "user" },
+                { model: Whatsapp, as: "whatsapp" },
+                {
+                  model: Contact,
+                  as: "contact",
+                  where: { remoteJid: album.remoteJid, companyId }
+                }
+              ],
+              order: [["id", "DESC"]]
+            });
+          }
+
+          const fallbackParticipantForAlbum =
+            getGroupParticipantFallbackFromContact(contactForTicket);
+
+          const albumMessage = await CreateMessageService({
+            messageData: {
+              wid: msg.key.id,
+              ticketId: ticketForMsg.id,
+              contactId: msg.key.fromMe ? undefined : contactForTicket.id,
+              body: getBodyMessage(msg) || mediaUrl || "",
+              fromMe: msg.key.fromMe,
+              read: msg.key.fromMe,
+              mediaUrl: mediaUrl || undefined,
+              mediaType: msgTypeForAlbum === "imageMessage" ? "image" : "video",
+              ack:
+                Number(
+                  String(msg.status).replace("PENDING", "2").replace("NaN", "1")
+                ) || 2,
+              remoteJid: msg.key.remoteJid,
+              participant: msg.key.participant,
+              dataJson: serializeMessageWithFallback(
+                msg,
+                fallbackParticipantForAlbum
+              ),
+              createdAt: new Date(
+                Math.floor(getTimestampMessage(msg.messageTimestamp) * 1000)
+              ).toISOString(),
+              ticketImported: true,
+              isForwarded: false,
+              isPrivate: true
+            },
+            companyId
+          });
+          applyGroupParticipantFallbackToMessage(
+            albumMessage,
+            fallbackParticipantForAlbum
+          );
+        } catch (persistErr) {
+          logger.error(
+            `Falha ao persistir item do álbum: ${
+              persistErr?.message || persistErr
+            }`
+          );
+        }
+
+        const reached =
+          album.expected > 0 && album.collected.length >= album.expected;
+        if (album.expected === 0) {
+          if (album.timer) clearTimeout(album.timer);
+          album.timer = setTimeout(
+            () =>
+              finalizeAlbum(
+                albumKey,
+                msg.key.participant,
+                getTimestampMessage(msg.messageTimestamp)
+              ),
+            4000
+          );
+          ongoingAlbums.set(albumKey, album);
+          return;
+        }
+
+        if (reached || album.collected.length >= 50) {
+          ongoingAlbums.delete(albumKey);
+
+          const io = getIO();
+          const groupId = `album-${album.headerWid || Date.now()}`;
+          let syntheticTicket: Ticket | null = null;
+          if (album.ticketId) {
+            syntheticTicket = await Ticket.findByPk(album.ticketId, {
+              include: [
+                { model: Queue, as: "queue" },
+                { model: User, as: "user" },
+                { model: Contact, as: "contact" },
+                { model: Whatsapp, as: "whatsapp" }
+              ]
+            });
+          } else {
+            syntheticTicket = await Ticket.findOne({
+              include: [
+                { model: Queue, as: "queue" },
+                { model: User, as: "user" },
+                { model: Whatsapp, as: "whatsapp" },
+                {
+                  model: Contact,
+                  as: "contact",
+                  where: { remoteJid: album.remoteJid, companyId }
+                }
+              ],
+              order: [["id", "DESC"]]
+            });
+          }
+
+          const publicBase = process.env.BACKEND_URL
+            ? `${process.env.BACKEND_URL}/public/company${companyId}/`
+            : `/public/company${companyId}/`;
+          const normalizedItems = album.collected.map((it, idx) => ({
+            id: it.id || Number(`${Date.now()}${idx}`),
+            mediaUrl: it.mediaUrl
+              ? it.mediaUrl.startsWith("http")
+                ? it.mediaUrl
+                : `${publicBase}${it.mediaUrl}`
+              : null,
+            mediaType: it.mediaType,
+            fromMe: it.fromMe,
+            createdAt: it.createdAt
+          }));
+
+          const effectiveTicketId = album.ticketId || syntheticTicket?.id;
+
+          const imagesCount = normalizedItems.filter(
+            it => it.mediaType === "image"
+          ).length;
+          const videosCount = normalizedItems.filter(
+            it => it.mediaType === "video"
+          ).length;
+          const parts: string[] = [];
+          if (imagesCount > 0)
+            parts.push(`${imagesCount} ${imagesCount > 1 ? "fotos" : "foto"}`);
+          if (videosCount > 0)
+            parts.push(
+              `${videosCount} ${videosCount > 1 ? "vídeos" : "vídeo"}`
+            );
+          const summary = parts.join(", ");
+          const forwardedHint = album.forwarded ? "Encaminhada: " : "";
+
+          try {
+            if (syntheticTicket) {
+              await syntheticTicket.update({
+                lastMessage: `${forwardedHint}${summary}`
+              });
+            }
+          } catch {}
+
+          try {
+            await CreateMessageService({
+              messageData: {
+                wid: groupId,
+                ticketId: effectiveTicketId,
+                body: `${forwardedHint}${summary}`,
+                fromMe: album.fromMe,
+                read: true,
+                mediaType: "mediaGroup",
+                mediaUrl: undefined,
+                ack: 2,
+                remoteJid: album.remoteJid,
+                participant: msg.key.participant,
+                dataJson: JSON.stringify({
+                  kind: "mediaGroup",
+                  albumItems: normalizedItems
+                }),
+                createdAt: new Date(
+                  (album.createdAt ||
+                    getTimestampMessage(msg.messageTimestamp)) * 1000
+                ).toISOString(),
+                ticketImported: true,
+                isForwarded: !!album.forwarded,
+                isPrivate: false
+              },
+              companyId
+            });
+          } catch (persistGroupErr) {
+            logger.error(
+              `[ALBUM] erro ao persistir mediaGroup: ${
+                persistGroupErr?.message || persistGroupErr
+              }`
+            );
+          }
+
+          io.of(String(companyId)).emit(`company-${companyId}-appMessage`, {
+            action: "create",
+            message: {
+              id: groupId,
+              wid: groupId,
+              ticketId: effectiveTicketId,
+              fromMe: album.fromMe,
+              mediaType: "mediaGroup",
+              body: `${forwardedHint}${summary}`,
+              createdAt: new Date(
+                (album.createdAt || getTimestampMessage(msg.messageTimestamp)) *
+                  1000
+              ).toISOString(),
+              albumItems: normalizedItems,
+              isForwarded: !!album.forwarded,
+              isPrivate: false
+            },
+            ticket: syntheticTicket || undefined,
+            contact: syntheticTicket?.contact || undefined
+          });
+          return;
+        } else {
+          return;
+        }
+      } catch (aggregateErr) {
+        logger.error(
+          `Erro no agrupamento albumMessage: ${
+            aggregateErr?.message || aggregateErr
+          }`
+        );
+      }
+    }
+
+    if (msg.key.fromMe) {
+      if (/\u200e/.test(bodyMessage)) return;
+
+      if (
+        !hasMedia &&
+        msgType !== "conversation" &&
+        msgType !== "vcardMulti" &&
+        msgType !== "vCard" &&
+        msgType !== "contactsArrayMessage" &&
+        msgType !== "extendedTextMessage" &&
+        msgType !== "contactMessage" &&
+        msgType !== "reactionMessage" &&
+        msgType !== "ephemeralMessage" &&
+        msgType !== "protocolMessage" &&
+        msgType !== "viewOnceMessage" &&
+        msgType !== "editedMessage" &&
+        msgType !== "hydratedContentText"
+      )
+        return;
+      msgContact = await getContactMessage(msg, wbot);
+    } else {
+      msgContact = await getContactMessage(msg, wbot);
+    }
+
+    const isGroup = msg.key.remoteJid?.endsWith("@g.us");
+
+    const whatsapp = await ShowWhatsAppService(wbot.id!, companyId);
+
+    try {
+      logger.debug(
+        `[WPP][MSG][group-flags] id=${msg?.key?.id} fromMe=${
+          msg?.key?.fromMe
+        } isGroup=${isGroup} allowGroup=${String(
+          whatsapp?.allowGroup
+        )} groupAsTicket=${String(whatsapp?.groupAsTicket)} whatsappId=${
+          whatsapp?.id
+        }`
+      );
+    } catch {}
+
+    if (isGroup && !whatsapp.allowGroup) {
+      const groupAsTicketEnabled = whatsapp?.groupAsTicket === "enabled";
+      if (!groupAsTicketEnabled) {
+        try {
+          logger.debug(
+            `[WPP][MSG][skip][group] Dropping message because allowGroup=false and groupAsTicket!=enabled. id=${msg?.key?.id} fromMe=${msg?.key?.fromMe}`
+          );
+        } catch {}
+        return;
+      }
+    }
+
+    if (isGroup) {
+      try {
+        const grupoMeta = await getGroupMetadata(wbot, msg.key.remoteJid);
+        const msgGroupContact = {
+          id: grupoMeta.id,
+          name: grupoMeta.subject
+        };
+        groupContact = await verifyContact(
+          msgGroupContact,
+          wbot,
+          companyId,
+          false,
+          msg
+        );
+      } catch (groupError) {
+        logger.error(
+          `Não foi possível obter metadados do grupo após várias tentativas: ${groupError.message}`
+        );
+        const groupId = msg.key.remoteJid;
+        const msgGroupContact = {
+          id: groupId,
+          name: groupId.split("@")[0]
+        };
+        groupContact = await verifyContact(
+          msgGroupContact,
+          wbot,
+          companyId,
+          false,
+          msg
+        );
+      }
+    }
+
+    const skipPersistForParticipant = Boolean(
+      msgContact.isGroupParticipant && groupContact
+    );
+
+    const contact = await verifyContact(
+      msgContact,
+      wbot,
+      companyId,
+      msgContact.isGroupParticipant || false,
+      msg,
+      skipPersistForParticipant
+        ? { persist: false, fallbackContact: groupContact }
+        : undefined
+    );
+
+    if (skipPersistForParticipant && msgContact.isGroupParticipant) {
+      const fallbackNumber =
+        sanitizeNumber(String(msgContact.id || "")) ||
+        (groupContact ? groupContact.number : "");
+      const fallbackName =
+        msgContact.name ||
+        fallbackNumber ||
+        (groupContact ? groupContact.name : String(msgContact.id || ""));
+
+      setGroupParticipantFallbackOnContact(contact, {
+        name: fallbackName,
+        number: fallbackNumber,
+        jid: String(msgContact.id || "")
+      });
+    }
+
+    let unreadMessages = 0;
+
+    if (msg.key.fromMe) {
+      await cacheLayer.set(`contacts:${contact.id}:unreads`, "0");
+    } else {
+      const unreads = await cacheLayer.get(`contacts:${contact.id}:unreads`);
+      unreadMessages = +unreads + 1;
+      await cacheLayer.set(
+        `contacts:${contact.id}:unreads`,
+        `${unreadMessages}`
+      );
+    }
+
+    const settings = await CompaniesSettings.findOne({
+      where: { companyId }
+    });
+    const enableLGPD = settings.enableLGPD === "enabled";
+
+    const contactLocks =
+      (global as any).__wbotContactLocks || new Map<string, Mutex>();
+    (global as any).__wbotContactLocks = contactLocks;
+    const lockKey = `${companyId}:${
+      groupContact ? groupContact.id : contact.id
+    }`;
+    if (!contactLocks.has(lockKey)) contactLocks.set(lockKey, new Mutex());
+    const mutex = contactLocks.get(lockKey);
+
+    const ticket = await mutex.runExclusive(async () => {
+      try {
+        logger.debug(
+          `[WPP][TICKET][create] start contactId=${contact?.id} number=${
+            contact?.number
+          } isGroup=${isGroup} groupContactId=${
+            groupContact?.id || "-"
+          } whatsappId=${whatsapp?.id} fromMe=${msg?.key?.fromMe}`
+        );
+      } catch {}
+      const result = await FindOrCreateTicketService(
+        contact,
+        whatsapp,
+        unreadMessages,
+        companyId,
+        queueId,
+        userId,
+        groupContact,
+        "whatsapp",
+        isImported,
+        false,
+        settings
+      );
+      try {
+        logger.debug(
+          `[WPP][TICKET][create] ok ticketId=${result?.id} isGroup=${
+            result?.isGroup
+          } queueId=${result?.queueId || "-"} userId=${result?.userId || "-"}`
+        );
+      } catch {}
+      return result;
+    });
+
+    const hasMediaBeforeDownload =
+      msg.message?.imageMessage ||
+      msg.message?.audioMessage ||
+      msg.message?.videoMessage ||
+      msg.message?.documentMessage ||
+      msg.message?.stickerMessage;
+
+    if (hasMediaBeforeDownload && !msg.key.fromMe && !isImported) {
+      let estimatedSize = 0;
+      if (msg.message?.imageMessage?.fileLength) {
+        estimatedSize = Number(msg.message.imageMessage.fileLength);
+      } else if (msg.message?.videoMessage?.fileLength) {
+        estimatedSize = Number(msg.message.videoMessage.fileLength);
+      } else if (msg.message?.documentMessage?.fileLength) {
+        estimatedSize = Number(msg.message.documentMessage.fileLength);
+      } else if (msg.message?.audioMessage?.fileLength) {
+        estimatedSize = Number(msg.message.audioMessage.fileLength);
+      } else if (msg.message?.stickerMessage?.fileLength) {
+        estimatedSize = Number(msg.message.stickerMessage.fileLength);
+      }
+
+      if (estimatedSize > 0) {
+        const quotaExceeded = await CheckDiskQuotaService({
+          companyId,
+          incomingFileSizeInBytes: estimatedSize
+        });
+
+        if (quotaExceeded) {
+          logger.warn(
+            `Pré-bloqueio de mídia para companyId ${companyId} (ticket: ${
+              ticket.id
+            }) devido à quota excedida (tamanho estimado: ${estimatedSize}). Arquivo: ${
+              getBodyMessage(msg) || "desconhecido"
+            }`
+          );
+          const quotaAlertBody = `A mídia (${
+            getBodyMessage(msg) || "desconhecido"
+          }) não pôde ser processada/salva pois o limite de armazenamento da empresa foi atingido.`;
+
+          const messageDataQuota = {
+            wid: `quota_alert_pre_${Date.now()}_${ticket.id}`,
+            ticketId: ticket.id,
+            body: quotaAlertBody,
+            fromMe: true,
+            mediaType: "chat",
+            read: true,
+            ack: 3,
+            companyId: companyId,
+            remoteJid: ticket.contact.remoteJid,
+            isPrivate: true
+          };
+          try {
+            await CreateMessageService({
+              messageData: messageDataQuota,
+              companyId
+            });
+            logger.info(
+              `Nota interna de pré-alerta de quota criada para ticket ${ticket.id}`
+            );
+
+            const io = getIO();
+            io.of(String(companyId))
+              .to(String(ticket.id))
+              .emit(`company-${companyId}-mediaQuotaBlock`, {
+                action: "receivedMediaBlockedByQuota",
+                ticketId: ticket.id,
+                messageText: `Mídia (${
+                  getBodyMessage(msg) || "desconhecido"
+                }) bloqueada por quota. Nota interna criada.`,
+                originalMessageId: msg.key.id
+              });
+            logger.info(
+              `Evento de socket company-${companyId}-mediaQuotaBlock emitido para ticket ${ticket.id}`
+            );
+          } catch (e) {
+            logger.error(
+              `Erro ao criar msg de pré-alerta de quota (nota interna) ou emitir socket: ${e.message}`
+            );
+          }
+          return;
+        }
+      }
+    }
+
+    let bodyRollbackTag = "";
+    let bodyNextTag = "";
+    let rollbackTag;
+    let nextTag;
+    let ticketTag = undefined;
+    if (ticket?.company?.plan?.useKanban) {
+      ticketTag = await TicketTag.findOne({
+        where: {
+          ticketId: ticket.id
+        }
+      });
+
+      if (ticketTag) {
+        const tag = await Tag.findByPk(ticketTag.tagId);
+
+        if (tag.nextLaneId) {
+          nextTag = await Tag.findByPk(tag.nextLaneId);
+
+          bodyNextTag = nextTag.greetingMessageLane;
+        }
+        if (tag.rollbackLaneId) {
+          rollbackTag = await Tag.findByPk(tag.rollbackLaneId);
+
+          bodyRollbackTag = rollbackTag.greetingMessageLane;
+        }
+      }
+    }
+    if (
+      ticket.status === "closed" ||
+      (unreadMessages === 0 &&
+        whatsapp.complationMessage &&
+        formatBody(whatsapp.complationMessage, ticket) === bodyMessage)
+    ) {
+      return;
+    }
+
+    if (
+      rollbackTag &&
+      formatBody(bodyNextTag, ticket) !== bodyMessage &&
+      formatBody(bodyRollbackTag, ticket) !== bodyMessage
+    ) {
+      await TicketTag.destroy({
+        where: { ticketId: ticket.id, tagId: ticketTag.tagId }
+      });
+      await TicketTag.create({ ticketId: ticket.id, tagId: rollbackTag.id });
+    }
+
+    if (isImported) {
+      await ticket.update({
+        queueId: whatsapp.queueIdImportMessages
+      });
+    }
+    if (msgType === "editedMessage" || msgType === "protocolMessage") {
+      const msgKeyIdEdited =
+        msgType === "editedMessage"
+          ? msg.message?.editedMessage?.message?.protocolMessage?.key?.id ||
+            null
+          : msg.message?.protocolMessage?.key?.id || null;
+
+      if (!msgKeyIdEdited) {
+        return;
+      }
+
+      let bodyEdited = findCaption(msg.message);
+      if (!bodyEdited) {
+        return;
+      }
+
+      const io = getIO();
+      try {
+        const messageToUpdate = await Message.findOne({
+          where: {
+            wid: msgKeyIdEdited,
+            companyId,
+            ticketId: ticket.id
+          }
+        });
+
+        if (!messageToUpdate) {
+          return;
+        }
+
+        await messageToUpdate.update({ isEdited: true, body: bodyEdited });
+
+        await ticket.update({ lastMessage: bodyEdited });
+
+        io.of(String(companyId)).emit(`company-${companyId}-appMessage`, {
+          action: "update",
+          message: messageToUpdate
+        });
+
+        io.of(String(companyId)).emit(`company-${companyId}-ticket`, {
+          action: "update",
+          ticket
+        });
+      } catch (err) {
+        Sentry.captureException(err);
+        logger.error(
+          `❌ Erro ao processar edição de mensagem: ${err.message}`,
+          err
+        );
+      }
+      return;
+    }
+
+    const ticketTraking = await FindOrCreateATicketTrakingService({
+      ticketId: ticket.id,
+      companyId,
+      userId,
+      whatsappId: whatsapp?.id
+    });
+
+    let useLGPD = false;
+
+    try {
+      if (!msg.key.fromMe) {
+        if (
+          !isNil(whatsapp.collectiveVacationMessage) &&
+          whatsapp.collectiveVacationMessage !== "" &&
+          !isGroup
+        ) {
+          const currentDate = moment();
+
+          if (
+            currentDate.isBetween(
+              moment(whatsapp.collectiveVacationStart),
+              moment(whatsapp.collectiveVacationEnd)
+            )
+          ) {
+            if (hasMedia) {
+              await verifyMediaMessage(
+                msg,
+                ticket,
+                contact,
+                ticketTraking,
+                false,
+                false,
+                wbot
+              );
+            } else {
+              await verifyMessage(msg, ticket, contact, ticketTraking);
+            }
+
+            wbot.sendMessage(contact.remoteJid, {
+              text: whatsapp.collectiveVacationMessage
+            });
+
+            return;
+          }
+        }
+
+        if (
+          ticket.status === "nps" &&
+          ticketTraking !== null &&
+          verifyRating(ticketTraking)
+        ) {
+          if (hasMedia) {
+            await verifyMediaMessage(
+              msg,
+              ticket,
+              contact,
+              ticketTraking,
+              false,
+              false,
+              wbot
+            );
+          } else {
+            await verifyMessage(msg, ticket, contact, ticketTraking);
+          }
+
+          if (!isNaN(parseFloat(bodyMessage))) {
+            handleRating(parseFloat(bodyMessage), ticket, ticketTraking);
+
+            await ticketTraking.update({
+              ratingAt: moment().toDate(),
+              finishedAt: moment().toDate(),
+              rated: true
+            });
+
+            return;
+          } else {
+            if (ticket.amountUsedBotQueuesNPS < whatsapp.maxUseBotQueuesNPS) {
+              let bodyErrorRating = `\u200eOpção inválida, digite um número entre 0 e 10!\n`;
+              const sentMessage = await wbot.sendMessage(
+                `${ticket.contact.number}@${
+                  ticket.isGroup ? "g.us" : "s.whatsapp.net"
+                }`,
+                { text: bodyErrorRating }
+              );
+              await verifyMessage(sentMessage, ticket, contact, ticketTraking);
+
+              await delay(1000);
+
+              let bodyRatingMessage = `\u200e${whatsapp.ratingMessage}\n`;
+              const ratingMsg = await SendWhatsAppMessage({
+                body: bodyRatingMessage,
+                ticket
+              });
+              await verifyMessage(ratingMsg, ticket, ticket.contact);
+
+              await ticket.update({
+                amountUsedBotQueuesNPS: ticket.amountUsedBotQueuesNPS + 1
+              });
+
+              return;
+            }
+
+            const { complationMessage } = await ShowWhatsAppService(
+              ticket.whatsappId,
+              companyId
+            );
+            const io = getIO();
+
+            if (
+              !isNil(complationMessage) &&
+              complationMessage !== "" &&
+              !ticket.isGroup
+            ) {
+              const body = formatBody(`\u200e${complationMessage}`, ticket);
+              if (ticket.channel === "whatsapp") {
+                const finalMsg = await SendWhatsAppMessage({ body, ticket });
+                await verifyMessage(
+                  finalMsg,
+                  ticket,
+                  ticket.contact,
+                  ticketTraking
+                );
+              } else if (["facebook", "instagram"].includes(ticket.channel)) {
+                await sendFaceMessage({ body, ticket });
+              }
+            }
+
+            await ticket.update({
+              status: "closed",
+              amountUsedBotQueuesNPS: 0
+            });
+
+            await ticketTraking.update({
+              finishedAt: moment().toDate()
+            });
+
+            await CreateLogTicketService({
+              userId: ticket.userId,
+              queueId: ticket.queueId,
+              ticketId: ticket.id,
+              type: "closed"
+            });
+
+            io.of(String(companyId)).emit(`company-${companyId}-ticket`, {
+              action: "delete",
+              ticket,
+              ticketId: ticket.id
+            });
+
+            io.of(String(companyId)).emit(`company-${companyId}-ticket`, {
+              action: "update",
+              ticket,
+              ticketId: ticket.id
+            });
+
+            return;
+          }
+        }
+
+        if (
+          enableLGPD &&
+          ticket.status === "lgpd" &&
+          !isImported &&
+          !msg.key.fromMe
+        ) {
+          if (hasMedia) {
+            await verifyMediaMessage(
+              msg,
+              ticket,
+              contact,
+              ticketTraking,
+              false,
+              false,
+              wbot
+            );
+          } else {
+            await verifyMessage(msg, ticket, contact, ticketTraking);
+          }
+
+          useLGPD = true;
+
+          if (
+            isNil(ticket.lgpdAcceptedAt) &&
+            !isNil(ticket.lgpdSendMessageAt)
+          ) {
+            let choosenOption = parseFloat(bodyMessage);
+
+            if (
+              !Number.isNaN(choosenOption) &&
+              Number.isInteger(choosenOption) &&
+              !isNull(choosenOption) &&
+              choosenOption > 0
+            ) {
+              if (choosenOption === 1) {
+                await contact.update({
+                  lgpdAcceptedAt: moment().toDate()
+                });
+                await ticket.update({
+                  lgpdAcceptedAt: moment().toDate(),
+                  amountUsedBotQueues: 0,
+                  isBot: true
+                });
+              } else if (choosenOption === 2) {
+                if (
+                  whatsapp.complationMessage !== "" &&
+                  whatsapp.complationMessage !== undefined
+                ) {
+                  const sentMessage = await wbot.sendMessage(
+                    `${ticket.contact.number}@${
+                      ticket.isGroup ? "g.us" : "s.whatsapp.net"
+                    }`,
+                    {
+                      text: `\u200e${whatsapp.complationMessage}`
+                    }
+                  );
+
+                  await verifyMessage(
+                    sentMessage,
+                    ticket,
+                    contact,
+                    ticketTraking
+                  );
+                }
+
+                await ticket.update({
+                  status: "closed",
+                  amountUsedBotQueues: 0
+                });
+
+                await ticketTraking.destroy;
+
+                return;
+              } else {
+                if (
+                  ticket.amountUsedBotQueues < whatsapp.maxUseBotQueues &&
+                  whatsapp.maxUseBotQueues > 0
+                ) {
+                  await ticket.update({
+                    amountUsedBotQueues: ticket.amountUsedBotQueues + 1,
+                    lgpdSendMessageAt: null
+                  });
+                }
+              }
+            } else {
+              if (
+                (ticket.amountUsedBotQueues < whatsapp.maxUseBotQueues &&
+                  whatsapp.maxUseBotQueues > 0) ||
+                whatsapp.maxUseBotQueues === 0
+              ) {
+                await ticket.update({
+                  amountUsedBotQueues: ticket.amountUsedBotQueues + 1,
+                  lgpdSendMessageAt: null
+                });
+              }
+            }
+          }
+
+          if (
+            (contact.lgpdAcceptedAt === null ||
+              settings?.lgpdConsent === "enabled") &&
+            !contact.isGroup &&
+            isNil(ticket.lgpdSendMessageAt) &&
+            (whatsapp.maxUseBotQueues === 0 ||
+              ticket.amountUsedBotQueues <= whatsapp.maxUseBotQueues) &&
+            !isNil(settings?.lgpdMessage)
+          ) {
+            if (!isNil(settings?.lgpdMessage) && settings.lgpdMessage !== "") {
+              const bodyMessageLGPD = formatBody(
+                `\u200e${settings?.lgpdMessage}`,
+                ticket
+              );
+
+              const sentMessage = await wbot.sendMessage(
+                `${ticket.contact.number}@${
+                  ticket.isGroup ? "g.us" : "s.whatsapp.net"
+                }`,
+                {
+                  text: bodyMessageLGPD
+                }
+              );
+
+              await verifyMessage(sentMessage, ticket, contact, ticketTraking);
+            }
+            await delay(1000);
+
+            if (!isNil(settings?.lgpdLink) && settings?.lgpdLink !== "") {
+              const bodyLink = formatBody(
+                `\u200e${settings?.lgpdLink}`,
+                ticket
+              );
+              const sentMessage = await wbot.sendMessage(
+                `${ticket.contact.number}@${
+                  ticket.isGroup ? "g.us" : "s.whatsapp.net"
+                }`,
+                {
+                  text: bodyLink
+                }
+              );
+
+              await verifyMessage(sentMessage, ticket, contact, ticketTraking);
+            }
+
+            await delay(1000);
+
+            const bodyBot = formatBody(
+              `\u200eEstou ciente sobre o tratamento dos meus dados pessoais. \n\n*[1]* Sim\n*[2]* Não`,
+              ticket
+            );
+
+            const sentMessageBot = await wbot.sendMessage(
+              `${ticket.contact.number}@${
+                ticket.isGroup ? "g.us" : "s.whatsapp.net"
+              }`,
+              {
+                text: bodyBot
+              }
+            );
+
+            await verifyMessage(sentMessageBot, ticket, contact, ticketTraking);
+
+            await ticket.update({
+              lgpdSendMessageAt: moment().toDate(),
+              amountUsedBotQueues: ticket.amountUsedBotQueues + 1
+            });
+
+            await ticket.reload();
+
+            return;
+          }
+
+          if (!isNil(ticket.lgpdSendMessageAt) && isNil(ticket.lgpdAcceptedAt))
+            return;
+        }
+      }
+    } catch (e) {
+      Sentry.captureException(e);
+      logger.error(e);
+    }
+    const isMsgForwarded =
+      msg.message?.extendedTextMessage?.contextInfo?.isForwarded ||
+      msg.message?.imageMessage?.contextInfo?.isForwarded ||
+      msg.message?.audioMessage?.contextInfo?.isForwarded ||
+      msg.message?.videoMessage?.contextInfo?.isForwarded ||
+      msg.message?.documentMessage?.contextInfo?.isForwarded;
+
+    let mediaSent: Message | undefined;
+
+    if (!useLGPD) {
+      try {
+        logger.debug(
+          `[WPP][FLOW] decide persist: hasMedia=${!!hasMedia} fromMe=${
+            msg?.key?.fromMe
+          } isGroup=${isGroup}`
+        );
+      } catch {}
+      if (hasMedia) {
+        mediaSent = await verifyMediaMessage(
+          msg,
+          ticket,
+          contact,
+          ticketTraking,
+          isMsgForwarded,
+          false,
+          wbot
+        );
+      } else {
+        await verifyMessage(
+          msg,
+          ticket,
+          contact,
+          ticketTraking,
+          false,
+          isMsgForwarded
+        );
+      }
+    }
+
+    try {
+      await ticket.update({
+        fromMe: msg.key.fromMe
+      });
+    } catch (e) {
+      Sentry.captureException(e);
+      logger.error(e);
+    }
+
+    let currentSchedule;
+
+    if (settings.scheduleType === "company") {
+      currentSchedule = await VerifyCurrentSchedule(companyId, 0, 0);
+    } else if (settings.scheduleType === "connection") {
+      currentSchedule = await VerifyCurrentSchedule(companyId, 0, whatsapp.id);
+    }
+
+    try {
+      if (
+        !msg.key.fromMe &&
+        settings.scheduleType &&
+        (!ticket.isGroup || whatsapp.groupAsTicket === "enabled") &&
+        !["open", "group"].includes(ticket.status)
+      ) {
+        if (
+          (settings.scheduleType === "company" ||
+            settings.scheduleType === "connection") &&
+          !isNil(currentSchedule) &&
+          (!currentSchedule || currentSchedule.inActivity === false)
+        ) {
+          if (
+            whatsapp.maxUseBotQueues &&
+            whatsapp.maxUseBotQueues !== 0 &&
+            ticket.amountUsedBotQueues >= whatsapp.maxUseBotQueues
+          ) {
+            return;
+          }
+
+          if (whatsapp.timeUseBotQueues !== "0") {
+            if (
+              ticket.isOutOfHour === false &&
+              ticketTraking.chatbotAt !== null
+            ) {
+              await ticketTraking.update({
+                chatbotAt: null
+              });
+              await ticket.update({
+                amountUsedBotQueues: 0
+              });
+            }
+
+            let dataLimite = new Date();
+            let Agora = new Date();
+
+            if (ticketTraking.chatbotAt !== null) {
+              dataLimite.setMinutes(
+                ticketTraking.chatbotAt.getMinutes() +
+                  Number(whatsapp.timeUseBotQueues)
+              );
+
+              if (
+                ticketTraking.chatbotAt !== null &&
+                Agora < dataLimite &&
+                whatsapp.timeUseBotQueues !== "0" &&
+                ticket.amountUsedBotQueues !== 0
+              ) {
+                return;
+              }
+            }
+
+            await ticketTraking.update({
+              chatbotAt: null
+            });
+          }
+
+          if (whatsapp.outOfHoursMessage !== "" && !ticket.imported) {
+            const body = formatBody(`${whatsapp.outOfHoursMessage}`, ticket);
+
+            const debouncedSentMessage = debounce(
+              async () => {
+                await wbot.sendMessage(
+                  `${ticket.contact.number}@${
+                    ticket.isGroup ? "g.us" : "s.whatsapp.net"
+                  }`,
+                  {
+                    text: body
+                  }
+                );
+              },
+              1000,
+              ticket.id
+            );
+            debouncedSentMessage();
+          }
+
+          await ticket.update({
+            isOutOfHour: true,
+            amountUsedBotQueues: ticket.amountUsedBotQueues + 1
+          });
+
+          return;
+        }
+      }
+    } catch (e) {
+      Sentry.captureException(e);
+      logger.error(e);
+    }
+
+    if (
+      !ticket.imported &&
+      !ticket.queue &&
+      !isGroup &&
+      !msg.key.fromMe &&
+      !ticket.userId &&
+      !isNil(whatsapp.promptId)
+    ) {
+      await handleOpenAi(msg, wbot, ticket, contact, mediaSent, ticketTraking);
+    }
+
+    if (
+      !ticket.imported &&
+      !msg.key.fromMe &&
+      !ticket.isGroup &&
+      !ticket.queue &&
+      !ticket.user &&
+      ticket.isBot &&
+      !isNil(whatsapp.integrationId) &&
+      !ticket.useIntegration
+    ) {
+      const integrations = await ShowQueueIntegrationService(
+        whatsapp.integrationId,
+        companyId
+      );
+
+      await handleMessageIntegration(
+        msg,
+        wbot,
+        companyId,
+        integrations,
+        ticket
+      );
+
+      return;
+    }
+
+    if (
+      !ticket.imported &&
+      !msg.key.fromMe &&
+      !ticket.isGroup &&
+      !ticket.userId &&
+      ticket.integrationId &&
+      ticket.useIntegration
+    ) {
+      const integrations = await ShowQueueIntegrationService(
+        ticket.integrationId,
+        companyId
+      );
+
+      await handleMessageIntegration(
+        msg,
+        wbot,
+        companyId,
+        integrations,
+        ticket
+      );
+      if (msg.key.fromMe) {
+        await ticket.update({
+          typebotSessionTime: moment().toDate()
+        });
+      }
+    }
+
+    if (
+      !ticket.imported &&
+      !ticket.queue &&
+      (!ticket.isGroup || whatsapp.groupAsTicket === "enabled") &&
+      !msg.key.fromMe &&
+      !ticket.userId &&
+      whatsapp.queues.length >= 1 &&
+      !ticket.useIntegration
+    ) {
+      await verifyQueue(wbot, msg, ticket, contact, settings, ticketTraking);
+
+      if (ticketTraking.chatbotAt === null) {
+        await ticketTraking.update({
+          chatbotAt: moment().toDate()
+        });
+      }
+    }
+
+    if (ticket.queueId > 0) {
+      await ticketTraking.update({
+        queueId: ticket.queueId
+      });
+    }
+
+    if (
+      getTypeMessage(msg) === "audioMessage" &&
+      !msg.key.fromMe &&
+      (!ticket.isGroup || whatsapp.groupAsTicket === "enabled") &&
+      (!contact?.acceptAudioMessage ||
+        settings?.acceptAudioMessageContact === "disabled")
+    ) {
+      const sentMessage = await wbot.sendMessage(
+        `${contact.number}@c.us`,
+        {
+          text: `\u200e*Assistente Virtual*:\nInfelizmente não conseguimos escutar nem enviar áudios por este canal de atendimento, por favor, envie uma mensagem de *texto*.`
+        },
+        {
+          quoted: {
+            key: msg.key,
+            message: {
+              extendedTextMessage: msg.message.extendedTextMessage
+            }
+          }
+        }
+      );
+      await verifyMessage(sentMessage, ticket, contact, ticketTraking);
+    }
+
+    try {
+      if (
+        !msg.key.fromMe &&
+        settings?.scheduleType &&
+        ticket.queueId !== null &&
+        (!ticket.isGroup || whatsapp.groupAsTicket === "enabled") &&
+        ticket.status !== "open"
+      ) {
+        const queue = await Queue.findByPk(ticket.queueId);
+
+        if (settings?.scheduleType === "queue") {
+          currentSchedule = await VerifyCurrentSchedule(companyId, queue.id, 0);
+        }
+
+        if (
+          settings?.scheduleType === "queue" &&
+          !isNil(currentSchedule) &&
+          ticket.amountUsedBotQueues < whatsapp.maxUseBotQueues &&
+          (!currentSchedule || currentSchedule.inActivity === false) &&
+          !ticket.imported
+        ) {
+          if (Number(whatsapp.timeUseBotQueues) > 0) {
+            if (
+              ticket.isOutOfHour === false &&
+              ticketTraking.chatbotAt !== null
+            ) {
+              await ticketTraking.update({
+                chatbotAt: null
+              });
+              await ticket.update({
+                amountUsedBotQueues: 0
+              });
+            }
+
+            let dataLimite = new Date();
+            let Agora = new Date();
+
+            if (ticketTraking.chatbotAt !== null) {
+              dataLimite.setMinutes(
+                ticketTraking.chatbotAt.getMinutes() +
+                  Number(whatsapp.timeUseBotQueues)
+              );
+
+              if (
+                ticketTraking.chatbotAt !== null &&
+                Agora < dataLimite &&
+                whatsapp.timeUseBotQueues !== "0" &&
+                ticket.amountUsedBotQueues !== 0
+              ) {
+                return;
+              }
+            }
+
+            await ticketTraking.update({
+              chatbotAt: null
+            });
+          }
+
+          const outOfHoursMessage = queue.outOfHoursMessage;
+
+          if (outOfHoursMessage !== "") {
+            const body = formatBody(`${outOfHoursMessage}`, ticket);
+
+            const debouncedSentMessage = debounce(
+              async () => {
+                await wbot.sendMessage(
+                  `${ticket.contact.number}@${
+                    ticket.isGroup ? "g.us" : "s.whatsapp.net"
+                  }`,
+                  {
+                    text: body
+                  }
+                );
+              },
+              1000,
+              ticket.id
+            );
+            debouncedSentMessage();
+          }
+          await ticket.update({
+            isOutOfHour: true,
+            amountUsedBotQueues: ticket.amountUsedBotQueues + 1
+          });
+          return;
+        }
+      }
+    } catch (e) {
+      Sentry.captureException(e);
+      logger.info(e);
+    }
+
+    if (
+      ticket.queue &&
+      ticket.queueId &&
+      !msg.key.fromMe &&
+      !ticket.useIntegration &&
+      !ticket.integrationId
+    ) {
+      // Try to execute FlowBuilder first
+      const flowExecuted = await handleFlowExecution({
+        ticket,
+        contact,
+        message: bodyMessage,
+        companyId
+      });
+
+      // If no flow was executed, fall back to traditional chatbot
+      if (!flowExecuted && (!ticket.user || ticket.queue?.chatbots?.length > 0)) {
+        await sayChatbot(
+          ticket.queueId,
+          wbot,
+          ticket,
+          contact,
+          msg,
+          ticketTraking
+        );
+      }
+
+      await ticket.update({
+        sendInactiveMessage: false
+      });
+    }
+
+    await ticket.reload();
+  } catch (error) {
+    Sentry.captureException(error);
+    logger.error(error);
+    logger.error("Erro ao processar mensagem do WhatsApp");
+  }
+};
+
+const handleMsgAck = async (
+  msg: { key: WAMessageKey },
+  chat: number | null | undefined,
+  companyId: number
+) => {
+  await new Promise(r => setTimeout(r, 500));
+  const io = getIO();
+
+  if (!msg || !msg.key || !msg.key.id) {
+    logger.error(`Mensagem de ACK inválida recebida: ${JSON.stringify(msg)}`);
+    return;
+  }
+
+  try {
+    const messageToUpdate = await Message.findOne({
+      where: {
+        wid: msg.key.id
+      },
+      include: [
+        "contact",
+        {
+          model: Ticket,
+          as: "ticket",
+          include: [
+            {
+              model: Contact,
+              attributes: [
+                "id",
+                "name",
+                "number",
+                "email",
+                "profilePicUrl",
+                "acceptAudioMessage",
+                "active",
+                "urlPicture",
+                "companyId"
+              ],
+              include: ["extraInfo", "tags"]
+            },
+            {
+              model: Queue,
+              attributes: ["id", "name", "color"]
+            },
+            {
+              model: Whatsapp,
+              attributes: ["id", "name", "groupAsTicket"]
+            },
+            {
+              model: User,
+              attributes: ["id", "name"]
+            },
+            {
+              model: Tag,
+              as: "tags",
+              attributes: ["id", "name", "color"]
+            }
+          ]
+        },
+        {
+          model: Message,
+          as: "quotedMsg",
+          include: ["contact"]
+        }
+      ]
+    });
+    if (!messageToUpdate || messageToUpdate.ack >= chat) return;
+
+    await messageToUpdate.update({ ack: chat });
+
+    io.of(String(companyId)).emit(`company-${companyId}-appMessage`, {
+      action: "update",
+      message: messageToUpdate
+    });
+
+    if (chat >= 3 && !messageToUpdate.fromMe && messageToUpdate.ticket) {
+      const ticket = messageToUpdate.ticket;
+      if (ticket.unreadMessages > 0) {
+        await ticket.update({ unreadMessages: 0 });
+        await ticket.reload({
+          include: [
+            { model: Queue, as: "queue" },
+            { model: User, as: "user" },
+            { model: Contact, as: "contact", include: ["tags", "extraInfo"] },
+            { model: Whatsapp, as: "whatsapp" },
+            { model: Tag, as: "tags" }
+          ]
+        });
+
+        io.of(String(companyId)).emit(`company-${companyId}-ticket`, {
+          action: "update",
+          ticket: ticket
+        });
+      }
+    }
+  } catch (err) {
+    Sentry.captureException(err);
+    logger.error(`Error handling message ack. Err: ${err}`);
+  }
+};
+
+const verifyRecentCampaign = async (
+  message: proto.IWebMessageInfo,
+  companyId: number
+) => {
+  if (!isValidMsg(message)) {
+    return;
+  }
+  if (!message.key.fromMe) {
+    const number = message.key.remoteJid.replace(/\D/g, "");
+    const body = await getBodyMessage(message);
+    const normalized = (body || "")
+      .toString()
+      .normalize("NFD")
+      .replace(/\p{Diacritic}/gu, "")
+      .toLowerCase();
+    const accepted = /\bsim\b/i.test(
+      normalized.replace(/[^\p{L}\p{N}\s]/gu, " ")
+    );
+
+    const campaigns = await Campaign.findAll({
+      where: { companyId, status: "EM_ANDAMENTO", confirmation: true }
+    });
+    if (campaigns) {
+      const ids = campaigns.map(c => c.id);
+      let campaignShipping = await CampaignShipping.findOne({
+        where: {
+          campaignId: { [Op.in]: ids },
+          number,
+          confirmation: null,
+          confirmationRequestedAt: { [Op.ne]: null },
+          notConfirmedAt: { [Op.is]: null }
+        }
+      });
+
+      if (!campaignShipping) {
+        await new Promise(r => setTimeout(r, 500));
+        campaignShipping = await CampaignShipping.findOne({
+          where: {
+            campaignId: { [Op.in]: ids },
+            number,
+            confirmation: null,
+            confirmationRequestedAt: { [Op.ne]: null },
+            notConfirmedAt: { [Op.is]: null }
+          }
+        });
+      }
+
+      if (campaignShipping) {
+        if (accepted) {
+          await campaignShipping.update({
+            confirmedAt: moment(),
+            confirmation: true
+          });
+          if (!campaignShipping.deliveredAt) {
+            await publishMessageToCampaignDelayed(
+              campaignShipping.campaignId,
+              campaignShipping.id
+            );
+          }
+        } else {
+          // aguardando até timeout
+        }
+      }
+    }
+  }
+};
+
+const verifyCampaignMessageAndCloseTicket = async (
+  message: proto.IWebMessageInfo,
+  companyId: number,
+  wbot: Session
+) => {
+  if (!isValidMsg(message)) {
+    return;
+  }
+
+  const io = getIO();
+  const body = await getBodyMessage(message);
+  const isCampaign = /\u200c/.test(body);
+
+  if (message.key.fromMe && isCampaign) {
+    let msgContact: IMe;
+    msgContact = await getContactMessage(message, wbot);
+    const contact = await verifyContact(
+      msgContact,
+      wbot,
+      companyId,
+      msgContact.isGroupParticipant || false
+    );
+
+    const messageRecord = await Message.findOne({
+      where: { wid: message.key.id!, companyId }
+    });
+
+    if (!isNull(messageRecord) && !isNil(messageRecord)) {
+      const ticket = await Ticket.findByPk(messageRecord.ticketId);
+      if (!ticket) return;
+
+      if (ticket.status === "open" || ticket.userId || ticket.queueId) {
+        logger.info(
+          `[CAMPAIGN][SKIP_CLOSE] Mantendo ticket ${ticket.id} aberto (status=${ticket.status}, userId=${ticket.userId}, queueId=${ticket.queueId})`
+        );
+        return;
+      }
+
+      await ticket.update({ status: "closed", amountUsedBotQueues: 0 });
+
+      io.of(String(companyId)).emit(`company-${companyId}-ticket`, {
+        action: "delete",
+        ticket,
+        ticketId: ticket.id
+      });
+
+      io.of(String(companyId)).emit(`company-${companyId}-ticket`, {
+        action: "update",
+        ticket,
+        ticketId: ticket.id
+      });
+    }
+  }
+};
+
+const filterMessages = (msg: WAMessage): boolean => {
+  msgDB.save(msg);
+
+  let __type: string | undefined = undefined;
+  try {
+    __type = getTypeMessage(msg as any) as any;
+  } catch {}
+
+  if (msg.key.remoteJid === "status@broadcast") {
+    try {
+      logger.debug(
+        `[UP][filter][drop] reason=status@broadcast id=${msg?.key?.id} type=${__type} remoteJid=${msg?.key?.remoteJid} fromMe=${msg?.key?.fromMe}`
+      );
+    } catch {}
+    return false;
+  }
+
+  if (msg.message?.protocolMessage?.editedMessage) return true;
+  if (msg.message?.protocolMessage) {
+    try {
+      logger.debug(
+        `[UP][filter][drop] reason=protocolMessage id=${msg?.key?.id} type=${__type} remoteJid=${msg?.key?.remoteJid}`
+      );
+    } catch {}
+    return false;
+  }
+
+  if (msg.messageStubType) {
+    const ignoredMessageTypes = [
+      WAMessageStubType.REVOKE,
+      WAMessageStubType.E2E_DEVICE_CHANGED,
+      WAMessageStubType.E2E_IDENTITY_CHANGED,
+      WAMessageStubType.CIPHERTEXT,
+      WAMessageStubType.GROUP_PARTICIPANT_LEAVE,
+      WAMessageStubType.GROUP_PARTICIPANT_ADD,
+      WAMessageStubType.GROUP_PARTICIPANT_ADD_REQUEST_JOIN,
+      WAMessageStubType.GROUP_CHANGE_DESCRIPTION,
+      WAMessageStubType.GROUP_CHANGE_SUBJECT,
+      WAMessageStubType.GROUP_CHANGE_ICON,
+      WAMessageStubType.GROUP_PARTICIPANT_DEMOTE,
+      WAMessageStubType.GROUP_PARTICIPANT_INVITE,
+      WAMessageStubType.GROUP_PARTICIPANT_PROMOTE,
+      WAMessageStubType.GROUP_PARTICIPANT_REMOVE
+    ];
+
+    if (
+      typeof msg.messageStubType !== "undefined" &&
+      ignoredMessageTypes.includes(Number(msg.messageStubType))
+    ) {
+      try {
+        logger.debug(
+          `[UP][filter][drop] reason=stubType(${Number(
+            msg.messageStubType
+          )}) id=${msg?.key?.id} remoteJid=${msg?.key?.remoteJid}`
+        );
+      } catch {}
+      return false;
+    }
+  }
+
+  if (msg.broadcast) {
+    try {
+      logger.debug(
+        `[UP][filter][drop] reason=broadcast id=${msg?.key?.id} type=${__type} remoteJid=${msg?.key?.remoteJid}`
+      );
+    } catch {}
+    return false;
+  }
+
+  return true;
+};
+
+const wbotMessageListener = (wbot: Session, companyId: number): void => {
+  wbot.ev.on("messages.upsert", async (messageUpsert: ImessageUpsert) => {
+    if ((wbot as any).__paused) {
+      return;
+    }
+    try {
+      messageUpsert?.messages?.forEach(m => {
+        let t: any = "unknown";
+        try {
+          t = getTypeMessage(m as any);
+        } catch {}
+        try {
+          logger.debug(
+            `[UP][raw] id=${m?.key?.id} type=${t} upsert=${messageUpsert?.type} fromMe=${m?.key?.fromMe} remoteJid=${m?.key?.remoteJid}`
+          );
+        } catch {}
+      });
+    } catch {}
+    const messages = messageUpsert.messages
+      .filter(filterMessages)
+      .map(msg => msg);
+
+    try {
+      logger.debug(
+        `[UP] after-filter count=${messages?.length || 0}/$${
+          messageUpsert?.messages?.length || 0
+        } type=${messageUpsert?.type}`
+      );
+    } catch {}
+
+    if (!messages) return;
+
+    messages.forEach(async (message: proto.IWebMessageInfo) => {
+      ensureOwnMessageFlags(message, wbot);
+
+      const t = getTypeMessage(message);
+      if (
+        message?.messageStubParameters?.length &&
+        message.messageStubParameters[0].includes("absent")
+      ) {
+        const msg = {
+          companyId: companyId,
+          whatsappId: wbot.id,
+          message: message
+        };
+        logger.warn("MENSAGEM PERDIDA", JSON.stringify(msg));
+      }
+      const messageExists = await Message.count({
+        where: { wid: message.key.id!, companyId }
+      });
+
+      if (!messageExists) {
+        let isCampaign = false;
+        let body = await getBodyMessage(message);
+        const fromMe = message?.key?.fromMe;
+        if (fromMe) {
+          isCampaign = /\u200c/.test(body);
+        } else {
+          if (/\u200c/.test(body)) body = body.replace(/\u200c/, "");
+          if (body) {
+            logger.debug("Validacao de mensagem: " + body);
+          }
+        }
+
+        if (!isCampaign) {
+          try {
+            await handleMessage(message, wbot, companyId);
+          } catch (err) {
+            try {
+              Sentry.captureException(err);
+            } catch {}
+            try {
+              logger.error(
+                `[UPsert][fallback] erro em handleMessage: ${
+                  err?.message || err
+                }`
+              );
+            } catch {}
+          }
+        }
+
+        try {
+          await verifyRecentCampaign(message, companyId);
+          await verifyCampaignMessageAndCloseTicket(message, companyId, wbot);
+        } catch (e) {
+          try {
+            logger.warn(
+              `[UPsert] pós-processamento de campanha falhou: ${
+                e?.message || e
+              }`
+            );
+          } catch {}
+        }
+      }
+
+      if (message.key.remoteJid?.endsWith("@g.us")) {
+        try {
+          handleMsgAck(message, 2, companyId);
+        } catch {}
+      }
+    });
+  });
+
+  wbot.ev.on("messages.update", (messageUpdate: WAMessageUpdate[]) => {
+    if ((wbot as any).__paused) return;
+    if (messageUpdate.length === 0) return;
+    messageUpdate.forEach(async (message: WAMessageUpdate) => {
+      if (!message || !message.key) {
+        return;
+      }
+
+      if (message.update?.message?.editedMessage?.message === null) {
+        return;
+      }
+
+      (wbot as WASocket)!.readMessages([message.key]);
+
+      const msgUp = { ...messageUpdate };
+
+      if (
+        msgUp["0"]?.update.messageStubType === 1 &&
+        msgUp["0"]?.key.remoteJid !== "status@broadcast"
+      ) {
+        MarkDeleteWhatsAppMessage(
+          msgUp["0"]?.key.remoteJid,
+          null,
+          msgUp["0"]?.key.id,
+          companyId
+        );
+      }
+
+      let ack;
+      if (message.update.status === 3 && message?.key?.fromMe) {
+        ack = 2;
+      } else {
+        ack = message.update.status;
+      }
+
+      try {
+        await publishMessage("ack", {
+          whatsappId: wbot.id as number,
+          companyId,
+          type: "ack",
+          body: "",
+          timestamp: new Date(),
+          messageId: message.key.id,
+          ack: ack
+        });
+      } catch (error) {
+        logger.error("Erro ao publicar ACK no RabbitMQ:", error);
+        handleMsgAck(message, ack, companyId);
+      }
+
+      try {
+        const hasContentUpdate = !!message.update?.message;
+        if (hasContentUpdate) {
+          const rebuilt: any = {
+            key: message.key,
+            message: message.update.message,
+            messageTimestamp:
+              (message as any).messageTimestamp ||
+              Math.floor(Date.now() / 1000),
+            pushName: (message as any).pushName,
+            status: message.update.status
+          } as proto.IWebMessageInfo;
+
+          let t: any = "unknown";
+          try {
+            t = getTypeMessage(rebuilt as any);
+          } catch {}
+          try {
+            logger.debug(
+              `[UPD][raw-content] id=${message?.key?.id} type=${t} fromMe=${message?.key?.fromMe} remoteJid=${message?.key?.remoteJid}`
+            );
+          } catch {}
+
+          try {
+            const exists = await Message.count({
+              where: { wid: message.key.id!, companyId }
+            });
+            if (!exists) {
+              try {
+                await handleMessage(rebuilt as any, wbot, companyId);
+                try {
+                  logger.debug(
+                    `[UPD][processed] id=${message?.key?.id} type=${t} remoteJid=${message?.key?.remoteJid}`
+                  );
+                } catch {}
+              } catch (procErr) {
+                try {
+                  Sentry.captureException(procErr);
+                } catch {}
+                logger.error(
+                  `Erro ao processar conteúdo via messages.update: ${
+                    procErr?.message || procErr
+                  }`
+                );
+              }
+            } else {
+              try {
+                logger.debug(
+                  `[UPD][skip-exists] id=${message?.key?.id} já persistida`
+                );
+              } catch {}
+            }
+          } catch {}
+        }
+      } catch (updErr) {
+        logger.error(
+          `Falha ao tratar conteúdo em messages.update: ${
+            updErr?.message || updErr
+          }`
+        );
+      }
+    });
+  });
+
+  wbot.ev.on("contacts.update", (contacts: any) => {
+    if ((wbot as any).__paused) return;
+    contacts.forEach(async (contact: any) => {
+      if (!contact?.id) return;
+
+      if (typeof contact.imgUrl !== "undefined") {
+        const isGroupParticipant = contact.id.includes("@g.us")
+          ? false
+          : contact.id.includes("@s.whatsapp.net") && contact.participant
+          ? true
+          : false;
+
+        let newUrl = "";
+        if (isGroupParticipant) {
+          newUrl = `${process.env.FRONTEND_URL}/nopicture.png`;
+        } else {
+          if (contact.imgUrl === "") {
+            return;
+          }
+
+          newUrl = await getProfilePicUrl(wbot, contact.id, companyId);
+        }
+
+        const existingContact = await Contact.findOne({
+          where: {
+            number: contact.id.replace(/\D/g, ""),
+            companyId: companyId
+          }
+        });
+
+        if (
+          existingContact &&
+          existingContact.urlPicture &&
+          !existingContact.urlPicture.includes("nopicture.png")
+        ) {
+          const existingUrlBase = existingContact.profilePicUrl?.split("?")[0];
+          const newUrlBase = newUrl?.split("?")[0];
+
+          if (existingUrlBase === newUrlBase) {
+            return;
+          }
+        }
+
+        const contactData = {
+          name: contact.id.replace(/\D/g, ""),
+          number: contact.id.replace(/\D/g, ""),
+          isGroup: contact.id.includes("@g.us") ? true : false,
+          companyId: companyId,
+          remoteJid: contact.id,
+          profilePicUrl: newUrl,
+          whatsappId: wbot.id,
+          wbot: wbot
+        };
+
+        await CreateOrUpdateContactService(contactData);
+      }
+    });
+  });
+  wbot.ev.on("groups.update", (groupUpdate: GroupMetadata[]) => {
+    if ((wbot as any).__paused) return;
+    if (!groupUpdate[0]?.id) return;
+    if (groupUpdate.length === 0) return;
+    groupUpdate.forEach(async (group: GroupMetadata) => {
+      const number = group.id.replace(/\D/g, "");
+      const nameGroup = group.subject || number;
+
+      let profilePicUrl: string = "";
+
+      try {
+        profilePicUrl = await getProfilePicUrl(wbot, group.id, companyId);
+      } catch (e) {
+        Sentry.captureException(e);
+        profilePicUrl = `${process.env.FRONTEND_URL}/nopicture.png`;
+      }
+
+      const contactData = {
+        name: nameGroup,
+        number: number,
+        isGroup: true,
+        companyId: companyId,
+        remoteJid: group.id,
+        profilePicUrl,
+        whatsappId: wbot.id,
+        wbot: wbot
+      };
+
+      await CreateOrUpdateContactService(contactData);
+
+      try {
+        await invalidateGroupMetadata(wbot.id, group.id);
+      } catch (e) {
+        logger.warn?.(
+          `Falha ao invalidar cache de metadados para ${group.id}: ${
+            e?.message || e
+          }`
+        );
+      }
+    });
+  });
+
+  wbot.ev.on(
+    "message-receipt.update",
+    async (receiptUpdate: MessageUserReceiptUpdate[]) => {
+      if ((wbot as any).__paused) return;
+      const io = getIO();
+
+      for (const { key, receipt } of receiptUpdate) {
+        if (receipt.readTimestamp) {
+          try {
+            const messageToUpdate = await Message.findOne({
+              where: {
+                wid: key.id,
+                companyId: companyId
+              },
+              include: [
+                {
+                  model: Ticket,
+                  as: "ticket",
+                  where: { companyId: companyId },
+                  required: true,
+                  include: [
+                    { model: Queue, as: "queue" },
+                    { model: User, as: "user" },
+                    {
+                      model: Contact,
+                      as: "contact",
+                      include: ["tags", "extraInfo"]
+                    },
+                    { model: Whatsapp, as: "whatsapp" },
+                    { model: Tag, as: "tags" }
+                  ]
+                }
+              ]
+            });
+
+            if (messageToUpdate && !messageToUpdate.fromMe) {
+              if (messageToUpdate.ack < 3) {
+                await messageToUpdate.update({ ack: 3 });
+                io.of(String(companyId)).emit(
+                  `company-${companyId}-appMessage`,
+                  {
+                    action: "update",
+                    message: messageToUpdate
+                  }
+                );
+              }
+            }
+          } catch (err) {
+            if (!err.message?.includes("Message.findOne")) {
+              Sentry.captureException(err);
+              logger.error(
+                `Erro ao processar message-receipt.update: ${err.message}`
+              );
+            }
+          }
+        }
+      }
+    }
+  );
+};
+
+export {
+  wbotMessageListener,
+  handleMessage,
+  isValidMsg,
+  getTypeMessage,
+  handleMsgAck
+};

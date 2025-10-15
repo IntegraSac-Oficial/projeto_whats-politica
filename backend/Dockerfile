@@ -1,0 +1,56 @@
+# syntax=docker/dockerfile:1.6
+
+FROM node:20.19.5-alpine AS builder
+
+WORKDIR /backend
+
+ARG GH_TOKEN
+
+RUN apk add --no-cache git openssh
+
+COPY package*.json tsconfig.json ./
+COPY .sequelizerc ./
+RUN --mount=type=cache,target=/root/.npm \
+    git config --global url."https://${GH_TOKEN}@github.com/".insteadOf "https://github.com/" && \
+    npm ci && npm dedupe && npm cache clean --force
+
+COPY src ./src
+
+RUN npm run build && npm prune --omit=dev && npm dedupe && npm cache clean --force
+
+FROM alpine AS dockerize
+ENV DOCKERIZE_VERSION=v0.7.0
+RUN wget https://github.com/jwilder/dockerize/releases/download/$DOCKERIZE_VERSION/dockerize-linux-amd64-$DOCKERIZE_VERSION.tar.gz \
+  && tar -C /usr/local/bin -xzvf dockerize-linux-amd64-$DOCKERIZE_VERSION.tar.gz \
+  && rm dockerize-linux-amd64-$DOCKERIZE_VERSION.tar.gz
+
+FROM alpine AS dumb-init
+ADD https://github.com/Yelp/dumb-init/releases/download/v1.2.5/dumb-init_1.2.5_x86_64 /usr/local/bin/dumb-init
+RUN chmod +x /usr/local/bin/dumb-init
+
+FROM node:20.19.5-alpine AS runner
+WORKDIR /backend
+
+COPY --from=dockerize /usr/local/bin/dockerize /usr/local/bin/dockerize
+COPY --from=dumb-init /usr/local/bin/dumb-init /usr/local/bin/dumb-init
+
+RUN --mount=type=cache,target=/var/cache/apk \
+    apk add --no-cache bash ffmpeg nano tzdata && \
+    ln -snf /usr/share/zoneinfo/America/Sao_Paulo /etc/localtime && echo America/Sao_Paulo > /etc/timezone && \
+    mkdir -p /backend/public /backend/private
+
+ENV TZ=America/Sao_Paulo
+ENV NODE_ENV=production
+ENV PORT=8080
+
+ARG SOURCE_REPO=https://github.com/oplanov2-entrega/entrega-oplanov2
+LABEL org.opencontainers.image.source="${SOURCE_REPO}"
+EXPOSE 8080
+
+COPY --from=builder /backend/node_modules ./node_modules
+COPY --from=builder /backend/package.json ./package.json
+COPY --from=builder /backend/dist ./dist
+COPY --from=builder /backend/.sequelizerc ./. 
+
+ENTRYPOINT ["dumb-init", "--"]
+CMD ["dockerize", "-wait", "tcp://${DB_HOST}:${DB_PORT}", "-wait", "tcp://${REDIS_HOST}:${REDIS_PORT}", "-wait", "tcp://${RABBITMQ_HOST}:${RABBITMQ_PORT}", "-timeout", "60s"]

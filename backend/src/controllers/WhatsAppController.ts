@@ -1,0 +1,725 @@
+import { Request, Response } from "express";
+import { getIO } from "../libs/socket";
+import cacheLayer from "../libs/cache";
+import { removeWbot, restartWbot, pauseWbot, resumeWbot } from "../libs/wbot";
+import Whatsapp from "../models/Whatsapp";
+import AppError from "../errors/AppError";
+import DeleteBaileysService from "../services/BaileysServices/DeleteBaileysService";
+import ShowCompanyService from "../services/CompanyService/ShowCompanyService";
+import {
+  getAccessTokenFromPage,
+  getPageProfile,
+  subscribeApp
+} from "../services/FacebookServices/graphAPI";
+import ShowPlanService from "../services/PlanService/ShowPlanService";
+import { StartWhatsAppSession } from "../services/WbotServices/StartWhatsAppSession";
+import CreateWhatsAppService from "../services/WhatsappService/CreateWhatsAppService";
+import DeleteWhatsAppService, {
+  DeleteWhatsappServiceResponse
+} from "../services/WhatsappService/DeleteWhatsAppService";
+import ListWhatsAppsService from "../services/WhatsappService/ListWhatsAppsService";
+import ShowWhatsAppService from "../services/WhatsappService/ShowWhatsAppService";
+import UpdateWhatsAppService from "../services/WhatsappService/UpdateWhatsAppService";
+import {
+  closeTicketsImported,
+  cancelImportProcess
+} from "../services/WhatsappService/ImportWhatsAppMessageService";
+import ShowWhatsAppServiceAdmin from "../services/WhatsappService/ShowWhatsAppServiceAdmin";
+import UpdateWhatsAppServiceAdmin from "../services/WhatsappService/UpdateWhatsAppServiceAdmin";
+import ListAllWhatsAppsService from "../services/WhatsappService/ListAllWhatsAppService";
+import ListFilterWhatsAppsService from "../services/WhatsappService/ListFilterWhatsAppsService";
+import User from "../models/User";
+import { dataMessages } from "../libs/wbot";
+import { addLogs } from "../helpers/addLogs";
+import moment from "moment";
+import logger from "../utils/logger";
+
+interface WhatsappData {
+  name: string;
+  queueIds: number[];
+  companyId: number;
+  greetingMessage?: string;
+  complationMessage?: string;
+  outOfHoursMessage?: string;
+  status?: string;
+  isDefault?: boolean;
+  token?: string;
+  maxUseBotQueues?: string;
+  timeUseBotQueues?: string;
+  expiresTicket?: number;
+  allowGroup?: false;
+  sendIdQueue?: number;
+  timeSendQueue?: number;
+  timeInactiveMessage?: string;
+  inactiveMessage?: string;
+  ratingMessage?: string;
+  maxUseBotQueuesNPS?: number;
+  expiresTicketNPS?: number;
+  whenExpiresTicket?: string;
+  expiresInactiveMessage?: string;
+  importOldMessages?: string;
+  importRecentMessages?: string;
+  importOldMessagesGroups?: boolean;
+  closedTicketsPostImported?: boolean;
+  groupAsTicket?: string;
+  timeCreateNewTicket?: number;
+  schedules?: any[];
+  promptId?: number;
+  collectiveVacationMessage?: string;
+  collectiveVacationStart?: string;
+  collectiveVacationEnd?: string;
+  queueIdImportMessages?: number;
+}
+
+interface QueryParams {
+  session?: number | string;
+  channel?: string;
+}
+
+const deleteConnectionsWithTransfer = async ({
+  connections,
+  companyId,
+  transferWhatsappId,
+  emit
+}: {
+  connections: Whatsapp[];
+  companyId: number;
+  transferWhatsappId?: number;
+  emit: (whatsappId: number) => void;
+}): Promise<DeleteWhatsappServiceResponse[]> => {
+  const results: DeleteWhatsappServiceResponse[] = [];
+
+  for (const connection of connections) {
+    if (connection.channel === "whatsapp") {
+      await DeleteBaileysService(String(connection.id));
+      await cacheLayer.delFromPattern(`sessions:${connection.id}:*`);
+      removeWbot(connection.id);
+    }
+
+    const deletionResult = await DeleteWhatsAppService({
+      whatsappId: connection.id,
+      companyId,
+      transferWhatsappId
+    });
+
+    results.push(deletionResult);
+    emit(connection.id);
+  }
+
+  return results;
+};
+
+export const index = async (req: Request, res: Response): Promise<Response> => {
+  const { companyId } = req.user;
+  const { session } = req.query as QueryParams;
+  const whatsapps = await ListWhatsAppsService({ companyId, session });
+
+  return res.status(200).json(whatsapps);
+};
+
+export const indexFilter = async (
+  req: Request,
+  res: Response
+): Promise<Response> => {
+  const { companyId } = req.user;
+  const { session, channel } = req.query as QueryParams;
+
+  const whatsapps = await ListFilterWhatsAppsService({
+    companyId,
+    session,
+    channel
+  });
+
+  return res.status(200).json(whatsapps);
+};
+
+export const store = async (req: Request, res: Response): Promise<Response> => {
+  const {
+    name,
+    status,
+    isDefault,
+    greetingMessage,
+    complationMessage,
+    outOfHoursMessage,
+    queueIds,
+    token,
+    maxUseBotQueues,
+    timeUseBotQueues,
+    expiresTicket,
+    allowGroup,
+    timeSendQueue,
+    sendIdQueue,
+    timeInactiveMessage,
+    inactiveMessage,
+    ratingMessage,
+    maxUseBotQueuesNPS,
+    expiresTicketNPS,
+    whenExpiresTicket,
+    expiresInactiveMessage,
+    importOldMessages,
+    importRecentMessages,
+    closedTicketsPostImported,
+    importOldMessagesGroups,
+    groupAsTicket,
+    timeCreateNewTicket,
+    schedules,
+    promptId,
+    collectiveVacationEnd,
+    collectiveVacationMessage,
+    collectiveVacationStart,
+    queueIdImportMessages
+  }: WhatsappData = req.body;
+  const { companyId } = req.user;
+
+  const company = await ShowCompanyService(companyId);
+  const plan = await ShowPlanService(company.planId);
+
+  if (!plan.useWhatsapp) {
+    return res.status(400).json({
+      error: "Você não possui permissão para acessar este recurso!"
+    });
+  }
+
+  const { whatsapp, oldDefaultWhatsapp } = await CreateWhatsAppService({
+    name,
+    status,
+    isDefault,
+    greetingMessage,
+    complationMessage,
+    outOfHoursMessage,
+    queueIds,
+    companyId,
+    token,
+    maxUseBotQueues,
+    timeUseBotQueues,
+    expiresTicket,
+    allowGroup,
+    timeSendQueue,
+    sendIdQueue,
+    timeInactiveMessage,
+    inactiveMessage,
+    ratingMessage,
+    maxUseBotQueuesNPS,
+    expiresTicketNPS,
+    whenExpiresTicket,
+    expiresInactiveMessage,
+    importOldMessages,
+    importRecentMessages,
+    closedTicketsPostImported,
+    importOldMessagesGroups,
+    groupAsTicket,
+    timeCreateNewTicket,
+    schedules,
+    promptId,
+    collectiveVacationEnd,
+    collectiveVacationMessage,
+    collectiveVacationStart,
+    queueIdImportMessages
+  });
+
+  StartWhatsAppSession(whatsapp, companyId);
+
+  const io = getIO();
+  io.of(String(companyId)).emit(`company-${companyId}-whatsapp`, {
+    action: "update",
+    whatsapp
+  });
+
+  if (oldDefaultWhatsapp) {
+    io.of(String(companyId)).emit(`company-${companyId}-whatsapp`, {
+      action: "update",
+      whatsapp: oldDefaultWhatsapp
+    });
+  }
+
+  return res.status(200).json(whatsapp);
+};
+
+export const storeFacebook = async (
+  req: Request,
+  res: Response
+): Promise<Response> => {
+  try {
+    const {
+      facebookUserId,
+      facebookUserToken,
+      addInstagram
+    }: {
+      facebookUserId: string;
+      facebookUserToken: string;
+      addInstagram: boolean;
+    } = req.body;
+    const { companyId } = req.user;
+
+    const { data } = await getPageProfile(facebookUserId, facebookUserToken);
+
+    if (data.length === 0) {
+      return res.status(400).json({
+        error: "Facebook page not found"
+      });
+    }
+    const io = getIO();
+
+    const pages = [];
+    for await (const page of data) {
+      const { name, access_token, id, instagram_business_account } = page;
+
+      const acessTokenPage = await getAccessTokenFromPage(access_token);
+
+      if (instagram_business_account && addInstagram) {
+        const {
+          id: instagramId,
+          username,
+          name: instagramName
+        } = instagram_business_account;
+
+        pages.push({
+          companyId,
+          name: `Insta ${username || instagramName}`,
+          facebookUserId: facebookUserId,
+          facebookPageUserId: instagramId,
+          facebookUserToken: acessTokenPage,
+          tokenMeta: facebookUserToken,
+          isDefault: false,
+          channel: "instagram",
+          status: "CONNECTED",
+          greetingMessage: "",
+          farewellMessage: "",
+          queueIds: [],
+          isMultidevice: false
+        });
+
+        pages.push({
+          companyId,
+          name,
+          facebookUserId: facebookUserId,
+          facebookPageUserId: id,
+          facebookUserToken: acessTokenPage,
+          tokenMeta: facebookUserToken,
+          isDefault: false,
+          channel: "facebook",
+          status: "CONNECTED",
+          greetingMessage: "",
+          farewellMessage: "",
+          queueIds: [],
+          isMultidevice: false
+        });
+
+        await subscribeApp(id, acessTokenPage);
+      }
+
+      if (!instagram_business_account) {
+        pages.push({
+          companyId,
+          name,
+          facebookUserId: facebookUserId,
+          facebookPageUserId: id,
+          facebookUserToken: acessTokenPage,
+          tokenMeta: facebookUserToken,
+          isDefault: false,
+          channel: "facebook",
+          status: "CONNECTED",
+          greetingMessage: "",
+          farewellMessage: "",
+          queueIds: [],
+          isMultidevice: false
+        });
+
+        await subscribeApp(page.id, acessTokenPage);
+      }
+    }
+
+    for await (const pageConection of pages) {
+      const exist = await Whatsapp.findOne({
+        where: {
+          facebookPageUserId: pageConection.facebookPageUserId
+        }
+      });
+
+      if (exist) {
+        await exist.update({
+          ...pageConection
+        });
+      }
+
+      if (!exist) {
+        const { whatsapp } = await CreateWhatsAppService(pageConection);
+
+        io.of(String(companyId)).emit(`company-${companyId}-whatsapp`, {
+          action: "update",
+          whatsapp
+        });
+      }
+    }
+    return res.status(200);
+  } catch (error) {
+    logger.error(error);
+    return res.status(400).json({
+      error: "Facebook page not found"
+    });
+  }
+};
+
+export const show = async (req: Request, res: Response): Promise<Response> => {
+  const { whatsappId } = req.params;
+  const { companyId } = req.user;
+  const { session } = req.query;
+
+  const whatsapp = await ShowWhatsAppService(whatsappId, companyId, session);
+
+  return res.status(200).json(whatsapp);
+};
+
+export const update = async (
+  req: Request,
+  res: Response
+): Promise<Response> => {
+  const { whatsappId } = req.params;
+  const whatsappData = req.body;
+  const { companyId } = req.user;
+
+  const { whatsapp, oldDefaultWhatsapp } = await UpdateWhatsAppService({
+    whatsappData,
+    whatsappId,
+    companyId
+  });
+
+  const io = getIO();
+  io.of(String(companyId)).emit(`company-${companyId}-whatsapp`, {
+    action: "update",
+    whatsapp
+  });
+
+  if (oldDefaultWhatsapp) {
+    io.of(String(companyId)).emit(`company-${companyId}-whatsapp`, {
+      action: "update",
+      whatsapp: oldDefaultWhatsapp
+    });
+  }
+
+  return res.status(200).json(whatsapp);
+};
+
+export const closedTickets = async (req: Request, res: Response) => {
+  const { whatsappId } = req.params;
+
+  closeTicketsImported(whatsappId);
+
+  return res.status(200).json("whatsapp");
+};
+
+export const remove = async (
+  req: Request,
+  res: Response
+): Promise<Response> => {
+  const { whatsappId } = req.params;
+  const { companyId, profile } = req.user;
+  const io = getIO();
+
+  if (profile !== "admin") {
+    throw new AppError("ERR_NO_PERMISSION", 403);
+  }
+  logger.warn(`REMOVING WHATSAPP ${whatsappId}`);
+  const whatsapp = await ShowWhatsAppService(whatsappId, companyId);
+
+  const transferWhatsappIdRaw =
+    (req.body && (req.body as any).transferWhatsappId) ??
+    ((req.query as any)?.transferWhatsappId as string | undefined);
+
+  const transferWhatsappId =
+    transferWhatsappIdRaw !== undefined &&
+    transferWhatsappIdRaw !== null &&
+    transferWhatsappIdRaw !== ""
+      ? Number(transferWhatsappIdRaw)
+      : undefined;
+
+  if (
+    transferWhatsappIdRaw !== undefined &&
+    transferWhatsappIdRaw !== null &&
+    transferWhatsappIdRaw !== "" &&
+    Number.isNaN(transferWhatsappId)
+  ) {
+    throw new AppError("ERR_TRANSFER_WHATSAPP_INVALID_TARGET");
+  }
+
+  const isMetaChannel =
+    whatsapp.channel === "facebook" || whatsapp.channel === "instagram";
+
+  const connectionsToRemove = isMetaChannel
+    ? await Whatsapp.findAll({
+        where: {
+          facebookUserToken: whatsapp.facebookUserToken,
+          companyId
+        }
+      })
+    : [whatsapp];
+
+  if (
+    transferWhatsappId &&
+    connectionsToRemove.some(conn => conn.id === transferWhatsappId)
+  ) {
+    throw new AppError("ERR_TRANSFER_WHATSAPP_TARGET_IN_REMOVAL");
+  }
+
+  const results = await deleteConnectionsWithTransfer({
+    connections: connectionsToRemove,
+    companyId,
+    transferWhatsappId,
+    emit: connectionId => {
+      io.of(String(companyId)).emit(`company-${companyId}-whatsapp`, {
+        action: "delete",
+        whatsappId: connectionId
+      });
+    }
+  });
+
+  return res.status(200).json({
+    message: "Whatsapp deleted.",
+    removals: results
+  });
+};
+
+export const restart = async (
+  req: Request,
+  res: Response
+): Promise<Response> => {
+  const { companyId, profile, id } = req.user;
+  const { whatsappId } = req.body as any;
+
+  const user = await User.findByPk(id);
+  const { allowConnections } = user;
+
+  if (profile !== "admin" && allowConnections === "disabled") {
+    throw new AppError("ERR_NO_PERMISSION", 403);
+  }
+
+  await restartWbot(
+    companyId,
+    typeof whatsappId === "number" ? whatsappId : undefined
+  );
+
+  return res.status(200).json({ message: "Whatsapp restart." });
+};
+
+export const pause = async (req: Request, res: Response): Promise<Response> => {
+  const { companyId, profile, id } = req.user;
+  const { whatsappId } = req.params as any;
+  const user = await User.findByPk(id);
+  const { allowConnections } = user;
+  if (profile !== "admin" && allowConnections === "disabled") {
+    throw new AppError("ERR_NO_PERMISSION", 403);
+  }
+  await pauseWbot(Number(whatsappId));
+  try {
+    const w = await Whatsapp.findByPk(Number(whatsappId));
+    if (w) await w.update({ status: "PAUSED" });
+  } catch (e) {
+    // ignora
+  }
+  const io = getIO();
+  io.of(String(companyId)).emit(`whatsapp-status-${companyId}`, {
+    id: Number(whatsappId),
+    status: "PAUSED"
+  });
+  return res.status(200).json({ message: "Whatsapp paused." });
+};
+
+export const resume = async (
+  req: Request,
+  res: Response
+): Promise<Response> => {
+  const { companyId, profile, id } = req.user;
+  const { whatsappId } = req.params as any;
+  const user = await User.findByPk(id);
+  const { allowConnections } = user;
+  if (profile !== "admin" && allowConnections === "disabled") {
+    throw new AppError("ERR_NO_PERMISSION", 403);
+  }
+  await resumeWbot(Number(whatsappId));
+  try {
+    const w = await Whatsapp.findByPk(Number(whatsappId));
+    if (w) await w.update({ status: "CONNECTED" });
+  } catch (e) {
+    // ignora
+  }
+  const io = getIO();
+  io.of(String(companyId)).emit(`whatsapp-status-${companyId}`, {
+    id: Number(whatsappId),
+    status: "CONNECTED"
+  });
+  return res.status(200).json({ message: "Whatsapp resumed." });
+};
+
+export const listAll = async (
+  req: Request,
+  res: Response
+): Promise<Response> => {
+  const { companyId } = req.user;
+  const { session } = req.query as QueryParams;
+  const whatsapps = await ListAllWhatsAppsService({ session });
+  return res.status(200).json(whatsapps);
+};
+
+export const updateAdmin = async (
+  req: Request,
+  res: Response
+): Promise<Response> => {
+  const { whatsappId } = req.params;
+  const whatsappData = req.body;
+  const { companyId } = req.user;
+
+  const { whatsapp, oldDefaultWhatsapp } = await UpdateWhatsAppServiceAdmin({
+    whatsappData,
+    whatsappId,
+    companyId
+  });
+
+  const io = getIO();
+  io.of(String(companyId)).emit(`admin-whatsapp`, {
+    action: "update",
+    whatsapp
+  });
+
+  if (oldDefaultWhatsapp) {
+    io.of(String(companyId)).emit(`admin-whatsapp`, {
+      action: "update",
+      whatsapp: oldDefaultWhatsapp
+    });
+  }
+
+  return res.status(200).json(whatsapp);
+};
+
+export const removeAdmin = async (
+  req: Request,
+  res: Response
+): Promise<Response> => {
+  const { whatsappId } = req.params;
+  const { companyId } = req.user;
+  const io = getIO();
+  logger.warn(`REMOVING WHATSAPP ADMIN ${whatsappId}`);
+  const whatsapp = await ShowWhatsAppService(whatsappId, companyId);
+  const transferWhatsappIdRaw =
+    (req.body && (req.body as any).transferWhatsappId) ??
+    ((req.query as any)?.transferWhatsappId as string | undefined);
+
+  const transferWhatsappId =
+    transferWhatsappIdRaw !== undefined &&
+    transferWhatsappIdRaw !== null &&
+    transferWhatsappIdRaw !== ""
+      ? Number(transferWhatsappIdRaw)
+      : undefined;
+
+  if (
+    transferWhatsappIdRaw !== undefined &&
+    transferWhatsappIdRaw !== null &&
+    transferWhatsappIdRaw !== "" &&
+    Number.isNaN(transferWhatsappId)
+  ) {
+    throw new AppError("ERR_TRANSFER_WHATSAPP_INVALID_TARGET");
+  }
+
+  const isMetaChannel =
+    whatsapp.channel === "facebook" || whatsapp.channel === "instagram";
+
+  const connectionsToRemove = isMetaChannel
+    ? await Whatsapp.findAll({
+        where: {
+          facebookUserToken: whatsapp.facebookUserToken,
+          companyId
+        }
+      })
+    : [whatsapp];
+
+  if (
+    transferWhatsappId &&
+    connectionsToRemove.some(conn => conn.id === transferWhatsappId)
+  ) {
+    throw new AppError("ERR_TRANSFER_WHATSAPP_TARGET_IN_REMOVAL");
+  }
+
+  const results = await deleteConnectionsWithTransfer({
+    connections: connectionsToRemove,
+    companyId,
+    transferWhatsappId,
+    emit: connectionId => {
+      io.of(String(companyId)).emit(`admin-whatsapp`, {
+        action: "delete",
+        whatsappId: connectionId
+      });
+    }
+  });
+
+  return res.status(200).json({
+    message: "Whatsapp deleted.",
+    removals: results
+  });
+};
+
+export const showAdmin = async (
+  req: Request,
+  res: Response
+): Promise<Response> => {
+  const { whatsappId } = req.params;
+  const { companyId } = req.user;
+  const whatsapp = await ShowWhatsAppServiceAdmin(whatsappId);
+
+  return res.status(200).json(whatsapp);
+};
+
+export const stopImport = async (
+  req: Request,
+  res: Response
+): Promise<Response> => {
+  const { whatsappId } = req.params;
+  const { companyId } = req.user;
+
+  try {
+    const whatsapp = await Whatsapp.findOne({
+      where: { id: whatsappId, companyId }
+    });
+
+    if (!whatsapp) {
+      return res.status(404).json({ error: "WhatsApp não encontrado." });
+    }
+
+    if (dataMessages[whatsappId]) {
+      dataMessages[whatsappId] = [];
+    }
+
+    cancelImportProcess(whatsappId);
+
+    await whatsapp.update({
+      statusImportMessages: null,
+      importOldMessages: null,
+      importRecentMessages: null
+    });
+
+    addLogs({
+      fileName: `processImportMessagesWppId${whatsappId}.txt`,
+      text: `
+Processo de importação interrompido manualmente pelo usuário em ${moment().format(
+        "DD/MM/YYYY HH:mm:ss"
+      )}
+      `
+    });
+
+    const io = getIO();
+
+    io.of(companyId.toString()).emit(`importMessages-${companyId}`, {
+      action: "refresh",
+      whatsappId
+    });
+
+    io.of(companyId.toString()).emit(`company-${companyId}-whatsappSession`, {
+      action: "update",
+      session: whatsapp
+    });
+
+    return res
+      .status(200)
+      .json({ message: "Importação interrompida com sucesso." });
+  } catch (err) {
+    return res.status(500).json({ error: err.message });
+  }
+};

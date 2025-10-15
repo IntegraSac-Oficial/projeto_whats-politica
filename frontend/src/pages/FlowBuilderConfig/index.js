@@ -1,0 +1,1163 @@
+import React, { useState, useCallback, useRef, useEffect } from 'react';
+import {
+  Box,
+  Paper,
+  Typography,
+  IconButton,
+  Toolbar,
+  AppBar,
+  Button,
+  Tooltip,
+  Divider
+} from '@material-ui/core';
+import {
+  Save,
+  PlayArrow,
+  Stop,
+  ZoomIn,
+  ZoomOut,
+  CenterFocusStrong,
+  Add,
+  Settings,
+  GetApp,
+  Publish,
+  Help,
+  Close
+} from '@material-ui/icons';
+import { makeStyles } from '@material-ui/core/styles';
+import { useParams, useHistory } from 'react-router-dom';
+import { toast } from 'react-toastify';
+
+// React Flow imports
+import ReactFlow, {
+  ReactFlowProvider,
+  addEdge,
+  useNodesState,
+  useEdgesState,
+  Controls,
+  MiniMap,
+  Background,
+  useReactFlow,
+  Panel
+} from 'reactflow';
+import 'reactflow/dist/style.css';
+
+// Local imports
+import { TNodeTypes, TModalAdd, NodeColors } from './types';
+import { actions } from './actions';
+
+// Node components
+import StartNode from './nodes/startNode';
+import EndNode from './nodes/endNode';
+import MenuNode from './nodes/menuNode';
+import SingleBlockNode from './nodes/singleBlockNode';
+
+// Fase 2 - Nodes funcionais
+import HttpNode from './nodes/httpNode';
+import IfNode from './nodes/ifNode';
+import InputNode from './nodes/inputNode';
+import LaneNode from './nodes/laneNode';
+import SetVariableNode from './nodes/setVariableNode';
+import TagNode from './nodes/tagNode';
+import IntervalNode from './nodes/intervalNode';
+import RandomizerNode from './nodes/randomizerNode';
+
+// Fase 3 - Nodes avançados
+import SqlNode from './nodes/sqlNode';
+import TicketNode from './nodes/ticketNode';
+import CallFlowNode from './nodes/callFlowNode';
+
+// Components (will be created)
+import FlowBuilderNodeModals from '../../components/FlowBuilderNodeModals';
+import FlowBuilderNodesAddPanel from '../../components/FlowBuilderNodesAddPanel';
+import FlowBuilderVariablesButton from '../../components/FlowBuilderVariablesButton';
+import FlowBuildImportFlowModal from '../../components/FlowBuildImportFlowModal';
+import CustomAnimatedEdge, { customEdgeTypes } from '../../components/CustomAnimatedEdge';
+
+// Hooks
+
+const useStyles = makeStyles((theme) => ({
+  root: {
+    height: '100vh',
+    display: 'flex',
+    flexDirection: 'column',
+    backgroundColor: '#f5f5f5'
+  },
+  appBar: {
+    zIndex: theme.zIndex.drawer + 1,
+    backgroundColor: '#1976d2'
+  },
+  toolbar: {
+    display: 'flex',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    padding: theme.spacing(0, 2)
+  },
+  title: {
+    flexGrow: 1,
+    color: 'white',
+    fontWeight: 'bold'
+  },
+  flowContainer: {
+    flex: 1,
+    position: 'relative'
+  },
+  reactFlow: {
+    backgroundColor: '#fafafa'
+  },
+  sidebar: {
+    position: 'absolute',
+    top: 10,
+    left: 10,
+    zIndex: 1000,
+    backgroundColor: 'white',
+    borderRadius: 8,
+    boxShadow: theme.shadows[3],
+    padding: theme.spacing(1),
+    maxWidth: 250,
+    maxHeight: 'calc(100vh - 120px)',
+    overflowY: 'auto'
+  },
+  sidebarTitle: {
+    fontSize: 14,
+    fontWeight: 'bold',
+    marginBottom: theme.spacing(1),
+    color: theme.palette.primary.main
+  },
+  nodeItem: {
+    display: 'flex',
+    alignItems: 'center',
+    padding: theme.spacing(1),
+    margin: theme.spacing(0.5, 0),
+    backgroundColor: '#f8f9fa',
+    borderRadius: 6,
+    cursor: 'grab',
+    border: '1px solid #e0e0e0',
+    transition: 'all 0.2s ease',
+    '&:hover': {
+      backgroundColor: '#e3f2fd',
+      borderColor: '#2196f3',
+      transform: 'translateY(-1px)',
+      boxShadow: theme.shadows[2]
+    },
+    '&:active': {
+      cursor: 'grabbing'
+    }
+  },
+  nodeIcon: {
+    marginRight: theme.spacing(1),
+    color: theme.palette.primary.main,
+    fontSize: 18
+  },
+  nodeName: {
+    fontSize: 12,
+    fontWeight: 500
+  },
+  actionButtons: {
+    display: 'flex',
+    gap: theme.spacing(1),
+    alignItems: 'center'
+  },
+  saveButton: {
+    backgroundColor: '#4caf50',
+    color: 'white',
+    '&:hover': {
+      backgroundColor: '#45a049'
+    }
+  },
+  runButton: {
+    backgroundColor: '#ff9800',
+    color: 'white',
+    '&:hover': {
+      backgroundColor: '#f57c00'
+    }
+  }
+}));
+
+// Tipos de nodes disponíveis
+const nodeTypes = {
+  // Nodes básicos
+  start: StartNode,
+  end: EndNode,
+  menu: MenuNode,
+  singleBlock: SingleBlockNode,
+  
+  // Fase 2 - Nodes funcionais
+  http: HttpNode,
+  if: IfNode,
+  input: InputNode,
+  lane: LaneNode,
+  setVariable: SetVariableNode,
+  tag: TagNode,
+  interval: IntervalNode,
+  randomizer: RandomizerNode,
+  
+  // Fase 3 - Nodes avançados
+  sql: SqlNode,
+  ticket: TicketNode,
+  callFlow: CallFlowNode
+};
+
+// Tipos de edges customizados
+const edgeTypes = {
+  ...customEdgeTypes
+};
+
+// Configuração inicial de nodes
+const initialNodes = [
+  {
+    id: '1',
+    type: 'start',
+    position: { x: 250, y: 50 },
+    data: { 
+      label: 'Início do Fluxo',
+      config: {}
+    }
+  }
+];
+
+// Configuração inicial de edges
+const initialEdges = [];
+
+// Componente principal do FlowBuilder
+const FlowBuilderConfigContent = () => {
+  const classes = useStyles();
+  const { flowId } = useParams();
+  const history = useHistory();
+  const reactFlowWrapper = useRef(null);
+  const { project } = useReactFlow();
+
+  // Funções auxiliares (não dependem de estados)
+  const getDefaultConfig = (type) => {
+    switch (type) {
+      case 'start':
+        return { message: 'Bem-vindo ao nosso atendimento!' };
+      case 'end':
+        return { message: 'Obrigado pelo contato!' };
+      case 'menu':
+        return { 
+          message: 'Escolha uma opção:',
+          options: [
+            { id: 1, text: 'Opção 1', value: 'opcao1' },
+            { id: 2, text: 'Opção 2', value: 'opcao2' }
+          ]
+        };
+      case 'singleBlock':
+        return { message: 'Digite sua mensagem aqui...' };
+      default:
+        return {};
+    }
+  };
+
+  const getNodeLabel = (type) => {
+    const action = actions.find(action => action.type === type);
+    return action ? action.name : type;
+  };
+
+  // Estados do React Flow
+  const [nodes, setNodes, onNodesChange] = useNodesState(initialNodes);
+  const [edges, setEdges, onEdgesChange] = useEdgesState(initialEdges);
+  const [reactFlowInstance, setReactFlowInstance] = useState(null);
+
+  // Estados do FlowBuilder
+  const [selectedNodes, setSelectedNodes] = useState([]);
+  const [isAddPanelOpen, setIsAddPanelOpen] = useState(false);
+  const [flowName, setFlowName] = useState('Novo Fluxo');
+  const [isSaving, setIsSaving] = useState(false);
+
+  // Estados dos modais
+  const [modalOpen, setModalOpen] = useState(false);
+  const [selectedNode, setSelectedNode] = useState(null);
+  const [selectedNodeType, setSelectedNodeType] = useState(null);
+  const [importModalOpen, setImportModalOpen] = useState(false);
+
+  // Estados para funcionalidades de cópia/cola
+  const [copiedNodes, setCopiedNodes] = useState([]);
+  const [showHelpPanel, setShowHelpPanel] = useState(false);
+
+  // Estado para feedback visual do drag
+  const [isDragOver, setIsDragOver] = useState(false);
+
+  // Estado para gerenciamento de variáveis
+  const [variables, setVariables] = useState({});
+
+  // Função para carregar fluxo
+  const handleLoad = useCallback(async () => {
+    try {
+      // Carregar do localStorage (temporário até implementar API)
+      const savedFlows = JSON.parse(localStorage.getItem('flowbuilder_flows') || '{}');
+      const flowData = savedFlows[flowId];
+
+      if (flowData) {
+        setNodes(flowData.nodes || []);
+        setEdges(flowData.edges || []);
+        setFlowName(flowData.name || 'Novo Fluxo');
+        
+        // Restaurar viewport se disponível
+        if (flowData.viewport && reactFlowInstance) {
+          reactFlowInstance.setViewport(flowData.viewport);
+        }
+        
+        toast.success('Fluxo carregado com sucesso!');
+      } else {
+        // Se não existe, criar fluxo novo com nó inicial
+        setNodes(initialNodes);
+        setEdges(initialEdges);
+        setFlowName(`Fluxo ${flowId}`);
+      }
+
+      // TODO: Implementar chamada para API quando backend estiver pronto
+      // const response = await api.get(`/flows/${flowId}`);
+      // const flowData = response.data;
+      
+    } catch (error) {
+      console.error('Erro ao carregar fluxo:', error);
+      toast.error('Erro ao carregar fluxo');
+    }
+  }, [flowId, reactFlowInstance, setNodes, setEdges]);
+
+  // Função para salvar fluxo
+  const handleSave = async () => {
+    setIsSaving(true);
+    try {
+      // Validar se o fluxo tem pelo menos um nó start
+      const hasStart = nodes.some(node => node.type === 'start');
+      if (!hasStart) {
+        toast.warning('O fluxo deve ter pelo menos um nó de início');
+        setIsSaving(false);
+        return;
+      }
+
+      const flowData = {
+        id: flowId,
+        name: flowName,
+        nodes,
+        edges,
+        viewport: reactFlowInstance?.getViewport(),
+        createdAt: new Date().toISOString(),
+        updatedAt: new Date().toISOString()
+      };
+
+      // Salvar no localStorage (temporário até implementar API)
+      const savedFlows = JSON.parse(localStorage.getItem('flowbuilder_flows') || '{}');
+      savedFlows[flowId] = flowData;
+      localStorage.setItem('flowbuilder_flows', JSON.stringify(savedFlows));
+
+      // TODO: Implementar chamada para API quando backend estiver pronto
+      // const response = await api.post('/flows', flowData);
+      
+      toast.success('Fluxo salvo com sucesso!');
+      console.log('Fluxo salvo:', flowData);
+    } catch (error) {
+      console.error('Erro ao salvar fluxo:', error);
+      toast.error('Erro ao salvar fluxo');
+    } finally {
+      setIsSaving(false);
+    }
+  };
+
+  // Carregar fluxo quando o componente for montado ou flowId mudar
+  useEffect(() => {
+    if (flowId && reactFlowInstance) {
+      handleLoad();
+    }
+  }, [flowId, reactFlowInstance, handleLoad]);
+
+  // Função para deletar nós selecionados
+  const deleteSelectedNodes = useCallback(() => {
+    const selectedNodeIds = nodes.filter(node => node.selected).map(node => node.id);
+    
+    if (selectedNodeIds.length === 0) {
+      toast.warning('Selecione pelo menos um nó para deletar');
+      return;
+    }
+
+    // Verificar se está tentando deletar nó start
+    const hasStartNode = nodes.some(node => node.selected && node.type === 'start');
+    if (hasStartNode) {
+      toast.warning('Não é possível deletar o nó de início');
+      return;
+    }
+
+    // Remover nós selecionados
+    setNodes(nds => nds.filter(node => !selectedNodeIds.includes(node.id)));
+    
+    // Remover edges conectadas aos nós deletados
+    setEdges(eds => eds.filter(edge => 
+      !selectedNodeIds.includes(edge.source) && !selectedNodeIds.includes(edge.target)
+    ));
+
+    toast.success(`${selectedNodeIds.length} nó(s) deletado(s) com sucesso!`);
+  }, [nodes, setNodes, setEdges]);
+
+  // Função para copiar nós selecionados
+  const copySelectedNodes = useCallback(() => {
+    const selectedNodes = nodes.filter(node => node.selected);
+    
+    if (selectedNodes.length === 0) {
+      toast.warning('Selecione pelo menos um nó para copiar');
+      return;
+    }
+
+    setCopiedNodes(selectedNodes);
+    toast.success(`${selectedNodes.length} nó(s) copiado(s)!`);
+  }, [nodes]);
+
+  // Função para colar nós copiados
+  const pasteNodes = useCallback(() => {
+    if (copiedNodes.length === 0) {
+      toast.warning('Nenhum nó foi copiado');
+      return;
+    }
+
+    const newNodes = copiedNodes.map(node => {
+      const newId = `${node.type}_${Date.now()}_${Math.random().toString(36).substr(2, 9)}`;
+      
+      // Verificar se é nó start ou end (só pode ter um de cada)
+      if (node.type === 'start') {
+        const hasStart = nodes.some(n => n.type === 'start');
+        if (hasStart) {
+          toast.warning('Só pode existir um nó de início');
+          return null;
+        }
+      }
+      
+      if (node.type === 'end') {
+        const hasEnd = nodes.some(n => n.type === 'end');
+        if (hasEnd) {
+          toast.warning('Só pode existir um nó de fim');
+          return null;
+        }
+      }
+
+      return {
+        ...node,
+        id: newId,
+        position: {
+          x: node.position.x + 50, // Offset para não sobrepor
+          y: node.position.y + 50
+        },
+        selected: false,
+        data: {
+          ...node.data,
+          label: `${getNodeLabel(node.type)} (Cópia)`
+        }
+      };
+    }).filter(Boolean); // Remove nós null
+
+    if (newNodes.length > 0) {
+      setNodes(nds => [...nds, ...newNodes]);
+      toast.success(`${newNodes.length} nó(s) colado(s)!`);
+    }
+  }, [copiedNodes, nodes, setNodes]);
+
+  // Função para duplicar nós selecionados
+  const duplicateSelectedNodes = useCallback(() => {
+    copySelectedNodes();
+    setTimeout(() => pasteNodes(), 100); // Pequeno delay para garantir que a cópia foi feita
+  }, [copySelectedNodes, pasteNodes]);
+
+  // Função para centralizar visualização
+  const handleFitView = () => {
+    if (reactFlowInstance) {
+      reactFlowInstance.fitView({ padding: 0.1, duration: 800 });
+    }
+  };
+
+  // Função para controlar zoom
+  const handleZoom = useCallback((direction) => {
+    if (!reactFlowInstance) return;
+
+    const currentZoom = reactFlowInstance.getZoom();
+    const zoomStep = 0.2;
+    let newZoom;
+
+    if (direction === 'in') {
+      newZoom = Math.min(currentZoom + zoomStep, 2); // Máximo 200%
+    } else {
+      newZoom = Math.max(currentZoom - zoomStep, 0.1); // Mínimo 10%
+    }
+
+    reactFlowInstance.zoomTo(newZoom, { duration: 300 });
+    toast.info(`Zoom: ${Math.round(newZoom * 100)}%`);
+  }, [reactFlowInstance]);
+
+  // Função para resetar zoom
+  const handleResetZoom = useCallback(() => {
+    if (reactFlowInstance) {
+      reactFlowInstance.zoomTo(1, { duration: 500 });
+      toast.info('Zoom resetado para 100%');
+    }
+  }, [reactFlowInstance]);
+
+  // Função para selecionar todos os nós
+  const selectAllNodes = useCallback(() => {
+    setNodes(nds => nds.map(node => ({ ...node, selected: true })));
+    toast.info(`${nodes.length} nó(s) selecionado(s)`);
+  }, [setNodes, nodes.length]);
+
+  // Função para deselecionar todos os nós
+  const deselectAllNodes = useCallback(() => {
+    setNodes(nds => nds.map(node => ({ ...node, selected: false })));
+    toast.info('Todos os nós foram desselecionados');
+  }, [setNodes]);
+
+  // Função para lidar com teclas pressionadas
+  const handleKeyDown = useCallback((event) => {
+    if (event.key === 'Delete' || event.key === 'Backspace') {
+      event.preventDefault();
+      deleteSelectedNodes();
+    }
+    
+    if (event.key === 'Escape') {
+      event.preventDefault();
+      deselectAllNodes();
+    }
+    
+    if (event.key === 'h') {
+      event.preventDefault();
+      setShowHelpPanel(!showHelpPanel);
+    }
+    
+    if (event.ctrlKey || event.metaKey) {
+      switch (event.key) {
+        case 's':
+          event.preventDefault();
+          handleSave();
+          break;
+        case 'c':
+          event.preventDefault();
+          copySelectedNodes();
+          break;
+        case 'v':
+          event.preventDefault();
+          pasteNodes();
+          break;
+        case 'd':
+          event.preventDefault();
+          duplicateSelectedNodes();
+          break;
+        case 'a':
+          event.preventDefault();
+          selectAllNodes();
+          break;
+        case '0':
+          event.preventDefault();
+          handleResetZoom();
+          break;
+        case '=':
+        case '+':
+          event.preventDefault();
+          handleZoom('in');
+          break;
+        case '-':
+          event.preventDefault();
+          handleZoom('out');
+          break;
+        case 'f':
+          event.preventDefault();
+          handleFitView();
+          break;
+        case 'z':
+          event.preventDefault();
+          // TODO: Implementar undo
+          toast.info('Undo ainda não implementado');
+          break;
+        case 'y':
+          event.preventDefault();
+          // TODO: Implementar redo
+          toast.info('Redo ainda não implementado');
+          break;
+        default:
+          break;
+      }
+    }
+  }, [deleteSelectedNodes, handleSave, copySelectedNodes, pasteNodes, duplicateSelectedNodes, selectAllNodes, deselectAllNodes, handleResetZoom, handleZoom, handleFitView, showHelpPanel]);
+
+  // Adicionar event listener para teclas
+  useEffect(() => {
+    document.addEventListener('keydown', handleKeyDown);
+    return () => {
+      document.removeEventListener('keydown', handleKeyDown);
+    };
+  }, [handleKeyDown]);
+
+  // Função para conectar nodes com validação
+  const onConnect = useCallback(
+    (params) => {
+      const sourceNode = nodes.find(node => node.id === params.source);
+      const targetNode = nodes.find(node => node.id === params.target);
+
+      // Validações de conexão
+      if (!sourceNode || !targetNode) {
+        toast.error('Erro: Nós não encontrados');
+        return;
+      }
+
+      // Não permitir conexão de um nó com ele mesmo
+      if (params.source === params.target) {
+        toast.warning('Não é possível conectar um nó com ele mesmo');
+        return;
+      }
+
+      // Validar tipos de conexão
+      if (sourceNode.type === 'end') {
+        toast.warning('Nós de fim não podem ter conexões de saída');
+        return;
+      }
+
+      if (targetNode.type === 'start') {
+        toast.warning('Nós de início não podem ter conexões de entrada');
+        return;
+      }
+
+      // Verificar se já existe uma conexão entre estes nós
+      const existingConnection = edges.find(
+        edge => edge.source === params.source && edge.target === params.target
+      );
+
+      if (existingConnection) {
+        toast.warning('Já existe uma conexão entre estes nós');
+        return;
+      }
+
+      // Para nós de menu, validar se o handle de saída é válido
+      if (sourceNode.type === 'menu' && params.sourceHandle) {
+        const optionIndex = parseInt(params.sourceHandle.replace('option-', ''));
+        const menuOptions = sourceNode.data.config?.options || [];
+        
+        if (optionIndex >= menuOptions.length) {
+          toast.warning('Opção de menu inválida');
+          return;
+        }
+      }
+
+      // Criar a conexão
+      const newEdge = {
+        ...params,
+        id: `edge-${params.source}-${params.target}-${Date.now()}`,
+        type: 'smoothstep',
+        animated: true,
+        style: { stroke: '#2196f3', strokeWidth: 2 }
+      };
+
+      setEdges((eds) => addEdge(newEdge, eds));
+      toast.success('Conexão criada com sucesso!');
+    },
+    [setEdges, nodes, edges]
+  );
+
+  // Função para adicionar novo node via drag & drop
+  const onDrop = useCallback(
+    (event) => {
+      event.preventDefault();
+      setIsDragOver(false);
+
+      const type = event.dataTransfer.getData('application/reactflow');
+
+      if (typeof type === 'undefined' || !type) {
+        return;
+      }
+
+      const reactFlowBounds = reactFlowWrapper.current.getBoundingClientRect();
+      
+      if (!reactFlowInstance) {
+        return;
+      }
+
+      const position = project({
+        x: event.clientX - reactFlowBounds.left,
+        y: event.clientY - reactFlowBounds.top,
+      });
+
+      // Validação: apenas um nó start e end permitido
+      if (type === 'start') {
+        const hasStart = nodes.some(node => node.type === 'start');
+        if (hasStart) {
+          toast.warning('Apenas um nó de início é permitido por fluxo');
+          return;
+        }
+      }
+
+      if (type === 'end') {
+        const hasEnd = nodes.some(node => node.type === 'end');
+        if (hasEnd) {
+          toast.warning('Apenas um nó de fim é permitido por fluxo');
+          return;
+        }
+      }
+
+      const newNode = {
+        id: `${type}-${Date.now()}`,
+        type,
+        position,
+        data: { 
+          label: getNodeLabel(type),
+          config: getDefaultConfig(type)
+        },
+      };
+
+      setNodes((nds) => nds.concat(newNode));
+      toast.success(`Nó ${getNodeLabel(type)} adicionado com sucesso!`);
+    },
+    [project, setNodes, nodes, reactFlowInstance]
+  );
+
+  // Função para permitir drop com feedback visual
+  const onDragOver = useCallback((event) => {
+    event.preventDefault();
+    event.dataTransfer.dropEffect = 'move';
+    setIsDragOver(true);
+  }, []);
+
+  // Função para quando o drag sai da área
+  const onDragLeave = useCallback((event) => {
+    event.preventDefault();
+    setIsDragOver(false);
+  }, []);
+
+  // Função para exportar fluxo
+  const handleExport = () => {
+    try {
+      const flowData = {
+        id: flowId,
+        name: flowName,
+        nodes,
+        edges,
+        viewport: reactFlowInstance?.getViewport(),
+        exportedAt: new Date().toISOString()
+      };
+
+      const dataStr = JSON.stringify(flowData, null, 2);
+      const dataBlob = new Blob([dataStr], { type: 'application/json' });
+      const url = URL.createObjectURL(dataBlob);
+      
+      const link = document.createElement('a');
+      link.href = url;
+      link.download = `flowbuilder_${flowName.replace(/\s+/g, '_')}_${flowId}.json`;
+      link.click();
+      
+      URL.revokeObjectURL(url);
+      toast.success('Fluxo exportado com sucesso!');
+    } catch (error) {
+      console.error('Erro ao exportar fluxo:', error);
+      toast.error('Erro ao exportar fluxo');
+    }
+  };
+
+  // Função para importar fluxo
+  const handleImport = (event) => {
+    const file = event.target.files[0];
+    if (!file) return;
+
+    const reader = new FileReader();
+    reader.onload = (e) => {
+      try {
+        const flowData = JSON.parse(e.target.result);
+        
+        if (flowData.nodes && flowData.edges) {
+          setNodes(flowData.nodes);
+          setEdges(flowData.edges);
+          setFlowName(flowData.name || 'Fluxo Importado');
+          
+          if (flowData.viewport && reactFlowInstance) {
+            reactFlowInstance.setViewport(flowData.viewport);
+          }
+          
+          toast.success('Fluxo importado com sucesso!');
+        } else {
+          toast.error('Arquivo de fluxo inválido');
+        }
+      } catch (error) {
+        console.error('Erro ao importar fluxo:', error);
+        toast.error('Erro ao importar fluxo');
+      }
+    };
+    
+    reader.readAsText(file);
+    event.target.value = ''; // Reset input
+  };
+
+  // Função para executar fluxo (teste)
+  const handleRun = () => {
+    toast.info('Executando fluxo em modo de teste...');
+    // TODO: Implementar execução de teste
+  };
+
+  // Função para lidar com clique em node
+  const onNodeClick = useCallback((event, node) => {
+    setSelectedNode(node);
+    setSelectedNodeType(node.type);
+    setModalOpen(true);
+  }, []);
+
+  // Função para salvar configurações do node
+  const handleNodeConfigSave = useCallback((nodeData) => {
+    if (selectedNode) {
+      setNodes((nds) =>
+        nds.map((node) =>
+          node.id === selectedNode.id
+            ? { ...node, data: { ...node.data, ...nodeData } }
+            : node
+        )
+      );
+    }
+    setModalOpen(false);
+    setSelectedNode(null);
+    setSelectedNodeType(null);
+  }, [selectedNode, setNodes]);
+
+  // Função para fechar modal
+  const handleModalClose = useCallback(() => {
+    setModalOpen(false);
+    setSelectedNode(null);
+    setSelectedNodeType(null);
+  }, []);
+
+  // Função para navegar para um nó específico
+  const focusNode = useCallback((nodeId) => {
+    if (!reactFlowInstance) return;
+
+    const node = nodes.find(n => n.id === nodeId);
+    if (node) {
+      reactFlowInstance.setCenter(node.position.x, node.position.y, { zoom: 1.2, duration: 800 });
+      toast.success(`Focalizando no nó: ${node.data.label}`);
+    }
+  }, [reactFlowInstance, nodes]);
+
+
+
+  return (
+    <div className={classes.root}>
+      {/* Barra superior */}
+      <AppBar position="static" className={classes.appBar}>
+        <Toolbar className={classes.toolbar}>
+          <Typography variant="h6" className={classes.title}>
+            FlowBuilder - {flowName}
+          </Typography>
+          
+          <div className={classes.actionButtons}>
+            <Tooltip title="Salvar Fluxo">
+              <Button
+                variant="contained"
+                className={classes.saveButton}
+                startIcon={<Save />}
+                onClick={handleSave}
+                disabled={isSaving}
+              >
+                {isSaving ? 'Salvando...' : 'Salvar'}
+              </Button>
+            </Tooltip>
+            
+            <Tooltip title="Testar Fluxo">
+              <Button
+                variant="contained"
+                className={classes.runButton}
+                startIcon={<PlayArrow />}
+                onClick={handleRun}
+              >
+                Testar
+              </Button>
+            </Tooltip>
+
+            {/* Botão de Variáveis */}
+            <FlowBuilderVariablesButton 
+              flowId={flowId}
+              variables={variables}
+              disabled={false}
+            />
+
+            <Tooltip title={isAddPanelOpen ? "Fechar Painel de Nodes" : "Abrir Painel de Nodes"}>
+              <IconButton 
+                color="inherit" 
+                onClick={() => setIsAddPanelOpen(!isAddPanelOpen)}
+                style={{ backgroundColor: isAddPanelOpen ? 'rgba(255,255,255,0.2)' : 'transparent' }}
+              >
+                <Add />
+              </IconButton>
+            </Tooltip>
+            
+            <Tooltip title="Exportar Fluxo">
+              <IconButton color="inherit" onClick={handleExport}>
+                <GetApp />
+              </IconButton>
+            </Tooltip>
+            
+            <Tooltip title="Importar Fluxo">
+              <IconButton color="inherit" onClick={() => setImportModalOpen(true)}>
+                <Publish />
+              </IconButton>
+            </Tooltip>
+            
+            <Tooltip title="Zoom In">
+              <IconButton color="inherit" onClick={() => handleZoom('in')}>
+                <ZoomIn />
+              </IconButton>
+            </Tooltip>
+            
+            <Tooltip title="Zoom Out">
+              <IconButton color="inherit" onClick={() => handleZoom('out')}>
+                <ZoomOut />
+              </IconButton>
+            </Tooltip>
+            
+            <Tooltip title="Centralizar Visualização (F)">
+                <IconButton color="inherit" onClick={handleFitView}>
+                  <CenterFocusStrong />
+                </IconButton>
+              </Tooltip>
+
+              <Tooltip title="Ajuda - Atalhos (H)">
+                <IconButton 
+                  color="inherit" 
+                  onClick={() => setShowHelpPanel(!showHelpPanel)}
+                  style={{ backgroundColor: showHelpPanel ? 'rgba(255,255,255,0.2)' : 'transparent' }}
+                >
+                  <Help />
+                </IconButton>
+              </Tooltip>
+          </div>
+        </Toolbar>
+      </AppBar>
+
+      {/* Container do React Flow */}
+      <div className={classes.flowContainer}>
+        <div
+          className={classes.reactFlow}
+          ref={reactFlowWrapper}
+          style={{ 
+            width: '100%', 
+            height: '100%',
+            border: isDragOver ? '2px dashed #2196f3' : '2px solid transparent',
+            backgroundColor: isDragOver ? 'rgba(33, 150, 243, 0.05)' : '#fafafa',
+            transition: 'all 0.2s ease'
+          }}
+        >
+          <ReactFlow
+            nodes={nodes}
+            edges={edges}
+            onNodesChange={onNodesChange}
+            onEdgesChange={onEdgesChange}
+            onConnect={onConnect}
+            onInit={setReactFlowInstance}
+            onDrop={onDrop}
+            onDragOver={onDragOver}
+            onDragLeave={onDragLeave}
+            onNodeClick={onNodeClick}
+            nodeTypes={nodeTypes}
+            edgeTypes={edgeTypes}
+            fitView
+            attributionPosition="bottom-left"
+            minZoom={0.1}
+            maxZoom={2}
+            defaultZoom={1}
+            zoomOnScroll={true}
+            zoomOnPinch={true}
+            panOnScroll={false}
+            panOnScrollMode="free"
+            zoomOnDoubleClick={true}
+            preventScrolling={true}
+            nodesDraggable={true}
+            nodesConnectable={true}
+            elementsSelectable={true}
+            selectNodesOnDrag={false}
+            multiSelectionKeyCode="Control"
+          >
+            <Controls />
+            <MiniMap 
+              nodeColor={(node) => NodeColors[node.type?.toUpperCase()] || NodeColors.DEFAULT}
+              nodeStrokeWidth={3}
+              zoomable
+              pannable
+            />
+            <Background variant="dots" gap={20} size={1} />
+            
+            {/* Panel com informações e controles */}
+            <Panel position="top-right">
+              <Paper style={{ padding: 12, backgroundColor: 'rgba(255,255,255,0.95)', minWidth: 200 }}>
+                <Typography variant="subtitle2" style={{ fontWeight: 600, marginBottom: 8 }}>
+                  Informações do Fluxo
+                </Typography>
+                <Typography variant="caption" display="block">
+                  Nós: {nodes.length}
+                </Typography>
+                <Typography variant="caption" display="block">
+                  Conexões: {edges.length}
+                </Typography>
+                <Typography variant="caption" display="block">
+                  Selecionados: {nodes.filter(n => n.selected).length}
+                </Typography>
+                <Typography variant="caption" display="block" style={{ marginBottom: 8 }}>
+                  Zoom: {reactFlowInstance ? Math.round(reactFlowInstance.getZoom() * 100) : 100}%
+                </Typography>
+                
+                <div style={{ display: 'flex', gap: 4, flexWrap: 'wrap' }}>
+                  <Tooltip title="Selecionar Todos (Ctrl+A)">
+                    <IconButton size="small" onClick={selectAllNodes}>
+                      <Settings style={{ fontSize: 16 }} />
+                    </IconButton>
+                  </Tooltip>
+                  <Tooltip title="Deselecionar (Esc)">
+                    <IconButton size="small" onClick={deselectAllNodes}>
+                      <Stop style={{ fontSize: 16 }} />
+                    </IconButton>
+                  </Tooltip>
+                  <Tooltip title="Reset Zoom (Ctrl+0)">
+                    <IconButton size="small" onClick={handleResetZoom}>
+                      <CenterFocusStrong style={{ fontSize: 16 }} />
+                    </IconButton>
+                  </Tooltip>
+                </div>
+              </Paper>
+            </Panel>
+
+            {/* Painel de Ajuda */}
+            {showHelpPanel && (
+              <Panel position="bottom-left">
+                <Paper style={{ 
+                  padding: 16, 
+                  backgroundColor: 'rgba(255,255,255,0.95)', 
+                  maxWidth: 400,
+                  maxHeight: 300,
+                  overflow: 'auto'
+                }}>
+                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 12 }}>
+                    <Typography variant="subtitle2" style={{ fontWeight: 600 }}>
+                      Atalhos de Teclado
+                    </Typography>
+                    <IconButton size="small" onClick={() => setShowHelpPanel(false)}>
+                      <Close style={{ fontSize: 16 }} />
+                    </IconButton>
+                  </div>
+                  
+                  <div style={{ display: 'grid', gap: 8, fontSize: '12px' }}>
+                    <div><strong>Navegação:</strong></div>
+                    <div>• <code>F</code> - Ajustar visualização</div>
+                    <div>• <code>0</code> - Reset zoom (100%)</div>
+                    <div>• <code>+/=</code> - Zoom in</div>
+                    <div>• <code>-</code> - Zoom out</div>
+                    
+                    <div style={{ marginTop: 8 }}><strong>Seleção:</strong></div>
+                    <div>• <code>Ctrl+A</code> - Selecionar todos</div>
+                    <div>• <code>Esc</code> - Deselecionar</div>
+                    
+                    <div style={{ marginTop: 8 }}><strong>Edição:</strong></div>
+                    <div>• <code>Ctrl+C</code> - Copiar</div>
+                    <div>• <code>Ctrl+V</code> - Colar</div>
+                    <div>• <code>Ctrl+D</code> - Duplicar</div>
+                    <div>• <code>Delete</code> - Excluir</div>
+                    
+                    <div style={{ marginTop: 8 }}><strong>Geral:</strong></div>
+                    <div>• <code>Ctrl+S</code> - Salvar fluxo</div>
+                    <div>• <code>H</code> - Mostrar/ocultar ajuda</div>
+                  </div>
+                </Paper>
+              </Panel>
+            )}
+          </ReactFlow>
+        </div>
+
+        {/* Painel de adição de nodes */}
+        <FlowBuilderNodesAddPanel
+          open={isAddPanelOpen}
+          setOpen={setIsAddPanelOpen}
+          clickActions={(nodeType) => {
+            // Simular um evento de drop para adicionar o node
+            const mockEvent = {
+              preventDefault: () => {},
+              dataTransfer: {
+                getData: () => nodeType
+              },
+              clientX: 400, // Posição central
+              clientY: 300
+            };
+            onDrop(mockEvent);
+            setIsAddPanelOpen(false); // Fechar o painel após adicionar
+          }}
+          actions={[
+            // Bubble nodes
+            { type: 'start', onDragStart: null },
+            { type: 'singleBlock', onDragStart: null },
+            { type: 'message', onDragStart: null },
+            { type: 'flow', onDragStart: null },
+            // Action nodes
+            { type: 'ticket', onDragStart: null },
+            { type: 'tag', onDragStart: null },
+            { type: 'lane', onDragStart: null },
+            { type: 'end', onDragStart: null },
+            // Input nodes
+            { type: 'input', onDragStart: null },
+            { type: 'menu', onDragStart: null },
+            // Logic nodes
+            { type: 'if', onDragStart: null },
+            { type: 'randomizer', onDragStart: null },
+            { type: 'interval', onDragStart: null },
+            { type: 'setVariable', onDragStart: null },
+            { type: 'classifier', onDragStart: null },
+            // Integration nodes
+            { type: 'sql', onDragStart: null },
+            { type: 'http', onDragStart: null },
+            { type: 'mcpClient', onDragStart: null },
+            { type: 'iaAgent', onDragStart: null },
+            { type: 'asaas', onDragStart: null },
+            // Media nodes
+            { type: 'audio', onDragStart: null },
+            { type: 'video', onDragStart: null },
+            { type: 'img', onDragStart: null },
+            // Advanced nodes
+            { type: 'carteira', onDragStart: null },
+            { type: 'schedule', onDragStart: null }
+          ]}
+          iconColor={null}
+        />
+      </div>
+
+      {/* Modal de configuração de nodes */}
+      <FlowBuilderNodeModals
+        currentModal={modalOpen ? selectedNodeType : null}
+        setCurrentModal={(modal) => {
+          if (modal) {
+            setModalOpen(true);
+          } else {
+            setModalOpen(false);
+          }
+        }}
+        openType={modalOpen ? 'edit' : null}
+        modalAdd={selectedNode?.data}
+        dataNode={selectedNode?.data}
+        setOpenType={(type) => {
+          if (type) {
+            setModalOpen(true);
+          } else {
+            setModalOpen(false);
+          }
+        }}
+        updateNode={handleNodeConfigSave}
+        variables={variables}
+        setVariables={setVariables}
+      />
+
+      {/* Modal de importação de fluxos */}
+      <FlowBuildImportFlowModal
+        open={importModalOpen}
+        onClose={() => setImportModalOpen(false)}
+        onImport={(flowData) => {
+          // Implementar lógica de importação
+          console.log('Importando fluxo:', flowData);
+          setImportModalOpen(false);
+        }}
+      />
+    </div>
+  );
+};
+
+// Componente wrapper com ReactFlowProvider
+const FlowBuilderConfig = () => {
+  return (
+    <ReactFlowProvider>
+      <FlowBuilderConfigContent />
+    </ReactFlowProvider>
+  );
+};
+
+export default FlowBuilderConfig;

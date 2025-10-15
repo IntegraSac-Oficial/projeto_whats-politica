@@ -1,0 +1,69 @@
+# IDE e Editor
+.cursor
+.vscode/
+.idea/
+*.swp
+*.swo
+
+# GitHub específico
+.github/instructions
+
+# Dependências
+node_modules/
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+
+# Build e Dist
+dist/
+build/
+*.tsbuildinfo
+
+# Variáveis de ambiente
+.env
+.env.*
+!.env.example
+
+# Logs
+*.log
+logs/
+
+# Cache
+.cache/
+.npm/
+.yarn/
+
+# Arquivos temporários
+*.tmp
+*.temp
+
+# Arquivos de sistema
+.DS_Store
+Thumbs.db
+
+# Backup e corrupted
+*_backup/
+*_corrupted_backup/
+
+# Docker
+.dockerignore
+
+# Certificados e chaves
+*.key
+*.pem
+*.crt
+*.p12
+
+# Uploads e arquivos públicos sensíveis
+public/company*/
+private/
+
+# Snapshots e backups
+snapshots/
+backups/
+*.sql
+
+# Arquivos comprimidos
+*.zip
+*.rar
+*.tar.gz

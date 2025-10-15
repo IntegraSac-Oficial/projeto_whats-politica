@@ -1,0 +1,557 @@
+import React, { useState, useEffect } from 'react';
+import {
+  Dialog,
+  DialogTitle,
+  DialogContent,
+  DialogActions,
+  Button,
+  TextField,
+  Typography,
+  Box,
+  IconButton,
+  Grid,
+  FormControl,
+  InputLabel,
+  Select,
+  MenuItem,
+  FormControlLabel,
+  Switch,
+  Divider,
+  Paper,
+  Chip
+} from '@material-ui/core';
+import {
+  Close,
+  Schedule,
+  Timer,
+  AccessTime,
+  Info
+} from '@mui/icons-material';
+import { makeStyles } from '@material-ui/core/styles';
+import FlowBuilderVariablesButton from '../FlowBuilderVariablesButton';
+
+const useStyles = makeStyles((theme) => ({
+  dialogTitle: {
+    display: 'flex',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    padding: theme.spacing(2, 3),
+    backgroundColor: '#f5f5f5',
+    borderBottom: '1px solid #e0e0e0'
+  },
+  titleContent: {
+    display: 'flex',
+    alignItems: 'center',
+    gap: theme.spacing(1)
+  },
+  dialogContent: {
+    padding: theme.spacing(3),
+    minHeight: 400,
+    minWidth: 600
+  },
+  section: {
+    marginBottom: theme.spacing(3)
+  },
+  sectionTitle: {
+    fontSize: 16,
+    fontWeight: 600,
+    marginBottom: theme.spacing(2),
+    color: '#333'
+  },
+  infoBox: {
+    padding: theme.spacing(2),
+    backgroundColor: '#e3f2fd',
+    borderRadius: 8,
+    border: '1px solid #bbdefb',
+    marginBottom: theme.spacing(2)
+  },
+  previewBox: {
+    padding: theme.spacing(2),
+    backgroundColor: '#f8f9fa',
+    borderRadius: 8,
+    border: '1px solid #e0e0e0'
+  },
+  timeTypeCard: {
+    padding: theme.spacing(2),
+    border: '2px solid #e0e0e0',
+    borderRadius: 8,
+    cursor: 'pointer',
+    transition: 'all 0.2s',
+    '&:hover': {
+      borderColor: theme.palette.primary.main,
+      backgroundColor: '#f5f5f5'
+    },
+    '&.selected': {
+      borderColor: theme.palette.primary.main,
+      backgroundColor: theme.palette.primary.light + '20'
+    }
+  },
+  timeInput: {
+    display: 'flex',
+    alignItems: 'center',
+    gap: theme.spacing(1)
+  }
+}));
+
+const TIME_TYPES = {
+  FIXED: 'fixed',
+  RANDOM: 'random',
+  BUSINESS_HOURS: 'business_hours',
+  VARIABLE: 'variable'
+};
+
+const TIME_UNITS = {
+  SECONDS: 'seconds',
+  MINUTES: 'minutes',
+  HOURS: 'hours',
+  DAYS: 'days'
+};
+
+export default function FlowBuilderIntervalModal({
+  open,
+  close,
+  onSave,
+  onUpdate,
+  data,
+  variables,
+  setVariables
+}) {
+  const classes = useStyles();
+  const [nodeData, setNodeData] = useState({
+    name: '',
+    intervalType: TIME_TYPES.FIXED,
+    fixedTime: 5,
+    timeUnit: TIME_UNITS.MINUTES,
+    randomMin: 1,
+    randomMax: 10,
+    businessHoursStart: '09:00',
+    businessHoursEnd: '18:00',
+    variableName: '',
+    skipWeekends: false,
+    skipHolidays: false,
+    message: '',
+    showMessage: false,
+    ...data
+  });
+
+  useEffect(() => {
+    if (data) {
+      setNodeData({
+        name: data.name || '',
+        intervalType: data.intervalType || TIME_TYPES.FIXED,
+        fixedTime: data.fixedTime || 5,
+        timeUnit: data.timeUnit || TIME_UNITS.MINUTES,
+        randomMin: data.randomMin || 1,
+        randomMax: data.randomMax || 10,
+        businessHoursStart: data.businessHoursStart || '09:00',
+        businessHoursEnd: data.businessHoursEnd || '18:00',
+        variableName: data.variableName || '',
+        skipWeekends: data.skipWeekends || false,
+        skipHolidays: data.skipHolidays || false,
+        message: data.message || '',
+        showMessage: data.showMessage || false,
+        ...data
+      });
+    }
+  }, [data]);
+
+  const handleSave = () => {
+    const saveData = {
+      ...nodeData,
+      type: 'interval',
+      id: data?.id || `interval_${Date.now()}`
+    };
+
+    if (data?.id) {
+      onUpdate(saveData);
+    } else {
+      onSave(saveData);
+    }
+    
+    close('create');
+  };
+
+  const handleClose = () => {
+    close('create');
+  };
+
+  const insertVariable = (variable) => {
+    console.log('Inserir variável:', variable);
+  };
+
+  const getTimePreview = () => {
+    switch (nodeData.intervalType) {
+      case TIME_TYPES.FIXED:
+        return `${nodeData.fixedTime} ${nodeData.timeUnit}`;
+      case TIME_TYPES.RANDOM:
+        return `Entre ${nodeData.randomMin} e ${nodeData.randomMax} ${nodeData.timeUnit}`;
+      case TIME_TYPES.BUSINESS_HOURS:
+        return `Apenas em horário comercial (${nodeData.businessHoursStart} - ${nodeData.businessHoursEnd})`;
+      case TIME_TYPES.VARIABLE:
+        return `Baseado na variável: ${nodeData.variableName}`;
+      default:
+        return '';
+    }
+  };
+
+  return (
+    <Dialog 
+      open={open === 'create' || open === 'edit'} 
+      onClose={handleClose}
+      maxWidth="md"
+      fullWidth
+      PaperProps={{
+        style: {
+          borderRadius: '12px',
+          overflow: 'hidden'
+        }
+      }}
+    >
+      <DialogTitle className={classes.dialogTitle}>
+        <div className={classes.titleContent}>
+          <Schedule color="primary" />
+          <Typography variant="h6" style={{ fontWeight: 600 }}>
+            {data?.id ? 'Editar Intervalo' : 'Configurar Intervalo'}
+          </Typography>
+        </div>
+        <IconButton onClick={handleClose} size="small">
+          <Close />
+        </IconButton>
+      </DialogTitle>
+
+      <DialogContent className={classes.dialogContent}>
+        {/* Configurações Básicas */}
+        <Box className={classes.section}>
+          <Typography className={classes.sectionTitle}>
+            Configurações Básicas
+          </Typography>
+          
+          <Grid container spacing={2}>
+            <Grid item xs={12}>
+              <TextField
+                label="Nome do Node"
+                value={nodeData.name}
+                onChange={(e) => setNodeData(prev => ({ ...prev, name: e.target.value }))}
+                fullWidth
+                variant="outlined"
+                size="small"
+              />
+            </Grid>
+          </Grid>
+        </Box>
+
+        <Divider />
+
+        {/* Tipo de Intervalo */}
+        <Box className={classes.section}>
+          <Typography className={classes.sectionTitle}>
+            Tipo de Intervalo
+          </Typography>
+
+          <Grid container spacing={2}>
+            <Grid item xs={6}>
+              <Paper 
+                className={`${classes.timeTypeCard} ${nodeData.intervalType === TIME_TYPES.FIXED ? 'selected' : ''}`}
+                onClick={() => setNodeData(prev => ({ ...prev, intervalType: TIME_TYPES.FIXED }))}
+              >
+                <Box display="flex" alignItems="center" gap={1} mb={1}>
+                  <Timer color="primary" />
+                  <Typography variant="subtitle2" fontWeight="bold">
+                    Tempo Fixo
+                  </Typography>
+                </Box>
+                <Typography variant="body2" color="textSecondary">
+                  Aguarda um tempo específico antes de continuar
+                </Typography>
+              </Paper>
+            </Grid>
+
+            <Grid item xs={6}>
+              <Paper 
+                className={`${classes.timeTypeCard} ${nodeData.intervalType === TIME_TYPES.RANDOM ? 'selected' : ''}`}
+                onClick={() => setNodeData(prev => ({ ...prev, intervalType: TIME_TYPES.RANDOM }))}
+              >
+                <Box display="flex" alignItems="center" gap={1} mb={1}>
+                  <AccessTime color="primary" />
+                  <Typography variant="subtitle2" fontWeight="bold">
+                    Tempo Aleatório
+                  </Typography>
+                </Box>
+                <Typography variant="body2" color="textSecondary">
+                  Aguarda um tempo aleatório dentro de um intervalo
+                </Typography>
+              </Paper>
+            </Grid>
+
+            <Grid item xs={6}>
+              <Paper 
+                className={`${classes.timeTypeCard} ${nodeData.intervalType === TIME_TYPES.BUSINESS_HOURS ? 'selected' : ''}`}
+                onClick={() => setNodeData(prev => ({ ...prev, intervalType: TIME_TYPES.BUSINESS_HOURS }))}
+              >
+                <Box display="flex" alignItems="center" gap={1} mb={1}>
+                  <Schedule color="primary" />
+                  <Typography variant="subtitle2" fontWeight="bold">
+                    Horário Comercial
+                  </Typography>
+                </Box>
+                <Typography variant="body2" color="textSecondary">
+                  Aguarda até estar dentro do horário comercial
+                </Typography>
+              </Paper>
+            </Grid>
+
+            <Grid item xs={6}>
+              <Paper 
+                className={`${classes.timeTypeCard} ${nodeData.intervalType === TIME_TYPES.VARIABLE ? 'selected' : ''}`}
+                onClick={() => setNodeData(prev => ({ ...prev, intervalType: TIME_TYPES.VARIABLE }))}
+              >
+                <Box display="flex" alignItems="center" gap={1} mb={1}>
+                  <Info color="primary" />
+                  <Typography variant="subtitle2" fontWeight="bold">
+                    Baseado em Variável
+                  </Typography>
+                </Box>
+                <Typography variant="body2" color="textSecondary">
+                  Tempo definido por uma variável do fluxo
+                </Typography>
+              </Paper>
+            </Grid>
+          </Grid>
+        </Box>
+
+        <Divider />
+
+        {/* Configurações Específicas */}
+        <Box className={classes.section}>
+          <Typography className={classes.sectionTitle}>
+            Configurações do Tempo
+          </Typography>
+
+          {nodeData.intervalType === TIME_TYPES.FIXED && (
+            <Grid container spacing={2}>
+              <Grid item xs={8}>
+                <TextField
+                  label="Tempo"
+                  type="number"
+                  value={nodeData.fixedTime}
+                  onChange={(e) => setNodeData(prev => ({ ...prev, fixedTime: parseInt(e.target.value) || 0 }))}
+                  fullWidth
+                  variant="outlined"
+                  size="small"
+                  inputProps={{ min: 1 }}
+                />
+              </Grid>
+              <Grid item xs={4}>
+                <FormControl fullWidth variant="outlined" size="small">
+                  <InputLabel>Unidade</InputLabel>
+                  <Select
+                    value={nodeData.timeUnit}
+                    onChange={(e) => setNodeData(prev => ({ ...prev, timeUnit: e.target.value }))}
+                    label="Unidade"
+                  >
+                    <MenuItem value={TIME_UNITS.SECONDS}>Segundos</MenuItem>
+                    <MenuItem value={TIME_UNITS.MINUTES}>Minutos</MenuItem>
+                    <MenuItem value={TIME_UNITS.HOURS}>Horas</MenuItem>
+                    <MenuItem value={TIME_UNITS.DAYS}>Dias</MenuItem>
+                  </Select>
+                </FormControl>
+              </Grid>
+            </Grid>
+          )}
+
+          {nodeData.intervalType === TIME_TYPES.RANDOM && (
+            <Grid container spacing={2}>
+              <Grid item xs={4}>
+                <TextField
+                  label="Tempo Mínimo"
+                  type="number"
+                  value={nodeData.randomMin}
+                  onChange={(e) => setNodeData(prev => ({ ...prev, randomMin: parseInt(e.target.value) || 0 }))}
+                  fullWidth
+                  variant="outlined"
+                  size="small"
+                  inputProps={{ min: 1 }}
+                />
+              </Grid>
+              <Grid item xs={4}>
+                <TextField
+                  label="Tempo Máximo"
+                  type="number"
+                  value={nodeData.randomMax}
+                  onChange={(e) => setNodeData(prev => ({ ...prev, randomMax: parseInt(e.target.value) || 0 }))}
+                  fullWidth
+                  variant="outlined"
+                  size="small"
+                  inputProps={{ min: 1 }}
+                />
+              </Grid>
+              <Grid item xs={4}>
+                <FormControl fullWidth variant="outlined" size="small">
+                  <InputLabel>Unidade</InputLabel>
+                  <Select
+                    value={nodeData.timeUnit}
+                    onChange={(e) => setNodeData(prev => ({ ...prev, timeUnit: e.target.value }))}
+                    label="Unidade"
+                  >
+                    <MenuItem value={TIME_UNITS.SECONDS}>Segundos</MenuItem>
+                    <MenuItem value={TIME_UNITS.MINUTES}>Minutos</MenuItem>
+                    <MenuItem value={TIME_UNITS.HOURS}>Horas</MenuItem>
+                    <MenuItem value={TIME_UNITS.DAYS}>Dias</MenuItem>
+                  </Select>
+                </FormControl>
+              </Grid>
+            </Grid>
+          )}
+
+          {nodeData.intervalType === TIME_TYPES.BUSINESS_HOURS && (
+            <Grid container spacing={2}>
+              <Grid item xs={6}>
+                <TextField
+                  label="Horário de Início"
+                  type="time"
+                  value={nodeData.businessHoursStart}
+                  onChange={(e) => setNodeData(prev => ({ ...prev, businessHoursStart: e.target.value }))}
+                  fullWidth
+                  variant="outlined"
+                  size="small"
+                  InputLabelProps={{ shrink: true }}
+                />
+              </Grid>
+              <Grid item xs={6}>
+                <TextField
+                  label="Horário de Fim"
+                  type="time"
+                  value={nodeData.businessHoursEnd}
+                  onChange={(e) => setNodeData(prev => ({ ...prev, businessHoursEnd: e.target.value }))}
+                  fullWidth
+                  variant="outlined"
+                  size="small"
+                  InputLabelProps={{ shrink: true }}
+                />
+              </Grid>
+              <Grid item xs={6}>
+                <FormControlLabel
+                  control={
+                    <Switch
+                      checked={nodeData.skipWeekends}
+                      onChange={(e) => setNodeData(prev => ({ ...prev, skipWeekends: e.target.checked }))}
+                      color="primary"
+                    />
+                  }
+                  label="Pular fins de semana"
+                />
+              </Grid>
+              <Grid item xs={6}>
+                <FormControlLabel
+                  control={
+                    <Switch
+                      checked={nodeData.skipHolidays}
+                      onChange={(e) => setNodeData(prev => ({ ...prev, skipHolidays: e.target.checked }))}
+                      color="primary"
+                    />
+                  }
+                  label="Pular feriados"
+                />
+              </Grid>
+            </Grid>
+          )}
+
+          {nodeData.intervalType === TIME_TYPES.VARIABLE && (
+            <Grid container spacing={2}>
+              <Grid item xs={12}>
+                <Box display="flex" alignItems="center" gap={1}>
+                  <TextField
+                    label="Nome da Variável"
+                    value={nodeData.variableName}
+                    onChange={(e) => setNodeData(prev => ({ ...prev, variableName: e.target.value }))}
+                    fullWidth
+                    variant="outlined"
+                    size="small"
+                    placeholder="Ex: tempo_espera"
+                  />
+                  <FlowBuilderVariablesButton
+                    variables={variables}
+                    setVariables={setVariables}
+                    onInsertVariable={insertVariable}
+                  />
+                </Box>
+              </Grid>
+            </Grid>
+          )}
+        </Box>
+
+        <Divider />
+
+        {/* Mensagem Opcional */}
+        <Box className={classes.section}>
+          <FormControlLabel
+            control={
+              <Switch
+                checked={nodeData.showMessage}
+                onChange={(e) => setNodeData(prev => ({ ...prev, showMessage: e.target.checked }))}
+                color="primary"
+              />
+            }
+            label="Exibir mensagem durante o intervalo"
+          />
+
+          {nodeData.showMessage && (
+            <Box mt={2}>
+              <TextField
+                label="Mensagem"
+                value={nodeData.message}
+                onChange={(e) => setNodeData(prev => ({ ...prev, message: e.target.value }))}
+                fullWidth
+                multiline
+                rows={2}
+                variant="outlined"
+                size="small"
+                placeholder="Mensagem que será exibida durante o intervalo..."
+              />
+            </Box>
+          )}
+        </Box>
+
+        {/* Preview */}
+        <Box className={classes.section}>
+          <Typography className={classes.sectionTitle}>
+            Preview da Configuração
+          </Typography>
+          
+          <Box className={classes.previewBox}>
+            <Box display="flex" alignItems="center" gap={1} mb={1}>
+              <Chip 
+                label={nodeData.intervalType.replace('_', ' ').toUpperCase()} 
+                color="primary" 
+                size="small" 
+              />
+              <Typography variant="body2" fontWeight="bold">
+                {getTimePreview()}
+              </Typography>
+            </Box>
+            
+            {nodeData.showMessage && nodeData.message && (
+              <Typography variant="body2" color="textSecondary">
+                Mensagem: "{nodeData.message}"
+              </Typography>
+            )}
+          </Box>
+        </Box>
+      </DialogContent>
+
+      <DialogActions style={{ padding: '16px 24px' }}>
+        <Button onClick={handleClose} color="primary">
+          Cancelar
+        </Button>
+        <Button 
+          onClick={handleSave} 
+          color="primary" 
+          variant="contained"
+          disabled={!nodeData.name}
+        >
+          {data?.id ? 'Atualizar' : 'Salvar'}
+        </Button>
+      </DialogActions>
+    </Dialog>
+  );
+}
