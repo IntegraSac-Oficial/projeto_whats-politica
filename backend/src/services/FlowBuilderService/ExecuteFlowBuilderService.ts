@@ -22,7 +22,9 @@ import {
   IIAAgentNode,
   ITagNode,
   ILaneNode,
-  ITicketNode
+  ITicketNode,
+  IRandomizerNode,
+  IFlowNode
 } from "@shared/types/FlowbuilderNodes";
 import { SqlNodeExecutor } from "./NodeExecutors/SqlNodeExecutor";
 import { HttpNodeExecutor } from "./NodeExecutors/HttpNodeExecutor";
@@ -34,6 +36,7 @@ interface ExecuteRequest {
   contactId: number;
   message?: string;
   companyId: number;
+  variables?: Record<string, any>;
 }
 
 interface FlowContext {
@@ -51,6 +54,12 @@ class ExecuteFlowBuilderService {
   private nodes: TNodes[] = [];
   private connections: IConnections[] = [];
   private context: FlowContext;
+  
+  // Execution limits
+  private readonly EXECUTION_TIMEOUT = 300000; // 5 minutes
+  private readonly MAX_NODES_EXECUTED = 100;
+  private executionStartTime: number = 0;
+  private nodesExecutedCount: number = 0;
 
   constructor() {
     this.context = {} as FlowContext;
@@ -64,7 +73,8 @@ class ExecuteFlowBuilderService {
     ticketId,
     contactId,
     message,
-    companyId
+    companyId,
+    variables
   }: ExecuteRequest): Promise<void> {
     try {
       // Load flow
@@ -79,7 +89,11 @@ class ExecuteFlowBuilderService {
       }
 
       // Initialize context
-      this.initializeContext(ticket, contact, message, +flowId, companyId);
+      this.initializeContext(ticket, contact, message, +flowId, companyId, variables);
+      
+      // Initialize execution tracking
+      this.executionStartTime = Date.now();
+      this.nodesExecutedCount = 0;
 
       logger.info(`Starting flow execution: flowId=${flowId}, ticketId=${ticketId}`);
 
@@ -155,9 +169,16 @@ class ExecuteFlowBuilderService {
     contact: Contact,
     message: string | undefined,
     flowId: number,
-    companyId: number
+    companyId: number,
+    externalVariables?: Record<string, any>
   ): void {
-    const variables = (this.flowBuilder?.variables as Record<string, any>) || {};
+    const flowVariables = (this.flowBuilder?.variables as Record<string, any>) || {};
+    
+    // Merge flow variables with external variables (external takes precedence)
+    const variables = {
+      ...flowVariables,
+      ...(externalVariables || {})
+    };
     
     // Add system variables
     this.context = {
@@ -214,6 +235,23 @@ class ExecuteFlowBuilderService {
    */
   private async executeNode(node: TNodes): Promise<void> {
     logger.info(`Executing node ${node.id} of type ${node.type}`);
+    
+    // Check execution limits
+    const elapsedTime = Date.now() - this.executionStartTime;
+    if (elapsedTime > this.EXECUTION_TIMEOUT) {
+      throw new AppError(
+        `Flow execution timeout exceeded (${elapsedTime}ms > ${this.EXECUTION_TIMEOUT}ms)`,
+        408
+      );
+    }
+    
+    this.nodesExecutedCount++;
+    if (this.nodesExecutedCount > this.MAX_NODES_EXECUTED) {
+      throw new AppError(
+        `Max nodes executed exceeded (${this.nodesExecutedCount} > ${this.MAX_NODES_EXECUTED})`,
+        429
+      );
+    }
 
     this.context.currentNodeId = node.id;
 
@@ -265,6 +303,12 @@ class ExecuteFlowBuilderService {
         case "ticket":
           await this.executeTicketNode(node as ITicketNode);
           break;
+        case "randomizer":
+          await this.executeRandomizerNode(node as IRandomizerNode);
+          break;
+        case "flow":
+          await this.executeCallFlowNode(node as IFlowNode);
+          break;
         case "end":
           await this.executeEndNode(node as IEndNode);
           break;
@@ -303,20 +347,36 @@ class ExecuteFlowBuilderService {
    * Execute SINGLE BLOCK node (send message)
    */
   private async executeSingleBlockNode(node: ISingleBlockNode): Promise<void> {
+    logger.info(`Executing singleBlock node: ${node.id}`);
+    logger.info(`Node data:`, JSON.stringify(node.data, null, 2));
+    
     // Execute elements in sequence
     for (const elementId of node.data.seq || []) {
-      const element = node.data.elements.find(el => el.number === elementId);
+      logger.info(`Processing element: ${elementId}`);
       
-      if (!element) continue;
+      // Access element by key (elements is an object, not array)
+      const element = node.data.elements[elementId];
+      
+      if (!element) {
+        logger.warn(`Element ${elementId} not found in elements`);
+        continue;
+      }
+
+      logger.info(`Element data:`, JSON.stringify(element, null, 2));
 
       if (element.type === "message") {
-        const message = this.replaceVariables(element.value || "");
+        // Use 'content' field instead of 'value'
+        const message = this.replaceVariables(element.content || element.value || "");
+        logger.info(`Sending message: ${message}`);
         await this.sendMessage(message);
       } else if (element.type === "interval") {
-        const seconds = parseInt(element.value || "0", 10);
+        const seconds = parseInt(element.seconds || element.value || "0", 10);
+        logger.info(`Waiting ${seconds} seconds`);
         await this.delay(seconds * 1000);
+      } else if (element.type === "img" || element.type === "image" || element.type === "audio" || element.type === "video" || element.type === "file") {
+        logger.info(`Sending media: ${element.type}`);
+        await this.sendMediaMessage(element);
       }
-      // TODO: Implement img, audio, video types
     }
     
     await this.continueToNextNode(node.id);
@@ -374,10 +434,12 @@ class ExecuteFlowBuilderService {
     
     await this.sendMessage(message);
     
-    // TODO: Save state and wait for next message
-    // The user input will be saved in the variable specified in node.data.variableName
-    // For now, just log
+    // Save state and pause execution
+    await this.pauseExecution(node.id, node.data.variableName || "userInput");
+    
     logger.info(`Input requested. Waiting for user to provide: ${node.data.variableName}`);
+    
+    // Execution will be resumed when user sends next message
   }
 
   /**
@@ -441,6 +503,126 @@ class ExecuteFlowBuilderService {
     } catch (error) {
       logger.error(`Error sending message: ${error}`);
       throw error;
+    }
+  }
+
+  /**
+   * Helper: Send media (image/audio/video) via WhatsApp
+   */
+  private async sendMediaMessage(element: any): Promise<void> {
+    try {
+      const { getWbot } = await import("../../libs/wbot");
+      const Contact = (await import("../../models/Contact")).default;
+      const fs = await import("fs");
+      const path = await import("path");
+      const os = await import("os");
+      
+      const mediaData = element.original || element.value || element.fileUrl;
+      const fileName = element.fileName || element.value || "media";
+      
+      if (!mediaData) {
+        logger.warn(`Media data not found for element ${element.number}`);
+        return;
+      }
+
+      logger.info(`Sending ${element.type} with fileName: ${fileName}`);
+
+      let options: any = {};
+      
+      // Check if mediaData is base64 (starts with data:)
+      if (mediaData.startsWith('data:')) {
+        // Extract base64 data and mime type
+        const [mimeInfo, base64Data] = mediaData.split(',');
+        const mimeType = mimeInfo.match(/data:([^;]+)/)?.[1] || 'application/octet-stream';
+        const buffer = Buffer.from(base64Data, 'base64');
+        
+        logger.info(`Processing base64 media with mimeType: ${mimeType}`);
+        
+        // Create options based on media type
+        if (mimeType.startsWith('image/')) {
+          options = {
+            image: buffer,
+            caption: ""
+          };
+        } else if (mimeType.startsWith('video/')) {
+          options = {
+            video: buffer,
+            caption: "",
+            fileName: fileName
+          };
+        } else if (mimeType.startsWith('audio/')) {
+          options = {
+            audio: buffer,
+            mimetype: mimeType,
+            ptt: true
+          };
+        } else {
+          options = {
+            document: buffer,
+            fileName: fileName,
+            mimetype: mimeType,
+            caption: ""
+          };
+        }
+      } else {
+        // Assume it's a file path
+        const { getMessageOptions } = await import("../WbotServices/SendWhatsAppMedia");
+        options = await getMessageOptions(
+          fileName,
+          mediaData,
+          String(this.context.companyId),
+          ""
+        );
+      }
+
+      if (!options || Object.keys(options).length === 0) {
+        logger.error(`Failed to create message options for media: ${fileName}`);
+        return;
+      }
+
+      // Get WhatsApp bot instance
+      const wbot = await getWbot(this.context.ticket.whatsappId);
+      
+      // Get contact number
+      const contactNumber = await Contact.findByPk(this.context.contact.id);
+      let number: string;
+
+      if (
+        contactNumber.remoteJid &&
+        contactNumber.remoteJid !== "" &&
+        contactNumber.remoteJid.includes("@")
+      ) {
+        number = contactNumber.remoteJid;
+      } else {
+        number = `${contactNumber.number}@${
+          this.context.ticket.isGroup ? "g.us" : "s.whatsapp.net"
+        }`;
+      }
+
+      // Send media message
+      await wbot.sendMessage(number, options);
+
+      logger.info(`Media ${element.type} sent successfully to ${number}`);
+
+      // Emit socket event
+      const io = getIO();
+      const mediaType = element.type === "img" || element.type === "image" ? "image" : element.type;
+      io.to(`company-${this.context.companyId}-ticket-${this.context.ticket.id}`)
+        .emit("appMessage", {
+          action: "create",
+          message: {
+            body: (element.type === "img" || element.type === "image") ? "📷 Imagem" : 
+                  element.type === "audio" ? "🎵 Áudio" : 
+                  element.type === "video" ? "🎥 Vídeo" : "📎 Arquivo",
+            ticketId: this.context.ticket.id,
+            fromMe: true,
+            mediaType: mediaType
+          }
+        });
+
+    } catch (error) {
+      logger.error(`Error sending media ${element.type}: ${error}`);
+      // Don't throw, just log and continue
     }
   }
 
@@ -645,6 +827,173 @@ class ExecuteFlowBuilderService {
     }
     
     await this.continueToNextNode(node.id);
+  }
+
+  /**
+   * Execute RANDOMIZER node
+   */
+  private async executeRandomizerNode(node: IRandomizerNode): Promise<void> {
+    const { percentages } = node.data;
+    
+    try {
+      if (!percentages || percentages.length === 0) {
+        logger.warn(`Randomizer node ${node.id} has no percentages, using default path`);
+        await this.continueToNextNode(node.id);
+        return;
+      }
+      
+      // Generate random number from 0 to 100
+      const random = Math.random() * 100;
+      
+      // Find which option to execute based on percentages
+      let accumulated = 0;
+      let selectedHandle = null;
+      
+      for (let i = 0; i < percentages.length; i++) {
+        accumulated += percentages[i];
+        if (random <= accumulated) {
+          selectedHandle = `option${i + 1}`;
+          break;
+        }
+      }
+      
+      // Fallback to first option if no match
+      if (!selectedHandle) {
+        selectedHandle = 'option1';
+      }
+      
+      logger.info(`Randomizer node ${node.id} selected ${selectedHandle} (random: ${random.toFixed(2)})`);
+      
+      // Continue to the selected path
+      await this.continueToNextNode(node.id, selectedHandle);
+    } catch (error) {
+      logger.error(`Error executing RANDOMIZER node: ${error}`);
+      // Fallback to default path on error
+      await this.continueToNextNode(node.id);
+    }
+  }
+
+  /**
+   * Execute CALL FLOW node (SubFlow)
+   */
+  private async executeCallFlowNode(node: IFlowNode): Promise<void> {
+    const { flowId, flowName } = node.data;
+    
+    try {
+      logger.info(`Calling sub-flow "${flowName}" (ID: ${flowId}) from node ${node.id}`);
+      
+      // Create new instance to execute sub-flow
+      const subFlowExecutor = new ExecuteFlowBuilderService();
+      
+      // Execute sub-flow with current context
+      await subFlowExecutor.execute({
+        flowId,
+        ticketId: this.context.ticket.id,
+        contactId: this.context.contact.id,
+        companyId: this.context.companyId,
+        message: this.context.userInput,
+        variables: { ...this.context.variables } // Pass a copy of variables
+      });
+      
+      logger.info(`Sub-flow "${flowName}" completed successfully`);
+      
+      // Continue to next node after sub-flow completes
+      await this.continueToNextNode(node.id);
+    } catch (error) {
+      logger.error(`Error executing CallFlow node: ${error}`);
+      // Continue even if sub-flow fails
+      await this.continueToNextNode(node.id);
+    }
+  }
+
+  /**
+   * Pause execution and save state
+   */
+  private async pauseExecution(currentNodeId: string, variableName: string): Promise<void> {
+    try {
+      const FlowExecution = (await import("../../models/FlowExecution")).default;
+      
+      await FlowExecution.create({
+        flowBuilderId: this.context.flowId,
+        ticketId: this.context.ticket.id,
+        contactId: this.context.contact.id,
+        companyId: this.context.companyId,
+        currentNodeId,
+        variables: {
+          ...this.context.variables,
+          __awaiting_variable: variableName
+        },
+        status: "paused",
+        lastExecutedAt: new Date()
+      });
+      
+      logger.info(`Flow execution paused at node ${currentNodeId}, waiting for variable: ${variableName}`);
+    } catch (error) {
+      logger.error(`Error pausing execution: ${error}`);
+      throw error;
+    }
+  }
+  
+  /**
+   * Resume a paused execution
+   */
+  async resume(flowExecutionId: number, userInput: string): Promise<void> {
+    try {
+      const FlowExecution = (await import("../../models/FlowExecution")).default;
+      const execution = await FlowExecution.findByPk(flowExecutionId);
+      
+      if (!execution || execution.status !== "paused") {
+        throw new AppError("No paused execution found", 404);
+      }
+      
+      // Load flow
+      await this.loadFlow(execution.flowBuilderId, execution.companyId);
+      
+      // Load ticket and contact
+      const ticket = await Ticket.findByPk(execution.ticketId);
+      const contact = await Contact.findByPk(execution.contactId);
+      
+      if (!ticket || !contact) {
+        throw new AppError("Ticket or Contact not found", 404);
+      }
+      
+      // Restore context
+      this.initializeContext(ticket, contact, userInput, execution.flowBuilderId, execution.companyId);
+      this.context.variables = execution.variables;
+      this.context.userInput = userInput;
+      
+      // Get the variable name we were waiting for
+      const variableName = execution.variables.__awaiting_variable;
+      if (variableName) {
+        this.context.variables[variableName] = userInput;
+        delete this.context.variables.__awaiting_variable;
+      }
+      
+      // Initialize execution tracking
+      this.executionStartTime = Date.now();
+      this.nodesExecutedCount = 0;
+      
+      logger.info(`Resuming flow execution from node ${execution.currentNodeId}`);
+      
+      // Find the node we paused at and continue from there
+      const currentNode = this.nodes.find(n => n.id === execution.currentNodeId);
+      if (currentNode) {
+        // Continue to next node (don't re-execute the input node)
+        await this.continueToNextNode(execution.currentNodeId);
+      }
+      
+      // Update execution status
+      await execution.update({
+        status: "completed",
+        completedAt: new Date(),
+        variables: this.context.variables
+      });
+      
+      logger.info(`Flow execution resumed and completed`);
+    } catch (error) {
+      logger.error(`Error resuming execution: ${error}`);
+      throw error;
+    }
   }
 
   /**

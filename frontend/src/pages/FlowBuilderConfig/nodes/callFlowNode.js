@@ -1,83 +1,95 @@
 import React from 'react';
 import { Handle, Position } from 'reactflow';
-import { Box, Typography, Chip } from '@material-ui/core';
+import { Paper, Typography, Box, Chip } from '@material-ui/core';
+import { CallMerge } from '@mui/icons-material';
 import { makeStyles } from '@material-ui/core/styles';
-import { AiOutlineNodeIndex, AiOutlineCheckCircle, AiOutlineCloseCircle } from 'react-icons/ai';
 
 const useStyles = makeStyles((theme) => ({
   nodeContainer: {
-    background: 'linear-gradient(135deg, #9C27B0 0%, #7B1FA2 100%)',
-    border: '2px solid #9C27B0',
-    borderRadius: '12px',
-    padding: '12px',
-    minWidth: '200px',
-    maxWidth: '250px',
-    boxShadow: '0 4px 12px rgba(156, 39, 176, 0.3)',
-    position: 'relative',
-    color: 'white',
+    minWidth: 200,
+    minHeight: 80,
+    border: '2px solid #7B1FA2',
+    borderRadius: 12,
+    backgroundColor: '#ffffff',
+    boxShadow: '0 4px 12px rgba(123, 31, 162, 0.15)',
+    transition: 'all 0.2s ease',
     '&:hover': {
-      boxShadow: '0 6px 20px rgba(156, 39, 176, 0.4)',
-      transform: 'translateY(-2px)',
+      boxShadow: '0 6px 20px rgba(123, 31, 162, 0.25)',
+      transform: 'translateY(-2px)'
     },
-    transition: 'all 0.3s ease',
+    '&.selected': {
+      borderColor: '#6A1B9A',
+      boxShadow: '0 0 0 3px rgba(123, 31, 162, 0.3)'
+    }
   },
   nodeHeader: {
     display: 'flex',
     alignItems: 'center',
-    marginBottom: '8px',
-    gap: '8px',
+    padding: theme.spacing(1, 1.5),
+    backgroundColor: '#7B1FA2',
+    borderRadius: '10px 10px 0 0',
+    color: 'white'
   },
   nodeIcon: {
-    fontSize: '20px',
-    color: 'white',
+    marginRight: theme.spacing(1),
+    fontSize: 18
   },
   nodeTitle: {
-    fontSize: '14px',
+    fontSize: 14,
     fontWeight: 600,
-    color: 'white',
-    margin: 0,
+    flex: 1
   },
-  nodeContent: {
-    fontSize: '12px',
-    color: 'rgba(255, 255, 255, 0.9)',
-    marginBottom: '8px',
-    lineHeight: 1.4,
+  nodeBody: {
+    padding: theme.spacing(1, 1.5),
+    minHeight: 40
   },
-  flowChip: {
-    height: '20px',
-    fontSize: '10px',
-    fontWeight: 600,
-    color: 'white',
-    backgroundColor: 'rgba(255, 255, 255, 0.2)',
-    marginBottom: '4px',
-    '& .MuiChip-label': {
-      color: 'white',
-    },
+  nodeLabel: {
+    fontSize: 12,
+    color: '#666',
+    marginBottom: theme.spacing(0.5),
+    fontWeight: 500
   },
-  statusIndicator: {
-    position: 'absolute',
-    top: '8px',
-    right: '8px',
-    fontSize: '16px',
-  },
-  flowInfo: {
-    backgroundColor: 'rgba(255, 255, 255, 0.1)',
-    borderRadius: '4px',
-    padding: '4px 6px',
-    fontSize: '10px',
-    marginTop: '4px',
-  },
-  parameterInfo: {
-    fontSize: '10px',
-    color: 'rgba(255, 255, 255, 0.7)',
-    marginTop: '4px',
-  },
-  executionMode: {
-    fontSize: '10px',
-    color: 'rgba(255, 255, 255, 0.8)',
-    marginTop: '4px',
+  flowNameBox: {
+    fontSize: 12,
     fontWeight: 500,
+    color: '#7B1FA2',
+    backgroundColor: '#F3E5F5',
+    padding: theme.spacing(0.5, 1),
+    borderRadius: 4,
+    marginTop: theme.spacing(0.5)
   },
+  modeChip: {
+    fontSize: 10,
+    height: 20,
+    backgroundColor: '#F3E5F5',
+    color: '#6A1B9A',
+    marginBottom: theme.spacing(0.5),
+    '& .MuiChip-label': {
+      padding: '0 6px'
+    }
+  },
+  infoText: {
+    fontSize: 11,
+    color: '#888',
+    lineHeight: 1.4,
+    marginTop: theme.spacing(0.5),
+    fontStyle: 'italic'
+  },
+  handle: {
+    width: 12,
+    height: 12,
+    backgroundColor: '#7B1FA2',
+    border: '2px solid white',
+    '&:hover': {
+      backgroundColor: '#6A1B9A'
+    }
+  },
+  handleSource: {
+    bottom: -6
+  },
+  handleTarget: {
+    top: -6
+  }
 }));
 
 const CallFlowNode = ({ data, selected }) => {
@@ -87,126 +99,73 @@ const CallFlowNode = ({ data, selected }) => {
     name = 'Chamar Fluxo',
     flowId = '',
     flowName = '',
-    parameters = {},
-    returnVariables = {},
-    executionMode = 'sync', // sync, async
-    timeout = 30,
-    onComplete = null,
-    onError = null,
+    executionMode = 'sync'
   } = data;
 
-  const getExecutionModeLabel = (mode) => {
-    switch (mode) {
-      case 'sync': return 'SÍNCRONO';
-      case 'async': return 'ASSÍNCRONO';
-      default: return 'MODO';
-    }
+  const getModeLabel = (mode) => {
+    const labels = {
+      sync: 'Síncrono',
+      async: 'Assíncrono'
+    };
+    return labels[mode] || mode;
   };
-
-  const getExecutionModeColor = (mode) => {
-    switch (mode) {
-      case 'sync': return '#4CAF50';
-      case 'async': return '#2196F3';
-      default: return '#757575';
-    }
-  };
-
-  const hasValidConfig = flowId || flowName;
-  const parameterCount = Object.keys(parameters || {}).length;
-  const returnVariableCount = Object.keys(returnVariables || {}).length;
 
   return (
-    <div className={classes.nodeContainer}>
-      <Handle
-        type="target"
-        position={Position.Top}
-        style={{
-          background: '#9C27B0',
-          border: '2px solid white',
-          width: '12px',
-          height: '12px',
-        }}
-      />
-      
-      <div className={classes.statusIndicator}>
-        {hasValidConfig ? (
-          <AiOutlineCheckCircle style={{ color: '#4CAF50' }} />
-        ) : (
-          <AiOutlineCloseCircle style={{ color: '#F44336' }} />
-        )}
-      </div>
-
-      <div className={classes.nodeHeader}>
-        <AiOutlineNodeIndex className={classes.nodeIcon} />
+    <Paper 
+      className={`${classes.nodeContainer} ${selected ? 'selected' : ''}`}
+      elevation={0}
+    >
+      {/* Header */}
+      <Box className={classes.nodeHeader}>
+        <CallMerge className={classes.nodeIcon} />
         <Typography className={classes.nodeTitle}>
           {name}
         </Typography>
-      </div>
+      </Box>
 
-      <div className={classes.nodeContent}>
+      {/* Body */}
+      <Box className={classes.nodeBody}>
         <Chip
-          label={getExecutionModeLabel(executionMode)}
-          className={classes.flowChip}
-          style={{
-            backgroundColor: getExecutionModeColor(executionMode),
-          }}
+          label={getModeLabel(executionMode)}
+          className={classes.modeChip}
+          size="small"
         />
         
-        {(flowName || flowId) && (
-          <div className={classes.flowInfo}>
-            <strong>Fluxo:</strong> {flowName || `ID: ${flowId}`}
-          </div>
-        )}
-        
-        {parameterCount > 0 && (
-          <div className={classes.parameterInfo}>
-            <strong>Parâmetros:</strong> {parameterCount} configurado{parameterCount > 1 ? 's' : ''}
-          </div>
-        )}
-
-        {returnVariableCount > 0 && (
-          <div className={classes.parameterInfo}>
-            <strong>Retorno:</strong> {returnVariableCount} variável{returnVariableCount > 1 ? 'eis' : ''}
-          </div>
+        {flowName ? (
+          <>
+            <Typography className={classes.nodeLabel}>
+              Fluxo chamado:
+            </Typography>
+            <Box className={classes.flowNameBox}>
+              {flowName.length > 30 ? `${flowName.substring(0, 30)}...` : flowName}
+            </Box>
+          </>
+        ) : (
+          <Typography className={classes.infoText}>
+            Clique para selecionar um fluxo
+          </Typography>
         )}
 
-        {timeout && timeout !== 30 && (
-          <div className={classes.parameterInfo}>
-            <strong>Timeout:</strong> {timeout}s
-          </div>
+        {flowId && (
+          <Typography className={classes.nodeLabel} style={{ marginTop: 8 }}>
+            ID: {flowId}
+          </Typography>
         )}
+      </Box>
 
-        <div className={classes.executionMode}>
-          {executionMode === 'sync' ? 'Aguarda conclusão' : 'Execução em paralelo'}
-        </div>
-      </div>
+      {/* Handles */}
+      <Handle
+        type="target"
+        position={Position.Top}
+        className={`${classes.handle} ${classes.handleTarget}`}
+      />
 
       <Handle
         type="source"
         position={Position.Bottom}
-        id="success"
-        style={{
-          background: '#4CAF50',
-          border: '2px solid white',
-          width: '12px',
-          height: '12px',
-          left: '25%',
-        }}
+        className={`${classes.handle} ${classes.handleSource}`}
       />
-      
-      <Handle
-        type="source"
-        position={Position.Bottom}
-        id="error"
-        style={{
-          background: '#F44336',
-          border: '2px solid white',
-          width: '12px',
-          height: '12px',
-          left: '75%',
-        }}
-      />
-    </div>
+    </Paper>
   );
 };
 

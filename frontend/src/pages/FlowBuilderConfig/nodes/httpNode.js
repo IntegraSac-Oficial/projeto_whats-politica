@@ -1,100 +1,103 @@
 import React from 'react';
 import { Handle, Position } from 'reactflow';
-import { Box, Typography, Chip } from '@material-ui/core';
+import { Paper, Typography, Box, Chip } from '@material-ui/core';
+import { Http } from '@mui/icons-material';
 import { makeStyles } from '@material-ui/core/styles';
-import { AiOutlineApi, AiOutlineCheckCircle, AiOutlineCloseCircle } from 'react-icons/ai';
 
 const useStyles = makeStyles((theme) => ({
   nodeContainer: {
-    background: 'linear-gradient(135deg, #667eea 0%, #764ba2 100%)',
-    border: '2px solid #667eea',
-    borderRadius: '12px',
-    padding: '12px',
-    minWidth: '200px',
-    maxWidth: '250px',
-    boxShadow: '0 4px 12px rgba(102, 126, 234, 0.3)',
-    position: 'relative',
-    color: 'white',
+    minWidth: 200,
+    minHeight: 80,
+    border: '2px solid #5C6BC0',
+    borderRadius: 12,
+    backgroundColor: '#ffffff',
+    boxShadow: '0 4px 12px rgba(92, 107, 192, 0.15)',
+    transition: 'all 0.2s ease',
     '&:hover': {
-      boxShadow: '0 6px 20px rgba(102, 126, 234, 0.4)',
-      transform: 'translateY(-2px)',
+      boxShadow: '0 6px 20px rgba(92, 107, 192, 0.25)',
+      transform: 'translateY(-2px)'
     },
-    transition: 'all 0.3s ease',
+    '&.selected': {
+      borderColor: '#3F51B5',
+      boxShadow: '0 0 0 3px rgba(92, 107, 192, 0.3)'
+    }
   },
   nodeHeader: {
     display: 'flex',
     alignItems: 'center',
-    marginBottom: '8px',
-    gap: '8px',
+    padding: theme.spacing(1, 1.5),
+    backgroundColor: '#5C6BC0',
+    borderRadius: '10px 10px 0 0',
+    color: 'white'
   },
   nodeIcon: {
-    fontSize: '20px',
-    color: 'white',
+    marginRight: theme.spacing(1),
+    fontSize: 18
   },
   nodeTitle: {
-    fontSize: '14px',
+    fontSize: 14,
     fontWeight: 600,
-    color: 'white',
-    margin: 0,
+    flex: 1
   },
-  nodeContent: {
-    fontSize: '12px',
-    color: 'rgba(255, 255, 255, 0.9)',
-    marginBottom: '8px',
-    lineHeight: 1.4,
+  nodeBody: {
+    padding: theme.spacing(1, 1.5),
+    minHeight: 40
+  },
+  nodeLabel: {
+    fontSize: 12,
+    color: '#666',
+    marginBottom: theme.spacing(0.5),
+    fontWeight: 500
   },
   methodChip: {
-    height: '20px',
-    fontSize: '10px',
-    fontWeight: 600,
-    color: 'white',
-    marginBottom: '4px',
+    fontSize: 10,
+    height: 20,
+    marginBottom: theme.spacing(0.5),
+    '& .MuiChip-label': {
+      padding: '0 6px'
+    }
   },
   urlText: {
-    fontSize: '11px',
-    color: 'rgba(255, 255, 255, 0.8)',
+    fontSize: 11,
+    color: '#333',
+    backgroundColor: '#E8EAF6',
+    padding: theme.spacing(0.5, 1),
+    borderRadius: 4,
+    marginTop: theme.spacing(0.5),
     wordBreak: 'break-all',
-    marginBottom: '4px',
+    fontFamily: 'monospace'
   },
-  statusIndicator: {
-    position: 'absolute',
-    top: '8px',
-    right: '8px',
-    fontSize: '16px',
+  infoText: {
+    fontSize: 11,
+    color: '#888',
+    lineHeight: 1.4,
+    marginTop: theme.spacing(0.5),
+    fontStyle: 'italic'
   },
   handle: {
-    width: '12px',
-    height: '12px',
+    width: 12,
+    height: 12,
+    backgroundColor: '#5C6BC0',
     border: '2px solid white',
-    background: '#667eea',
+    '&:hover': {
+      backgroundColor: '#3F51B5'
+    }
   },
-  handleTop: {
-    top: '-6px',
+  handleSource: {
+    bottom: -6
   },
-  handleBottom: {
-    bottom: '-6px',
-  },
-  handleLeft: {
-    left: '-6px',
-  },
-  handleRight: {
-    right: '-6px',
-  },
+  handleTarget: {
+    top: -6
+  }
 }));
 
 const HttpNode = ({ data, selected }) => {
   const classes = useStyles();
   
   const {
-    label = 'Requisição HTTP',
+    label = 'HTTP',
     method = 'GET',
-    url = '',
-    headers = {},
-    body = '',
-    timeout = 30000,
-    enabled = true,
-    successCondition = '',
-    errorHandling = 'continue'
+    url = ''
   } = data;
 
   const getMethodColor = (method) => {
@@ -108,73 +111,56 @@ const HttpNode = ({ data, selected }) => {
     return colors[method] || '#757575';
   };
 
-  const getStatusIcon = () => {
-    if (!enabled) {
-      return <AiOutlineCloseCircle color="#F44336" />;
-    }
-    return <AiOutlineCheckCircle color="#4CAF50" />;
-  };
-
   return (
-    <div className={classes.nodeContainer}>
-      {/* Status Indicator */}
-      <div className={classes.statusIndicator}>
-        {getStatusIcon()}
-      </div>
-
-      {/* Input Handle */}
-      <Handle
-        type="target"
-        position={Position.Top}
-        className={`${classes.handle} ${classes.handleTop}`}
-        id="input"
-      />
-
-      {/* Node Header */}
-      <div className={classes.nodeHeader}>
-        <AiOutlineApi className={classes.nodeIcon} />
+    <Paper 
+      className={`${classes.nodeContainer} ${selected ? 'selected' : ''}`}
+      elevation={0}
+    >
+      {/* Header */}
+      <Box className={classes.nodeHeader}>
+        <Http className={classes.nodeIcon} />
         <Typography className={classes.nodeTitle}>
           {label}
         </Typography>
-      </div>
+      </Box>
 
-      {/* Method Chip */}
-      <Chip
-        label={method}
-        className={classes.methodChip}
-        style={{ backgroundColor: getMethodColor(method) }}
-        size="small"
-      />
+      {/* Body */}
+      <Box className={classes.nodeBody}>
+        <Chip
+          label={method}
+          className={classes.methodChip}
+          style={{ backgroundColor: getMethodColor(method), color: 'white' }}
+          size="small"
+        />
+        
+        {url ? (
+          <Box className={classes.urlText}>
+            {url.length > 35 ? `${url.substring(0, 35)}...` : url}
+          </Box>
+        ) : (
+          <Typography className={classes.infoText}>
+            Clique para configurar a URL
+          </Typography>
+        )}
 
-      {/* URL */}
-      {url && (
-        <Typography className={classes.urlText}>
-          {url.length > 30 ? `${url.substring(0, 30)}...` : url}
+        <Typography className={classes.nodeLabel} style={{ marginTop: 8 }}>
+          Timeout: 30000ms
         </Typography>
-      )}
+      </Box>
 
-      {/* Content */}
-      <Typography className={classes.nodeContent}>
-        {timeout ? `Timeout: ${timeout}ms` : 'Configuração pendente'}
-      </Typography>
-
-      {/* Success Handle */}
+      {/* Handles */}
       <Handle
-        type="source"
-        position={Position.Right}
-        className={`${classes.handle} ${classes.handleRight}`}
-        id="success"
-        style={{ top: '60%' }}
+        type="target"
+        position={Position.Top}
+        className={`${classes.handle} ${classes.handleTarget}`}
       />
 
-      {/* Error Handle */}
       <Handle
         type="source"
         position={Position.Bottom}
-        className={`${classes.handle} ${classes.handleBottom}`}
-        id="error"
+        className={`${classes.handle} ${classes.handleSource}`}
       />
-    </div>
+    </Paper>
   );
 };
 

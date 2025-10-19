@@ -1,97 +1,96 @@
 import React from 'react';
 import { Handle, Position } from 'reactflow';
-import { Box, Typography, Chip } from '@material-ui/core';
+import { Paper, Typography, Box, Chip } from '@material-ui/core';
+import { DeviceHub } from '@mui/icons-material';
 import { makeStyles } from '@material-ui/core/styles';
-import { AiOutlineQuestionCircle, AiOutlineCheckCircle, AiOutlineCloseCircle } from 'react-icons/ai';
 
 const useStyles = makeStyles((theme) => ({
   nodeContainer: {
-    background: 'linear-gradient(135deg, #f093fb 0%, #f5576c 100%)',
-    border: '2px solid #f093fb',
-    borderRadius: '12px',
-    padding: '12px',
-    minWidth: '200px',
-    maxWidth: '250px',
-    boxShadow: '0 4px 12px rgba(240, 147, 251, 0.3)',
-    position: 'relative',
-    color: 'white',
+    minWidth: 200,
+    minHeight: 80,
+    border: '2px solid #E91E63',
+    borderRadius: 12,
+    backgroundColor: '#ffffff',
+    boxShadow: '0 4px 12px rgba(233, 30, 99, 0.15)',
+    transition: 'all 0.2s ease',
     '&:hover': {
-      boxShadow: '0 6px 20px rgba(240, 147, 251, 0.4)',
-      transform: 'translateY(-2px)',
+      boxShadow: '0 6px 20px rgba(233, 30, 99, 0.25)',
+      transform: 'translateY(-2px)'
     },
-    transition: 'all 0.3s ease',
+    '&.selected': {
+      borderColor: '#C2185B',
+      boxShadow: '0 0 0 3px rgba(233, 30, 99, 0.3)'
+    }
   },
   nodeHeader: {
     display: 'flex',
     alignItems: 'center',
-    marginBottom: '8px',
-    gap: '8px',
+    padding: theme.spacing(1, 1.5),
+    backgroundColor: '#E91E63',
+    borderRadius: '10px 10px 0 0',
+    color: 'white'
   },
   nodeIcon: {
-    fontSize: '20px',
-    color: 'white',
+    marginRight: theme.spacing(1),
+    fontSize: 18
   },
   nodeTitle: {
-    fontSize: '14px',
+    fontSize: 14,
     fontWeight: 600,
-    color: 'white',
-    margin: 0,
+    flex: 1
   },
-  nodeContent: {
-    fontSize: '12px',
-    color: 'rgba(255, 255, 255, 0.9)',
-    marginBottom: '8px',
-    lineHeight: 1.4,
+  nodeBody: {
+    padding: theme.spacing(1, 1.5),
+    minHeight: 40
   },
-  conditionText: {
-    fontSize: '11px',
-    color: 'rgba(255, 255, 255, 0.8)',
-    backgroundColor: 'rgba(255, 255, 255, 0.1)',
-    padding: '4px 8px',
-    borderRadius: '4px',
-    marginBottom: '8px',
+  nodeLabel: {
+    fontSize: 12,
+    color: '#666',
+    marginBottom: theme.spacing(0.5),
+    fontWeight: 500
+  },
+  conditionBox: {
+    fontSize: 11,
+    color: '#333',
+    backgroundColor: '#FCE4EC',
+    padding: theme.spacing(0.5, 1),
+    borderRadius: 4,
+    marginTop: theme.spacing(0.5),
     fontFamily: 'monospace',
-    wordBreak: 'break-all',
+    wordBreak: 'break-word'
   },
   operatorChip: {
-    height: '20px',
-    fontSize: '10px',
-    fontWeight: 600,
-    backgroundColor: 'rgba(255, 255, 255, 0.2)',
-    color: 'white',
-    marginBottom: '4px',
+    fontSize: 10,
+    height: 20,
+    backgroundColor: '#FCE4EC',
+    color: '#C2185B',
+    marginBottom: theme.spacing(0.5),
+    '& .MuiChip-label': {
+      padding: '0 6px'
+    }
   },
-  statusIndicator: {
-    position: 'absolute',
-    top: '8px',
-    right: '8px',
-    fontSize: '16px',
+  infoText: {
+    fontSize: 11,
+    color: '#888',
+    lineHeight: 1.4,
+    marginTop: theme.spacing(0.5),
+    fontStyle: 'italic'
   },
   handle: {
-    width: '12px',
-    height: '12px',
+    width: 12,
+    height: 12,
+    backgroundColor: '#E91E63',
     border: '2px solid white',
-    background: '#f093fb',
+    '&:hover': {
+      backgroundColor: '#C2185B'
+    }
   },
-  handleTop: {
-    top: '-6px',
+  handleSource: {
+    bottom: -6
   },
-  handleLeft: {
-    left: '-6px',
-  },
-  handleRight: {
-    right: '-6px',
-  },
-  trueHandle: {
-    right: '-6px',
-    top: '40%',
-    backgroundColor: '#4CAF50',
-  },
-  falseHandle: {
-    right: '-6px',
-    top: '70%',
-    backgroundColor: '#F44336',
-  },
+  handleTarget: {
+    top: -6
+  }
 }));
 
 const IfNode = ({ data, selected }) => {
@@ -99,130 +98,69 @@ const IfNode = ({ data, selected }) => {
   
   const {
     label = 'Condição',
-    variable = '',
-    operator = '==',
-    value = '',
     condition = '',
-    enabled = true,
-    caseSensitive = false,
-    dataType = 'string'
+    operator = '=='
   } = data;
 
-  const getOperatorDisplay = (op) => {
-    const operators = {
-      '==': 'Igual',
-      '!=': 'Diferente',
-      '>': 'Maior',
-      '<': 'Menor',
-      '>=': 'Maior/Igual',
-      '<=': 'Menor/Igual',
+  const getOperatorLabel = (op) => {
+    const labels = {
+      '==': 'Igual a',
+      '!=': 'Diferente de',
+      '>': 'Maior que',
+      '<': 'Menor que',
+      '>=': 'Maior ou igual',
+      '<=': 'Menor ou igual',
       'contains': 'Contém',
-      'startsWith': 'Inicia com',
-      'endsWith': 'Termina com',
-      'regex': 'Regex',
-      'isEmpty': 'Vazio',
-      'isNotEmpty': 'Não vazio'
+      'startsWith': 'Começa com'
     };
-    return operators[op] || op;
-  };
-
-  const getConditionDisplay = () => {
-    if (condition) {
-      return condition.length > 25 ? `${condition.substring(0, 25)}...` : condition;
-    }
-    if (variable && operator && value) {
-      return `${variable} ${operator} ${value}`;
-    }
-    return 'Configuração pendente';
-  };
-
-  const getStatusIcon = () => {
-    if (!enabled) {
-      return <AiOutlineCloseCircle color="#F44336" />;
-    }
-    return <AiOutlineCheckCircle color="#4CAF50" />;
+    return labels[op] || op;
   };
 
   return (
-    <div className={classes.nodeContainer}>
-      {/* Status Indicator */}
-      <div className={classes.statusIndicator}>
-        {getStatusIcon()}
-      </div>
-
-      {/* Input Handle */}
-      <Handle
-        type="target"
-        position={Position.Top}
-        className={`${classes.handle} ${classes.handleTop}`}
-        id="input"
-      />
-
-      {/* Node Header */}
-      <div className={classes.nodeHeader}>
-        <AiOutlineQuestionCircle className={classes.nodeIcon} />
+    <Paper 
+      className={`${classes.nodeContainer} ${selected ? 'selected' : ''}`}
+      elevation={0}
+    >
+      {/* Header */}
+      <Box className={classes.nodeHeader}>
+        <DeviceHub className={classes.nodeIcon} />
         <Typography className={classes.nodeTitle}>
           {label}
         </Typography>
-      </div>
+      </Box>
 
-      {/* Operator Chip */}
-      <Chip
-        label={getOperatorDisplay(operator)}
-        className={classes.operatorChip}
-        size="small"
+      {/* Body */}
+      <Box className={classes.nodeBody}>
+        <Chip
+          label={getOperatorLabel(operator)}
+          className={classes.operatorChip}
+          size="small"
+        />
+        
+        {condition ? (
+          <Box className={classes.conditionBox}>
+            {condition.length > 40 ? `${condition.substring(0, 40)}...` : condition}
+          </Box>
+        ) : (
+          <Typography className={classes.infoText}>
+            Clique para configurar a condição
+          </Typography>
+        )}
+      </Box>
+
+      {/* Handles */}
+      <Handle
+        type="target"
+        position={Position.Top}
+        className={`${classes.handle} ${classes.handleTarget}`}
       />
 
-      {/* Condition Display */}
-      <div className={classes.conditionText}>
-        {getConditionDisplay()}
-      </div>
-
-      {/* Content */}
-      <Typography className={classes.nodeContent}>
-        Tipo: {dataType} {caseSensitive ? '(Case Sensitive)' : ''}
-      </Typography>
-
-      {/* True Handle */}
       <Handle
         type="source"
-        position={Position.Right}
-        className={`${classes.handle} ${classes.trueHandle}`}
-        id="true"
+        position={Position.Bottom}
+        className={`${classes.handle} ${classes.handleSource}`}
       />
-
-      {/* False Handle */}
-      <Handle
-        type="source"
-        position={Position.Right}
-        className={`${classes.handle} ${classes.falseHandle}`}
-        id="false"
-      />
-
-      {/* Labels for handles */}
-      <Typography 
-        style={{ 
-          position: 'absolute', 
-          right: '20px', 
-          top: '35%', 
-          fontSize: '10px',
-          color: 'rgba(255, 255, 255, 0.8)'
-        }}
-      >
-        Verdadeiro
-      </Typography>
-      <Typography 
-        style={{ 
-          position: 'absolute', 
-          right: '20px', 
-          top: '65%', 
-          fontSize: '10px',
-          color: 'rgba(255, 255, 255, 0.8)'
-        }}
-      >
-        Falso
-      </Typography>
-    </div>
+    </Paper>
   );
 };
 

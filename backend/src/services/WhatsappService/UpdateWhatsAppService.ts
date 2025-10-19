@@ -43,6 +43,8 @@ interface WhatsappData {
   collectiveVacationStart?: string;
   collectiveVacationEnd?: string;
   queueIdImportMessages?: number;
+  flowIdWelcome?: number;
+  flowIdNotPhrase?: number;
 }
 
 interface Request {
@@ -103,7 +105,9 @@ const UpdateWhatsAppService = async ({
     collectiveVacationEnd,
     collectiveVacationMessage,
     collectiveVacationStart,
-    queueIdImportMessages
+    queueIdImportMessages,
+    flowIdWelcome,
+    flowIdNotPhrase
   } = whatsappData;
 
   try {
@@ -169,7 +173,9 @@ const UpdateWhatsAppService = async ({
     collectiveVacationEnd,
     collectiveVacationMessage,
     collectiveVacationStart,
-    queueIdImportMessages
+    queueIdImportMessages,
+    flowIdWelcome,
+    flowIdNotPhrase
   });
 
   if (!requestQR) {

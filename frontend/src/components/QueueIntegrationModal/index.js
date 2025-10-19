@@ -157,7 +157,8 @@ const QueueIntegration = ({ open, onClose, integrationId }) => {
       if (
         values.type === "n8n" ||
         values.type === "webhook" ||
-        values.type === "typebot"
+        values.type === "typebot" ||
+        values.type === "flowbuilder"
       ) {
         values.projectName = values.name;
       }
@@ -198,9 +199,10 @@ const QueueIntegration = ({ open, onClose, integrationId }) => {
               style={{ borderRadius: 12 }}
             >
               <MenuItem value="dialogflow">DialogFlow</MenuItem>
-              <MenuItem value="n8n">N8N</MenuItem>
-              <MenuItem value="webhook">WebHooks</MenuItem>
-              <MenuItem value="typebot">Typebot</MenuItem>
+                          <MenuItem value="n8n">N8N</MenuItem>
+                          <MenuItem value="webhook">WebHooks</MenuItem>
+                          <MenuItem value="typebot">Typebot</MenuItem>
+                          <MenuItem value="flowbuilder">FlowBuilder</MenuItem>
             </Field>
           </FormControl>
         </Grid>
@@ -475,6 +477,24 @@ const QueueIntegration = ({ open, onClose, integrationId }) => {
               />
             </Grid>
           </>
+        )}
+
+        {values.type === "flowbuilder" && (
+          <Grid item xs={12} md={6} className={classes.gridSpacing}>
+            <Field
+              as={TextField}
+              label={i18n.t("queueIntegrationModal.form.name")}
+              autoFocus
+              required
+              name="name"
+              error={touched.name && Boolean(errors.name)}
+              helpertext={touched.name && errors.name}
+              variant="outlined"
+              margin="dense"
+              fullWidth
+              className={classes.textField}
+            />
+          </Grid>
         )}
       </Grid>
     </>

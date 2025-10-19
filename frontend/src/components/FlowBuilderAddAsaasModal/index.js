@@ -85,37 +85,10 @@ const useStyles = makeStyles(theme => ({
   }
 }));
 
-type TModalAdd = 'create' | 'edit' | null;
-type TAsaasEndpoint = string;
-
-interface IAsaasNodeData {
-  apiKey: string;
-  environment: 'sandbox' | 'production';
-  category: string;
-  endpoint: string;
-  parameters: Record<string, any>;
-  variablesTestValues?: Record<string, string>;
-  setters?: Record<string, any>;
-}
-
-interface IAsaasNode {
-  id: string;
-  type: string;
-  data: IAsaasNodeData;
-}
-
-interface FlowBuilderAddAsaasModalProps {
-  open: TModalAdd;
-  onClose: () => void;
-  onSave: (data: IAsaasNodeData) => void;
-  onUpdate: (node: IAsaasNode) => void;
-  data?: IAsaasNode;
-  variables?: Record<string, string>;
-  setVariables?: React.Dispatch<React.SetStateAction<Record<string, string>>>;
-}
+// Types removed for JavaScript compatibility
 
 // Definição dos endpoints por categoria
-const endpointsByCategory: Record<string, TAsaasEndpoint[]> = {
+const endpointsByCategory = {
   payments: [
     'createPayment',
     'getPayment',

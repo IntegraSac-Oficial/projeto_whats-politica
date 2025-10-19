@@ -4,6 +4,7 @@ import Queue from "../../models/Queue";
 import Chatbot from "../../models/Chatbot";
 import { FindOptions } from "sequelize/types";
 import Prompt from "../../models/Prompt";
+import FlowBuilder from "../../models/FlowBuilder";
 
 const ShowWhatsAppService = async (
   id: string | number,
@@ -27,6 +28,16 @@ const ShowWhatsAppService = async (
       {
         model: Prompt,
         as: "prompt",
+      },
+      {
+        model: FlowBuilder,
+        as: "flowBuilderWelcome",
+        attributes: ["id", "name", "active"]
+      },
+      {
+        model: FlowBuilder,
+        as: "flowBuilderNotPhrase",
+        attributes: ["id", "name", "active"]
       }
     ],
     order: [

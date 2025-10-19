@@ -194,6 +194,8 @@ const WhatsAppModal = ({ open, onClose, whatsAppId }) => {
     collectiveVacationStart: "",
     collectiveVacationMessage: "",
     queueIdImportMessages: null,
+    flowIdWelcome: null,
+    flowIdNotPhrase: null,
   };
   const [whatsApp, setWhatsApp] = useState(initialState);
   const [selectedQueueIds, setSelectedQueueIds] = useState([]);
@@ -216,6 +218,9 @@ const WhatsAppModal = ({ open, onClose, whatsAppId }) => {
   const [showOpenAi, setShowOpenAi] = useState(false);
   const [showIntegrations, setShowIntegrations] = useState(false);
   const { user } = useContext(AuthContext);
+  const [flows, setFlows] = useState([]);
+  const [flowIdWelcome, setFlowIdWelcome] = useState(null);
+  const [flowIdNotPhrase, setFlowIdNotPhrase] = useState(null);
 
   const [schedules, setSchedules] = useState([
     {
@@ -363,6 +368,15 @@ const WhatsAppModal = ({ open, onClose, whatsAppId }) => {
         const whatsQueueIds = data.queues?.map((queue) => queue.id);
         setSelectedQueueIds(whatsQueueIds);
         setSchedules(data.schedules);
+        
+        // Set FlowBuilder IDs
+        if (data.flowIdWelcome) {
+          setFlowIdWelcome(data.flowIdWelcome);
+        }
+        if (data.flowIdNotPhrase) {
+          setFlowIdNotPhrase(data.flowIdNotPhrase);
+        }
+        
         if (!isNil(data?.importOldMessages)) {
           setEnableImportMessage(true);
           setImportOldMessages(data?.importOldMessages);
@@ -394,6 +408,17 @@ const WhatsAppModal = ({ open, onClose, whatsAppId }) => {
         const { data } = await api.get("/queueIntegration");
 
         setIntegrations(data.queueIntegrations);
+      } catch (err) {
+        toastError(err);
+      }
+    })();
+  }, []);
+
+  useEffect(() => {
+    (async () => {
+      try {
+        const { data } = await api.get("/flowbuilder");
+        setFlows(data.flows || []);
       } catch (err) {
         toastError(err);
       }
@@ -544,6 +569,8 @@ const WhatsAppModal = ({ open, onClose, whatsAppId }) => {
       token: autoToken ? autoToken : null,
       schedules,
       promptId: selectedPrompt ? selectedPrompt : null,
+      flowIdWelcome: flowIdWelcome ? flowIdWelcome : null,
+      flowIdNotPhrase: flowIdNotPhrase ? flowIdNotPhrase : null,
     };
     delete whatsappData["queues"];
     delete whatsappData["session"];
@@ -690,6 +717,7 @@ const WhatsAppModal = ({ open, onClose, whatsAppId }) => {
                 value={"messages"}
               />
               <Tab label="Chatbot" value={"chatbot"} />
+              <Tab label="FlowBuilder" value={"flowbuilder"} />
               <Tab
                 label={i18n.t("whatsappModal.tabs.assessments")}
                 value={"nps"}
@@ -1571,6 +1599,59 @@ const WhatsAppModal = ({ open, onClose, whatsAppId }) => {
               </Box>
             </TabPanelContainer>
           )}
+
+          {/* FlowBuilder Tab */}
+          <TabPanelContainer value={tab} name={"flowbuilder"}>
+            <Box className={classes.container}>
+              <Box className={classes.sectionContainer}>
+                <Typography variant="h6" className={classes.sectionTitle}>
+                  Fluxo de Boas-Vindas
+                </Typography>
+                <Typography variant="body2" color="textSecondary" style={{ marginBottom: 12 }}>
+                  Fluxo que será executado quando o cliente enviar a primeira mensagem
+                </Typography>
+                <FormControl variant="outlined" margin="dense" className={classes.formControl} fullWidth>
+                  <InputLabel>Fluxo de Boas-Vindas</InputLabel>
+                  <Select
+                    value={flowIdWelcome || ""}
+                    onChange={(e) => setFlowIdWelcome(e.target.value || null)}
+                    label="Fluxo de Boas-Vindas"
+                  >
+                    <MenuItem value="">Desabilitado</MenuItem>
+                    {flows.map((flow) => (
+                      <MenuItem key={flow.id} value={flow.id}>
+                        {flow.name}
+                      </MenuItem>
+                    ))}
+                  </Select>
+                </FormControl>
+              </Box>
+
+              <Box className={classes.sectionContainer} style={{ marginTop: 16 }}>
+                <Typography variant="h6" className={classes.sectionTitle}>
+                  Fluxo de Não Entendimento
+                </Typography>
+                <Typography variant="body2" color="textSecondary" style={{ marginBottom: 12 }}>
+                  Fluxo que será executado quando o sistema não entender a mensagem do cliente
+                </Typography>
+                <FormControl variant="outlined" margin="dense" className={classes.formControl} fullWidth>
+                  <InputLabel>Fluxo de Não Entendimento</InputLabel>
+                  <Select
+                    value={flowIdNotPhrase || ""}
+                    onChange={(e) => setFlowIdNotPhrase(e.target.value || null)}
+                    label="Fluxo de Não Entendimento"
+                  >
+                    <MenuItem value="">Desabilitado</MenuItem>
+                    {flows.map((flow) => (
+                      <MenuItem key={flow.id} value={flow.id}>
+                        {flow.name}
+                      </MenuItem>
+                    ))}
+                  </Select>
+                </FormControl>
+              </Box>
+            </Box>
+          </TabPanelContainer>
         </Box>
       </Box>
     );

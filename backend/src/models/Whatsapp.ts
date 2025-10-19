@@ -21,6 +21,7 @@ import WhatsappQueue from "./WhatsappQueue";
 import Company from "./Company";
 import QueueIntegrations from "./QueueIntegrations";
 import Prompt from "./Prompt";
+import FlowBuilder from "./FlowBuilder";
 
 @Table
 class Whatsapp extends Model<Whatsapp> {
@@ -228,6 +229,20 @@ class Whatsapp extends Model<Whatsapp> {
 
   @BelongsTo(() => Queue)
   queueImport: Queue;
+
+  @ForeignKey(() => FlowBuilder)
+  @Column
+  flowIdWelcome: number;
+
+  @ForeignKey(() => FlowBuilder)
+  @Column
+  flowIdNotPhrase: number;
+
+  @BelongsTo(() => FlowBuilder, "flowIdWelcome")
+  flowBuilderWelcome: FlowBuilder;
+
+  @BelongsTo(() => FlowBuilder, "flowIdNotPhrase")
+  flowBuilderNotPhrase: FlowBuilder;
 }
 
 export default Whatsapp;

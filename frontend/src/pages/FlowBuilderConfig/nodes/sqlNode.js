@@ -1,82 +1,98 @@
 import React from 'react';
 import { Handle, Position } from 'reactflow';
-import { Box, Typography, Chip } from '@material-ui/core';
+import { Paper, Typography, Box, Chip } from '@material-ui/core';
+import { Storage } from '@mui/icons-material';
 import { makeStyles } from '@material-ui/core/styles';
-import { AiOutlineDatabase, AiOutlineCheckCircle, AiOutlineCloseCircle } from 'react-icons/ai';
 
 const useStyles = makeStyles((theme) => ({
   nodeContainer: {
-    background: 'linear-gradient(135deg, #2196F3 0%, #1976D2 100%)',
-    border: '2px solid #2196F3',
-    borderRadius: '12px',
-    padding: '12px',
-    minWidth: '200px',
-    maxWidth: '250px',
-    boxShadow: '0 4px 12px rgba(33, 150, 243, 0.3)',
-    position: 'relative',
-    color: 'white',
+    minWidth: 200,
+    minHeight: 80,
+    border: '2px solid #1976D2',
+    borderRadius: 12,
+    backgroundColor: '#ffffff',
+    boxShadow: '0 4px 12px rgba(25, 118, 210, 0.15)',
+    transition: 'all 0.2s ease',
     '&:hover': {
-      boxShadow: '0 6px 20px rgba(33, 150, 243, 0.4)',
-      transform: 'translateY(-2px)',
+      boxShadow: '0 6px 20px rgba(25, 118, 210, 0.25)',
+      transform: 'translateY(-2px)'
     },
-    transition: 'all 0.3s ease',
+    '&.selected': {
+      borderColor: '#1565C0',
+      boxShadow: '0 0 0 3px rgba(25, 118, 210, 0.3)'
+    }
   },
   nodeHeader: {
     display: 'flex',
     alignItems: 'center',
-    marginBottom: '8px',
-    gap: '8px',
+    padding: theme.spacing(1, 1.5),
+    backgroundColor: '#1976D2',
+    borderRadius: '10px 10px 0 0',
+    color: 'white'
   },
   nodeIcon: {
-    fontSize: '20px',
-    color: 'white',
+    marginRight: theme.spacing(1),
+    fontSize: 18
   },
   nodeTitle: {
-    fontSize: '14px',
+    fontSize: 14,
     fontWeight: 600,
-    color: 'white',
-    margin: 0,
+    flex: 1
   },
-  nodeContent: {
-    fontSize: '12px',
-    color: 'rgba(255, 255, 255, 0.9)',
-    marginBottom: '8px',
-    lineHeight: 1.4,
+  nodeBody: {
+    padding: theme.spacing(1, 1.5),
+    minHeight: 40
+  },
+  nodeLabel: {
+    fontSize: 12,
+    color: '#666',
+    marginBottom: theme.spacing(0.5),
+    fontWeight: 500
   },
   queryChip: {
-    height: '20px',
-    fontSize: '10px',
-    fontWeight: 600,
-    color: 'white',
-    backgroundColor: 'rgba(255, 255, 255, 0.2)',
-    marginBottom: '4px',
+    fontSize: 10,
+    height: 20,
+    backgroundColor: '#E3F2FD',
+    color: '#0D47A1',
+    marginBottom: theme.spacing(0.5),
     '& .MuiChip-label': {
-      color: 'white',
-    },
+      padding: '0 6px'
+    }
   },
-  statusIndicator: {
-    position: 'absolute',
-    top: '8px',
-    right: '8px',
-    fontSize: '16px',
-  },
-  queryPreview: {
-    backgroundColor: 'rgba(255, 255, 255, 0.1)',
-    borderRadius: '4px',
-    padding: '4px 6px',
-    fontSize: '10px',
+  queryBox: {
+    fontSize: 10,
+    color: '#333',
+    backgroundColor: '#E3F2FD',
+    padding: theme.spacing(0.5, 1),
+    borderRadius: 4,
+    marginTop: theme.spacing(0.5),
     fontFamily: 'monospace',
-    marginTop: '4px',
-    maxHeight: '40px',
+    maxHeight: 40,
     overflow: 'hidden',
-    textOverflow: 'ellipsis',
-    whiteSpace: 'nowrap',
+    textOverflow: 'ellipsis'
   },
-  connectionInfo: {
-    fontSize: '10px',
-    color: 'rgba(255, 255, 255, 0.7)',
-    marginTop: '4px',
+  infoText: {
+    fontSize: 11,
+    color: '#888',
+    lineHeight: 1.4,
+    marginTop: theme.spacing(0.5),
+    fontStyle: 'italic'
   },
+  handle: {
+    width: 12,
+    height: 12,
+    backgroundColor: '#1976D2',
+    border: '2px solid white',
+    '&:hover': {
+      backgroundColor: '#1565C0'
+    }
+  },
+  handleSource: {
+    bottom: -6
+  },
+  handleTarget: {
+    top: -6
+  }
 }));
 
 const SqlNode = ({ data, selected }) => {
@@ -85,12 +101,7 @@ const SqlNode = ({ data, selected }) => {
   const {
     name = 'Consulta SQL',
     query = '',
-    database = '',
-    connection = '',
-    timeout = 30,
-    variables = {},
-    onSuccess = null,
-    onError = null,
+    database = ''
   } = data;
 
   const getQueryType = (query) => {
@@ -100,116 +111,60 @@ const SqlNode = ({ data, selected }) => {
     if (trimmed.startsWith('INSERT')) return 'INSERT';
     if (trimmed.startsWith('UPDATE')) return 'UPDATE';
     if (trimmed.startsWith('DELETE')) return 'DELETE';
-    if (trimmed.startsWith('CREATE')) return 'CREATE';
-    if (trimmed.startsWith('DROP')) return 'DROP';
-    if (trimmed.startsWith('ALTER')) return 'ALTER';
     return 'QUERY';
   };
 
-  const getQueryTypeColor = (type) => {
-    switch (type) {
-      case 'SELECT': return '#4CAF50';
-      case 'INSERT': return '#2196F3';
-      case 'UPDATE': return '#FF9800';
-      case 'DELETE': return '#F44336';
-      case 'CREATE': return '#9C27B0';
-      case 'DROP': return '#F44336';
-      case 'ALTER': return '#FF5722';
-      default: return '#757575';
-    }
-  };
-
-  const queryType = getQueryType(query);
-  const hasValidConfig = query && database;
-
   return (
-    <div className={classes.nodeContainer}>
-      <Handle
-        type="target"
-        position={Position.Top}
-        style={{
-          background: '#2196F3',
-          border: '2px solid white',
-          width: '12px',
-          height: '12px',
-        }}
-      />
-      
-      <div className={classes.statusIndicator}>
-        {hasValidConfig ? (
-          <AiOutlineCheckCircle style={{ color: '#4CAF50' }} />
-        ) : (
-          <AiOutlineCloseCircle style={{ color: '#F44336' }} />
-        )}
-      </div>
-
-      <div className={classes.nodeHeader}>
-        <AiOutlineDatabase className={classes.nodeIcon} />
+    <Paper 
+      className={`${classes.nodeContainer} ${selected ? 'selected' : ''}`}
+      elevation={0}
+    >
+      {/* Header */}
+      <Box className={classes.nodeHeader}>
+        <Storage className={classes.nodeIcon} />
         <Typography className={classes.nodeTitle}>
           {name}
         </Typography>
-      </div>
+      </Box>
 
-      <div className={classes.nodeContent}>
+      {/* Body */}
+      <Box className={classes.nodeBody}>
         <Chip
-          label={queryType}
+          label={getQueryType(query)}
           className={classes.queryChip}
-          style={{
-            backgroundColor: getQueryTypeColor(queryType),
-          }}
+          size="small"
         />
         
         {database && (
-          <div className={classes.connectionInfo}>
-            <strong>DB:</strong> {database}
-          </div>
+          <Typography className={classes.nodeLabel}>
+            BD: {database}
+          </Typography>
         )}
         
-        {connection && (
-          <div className={classes.connectionInfo}>
-            <strong>Conexão:</strong> {connection}
-          </div>
+        {query ? (
+          <Box className={classes.queryBox}>
+            {query.length > 60 ? `${query.substring(0, 60)}...` : query}
+          </Box>
+        ) : (
+          <Typography className={classes.infoText}>
+            Clique para configurar a query
+          </Typography>
         )}
+      </Box>
 
-        {query && (
-          <div className={classes.queryPreview}>
-            {query.length > 50 ? `${query.substring(0, 50)}...` : query}
-          </div>
-        )}
-
-        {timeout && timeout !== 30 && (
-          <div className={classes.connectionInfo}>
-            <strong>Timeout:</strong> {timeout}s
-          </div>
-        )}
-      </div>
+      {/* Handles */}
+      <Handle
+        type="target"
+        position={Position.Top}
+        className={`${classes.handle} ${classes.handleTarget}`}
+      />
 
       <Handle
         type="source"
         position={Position.Bottom}
-        id="success"
-        style={{
-          background: '#4CAF50',
-          border: '2px solid white',
-          width: '12px',
-          height: '12px',
-          left: '25%',
-        }}
+        className={`${classes.handle} ${classes.handleSource}`}
       />
-      
-      <Handle
-        type="source"
-        position={Position.Bottom}
-        id="error"
-        style={{
-          background: '#F44336',
-          border: '2px solid white',
-          width: '12px',
-          height: '12px',
-          left: '75%',
-        }}
-      />
-    </div>
+    </Paper>
   );
 };
 

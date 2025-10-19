@@ -22,40 +22,7 @@ import { toast } from 'react-toastify';
 import api from '../../services/api';
 import toastError from '../../errors/toastError';
 
-// Types
-interface ITag {
-  id: number;
-  name: string;
-  color?: string;
-}
-
-interface ITagNodeData {
-  tagIds: number[];
-  method: 'add' | 'remove';
-}
-
-interface ITagNode {
-  id: string;
-  type: string;
-  position: { x: number; y: number };
-  data: ITagNodeData;
-}
-
-type TModalAdd = 'create' | 'edit' | null;
-
-interface FlowBuilderAddTagModalProps {
-  open: TModalAdd;
-  onClose: () => void;
-  onSave: (data: ITagNodeData) => void;
-  onUpdate: (node: ITagNode) => void;
-  data?: ITagNode;
-}
-
-interface TagsContainerProps {
-  initialTagIds: number[];
-  selectedTags: ITag[];
-  setSelectedTags: (tags: ITag[]) => void;
-}
+// Types removed for JavaScript compatibility
 
 const TagsContainer = ({
   initialTagIds,

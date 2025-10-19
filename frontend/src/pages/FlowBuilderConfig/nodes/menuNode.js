@@ -1,6 +1,6 @@
 import React from 'react';
 import { Handle, Position } from 'reactflow';
-import { Paper, Typography, Box, Chip } from '@material-ui/core';
+import { Typography, Box, Chip } from '@material-ui/core';
 import { Menu } from '@mui/icons-material';
 import { makeStyles } from '@material-ui/core/styles';
 
@@ -91,9 +91,8 @@ const MenuNode = ({ data, selected }) => {
   ];
 
   return (
-    <Paper 
+    <div 
       className={`${classes.nodeContainer} ${selected ? 'selected' : ''}`}
-      elevation={0}
     >
       {/* Header do node */}
       <Box className={classes.nodeHeader}>
@@ -149,7 +148,7 @@ const MenuNode = ({ data, selected }) => {
           }}
         />
       ))}
-    </Paper>
+    </div>
   );
 };
 

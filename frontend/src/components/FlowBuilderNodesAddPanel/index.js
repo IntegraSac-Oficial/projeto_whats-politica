@@ -108,47 +108,67 @@ const useStyles = makeStyles(theme => ({
     fontSize: 'clamp(12px, 1.8vw, 14px)',
   },
   panelNode: {
+    display: 'flex',
     alignItems: 'center',
-    gap: theme.spacing(1),
-    paddingBlock: theme.spacing(1),
-    paddingInline: theme.spacing(1.5),
+    gap: theme.spacing(1.5),
+    paddingBlock: theme.spacing(1.5),
+    paddingInline: theme.spacing(2),
     width: '100%',
-    height: '50px',
-    borderRadius: theme.spacing(1),
-    boxShadow: 'rgba(0, 0, 0, 0.1) 0px 2px 8px',
-    backgroundColor: 'rgba(255, 255, 255, 0.02)',
-    transition: 'all 0.2s ease',
+    minHeight: '56px',
+    borderRadius: '12px',
+    boxShadow: '0 2px 8px rgba(0,0,0,0.08)',
+    backgroundColor: theme.palette.background.paper,
+    border: `1px solid ${theme.palette.divider}`,
+    transition: 'all 0.3s cubic-bezier(0.4, 0, 0.2, 1)',
     position: 'relative',
     overflow: 'hidden',
-    cursor: 'pointer',
+    cursor: 'grab',
     '&::before': {
       content: '""',
       position: 'absolute',
       left: 0,
       top: 0,
-      transform: 'translateX(-100%)',
-      width: '100%',
+      width: '4px',
       height: '100%',
-      borderRadius: theme.spacing(1),
-      transition: 'transform 0.3s ease',
+      transition: 'all 0.3s ease',
     },
     '&:hover': {
-      backgroundColor: 'rgba(255, 255, 255, 0.05)',
-      transform: 'translateY(-2px)',
-      boxShadow: 'rgba(0, 0, 0, 0.15) 0px 4px 16px',
+      backgroundColor: theme.palette.action.hover,
+      transform: 'translateX(4px) translateY(-2px)',
+      boxShadow: '0 4px 20px rgba(0,0,0,0.12)',
+      borderColor: theme.palette.primary.main,
+      '&::before': {
+        width: '6px',
+      },
     },
     '&:active': {
-      transform: 'translateY(0px)',
+      cursor: 'grabbing',
+      transform: 'translateX(2px) translateY(0px)',
+      boxShadow: '0 2px 8px rgba(0,0,0,0.1)',
     },
   },
   nodeIcon: {
-    fontSize: '20px',
-    minWidth: '20px',
+    fontSize: '24px',
+    minWidth: '24px',
+    display: 'flex',
+    alignItems: 'center',
+    justifyContent: 'center',
+    transition: 'transform 0.3s ease',
   },
   nodeText: {
     fontSize: '14px',
-    fontWeight: 500,
+    fontWeight: 600,
     color: theme.palette.text.primary,
+    letterSpacing: '0.3px',
+    flex: 1,
+  },
+  nodeBadge: {
+    fontSize: '10px',
+    fontWeight: 600,
+    padding: '2px 8px',
+    borderRadius: '8px',
+    textTransform: 'uppercase',
+    letterSpacing: '0.5px',
   },
   closeButton: {
     height: '32px',
@@ -159,12 +179,24 @@ const useStyles = makeStyles(theme => ({
     },
   },
   categoryTitle: {
-    fontSize: '16px',
-    fontWeight: 600,
-    color: theme.palette.text.primary,
+    fontSize: '12px',
+    fontWeight: 700,
+    color: theme.palette.text.secondary,
     marginTop: theme.spacing(2),
     marginBottom: theme.spacing(1),
     paddingLeft: theme.spacing(1),
+    textTransform: 'uppercase',
+    letterSpacing: '1.5px',
+    display: 'flex',
+    alignItems: 'center',
+    gap: theme.spacing(1),
+    '&::before': {
+      content: '""',
+      width: '3px',
+      height: '14px',
+      backgroundColor: theme.palette.primary.main,
+      borderRadius: '2px',
+    },
   },
   drawerPaper: {
     width: 300,
@@ -315,6 +347,8 @@ function PanelNode({
   onClick,
   type,
   onDragStart,
+  category,
+  color,
 }) {
   const classes = useStyles();
 
@@ -331,15 +365,50 @@ function PanelNode({
         }
       }}
       draggable
+      elevation={0}
+      style={{
+        borderLeftColor: color || '#757575',
+        borderLeftWidth: '4px',
+        borderLeftStyle: 'solid',
+      }}
     >
-      <Box className={classes.nodeIcon}>
+      <Box 
+        className={classes.nodeIcon}
+        style={{
+          color: color || '#757575',
+        }}
+      >
         {icon}
       </Box>
       <Typography className={classes.nodeText}>
         {name}
       </Typography>
+      {category && (
+        <Box
+          className={classes.nodeBadge}
+          style={{
+            backgroundColor: `${color}15`,
+            color: color,
+          }}
+        >
+          {getCategoryShortName(category)}
+        </Box>
+      )}
     </Paper>
   );
+}
+
+function getCategoryShortName(category) {
+  const shortNames = {
+    bubble: 'MSG',
+    action: 'AÇÃ',
+    input: 'IN',
+    logic: 'LOG',
+    integration: 'API',
+    media: 'MÍD',
+    advanced: 'ADV',
+  };
+  return shortNames[category] || category.substring(0, 3).toUpperCase();
 }
 
 function PanelSubtitle({ children }) {
@@ -357,14 +426,18 @@ function PanelNodeSection({ nodes, actions, clickActions }) {
     <Stack spacing={1}>
       {nodes.map(node => {
         const nodeAction = actions?.find(action => action.type === node);
+        const category = getNodeCategory(node);
+        const color = getCategoryColor(category);
         return (
           <PanelNode
             key={node}
-            icon={getNodeIcon(node)}
+            icon={getNodeIcon(node, color)}
             name={getNodeName(node)}
             onClick={() => clickActions && clickActions(node)}
             type={node}
             onDragStart={nodeAction?.onDragStart}
+            category={category}
+            color={color}
           />
         );
       })}
@@ -403,57 +476,61 @@ function getNodeName(type) {
   return nameMap[type] || type;
 }
 
-function getNodeIcon(type) {
-  // Cores por categoria
-  const BUBBLE_COLOR = '#3B82F6'; // Azul
-  const ACTION_COLOR = '#10B981'; // Verde
-  const INPUT_COLOR = '#8B5CF6'; // Roxo
-  const LOGIC_COLOR = '#F59E0B'; // Laranja
-  const INTEGRATION_COLOR = '#06B6D4'; // Ciano
-  const MEDIA_COLOR = '#EC4899'; // Rosa
-  const ADVANCED_COLOR = '#6366F1'; // Índigo
-
+function getNodeIcon(type, color = '#757575') {
   const iconMap = {
-    // Balões - Azul
-    start: <AiOutlinePlayCircle size={20} color={BUBBLE_COLOR} />,
-    singleBlock: <AiOutlineMessage size={20} color={BUBBLE_COLOR} />,
-    message: <AiOutlineFileText size={20} color={BUBBLE_COLOR} />,
+    // Balões
+    start: <AiOutlinePlayCircle size={22} />,
+    singleBlock: <AiOutlineMessage size={22} />,
+    message: <AiOutlineFileText size={22} />,
 
-    // Ações - Verde
-    ticket: <AiOutlineUser size={20} color={ACTION_COLOR} />,
-    tag: <AiOutlineTag size={20} color={ACTION_COLOR} />,
-    lane: <AiOutlineUser size={20} color={ACTION_COLOR} />,
-    end: <AiOutlineStop size={20} color={ACTION_COLOR} />,
+    // Ações
+    ticket: <AiOutlineUser size={22} />,
+    tag: <AiOutlineTag size={22} />,
+    lane: <AiOutlineUser size={22} />,
+    end: <AiOutlineStop size={22} />,
 
-    // Inputs - Roxo
-    input: <AiOutlineForm size={20} color={INPUT_COLOR} />,
-    menu: <AiOutlineMenu size={20} color={INPUT_COLOR} />,
+    // Inputs
+    input: <AiOutlineForm size={22} />,
+    menu: <AiOutlineMenu size={22} />,
 
-    // Lógica - Laranja
-    if: <AiOutlineQuestionCircle size={20} color={LOGIC_COLOR} />,
-    randomizer: <AiOutlineBranches size={20} color={LOGIC_COLOR} />,
-    interval: <AiOutlineClockCircle size={20} color={LOGIC_COLOR} />,
-    setVariable: <AiOutlineFunction size={20} color={LOGIC_COLOR} />,
-    schedule: <AiOutlineSchedule size={20} color={LOGIC_COLOR} />,
-    classifier: <AiOutlineFilter size={20} color={LOGIC_COLOR} />,
+    // Lógica
+    if: <AiOutlineQuestionCircle size={22} />,
+    randomizer: <AiOutlineBranches size={22} />,
+    interval: <AiOutlineClockCircle size={22} />,
+    setVariable: <AiOutlineFunction size={22} />,
+    schedule: <AiOutlineSchedule size={22} />,
+    classifier: <AiOutlineFilter size={22} />,
 
-    // Integrações - Ciano
-    sql: <AiOutlineDatabase size={20} color={INTEGRATION_COLOR} />,
-    http: <AiOutlineApi size={20} color={INTEGRATION_COLOR} />,
-    mcpClient: <AiOutlineApi size={20} color={INTEGRATION_COLOR} />,
-    iaAgent: <AiOutlineRobot size={20} color={INTEGRATION_COLOR} />,
-    asaas: <AiOutlineDollarCircle size={20} color={INTEGRATION_COLOR} />,
+    // Integrações
+    sql: <AiOutlineDatabase size={22} />,
+    http: <AiOutlineApi size={22} />,
+    mcpClient: <AiOutlineApi size={22} />,
+    iaAgent: <AiOutlineRobot size={22} />,
+    asaas: <AiOutlineDollarCircle size={22} />,
 
-    // Mídia - Rosa
-    audio: <AiOutlineSound size={20} color={MEDIA_COLOR} />,
-    video: <AiOutlineVideoCamera size={20} color={MEDIA_COLOR} />,
-    img: <AiOutlineFileImage size={20} color={MEDIA_COLOR} />,
+    // Mídia
+    audio: <AiOutlineSound size={22} />,
+    video: <AiOutlineVideoCamera size={22} />,
+    img: <AiOutlineFileImage size={22} />,
 
-    // Avançados - Índigo
-    carteira: <AiOutlineWallet size={20} color={ADVANCED_COLOR} />,
+    // Avançados
+    carteira: <AiOutlineWallet size={22} />,
   };
   
-  return iconMap[type] || <FaNotdef size={20} color="#757575" />;
+  return iconMap[type] || <FaNotdef size={22} />;
+}
+
+function getCategoryColor(category) {
+  const colorMap = {
+    bubble: '#3B82F6', // Azul
+    action: '#10B981', // Verde
+    input: '#8B5CF6', // Roxo
+    logic: '#F59E0B', // Laranja
+    integration: '#06B6D4', // Ciano
+    media: '#EC4899', // Rosa
+    advanced: '#6366F1', // Índigo
+  };
+  return colorMap[category] || '#757575';
 }
 
 function getNodeCategory(type) {

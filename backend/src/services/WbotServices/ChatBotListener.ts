@@ -23,6 +23,7 @@ import SendWhatsAppMedia, { getMessageOptions } from "./SendWhatsAppMedia";
 import CompaniesSettings from "../../models/CompaniesSettings";
 import TicketTraking from "../../models/TicketTraking";
 import logger from "../../utils/logger";
+import { handleNotUnderstoodFlow } from "../../helpers/FlowBuilderHelper";
 
 const fs = require("fs");
 var axios = require("axios");
@@ -774,6 +775,19 @@ export const sayChatbot = async (
       }
 
       return send;
+    } else {
+      // Try to execute "not understood" flow when no valid option is selected
+      const notUnderstoodExecuted = await handleNotUnderstoodFlow({
+        ticket,
+        contact,
+        message: selectedOptions,
+        companyId: ticket.companyId,
+        whatsappId: ticket.whatsappId
+      });
+      
+      if (notUnderstoodExecuted) {
+        return;
+      }
     }
   }
 

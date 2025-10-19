@@ -21,59 +21,10 @@ import {
 } from '@mui/icons-material';
 import { DragDropContext, Droppable, Draggable } from 'react-beautiful-dnd';
 import { toast } from 'react-toastify';
-import Compressor from 'compressorjs';
 
 import api from '../../services/api';
-// import { useAuthContext } from '../../context/Auth/AuthContext'; // Hook não existe
 
-// Types
-interface IBaseNode {
-  id: string;
-  type: string;
-  position: { x: number; y: number };
-  data: any;
-}
-
-interface ISingleBlockElementBase {
-  type: string;
-  name: string;
-}
-
-type TSingleBlockElements = 
-  | { type: 'message'; name: string; text: string }
-  | { type: 'interval'; name: string; value: number }
-  | { type: 'img'; name: string; url: string }
-  | { type: 'audio'; name: string; url: string }
-  | { type: 'video'; name: string; url: string }
-  | { type: 'file'; name: string; url: string };
-
-interface ISingleBlockNodeData {
-  seq: string[];
-  elements: TSingleBlockElements[];
-}
-
-interface ISingleBlockNode extends IBaseNode {
-  data: ISingleBlockNodeData;
-}
-
-type TModalAdd = 'create' | 'edit' | null;
-
-interface PreviewMedia {
-  name: string;
-  url: string;
-  type: string;
-}
-
-interface FlowBuilderSingleBlockModalProps {
-  open: TModalAdd;
-  onClose: () => void;
-  onSave: (data: ISingleBlockNodeData) => void;
-  onUpdate: (node: ISingleBlockNode) => void;
-  data?: ISingleBlockNode;
-  variables?: Record<string, any>;
-}
-
-const FlowBuilderSingleBlockModal: React.FC<FlowBuilderSingleBlockModalProps> = ({
+const FlowBuilderSingleBlockModal = ({
   open,
   onClose,
   onSave,
@@ -82,7 +33,6 @@ const FlowBuilderSingleBlockModal: React.FC<FlowBuilderSingleBlockModalProps> = 
   variables = {}
 }) => {
   const theme = useTheme();
-  // const { user } = useAuthContext(); // Hook não existe
   const user = { id: 1 }; // Mock temporário
   
   // States
@@ -93,9 +43,12 @@ const FlowBuilderSingleBlockModal: React.FC<FlowBuilderSingleBlockModalProps> = 
   const [elementsEdit, setElementsEdit] = useState([]);
   const [numberMessages, setNumberMessages] = useState(1);
   const [numberInterval, setNumberInterval] = useState(1);
+  // Track serializable element data by id
+  const [elementsData, setElementsData] = useState({});
   const [numberAudio, setNumberAudio] = useState(1);
   const [numberVideo, setNumberVideo] = useState(1);
   const [numberImg, setNumberImg] = useState(1);
+  const [testModalOpen, setTestModalOpen] = useState(false);
   const [numberFile, setNumberFile] = useState(1);
   const [loading, setLoading] = useState(false);
   const [previewImg, setPreviewImg] = useState([]);
@@ -120,25 +73,66 @@ const FlowBuilderSingleBlockModal: React.FC<FlowBuilderSingleBlockModalProps> = 
 
   // Effects
   useEffect(() => {
-    setActiveModal(open !== null);
+    setActiveModal(open === 'edit' || open === 'create');
   }, [open]);
 
   useEffect(() => {
-    if (open === 'edit' && data?.data) {
-      // Load existing data for editing
-      setElementsEdit(data.data.elements);
-      setElementsSeq(data.data.seq);
-      // TODO: Reconstruct elements from data
+    if (open === 'edit' && data) {
+      // Novo formato salvo
+      if (data.data?.elements && data.data?.seq) {
+        setElementsEdit(data.data.elements);
+        setElementsSeq(data.data.seq);
+        reconstructElementsFromData(data.data.elements, data.data.seq);
+      } else {
+        // Formato legado: buscar mensagem inicial em config/message/content
+        const legacyContent = data.data?.config?.message || data.content || data.message || '';
+
+        // Resetar baseline para edição sem dados
+        setElements([]);
+        setElementsSeq([]);
+        setElementsEdit([]);
+        setElementsData({});
+
+        // Criar Mensagem 1 com conteúdo legado (ou vazio)
+        const messageElement = messageLayout(1);
+        setElements([messageElement]);
+        setElementsSeq(['message1']);
+        setElementsData({ message1: { type: 'message', content: legacyContent } });
+        setNumberMessages(2);
+        numberMessagesLast.current = 2;
+      }
     } else if (open === 'create') {
       // Reset for new creation
       setElements([]);
       setElementsSeq([]);
       setElementsEdit([]);
+      setElementsData({});
       setMedias([]);
       setPreviewImg([]);
       setPreviewAudios([]);
       setPreviewVideos([]);
       setPreviewFiles([]);
+      // Reset counters
+      setNumberMessages(1);
+      setNumberInterval(1);
+      setNumberAudio(1);
+      setNumberVideo(1);
+      setNumberImg(1);
+      setNumberFile(1);
+      numberMessagesLast.current = 1;
+      numberIntervalLast.current = 1;
+      numberAudioLast.current = 1;
+      numberVideoLast.current = 1;
+      numberImgLast.current = 1;
+      numberFileLast.current = 1;
+
+      // Automatically add initial "Mensagem 1" element
+      setTimeout(() => {
+        setElementsSeq(['message1']);
+        setElementsData({ message1: { type: 'message', content: '' } });
+        setNumberMessages(2);
+        numberMessagesLast.current = 2;
+      }, 100);
     }
   }, [open, data]);
 
@@ -148,7 +142,7 @@ const FlowBuilderSingleBlockModal: React.FC<FlowBuilderSingleBlockModalProps> = 
     onClose();
   };
 
-  const handleVariableClick = (event: React.MouseEvent<HTMLElement>, number: number) => {
+  const handleVariableClick = (event, number) => {
     setAnchorEl({ element: event.currentTarget, number });
   };
 
@@ -156,14 +150,79 @@ const FlowBuilderSingleBlockModal: React.FC<FlowBuilderSingleBlockModalProps> = 
     setAnchorEl(null);
   };
 
-  const handleVariableSelect = (variable: string, number?: number) => {
-    // TODO: Insert variable into text field
+  const handleVariableSelect = (variable, number) => {
+    const elementId = `message${number}`;
+    const currentContent = elementsData[elementId]?.content || '';
+    const newContent = currentContent + `{{${variable}}}`;
+    
+    setElementsData(prev => ({
+      ...prev,
+      [elementId]: {
+        ...(prev[elementId] || { type: 'message' }),
+        content: newContent
+      }
+    }));
+    
     handleVariableClose();
   };
 
+  // File handlers
+  const handleFileChange = (elementId, file, type) => {
+    if (!file) return;
+
+    // Armazena somente dados serializáveis no elementsData
+    setElementsData(prev => ({
+      ...prev,
+      [elementId]: {
+        ...(prev[elementId] || { type }),
+        fileName: file.name,
+        fileSize: file.size
+      }
+    }));
+
+    // Atualiza previews e adiciona fileUrl serializável
+    const reader = new FileReader();
+    reader.onload = (e) => {
+      const preview = {
+        id: elementId,
+        name: file.name,
+        size: file.size,
+        url: e.target.result,
+        file: file
+      };
+  
+      // Atualiza elementsData com fileUrl
+      setElementsData(prev => ({
+        ...prev,
+        [elementId]: {
+          ...(prev[elementId] || { type }),
+          fileName: file.name,
+          fileSize: file.size,
+          fileUrl: e.target.result
+        }
+      }));
+  
+      switch (type) {
+        case 'audio':
+          setPreviewAudios(prev => [...prev.filter(p => p.id !== elementId), preview]);
+          break;
+        case 'video':
+          setPreviewVideos(prev => [...prev.filter(p => p.id !== elementId), preview]);
+          break;
+        case 'image':
+          setPreviewImg(prev => [...prev.filter(p => p.id !== elementId), preview]);
+          break;
+        case 'file':
+          setPreviewFiles(prev => [...prev.filter(p => p.id !== elementId), preview]);
+          break;
+      }
+    };
+    reader.readAsDataURL(file);
+  };
+
   // Layout functions for different element types
-  const messageLayout = (number: number) => (
-    <Box key={`message${number}`} sx={{ mb: 2, p: 2, border: 1, borderColor: 'divider', borderRadius: 1 }}>
+  const messageLayout = (number) => (
+    <Box key={`message${number}`} sx={{ mb: 2, p: 2, pl: 3, border: 1, borderColor: 'divider', borderRadius: 1 }}>
       <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', mb: 1 }}>
         <span>Mensagem {number}</span>
         <Button
@@ -182,7 +241,17 @@ const FlowBuilderSingleBlockModal: React.FC<FlowBuilderSingleBlockModalProps> = 
           padding: '8px',
           border: `1px solid ${theme.palette.divider}`,
           borderRadius: '4px',
-          resize: 'vertical'
+          resize: 'vertical',
+          fontFamily: 'inherit',
+          fontSize: '14px'
+        }}
+        value={elementsData[`message${number}`]?.content || ''}
+        onChange={(e) => {
+          const id = `message${number}`;
+          setElementsData(prev => ({
+            ...prev,
+            [id]: { ...(prev[id] || { type: 'message' }), content: e.target.value }
+          }));
         }}
       />
       <Button
@@ -195,8 +264,8 @@ const FlowBuilderSingleBlockModal: React.FC<FlowBuilderSingleBlockModalProps> = 
     </Box>
   );
 
-  const intervalLayout = (number: number) => (
-    <Box key={`interval${number}`} sx={{ mb: 2, p: 2, border: 1, borderColor: 'divider', borderRadius: 1 }}>
+  const intervalLayout = (number) => (
+    <Box key={`interval${number}`} sx={{ mb: 2, p: 2, pl: 3, border: 1, borderColor: 'divider', borderRadius: 1 }}>
       <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', mb: 1 }}>
         <span>Intervalo {number}</span>
         <Button
@@ -215,14 +284,29 @@ const FlowBuilderSingleBlockModal: React.FC<FlowBuilderSingleBlockModalProps> = 
           width: '100%',
           padding: '8px',
           border: `1px solid ${theme.palette.divider}`,
-          borderRadius: '4px'
+          borderRadius: '4px',
+          fontFamily: 'inherit',
+          fontSize: '14px'
         }}
+        value={elementsData[`interval${number}`]?.seconds ?? ''}
+        onChange={(e) => {
+          e.stopPropagation(); // Evita interferência do drag and drop
+          const id = `interval${number}`;
+          const val = e.target.value;
+          setElementsData(prev => ({
+            ...prev,
+            [id]: { ...(prev[id] || { type: 'interval' }), seconds: val ? Number(val) : '' }
+          }));
+        }}
+        onMouseDown={(e) => e.stopPropagation()} // Evita que o drag seja iniciado
+        onFocus={(e) => e.stopPropagation()}
+        onKeyDown={(e) => e.stopPropagation()}
       />
     </Box>
   );
 
-  const audioLayout = (number: number) => (
-    <Box key={`audio${number}`} sx={{ mb: 2, p: 2, border: 1, borderColor: 'divider', borderRadius: 1 }}>
+  const audioLayout = (number) => (
+    <Box key={`audio${number}`} sx={{ mb: 2, p: 2, pl: 3, border: 1, borderColor: 'divider', borderRadius: 1 }}>
       <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', mb: 1 }}>
         <span>Áudio {number}</span>
         <Button
@@ -237,12 +321,23 @@ const FlowBuilderSingleBlockModal: React.FC<FlowBuilderSingleBlockModalProps> = 
         type="file"
         accept="audio/*"
         style={{ width: '100%' }}
+        onChange={(e) => {
+          const file = e.target.files[0];
+          if (file) {
+            handleFileChange(`audio${number}`, file, 'audio');
+          }
+        }}
       />
+      {elementsData[`audio${number}`]?.fileName && (
+        <Box sx={{ mt: 1, p: 1, bgcolor: 'grey.100', borderRadius: 1 }}>
+          <small>Arquivo: {elementsData[`audio${number}`].fileName}</small>
+        </Box>
+      )}
     </Box>
   );
 
-  const videoLayout = (number: number) => (
-    <Box key={`video${number}`} sx={{ mb: 2, p: 2, border: 1, borderColor: 'divider', borderRadius: 1 }}>
+  const videoLayout = (number) => (
+    <Box key={`video${number}`} sx={{ mb: 2, p: 2, pl: 3, border: 1, borderColor: 'divider', borderRadius: 1 }}>
       <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', mb: 1 }}>
         <span>Vídeo {number}</span>
         <Button
@@ -257,11 +352,22 @@ const FlowBuilderSingleBlockModal: React.FC<FlowBuilderSingleBlockModalProps> = 
         type="file"
         accept="video/*"
         style={{ width: '100%' }}
+        onChange={(e) => {
+          const file = e.target.files[0];
+          if (file) {
+            handleFileChange(`video${number}`, file, 'video');
+          }
+        }}
       />
+      {elementsData[`video${number}`]?.fileName && (
+        <Box sx={{ mt: 1, p: 1, bgcolor: 'grey.100', borderRadius: 1 }}>
+          <small>Arquivo: {elementsData[`video${number}`].fileName}</small>
+        </Box>
+      )}
     </Box>
   );
 
-  const imgLayout = (number: number) => (
+  const imgLayout = (number) => (
     <Box key={`img${number}`} sx={{ mb: 2, p: 2, border: 1, borderColor: 'divider', borderRadius: 1 }}>
       <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', mb: 1 }}>
         <span>Imagem {number}</span>
@@ -277,11 +383,22 @@ const FlowBuilderSingleBlockModal: React.FC<FlowBuilderSingleBlockModalProps> = 
         type="file"
         accept="image/*"
         style={{ width: '100%' }}
+        onChange={(e) => {
+          const file = e.target.files[0];
+          if (file) {
+            handleFileChange(`img${number}`, file, 'image');
+          }
+        }}
       />
+      {elementsData[`img${number}`]?.fileName && (
+        <Box sx={{ mt: 1, p: 1, bgcolor: 'grey.100', borderRadius: 1 }}>
+          <small>Arquivo: {elementsData[`img${number}`].fileName}</small>
+        </Box>
+      )}
     </Box>
   );
 
-  const fileLayout = (number: number) => (
+  const fileLayout = (number) => (
     <Box key={`file${number}`} sx={{ mb: 2, p: 2, border: 1, borderColor: 'divider', borderRadius: 1 }}>
       <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', mb: 1 }}>
         <span>Arquivo {number}</span>
@@ -296,24 +413,114 @@ const FlowBuilderSingleBlockModal: React.FC<FlowBuilderSingleBlockModalProps> = 
       <input
         type="file"
         style={{ width: '100%' }}
+        onChange={(e) => {
+          const file = e.target.files[0];
+          if (file) {
+            handleFileChange(`file${number}`, file, 'file');
+          }
+        }}
       />
+      {elementsData[`file${number}`]?.fileName && (
+        <Box sx={{ mt: 1, p: 1, bgcolor: 'grey.100', borderRadius: 1 }}>
+          <small>Arquivo: {elementsData[`file${number}`].fileName}</small>
+        </Box>
+      )}
     </Box>
   );
 
-  const deleteElementsTypeOne = (elementId: string) => {
+  const deleteElementsTypeOne = (elementId) => {
     const index = elementsSeq.indexOf(elementId);
     if (index > -1) {
       setElements(prev => prev.filter((_, i) => i !== index));
       setElementsSeq(prev => prev.filter((_, i) => i !== index));
+      setElementsData(prev => {
+        const { [elementId]: _, ...rest } = prev;
+        return rest;
+      });
     }
   };
 
-  const handleElements = (backendFileNames: string[] | null = null): TSingleBlockElements[] => {
-    // TODO: Process elements and return structured data
-    return [];
+  // Helper function to reconstruct elements from saved data
+  const reconstructElementsFromData = (savedElements, savedSeq = []) => {
+    try {
+      const reconstructedElements = [];
+
+      // Converter arrays antigos para mapa serializável baseado em seq
+      const elementsMap = Array.isArray(savedElements)
+        ? savedSeq.reduce((acc, id, idx) => {
+            const el = savedElements[idx];
+            if (el) acc[id] = el;
+            return acc;
+          }, {})
+        : (savedElements || {});
+
+      // Normalizar campos para o modal (value -> content, tipos numéricos)
+      const normalizedMap = Object.entries(elementsMap).reduce((acc, [id, el]) => {
+        const norm = { ...el };
+        if ((norm.type === 'message' || id.startsWith('message')) && norm.value && !norm.content) {
+          norm.content = norm.value;
+        }
+        if ((norm.type === 'interval' || id.startsWith('interval')) && typeof norm.seconds === 'string') {
+          const n = parseInt(norm.seconds, 10);
+          norm.seconds = Number.isFinite(n) ? n : norm.seconds;
+        }
+        acc[id] = norm;
+        return acc;
+      }, {});
+
+      // set data map first
+      setElementsData(normalizedMap);
+
+      savedSeq.forEach(elementId => {
+        const num = parseInt(elementId.replace(/[^0-9]/g, ''), 10) || 1;
+        if (elementId.startsWith('message')) {
+          reconstructedElements.push(messageLayout(num));
+        } else if (elementId.startsWith('interval')) {
+          reconstructedElements.push(intervalLayout(num));
+        } else if (elementId.startsWith('audio')) {
+          reconstructedElements.push(audioLayout(num));
+        } else if (elementId.startsWith('video')) {
+          reconstructedElements.push(videoLayout(num));
+        } else if (elementId.startsWith('img')) {
+          reconstructedElements.push(imgLayout(num));
+        } else if (elementId.startsWith('file')) {
+          reconstructedElements.push(fileLayout(num));
+        }
+      });
+      setElements(reconstructedElements);
+
+      // Update counters based on existing elements
+      let msgCount = 1, intervalCount = 1, audioCount = 1, videoCount = 1, imgCount = 1, fileCount = 1;
+
+      savedSeq.forEach(elementId => {
+        if (elementId.startsWith('message')) msgCount++;
+        else if (elementId.startsWith('interval')) intervalCount++;
+        else if (elementId.startsWith('audio')) audioCount++;
+        else if (elementId.startsWith('video')) videoCount++;
+        else if (elementId.startsWith('img')) imgCount++;
+        else if (elementId.startsWith('file')) fileCount++;
+      });
+
+      setNumberMessages(msgCount);
+      setNumberInterval(intervalCount);
+      setNumberAudio(audioCount);
+      setNumberVideo(videoCount);
+      setNumberImg(imgCount);
+      setNumberFile(fileCount);
+      
+      numberMessagesLast.current = msgCount;
+      numberIntervalLast.current = intervalCount;
+      numberAudioLast.current = audioCount;
+      numberVideoLast.current = videoCount;
+      numberImgLast.current = imgCount;
+      numberFileLast.current = fileCount;
+      
+    } catch (error) {
+      console.error('Error reconstructing elements:', error);
+    }
   };
 
-  const onDragEnd = (result: any) => {
+  const onDragEnd = (result) => {
     if (!result.destination) return;
 
     const items = Array.from(elementsSeq);
@@ -331,24 +538,41 @@ const FlowBuilderSingleBlockModal: React.FC<FlowBuilderSingleBlockModalProps> = 
   const handleSaveNode = async () => {
     setLoading(true);
     try {
-      // TODO: Implement save logic
-      const finalElements = handleElements();
-      
-      const mountData: ISingleBlockNodeData = {
-        seq: elementsSeq,
-        elements: finalElements,
+      // Remover objetos não serializáveis e manter metadados
+      const sanitizeElementsForSave = (dataMap) => {
+        const out = {};
+        Object.entries(dataMap || {}).forEach(([id, el]) => {
+          const { file, url, fileUrl, ...rest } = el || {};
+          const sanitized = { ...rest };
+          if (fileUrl || url) sanitized.fileUrl = fileUrl || url;
+          out[id] = sanitized;
+        });
+        return out;
+      };
+
+      const currentElements = sanitizeElementsForSave(elementsData);
+      const currentSeq = [...elementsSeq];
+
+      const firstMessageId = currentSeq.find(id => id.startsWith('message'));
+      const firstMessageContent = firstMessageId ? (currentElements[firstMessageId]?.content || '') : '';
+
+      const nodeData = {
+        elements: currentElements,
+        seq: currentSeq,
+        content: firstMessageContent,
+        message: firstMessageContent
       };
 
       if (open === 'edit' && data) {
-        onUpdate({ ...data, data: mountData });
+        onUpdate(nodeData);
       } else if (open === 'create') {
-        onSave(mountData);
+        onSave(nodeData);
       }
-      
+
       toast.success('Conteúdo salvo com sucesso!');
       handleClose();
     } catch (error) {
-      console.error("Error saving node:", error);
+      console.error('Error saving node:', error);
       toast.error(error.message || 'Erro ao salvar conteúdo.');
     } finally {
       setLoading(false);
@@ -403,6 +627,7 @@ const FlowBuilderSingleBlockModal: React.FC<FlowBuilderSingleBlockModalProps> = 
                 const n = numberMessagesLast.current;
                 setElements(o => [...o, messageLayout(n)]);
                 setElementsSeq(o => [...o, `message${n}`]);
+                setElementsData(prev => ({ ...prev, [`message${n}`]: { type: 'message', content: '' } }));
                 setNumberMessages(o => o + 1);
                 numberMessagesLast.current = numberMessagesLast.current + 1;
               }}
@@ -488,6 +713,7 @@ const FlowBuilderSingleBlockModal: React.FC<FlowBuilderSingleBlockModalProps> = 
                 const n = numberIntervalLast.current;
                 setElements(o => [...o, intervalLayout(n)]);
                 setElementsSeq(o => [...o, `interval${n}`]);
+                setElementsData(prev => ({ ...prev, [`interval${n}`]: { type: 'interval', seconds: '' } }));
                 setNumberInterval(o => o + 1);
                 numberIntervalLast.current = numberIntervalLast.current + 1;
               }}
@@ -501,22 +727,68 @@ const FlowBuilderSingleBlockModal: React.FC<FlowBuilderSingleBlockModalProps> = 
             <Droppable droppableId="droppable-elements">
               {(provided) => (
                 <div {...provided.droppableProps} ref={provided.innerRef}>
-                  {elements.map((element, index) => (
-                    elementsSeq[index] ? (
-                      <Draggable key={elementsSeq[index]} draggableId={elementsSeq[index]} index={index}>
-                        {(provided) => (
+                  {elementsSeq.map((elementId, index) => {
+                    // Criar elemento dinamicamente baseado no ID
+                    let element;
+                    if (elementId.startsWith('message')) {
+                      const messageNumber = parseInt(elementId.replace('message', ''));
+                      element = messageLayout(messageNumber);
+                    } else if (elementId.startsWith('audio')) {
+                      const audioNumber = parseInt(elementId.replace('audio', ''));
+                      element = audioLayout(audioNumber);
+                    } else if (elementId.startsWith('video')) {
+                      const videoNumber = parseInt(elementId.replace('video', ''));
+                      element = videoLayout(videoNumber);
+                    } else if (elementId.startsWith('img')) {
+                      const imgNumber = parseInt(elementId.replace('img', ''));
+                      element = imgLayout(imgNumber);
+                    } else if (elementId.startsWith('interval')) {
+                      const intervalNumber = parseInt(elementId.replace('interval', ''));
+                      element = intervalLayout(intervalNumber);
+                    }
+                    
+                    return element ? (
+                      <Draggable key={elementId} draggableId={elementId} index={index}>
+                        {(provided, snapshot) => (
                           <div 
                             ref={provided.innerRef} 
-                            {...provided.draggableProps} 
-                            {...provided.dragHandleProps} 
-                            style={{ ...provided.draggableProps.style }}
+                            style={{ 
+                              ...provided.draggableProps.style,
+                              position: 'relative',
+                              backgroundColor: snapshot.isDragging ? theme.palette.action.hover : 'transparent'
+                            }}
                           >
-                            {React.cloneElement(element, { key: elementsSeq[index] })}
+                            {/* Drag Handle - área específica para arrastar */}
+                            <div
+                              {...provided.draggableProps}
+                              {...provided.dragHandleProps}
+                              style={{
+                                position: 'absolute',
+                                left: '-10px',
+                                top: '50%',
+                                transform: 'translateY(-50%)',
+                                width: '20px',
+                                height: '20px',
+                                backgroundColor: theme.palette.primary.main,
+                                borderRadius: '4px',
+                                cursor: 'grab',
+                                display: 'flex',
+                                alignItems: 'center',
+                                justifyContent: 'center',
+                                color: 'white',
+                                fontSize: '12px',
+                                zIndex: 1000
+                              }}
+                              title="Arrastar para reordenar"
+                            >
+                              ⋮⋮
+                            </div>
+                            {React.cloneElement(element, { key: elementId })}
                           </div>
                         )}
                       </Draggable>
-                    ) : null
-                  ))}
+                    ) : null;
+                  })}
                   {provided.placeholder}
                 </div>
               )}

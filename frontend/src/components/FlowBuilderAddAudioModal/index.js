@@ -132,7 +132,7 @@ export default function FlowBuilderAddAudioModal({
     };
 
     if (open === 'edit') {
-      onUpdate(data.id, nodeData);
+      onUpdate(nodeData);
     } else {
       onSave(nodeData);
     }

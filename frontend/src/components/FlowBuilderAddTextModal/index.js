@@ -78,7 +78,7 @@ export default function FlowBuilderAddTextModal({
     };
 
     if (open === 'edit') {
-      onUpdate(data.id, nodeData);
+      onUpdate(nodeData);
     } else {
       onSave(nodeData);
     }

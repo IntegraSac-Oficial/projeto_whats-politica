@@ -27,6 +27,8 @@ import {
 import { makeStyles } from '@material-ui/core/styles';
 import { useParams, useHistory } from 'react-router-dom';
 import { toast } from 'react-toastify';
+import api from '../../services/api';
+import { debounce } from 'lodash';
 
 // React Flow imports
 import ReactFlow, {
@@ -255,8 +257,8 @@ const FlowBuilderConfigContent = () => {
   };
 
   // Estados do React Flow
-  const [nodes, setNodes, onNodesChange] = useNodesState(initialNodes);
-  const [edges, setEdges, onEdgesChange] = useEdgesState(initialEdges);
+  const [nodes, setNodes, onNodesChangeOriginal] = useNodesState(initialNodes);
+  const [edges, setEdges, onEdgesChangeOriginal] = useEdgesState(initialEdges);
   const [reactFlowInstance, setReactFlowInstance] = useState(null);
 
   // Estados do FlowBuilder
@@ -284,12 +286,19 @@ const FlowBuilderConfigContent = () => {
   // Função para carregar fluxo
   const handleLoad = useCallback(async () => {
     try {
+      console.log('handleLoad called with flowId:', flowId);
+      
       // Carregar do localStorage (temporário até implementar API)
       const savedFlows = JSON.parse(localStorage.getItem('flowbuilder_flows') || '{}');
       const flowData = savedFlows[flowId];
 
-      if (flowData) {
-        setNodes(flowData.nodes || []);
+      console.log('Loading flow with ID:', flowId);
+      console.log('Saved flows in localStorage:', savedFlows);
+      console.log('Flow data found:', flowData);
+
+      if (flowData && flowData.nodes && flowData.nodes.length > 0) {
+        console.log('Loading nodes:', flowData.nodes);
+        setNodes(flowData.nodes);
         setEdges(flowData.edges || []);
         setFlowName(flowData.name || 'Novo Fluxo');
         
@@ -300,6 +309,7 @@ const FlowBuilderConfigContent = () => {
         
         toast.success('Fluxo carregado com sucesso!');
       } else {
+        console.log('No flow data found, creating new flow');
         // Se não existe, criar fluxo novo com nó inicial
         setNodes(initialNodes);
         setEdges(initialEdges);
@@ -316,7 +326,86 @@ const FlowBuilderConfigContent = () => {
     }
   }, [flowId, reactFlowInstance, setNodes, setEdges]);
 
-  // Função para salvar fluxo
+  // Função para salvar fluxo automaticamente
+  const autoSave = useCallback(async (currentNodes = nodes, currentEdges = edges) => {
+    console.log('autoSave called with:', { currentNodes, currentEdges, flowId });
+    
+    if (!flowId || currentNodes.length === 0) {
+      console.log('autoSave skipped - no flowId or empty nodes');
+      return;
+    }
+    
+    try {
+      // Converter edges para connections (formato esperado pelo backend)
+      const connections = currentEdges.map(edge => ({
+        id: edge.id,
+        source: edge.source,
+        target: edge.target,
+        sourceHandle: edge.sourceHandle,
+        targetHandle: edge.targetHandle
+      }));
+
+      const flowData = {
+        flowBuilderId: parseInt(flowId),
+        nodes: currentNodes,
+        connections,
+        variables: variables || {}
+      };
+
+      console.log('Auto-saving flow data to API:', flowData);
+
+      // Chamar API para salvar o flow
+      const response = await api.post('/flowbuilder/flow', flowData);
+      
+      console.log('Flow auto-saved successfully:', response.data);
+      
+      // Também salvar no localStorage como backup
+      const localStorageData = {
+        nodes: currentNodes,
+        edges: currentEdges,
+        name: flowName,
+        viewport: reactFlowInstance?.getViewport()
+      };
+      
+      const savedFlows = JSON.parse(localStorage.getItem('flowbuilder_flows') || '{}');
+      savedFlows[flowId] = localStorageData;
+      localStorage.setItem('flowbuilder_flows', JSON.stringify(savedFlows));
+      
+      console.log('Data also saved to localStorage:', localStorageData);
+      
+      toast.success('Fluxo salvo automaticamente!', { autoClose: 2000 });
+    } catch (error) {
+      console.error('Erro ao salvar fluxo automaticamente:', error);
+      toast.error('Erro ao salvar fluxo automaticamente');
+    }
+  }, [flowId, nodes, edges, variables, flowName, reactFlowInstance]);
+
+  // Debounce para salvamento automático (evita salvar a cada mudança mínima)
+  const debouncedAutoSave = useCallback(
+    debounce((currentNodes, currentEdges) => {
+      autoSave(currentNodes, currentEdges);
+    }, 3000), // Salva 3 segundos após a última mudança para dar tempo de processar
+    [autoSave]
+  );
+
+  // Handlers customizados com salvamento automático
+  const onNodesChange = useCallback((changes) => {
+    onNodesChangeOriginal(changes);
+    // Salvar automaticamente após mudanças nos nodes
+    setTimeout(() => {
+      debouncedAutoSave(nodes, edges);
+    }, 500); // Aumentar timeout para dar tempo de processar
+  }, [onNodesChangeOriginal, nodes, edges, debouncedAutoSave]);
+
+  const onEdgesChange = useCallback((changes) => {
+    onEdgesChangeOriginal(changes);
+    // Salvar automaticamente após mudanças nas conexões
+    setTimeout(() => {
+      debouncedAutoSave(nodes, edges);
+    }, 500); // Aumentar timeout para dar tempo de processar
+  }, [onEdgesChangeOriginal, nodes, edges, debouncedAutoSave]);
+
+  // Função para salvar fluxo manual
   const handleSave = async () => {
     setIsSaving(true);
     try {
@@ -328,26 +417,8 @@ const FlowBuilderConfigContent = () => {
         return;
       }
 
-      const flowData = {
-        id: flowId,
-        name: flowName,
-        nodes,
-        edges,
-        viewport: reactFlowInstance?.getViewport(),
-        createdAt: new Date().toISOString(),
-        updatedAt: new Date().toISOString()
-      };
-
-      // Salvar no localStorage (temporário até implementar API)
-      const savedFlows = JSON.parse(localStorage.getItem('flowbuilder_flows') || '{}');
-      savedFlows[flowId] = flowData;
-      localStorage.setItem('flowbuilder_flows', JSON.stringify(savedFlows));
-
-      // TODO: Implementar chamada para API quando backend estiver pronto
-      // const response = await api.post('/flows', flowData);
-      
-      toast.success('Fluxo salvo com sucesso!');
-      console.log('Fluxo salvo:', flowData);
+      await autoSave();
+      toast.success('Fluxo salvo manualmente!');
     } catch (error) {
       console.error('Erro ao salvar fluxo:', error);
       toast.error('Erro ao salvar fluxo');
@@ -650,18 +721,22 @@ const FlowBuilderConfigContent = () => {
   // Função para adicionar novo node via drag & drop
   const onDrop = useCallback(
     (event) => {
+      console.log('onDrop called with event:', event);
       event.preventDefault();
       setIsDragOver(false);
 
       const type = event.dataTransfer.getData('application/reactflow');
+      console.log('onDrop - type:', type);
 
       if (typeof type === 'undefined' || !type) {
+        console.log('onDrop - no type found, returning');
         return;
       }
 
       const reactFlowBounds = reactFlowWrapper.current.getBoundingClientRect();
       
       if (!reactFlowInstance) {
+        console.log('onDrop - no reactFlowInstance, returning');
         return;
       }
 
@@ -669,6 +744,8 @@ const FlowBuilderConfigContent = () => {
         x: event.clientX - reactFlowBounds.left,
         y: event.clientY - reactFlowBounds.top,
       });
+
+      console.log('onDrop - position:', position);
 
       // Validação: apenas um nó start e end permitido
       if (type === 'start') {
@@ -697,10 +774,24 @@ const FlowBuilderConfigContent = () => {
         },
       };
 
-      setNodes((nds) => nds.concat(newNode));
+      console.log('onDrop - creating newNode:', newNode);
+      console.log('onDrop - current nodes before add:', nodes);
+
+      setNodes((nds) => {
+        const newNodes = nds.concat(newNode);
+        console.log('onDrop - new nodes after add:', newNodes);
+        
+        // Trigger auto-save after adding node
+        setTimeout(() => {
+          debouncedAutoSave(newNodes, edges);
+        }, 1000);
+        
+        return newNodes;
+      });
+      
       toast.success(`Nó ${getNodeLabel(type)} adicionado com sucesso!`);
     },
-    [project, setNodes, nodes, reactFlowInstance]
+    [project, setNodes, nodes, reactFlowInstance, debouncedAutoSave, edges]
   );
 
   // Função para permitir drop com feedback visual
@@ -793,19 +884,83 @@ const FlowBuilderConfigContent = () => {
 
   // Função para salvar configurações do node
   const handleNodeConfigSave = useCallback((nodeData) => {
+    console.log('handleNodeConfigSave called with:', nodeData);
+    console.log('selectedNode:', selectedNode);
+    
     if (selectedNode) {
-      setNodes((nds) =>
-        nds.map((node) =>
-          node.id === selectedNode.id
-            ? { ...node, data: { ...node.data, ...nodeData } }
-            : node
-        )
-      );
+      console.log('Updating node with ID:', selectedNode.id);
+      console.log('Current node data:', selectedNode.data);
+      console.log('New node data to merge:', nodeData);
+      
+      setNodes((nds) => {
+        const updatedNodes = nds.map((node) => {
+          if (node.id === selectedNode.id) {
+            // Para singleBlock, preservar a estrutura elements + seq
+            let updatedData;
+            if (nodeData.elements && nodeData.seq) {
+              // Dados do FlowBuilderSingleBlockModal - preservar estrutura
+              updatedData = {
+                ...node.data,
+                elements: nodeData.elements,
+                seq: nodeData.seq,
+                content: nodeData.content,
+                message: nodeData.message
+              };
+            } else {
+              // Outros tipos de node - mesclar normalmente
+              updatedData = { ...node.data, ...nodeData };
+            }
+            
+            const updatedNode = { ...node, data: updatedData };
+            console.log('Updated node:', updatedNode);
+            return updatedNode;
+          }
+          return node;
+        });
+        
+        // Salvar automaticamente após atualizar o node
+        setTimeout(() => {
+          debouncedAutoSave(updatedNodes, edges);
+        }, 1000); // Aumentar timeout para garantir que o estado seja atualizado
+        
+        return updatedNodes;
+      });
     }
     setModalOpen(false);
     setSelectedNode(null);
     setSelectedNodeType(null);
-  }, [selectedNode, setNodes]);
+  }, [selectedNode, setNodes, debouncedAutoSave, edges]);
+
+  // Função para criar novo node (quando não está editando)
+  const handleNodeCreate = useCallback((nodeData) => {
+    // Esta função seria usada para criar novos nodes, mas no contexto atual
+    // estamos sempre editando nodes existentes
+    console.log('Creating new node with data:', nodeData);
+    setModalOpen(false);
+    setSelectedNode(null);
+    setSelectedNodeType(null);
+  }, []);
+
+  // Objeto com funções para diferentes tipos de modal
+  const modalAddFunctions = {
+    singleBlock: handleNodeConfigSave,
+    menu: handleNodeConfigSave,
+    http: handleNodeConfigSave,
+    if: handleNodeConfigSave,
+    input: handleNodeConfigSave,
+    interval: handleNodeConfigSave,
+    setVariable: handleNodeConfigSave,
+    randomizer: handleNodeConfigSave,
+    sql: handleNodeConfigSave,
+    ticket: handleNodeConfigSave,
+    callFlow: handleNodeConfigSave,
+    tag: handleNodeConfigSave,
+    lane: handleNodeConfigSave,
+    schedule: handleNodeConfigSave,
+    iaAgent: handleNodeConfigSave,
+    classifier: handleNodeConfigSave,
+    asaas: handleNodeConfigSave
+  };
 
   // Função para fechar modal
   const handleModalClose = useCallback(() => {
@@ -1123,8 +1278,8 @@ const FlowBuilderConfigContent = () => {
           }
         }}
         openType={modalOpen ? 'edit' : null}
-        modalAdd={selectedNode?.data}
-        dataNode={selectedNode?.data}
+        modalAdd={modalAddFunctions}
+        dataNode={selectedNode}
         setOpenType={(type) => {
           if (type) {
             setModalOpen(true);

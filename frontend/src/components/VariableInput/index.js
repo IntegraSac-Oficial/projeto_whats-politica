@@ -88,9 +88,12 @@ export default function VariableInput({
   type: initialType = 'text',
   ...props
 }) {
+  // Fix: Ensure variables is always an object
+  const safeVariables = variables && typeof variables === 'object' ? variables : {};
+  const safeVariablesTestValues = variablesTestValues && typeof variablesTestValues === 'object' ? variablesTestValues : {};
   const classes = useStyles();
 
-  const [anchorEl, setAnchorEl] = useState<HTMLElement | null>(null);
+  const [anchorEl, setAnchorEl] = useState(null);
   const [modalOpen, setModalOpen] = useState(false);
   const [isEditing, setIsEditing] = useState(false);
   const [newVariable, setNewVariable] = useState({
@@ -99,7 +102,7 @@ export default function VariableInput({
     testValue: '',
   });
 
-  const inputRef = useRef<HTMLInputElement>(null);
+  const inputRef = useRef(null);
   const [type, setType] = useState(initialType);
 
   const handleVariableClick = (variable) => {
@@ -109,10 +112,10 @@ export default function VariableInput({
       return; // Silently return instead of throwing
     }
 
-    const cursorPosition = input.selectionStart ?? 0;
+    const cursorPosition = input.selectionStart || 0;
 
     // Novo valor para o input
-    let newValue: string;
+    let newValue;
     if (value) {
       newValue =
         value.substring(0, cursorPosition) +
@@ -150,13 +153,13 @@ export default function VariableInput({
     setIsEditing(true);
     setNewVariable({
       name: variable,
-      value: variables[variable] || '',
-      testValue: variablesTestValues[variable] || '',
+      value: safeVariables[variable] || '',
+      testValue: safeVariablesTestValues[variable] || '',
     });
     setModalOpen(true);
   };
 
-  const handleClick = (event: React.MouseEvent<HTMLElement>) => {
+  const handleClick = (event) => {
     setAnchorEl(event.currentTarget);
   };
 
@@ -177,7 +180,7 @@ export default function VariableInput({
     let canCloseModal = false;
 
     // Verificando se a variável já existe
-    if (Object.keys(variables).includes(newVariable.name) && !isEditing) {
+    if (Object.keys(safeVariables).includes(newVariable.name) && !isEditing) {
       if (SYSTEM_VARIABLES_LIST.includes(newVariable.name)) {
         toast.error(
           'Não é possível criar variáveis com o nome de uma variável do sistema.',
@@ -188,12 +191,12 @@ export default function VariableInput({
       toast.error('Variável já existe.');
       return;
     } else if (
-      isEditing && !Object.keys(variables).includes(newVariable.name)
+      isEditing && !Object.keys(safeVariables).includes(newVariable.name)
     ) {
       toast.error('Variável para ser editada não existe!');
       return;
-    } else if (isEditing && Object.keys(variables).includes(newVariable.name)) {
-      const newVariablesTestValues = { ...variablesTestValues };
+    } else if (isEditing && Object.keys(safeVariables).includes(newVariable.name)) {
+      const newVariablesTestValues = { ...safeVariablesTestValues };
       newVariablesTestValues[newVariable.name] = newVariable.testValue;
 
       if (setVariablesTestValues) {
@@ -209,7 +212,7 @@ export default function VariableInput({
     // Adiciona variáveis
     if (newVariable.name && !isEditing) {
       // Adiciona a variável ao objeto de variáveis
-      const newVariables = { ...variables };
+      const newVariables = { ...safeVariables };
       newVariables[newVariable.name] = newVariable.value;
 
       if (setVariables) {
@@ -218,7 +221,7 @@ export default function VariableInput({
 
       // Adiciona os valores de teste ao objeto de valores de teste
       if (newVariable.testValue) {
-        const newVariablesTestValues = { ...variablesTestValues };
+        const newVariablesTestValues = { ...safeVariablesTestValues };
         newVariablesTestValues[newVariable.name] = newVariable.testValue;
 
         if (setVariablesTestValues) {
@@ -285,7 +288,7 @@ export default function VariableInput({
         }}
       >
         <List className={classes.list}>
-          {Object.keys(variables).map(variable => (
+          {Object.keys(safeVariables).map(variable => (
             <ListItem
               button
               key={variable}

@@ -1,0 +1,219 @@
+import logger from "../utils/logger";
+import Ticket from "../models/Ticket";
+import Contact from "../models/Contact";
+import Whatsapp from "../models/Whatsapp";
+import FlowBuilder from "../models/FlowBuilder";
+import GetActiveFlowService from "../services/FlowBuilderService/GetActiveFlowService";
+import ExecuteFlowBuilderService from "../services/FlowBuilderService/ExecuteFlowBuilderService";
+
+interface HandleFlowRequest {
+  ticket: Ticket;
+  contact: Contact;
+  message?: string;
+  companyId: number;
+  whatsappId?: number;
+  isFirstMessage?: boolean;
+}
+
+/**
+ * Helper to check and execute flows for incoming messages
+ * This should be called from wbotMessageListener
+ */
+export const handleFlowExecution = async ({
+  ticket,
+  contact,
+  message,
+  companyId,
+  whatsappId,
+  isFirstMessage = false
+}: HandleFlowRequest): Promise<boolean> => {
+  try {
+    // First, check if there's a paused execution to resume
+    const resumed = await resumeFlowExecution({
+      ticket,
+      contact,
+      message,
+      companyId
+    });
+    
+    if (resumed) {
+      logger.info(`Resumed paused flow for ticket ${ticket.id}`);
+      return true;
+    }
+    
+    // Check if ticket is eligible for flow execution
+    if (!shouldExecuteFlow(ticket)) {
+      return false;
+    }
+
+    let flowToExecute: FlowBuilder | null = null;
+
+    // Priority 1: Check if connection has a configured flow
+    if (whatsappId) {
+      const whatsapp = await Whatsapp.findByPk(whatsappId);
+      
+      if (whatsapp) {
+        // If it's the first message, use welcome flow
+        if (isFirstMessage && whatsapp.flowIdWelcome) {
+          const welcomeFlow = await FlowBuilder.findByPk(whatsapp.flowIdWelcome);
+          if (welcomeFlow && welcomeFlow.active) {
+            flowToExecute = welcomeFlow;
+            logger.info(`Using welcome flow ${welcomeFlow.id} from connection ${whatsappId}`);
+          }
+        }
+        
+        // If no welcome flow or not first message, could use notPhrase flow later
+        // (when system doesn't understand the message)
+      }
+    }
+
+    // Priority 2: If no connection flow, try to get active flow by triggers
+    if (!flowToExecute) {
+      flowToExecute = await GetActiveFlowService({
+        companyId,
+        queueId: ticket.queueId,
+        ticket,
+        message
+      });
+    }
+
+    if (!flowToExecute) {
+      logger.info(`No active flow found for company ${companyId}`);
+      return false;
+    }
+
+    // Execute flow
+    logger.info(`Executing flow ${flowToExecute.id} for ticket ${ticket.id}`);
+    
+    const executor = new ExecuteFlowBuilderService();
+    await executor.execute({
+      flowId: flowToExecute.id,
+      ticketId: ticket.id,
+      contactId: contact.id,
+      message,
+      companyId
+    });
+
+    return true;
+
+  } catch (error) {
+    logger.error(`Error in handleFlowExecution: ${error}`);
+    return false;
+  }
+};
+
+/**
+ * Check if ticket should trigger flow execution
+ */
+const shouldExecuteFlow = (ticket: Ticket): boolean => {
+  // Don't execute flow if:
+  // - Ticket is closed
+  // - Ticket has a user assigned (being attended)
+  // - Ticket is already in a flow (TODO: add flow state tracking)
+  
+  if (ticket.status === "closed") {
+    return false;
+  }
+
+  // Only execute for pending tickets or first message
+  if (ticket.status === "pending") {
+    return true;
+  }
+
+  return false;
+};
+
+/**
+ * Helper to resume flow execution when user responds
+ */
+export const resumeFlowExecution = async ({
+  ticket,
+  contact,
+  message,
+  companyId
+}: HandleFlowRequest): Promise<boolean> => {
+  try {
+    const FlowExecution = (await import("../models/FlowExecution")).default;
+    
+    // Check if there's a paused execution for this ticket
+    const pausedExecution = await FlowExecution.findOne({
+      where: {
+        ticketId: ticket.id,
+        status: "paused"
+      },
+      order: [["createdAt", "DESC"]]
+    });
+    
+    if (!pausedExecution) {
+      logger.info(`No paused execution found for ticket ${ticket.id}`);
+      return false;
+    }
+    
+    logger.info(`Resuming paused flow execution ${pausedExecution.id} for ticket ${ticket.id}`);
+    
+    // Resume the execution
+    const executor = new ExecuteFlowBuilderService();
+    await executor.resume(pausedExecution.id, message || "");
+    
+    return true;
+
+  } catch (error) {
+    logger.error(`Error in resumeFlowExecution: ${error}`);
+    return false;
+  }
+};
+
+/**
+ * Helper to execute "not understood" flow when system doesn't understand message
+ */
+export const handleNotUnderstoodFlow = async ({
+  ticket,
+  contact,
+  message,
+  companyId,
+  whatsappId
+}: HandleFlowRequest): Promise<boolean> => {
+  try {
+    if (!whatsappId) {
+      return false;
+    }
+
+    const whatsapp = await Whatsapp.findByPk(whatsappId);
+    
+    if (!whatsapp || !whatsapp.flowIdNotPhrase) {
+      logger.info(`No "not understood" flow configured for connection ${whatsappId}`);
+      return false;
+    }
+
+    const notPhraseFlow = await FlowBuilder.findByPk(whatsapp.flowIdNotPhrase);
+    
+    if (!notPhraseFlow || !notPhraseFlow.active) {
+      logger.info(`"Not understood" flow ${whatsapp.flowIdNotPhrase} is not active`);
+      return false;
+    }
+
+    logger.info(`Executing "not understood" flow ${notPhraseFlow.id} for ticket ${ticket.id}`);
+    
+    const executor = new ExecuteFlowBuilderService();
+    await executor.execute({
+      flowId: notPhraseFlow.id,
+      ticketId: ticket.id,
+      contactId: contact.id,
+      message,
+      companyId
+    });
+
+    return true;
+
+  } catch (error) {
+    logger.error(`Error in handleNotUnderstoodFlow: ${error}`);
+    return false;
+  }
+};
+
+export default {
+  handleFlowExecution,
+  resumeFlowExecution,
+  handleNotUnderstoodFlow
+};
+

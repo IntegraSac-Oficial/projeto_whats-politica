@@ -32,25 +32,7 @@ const useStyles = makeStyles((theme) => ({
   },
 }));
 
-interface ISetVariableNodeData {
-  variableName: string;
-  value: string;
-}
-
-interface ISetVariableNode {
-  id: string;
-  data: ISetVariableNodeData;
-}
-
-interface FlowBuilderSetVariableNodeModalProps {
-  open: string | false;
-  data?: ISetVariableNode;
-  onSave?: (data: ISetVariableNodeData) => void;
-  onUpdate?: (id: string, data: ISetVariableNodeData) => void;
-  onClose?: () => void;
-  variables?: Record<string, string>;
-  setVariables?: (variables: Record<string, string>) => void;
-}
+// Types removed for JavaScript compatibility
 
 export default function FlowBuilderSetVariableNodeModal({
   open,
@@ -108,7 +90,7 @@ export default function FlowBuilderSetVariableNodeModal({
     };
 
     if (open === 'edit' && data && onUpdate) {
-      onUpdate(data.id, nodeData);
+      onUpdate(nodeData);
     } else if (open === 'create' && onSave) {
       onSave(nodeData);
     }

@@ -1,77 +1,85 @@
 import React from 'react';
 import { Handle, Position } from 'reactflow';
-import { Box, Typography, Chip } from '@material-ui/core';
+import { Paper, Typography, Box, Chip } from '@material-ui/core';
+import { ConfirmationNumber } from '@mui/icons-material';
 import { makeStyles } from '@material-ui/core/styles';
-import { AiOutlineFileText, AiOutlineCheckCircle, AiOutlineCloseCircle } from 'react-icons/ai';
 
 const useStyles = makeStyles((theme) => ({
   nodeContainer: {
-    background: 'linear-gradient(135deg, #FF9800 0%, #F57C00 100%)',
+    minWidth: 200,
+    minHeight: 80,
     border: '2px solid #FF9800',
-    borderRadius: '12px',
-    padding: '12px',
-    minWidth: '200px',
-    maxWidth: '250px',
-    boxShadow: '0 4px 12px rgba(255, 152, 0, 0.3)',
-    position: 'relative',
-    color: 'white',
+    borderRadius: 12,
+    backgroundColor: '#ffffff',
+    boxShadow: '0 4px 12px rgba(255, 152, 0, 0.15)',
+    transition: 'all 0.2s ease',
     '&:hover': {
-      boxShadow: '0 6px 20px rgba(255, 152, 0, 0.4)',
-      transform: 'translateY(-2px)',
+      boxShadow: '0 6px 20px rgba(255, 152, 0, 0.25)',
+      transform: 'translateY(-2px)'
     },
-    transition: 'all 0.3s ease',
+    '&.selected': {
+      borderColor: '#E65100',
+      boxShadow: '0 0 0 3px rgba(255, 152, 0, 0.3)'
+    }
   },
   nodeHeader: {
     display: 'flex',
     alignItems: 'center',
-    marginBottom: '8px',
-    gap: '8px',
+    padding: theme.spacing(1, 1.5),
+    backgroundColor: '#FF9800',
+    borderRadius: '10px 10px 0 0',
+    color: 'white'
   },
   nodeIcon: {
-    fontSize: '20px',
-    color: 'white',
+    marginRight: theme.spacing(1),
+    fontSize: 18
   },
   nodeTitle: {
-    fontSize: '14px',
+    fontSize: 14,
     fontWeight: 600,
-    color: 'white',
-    margin: 0,
+    flex: 1
   },
-  nodeContent: {
-    fontSize: '12px',
-    color: 'rgba(255, 255, 255, 0.9)',
-    marginBottom: '8px',
-    lineHeight: 1.4,
+  nodeBody: {
+    padding: theme.spacing(1, 1.5),
+    minHeight: 40
+  },
+  nodeLabel: {
+    fontSize: 12,
+    color: '#666',
+    marginBottom: theme.spacing(0.5),
+    fontWeight: 500
   },
   actionChip: {
-    height: '20px',
-    fontSize: '10px',
-    fontWeight: 600,
-    color: 'white',
-    backgroundColor: 'rgba(255, 255, 255, 0.2)',
-    marginBottom: '4px',
+    fontSize: 10,
+    height: 20,
+    backgroundColor: '#FFF3E0',
+    color: '#E65100',
+    marginBottom: theme.spacing(0.5),
     '& .MuiChip-label': {
-      color: 'white',
-    },
+      padding: '0 6px'
+    }
   },
-  statusIndicator: {
-    position: 'absolute',
-    top: '8px',
-    right: '8px',
-    fontSize: '16px',
+  infoText: {
+    fontSize: 11,
+    color: '#888',
+    lineHeight: 1.4,
+    marginTop: theme.spacing(0.5)
   },
-  ticketInfo: {
-    backgroundColor: 'rgba(255, 255, 255, 0.1)',
-    borderRadius: '4px',
-    padding: '4px 6px',
-    fontSize: '10px',
-    marginTop: '4px',
+  handle: {
+    width: 12,
+    height: 12,
+    backgroundColor: '#FF9800',
+    border: '2px solid white',
+    '&:hover': {
+      backgroundColor: '#E65100'
+    }
   },
-  departmentInfo: {
-    fontSize: '10px',
-    color: 'rgba(255, 255, 255, 0.7)',
-    marginTop: '4px',
+  handleSource: {
+    bottom: -6
   },
+  handleTarget: {
+    top: -6
+  }
 }));
 
 const TicketNode = ({ data, selected }) => {
@@ -81,149 +89,73 @@ const TicketNode = ({ data, selected }) => {
     name = 'Sistema de Tickets',
     action = 'create',
     title = '',
-    description = '',
     department = '',
-    priority = 'medium',
-    assignTo = '',
-    tags = [],
-    customFields = {},
+    priority = 'medium'
   } = data;
 
-  const getActionType = (action) => {
-    switch (action) {
-      case 'create': return 'CRIAR';
-      case 'update': return 'ATUALIZAR';
-      case 'close': return 'FECHAR';
-      case 'assign': return 'ATRIBUIR';
-      case 'comment': return 'COMENTAR';
-      case 'status': return 'STATUS';
-      default: return 'AÇÃO';
-    }
+  const getActionLabel = (action) => {
+    const labels = {
+      create: 'CRIAR',
+      update: 'ATUALIZAR',
+      close: 'FECHAR',
+      assign: 'ATRIBUIR'
+    };
+    return labels[action] || 'AÇÃO';
   };
-
-  const getActionColor = (action) => {
-    switch (action) {
-      case 'create': return '#4CAF50';
-      case 'update': return '#2196F3';
-      case 'close': return '#F44336';
-      case 'assign': return '#9C27B0';
-      case 'comment': return '#FF5722';
-      case 'status': return '#607D8B';
-      default: return '#757575';
-    }
-  };
-
-  const getPriorityColor = (priority) => {
-    switch (priority) {
-      case 'low': return '#4CAF50';
-      case 'medium': return '#FF9800';
-      case 'high': return '#F44336';
-      case 'urgent': return '#E91E63';
-      default: return '#757575';
-    }
-  };
-
-  const actionType = getActionType(action);
-  const hasValidConfig = action && (action !== 'create' || title);
 
   return (
-    <div className={classes.nodeContainer}>
-      <Handle
-        type="target"
-        position={Position.Top}
-        style={{
-          background: '#FF9800',
-          border: '2px solid white',
-          width: '12px',
-          height: '12px',
-        }}
-      />
-      
-      <div className={classes.statusIndicator}>
-        {hasValidConfig ? (
-          <AiOutlineCheckCircle style={{ color: '#4CAF50' }} />
-        ) : (
-          <AiOutlineCloseCircle style={{ color: '#F44336' }} />
-        )}
-      </div>
-
-      <div className={classes.nodeHeader}>
-        <AiOutlineFileText className={classes.nodeIcon} />
+    <Paper 
+      className={`${classes.nodeContainer} ${selected ? 'selected' : ''}`}
+      elevation={0}
+    >
+      {/* Header */}
+      <Box className={classes.nodeHeader}>
+        <ConfirmationNumber className={classes.nodeIcon} />
         <Typography className={classes.nodeTitle}>
           {name}
         </Typography>
-      </div>
+      </Box>
 
-      <div className={classes.nodeContent}>
+      {/* Body */}
+      <Box className={classes.nodeBody}>
         <Chip
-          label={actionType}
+          label={getActionLabel(action)}
           className={classes.actionChip}
-          style={{
-            backgroundColor: getActionColor(action),
-          }}
+          size="small"
         />
         
         {title && (
-          <div className={classes.ticketInfo}>
-            <strong>Título:</strong> {title.length > 30 ? `${title.substring(0, 30)}...` : title}
-          </div>
+          <Typography className={classes.infoText}>
+            <strong>Título:</strong> {title.length > 25 ? `${title.substring(0, 25)}...` : title}
+          </Typography>
         )}
         
         {department && (
-          <div className={classes.departmentInfo}>
+          <Typography className={classes.infoText}>
             <strong>Departamento:</strong> {department}
-          </div>
+          </Typography>
         )}
 
-        {priority && action === 'create' && (
-          <div className={classes.departmentInfo}>
-            <strong>Prioridade:</strong> 
-            <span style={{ color: getPriorityColor(priority), marginLeft: '4px' }}>
-              {priority.toUpperCase()}
-            </span>
-          </div>
+        {!title && !department && (
+          <Typography className={classes.infoText} style={{ fontStyle: 'italic' }}>
+            Clique para configurar
+          </Typography>
         )}
+      </Box>
 
-        {assignTo && (
-          <div className={classes.departmentInfo}>
-            <strong>Atribuir para:</strong> {assignTo}
-          </div>
-        )}
-
-        {tags && tags.length > 0 && (
-          <div className={classes.departmentInfo}>
-            <strong>Tags:</strong> {tags.slice(0, 2).join(', ')}
-            {tags.length > 2 && '...'}
-          </div>
-        )}
-      </div>
+      {/* Handles */}
+      <Handle
+        type="target"
+        position={Position.Top}
+        className={`${classes.handle} ${classes.handleTarget}`}
+      />
 
       <Handle
         type="source"
         position={Position.Bottom}
-        id="success"
-        style={{
-          background: '#4CAF50',
-          border: '2px solid white',
-          width: '12px',
-          height: '12px',
-          left: '25%',
-        }}
+        className={`${classes.handle} ${classes.handleSource}`}
       />
-      
-      <Handle
-        type="source"
-        position={Position.Bottom}
-        id="error"
-        style={{
-          background: '#F44336',
-          border: '2px solid white',
-          width: '12px',
-          height: '12px',
-          left: '75%',
-        }}
-      />
-    </div>
+    </Paper>
   );
 };
 

@@ -5334,23 +5334,23 @@ const handleMessage = async (
       logger.info(e);
     }
 
+    // Try to execute FlowBuilder first (independent of queue)
     if (
-      ticket.queue &&
-      ticket.queueId &&
       !msg.key.fromMe &&
       !ticket.useIntegration &&
       !ticket.integrationId
     ) {
-      // Try to execute FlowBuilder first
       const flowExecuted = await handleFlowExecution({
         ticket,
         contact,
         message: bodyMessage,
-        companyId
+        companyId,
+        whatsappId: whatsapp.id,
+        isFirstMessage: ticket.amountUsedBotQueues === 0
       });
 
-      // If no flow was executed, fall back to traditional chatbot
-      if (!flowExecuted && (!ticket.user || ticket.queue?.chatbots?.length > 0)) {
+      // If no flow was executed and has queue, fall back to traditional chatbot
+      if (!flowExecuted && ticket.queueId && !ticket.user) {
         await sayChatbot(
           ticket.queueId,
           wbot,

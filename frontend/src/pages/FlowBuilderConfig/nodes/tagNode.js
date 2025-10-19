@@ -1,172 +1,121 @@
 import React from 'react';
 import { Handle, Position } from 'reactflow';
-import { Box, Typography, Chip } from '@material-ui/core';
+import { Paper, Typography, Box, Chip } from '@material-ui/core';
+import { LocalOffer } from '@mui/icons-material';
 import { makeStyles } from '@material-ui/core/styles';
-import { AiOutlineTag, AiOutlineCheckCircle, AiOutlineCloseCircle, AiOutlinePlus, AiOutlineMinus } from 'react-icons/ai';
 
 const useStyles = makeStyles((theme) => ({
   nodeContainer: {
-    background: 'linear-gradient(135deg, #667eea 0%, #764ba2 100%)',
-    border: '2px solid #667eea',
-    borderRadius: '12px',
-    padding: '12px',
-    minWidth: '200px',
-    maxWidth: '250px',
-    boxShadow: '0 4px 12px rgba(102, 126, 234, 0.3)',
-    position: 'relative',
-    color: 'white',
+    minWidth: 200,
+    minHeight: 80,
+    border: '2px solid #9C27B0',
+    borderRadius: 12,
+    backgroundColor: '#ffffff',
+    boxShadow: '0 4px 12px rgba(156, 39, 176, 0.15)',
+    transition: 'all 0.2s ease',
     '&:hover': {
-      boxShadow: '0 6px 20px rgba(102, 126, 234, 0.4)',
-      transform: 'translateY(-2px)',
+      boxShadow: '0 6px 20px rgba(156, 39, 176, 0.25)',
+      transform: 'translateY(-2px)'
     },
-    transition: 'all 0.3s ease',
+    '&.selected': {
+      borderColor: '#6A1B9A',
+      boxShadow: '0 0 0 3px rgba(156, 39, 176, 0.3)'
+    }
   },
   nodeHeader: {
     display: 'flex',
     alignItems: 'center',
-    marginBottom: '8px',
-    gap: '8px',
+    padding: theme.spacing(1, 1.5),
+    backgroundColor: '#9C27B0',
+    borderRadius: '10px 10px 0 0',
+    color: 'white'
   },
   nodeIcon: {
-    fontSize: '20px',
-    color: 'white',
+    marginRight: theme.spacing(1),
+    fontSize: 18
   },
   nodeTitle: {
-    fontSize: '14px',
+    fontSize: 14,
     fontWeight: 600,
-    color: 'white',
-    margin: 0,
+    flex: 1
   },
-  nodeContent: {
-    fontSize: '12px',
-    color: 'rgba(255, 255, 255, 0.9)',
-    marginBottom: '8px',
-    lineHeight: 1.4,
+  nodeBody: {
+    padding: theme.spacing(1, 1.5),
+    minHeight: 40
   },
-  tagInfo: {
-    fontSize: '11px',
-    color: 'white',
-    backgroundColor: 'rgba(255, 255, 255, 0.2)',
-    padding: '4px 8px',
-    borderRadius: '4px',
-    marginBottom: '8px',
-    wordBreak: 'break-all',
+  nodeLabel: {
+    fontSize: 12,
+    color: '#666',
+    marginBottom: theme.spacing(0.5),
+    fontWeight: 500
   },
   actionChip: {
-    height: '20px',
-    fontSize: '10px',
-    fontWeight: 600,
-    backgroundColor: 'rgba(255, 255, 255, 0.9)',
-    color: '#667eea',
-    marginBottom: '4px',
-    marginRight: '4px',
+    fontSize: 10,
+    height: 20,
+    backgroundColor: '#F3E5F5',
+    color: '#6A1B9A',
+    marginBottom: theme.spacing(0.5),
+    '& .MuiChip-label': {
+      padding: '0 6px'
+    }
   },
   tagChip: {
-    height: '18px',
-    fontSize: '9px',
-    fontWeight: 500,
-    backgroundColor: 'rgba(255, 255, 255, 0.3)',
-    color: 'white',
+    fontSize: 9,
+    height: 18,
+    backgroundColor: '#F3E5F5',
+    color: '#6A1B9A',
     margin: '2px',
-    border: '1px solid rgba(255, 255, 255, 0.5)',
-  },
-  statusIndicator: {
-    position: 'absolute',
-    top: '8px',
-    right: '8px',
-    fontSize: '16px',
-  },
-  handle: {
-    width: '12px',
-    height: '12px',
-    border: '2px solid white',
-    background: '#667eea',
-  },
-  handleTop: {
-    top: '-6px',
-  },
-  handleBottom: {
-    bottom: '-6px',
-  },
-  handleRight: {
-    right: '-6px',
+    '& .MuiChip-label': {
+      padding: '0 4px'
+    }
   },
   tagsContainer: {
     display: 'flex',
     flexWrap: 'wrap',
-    gap: '2px',
-    marginBottom: '8px',
-    maxHeight: '60px',
-    overflowY: 'auto',
+    gap: theme.spacing(0.5),
+    marginTop: theme.spacing(0.5)
   },
-  actionIcon: {
-    fontSize: '12px',
-    marginRight: '4px',
+  infoText: {
+    fontSize: 11,
+    color: '#888',
+    lineHeight: 1.4,
+    fontStyle: 'italic'
   },
+  handle: {
+    width: 12,
+    height: 12,
+    backgroundColor: '#9C27B0',
+    border: '2px solid white',
+    '&:hover': {
+      backgroundColor: '#6A1B9A'
+    }
+  },
+  handleSource: {
+    bottom: -6
+  },
+  handleTarget: {
+    top: -6
+  }
 }));
 
 const TagNode = ({ data, selected }) => {
   const classes = useStyles();
   
   const {
-    label = 'Gerenciar Tags',
+    label = 'Tag',
     action = 'add',
     tags = [],
-    tagNames = '',
-    targetContact = 'current',
-    contactVariable = '',
-    enabled = true,
-    removeAll = false,
-    conditions = []
+    tagNames = ''
   } = data;
 
-  const getActionDisplay = (action) => {
-    const actions = {
+  const getActionLabel = (action) => {
+    const labels = {
       add: 'Adicionar',
       remove: 'Remover',
       replace: 'Substituir',
-      clear: 'Limpar Todas',
-      toggle: 'Alternar'
+      clear: 'Limpar'
     };
-    return actions[action] || action;
-  };
-
-  const getActionIcon = (action) => {
-    const icons = {
-      add: <AiOutlinePlus className={classes.actionIcon} />,
-      remove: <AiOutlineMinus className={classes.actionIcon} />,
-      replace: <AiOutlineTag className={classes.actionIcon} />,
-      clear: <AiOutlineCloseCircle className={classes.actionIcon} />,
-      toggle: <AiOutlineTag className={classes.actionIcon} />
-    };
-    return icons[action] || <AiOutlineTag className={classes.actionIcon} />;
-  };
-
-  const getActionColor = (action) => {
-    const colors = {
-      add: '#4CAF50',
-      remove: '#F44336',
-      replace: '#FF9800',
-      clear: '#9E9E9E',
-      toggle: '#2196F3'
-    };
-    return colors[action] || '#757575';
-  };
-
-  const getTargetDisplay = (target) => {
-    const targets = {
-      current: 'Contato Atual',
-      variable: 'Por Variável',
-      all: 'Todos os Contatos'
-    };
-    return targets[target] || target;
-  };
-
-  const getStatusIcon = () => {
-    if (!enabled) {
-      return <AiOutlineCloseCircle color="#F44336" />;
-    }
-    return <AiOutlineCheckCircle color="#4CAF50" />;
+    return labels[action] || action;
   };
 
   const getTagsToDisplay = () => {
@@ -179,96 +128,71 @@ const TagNode = ({ data, selected }) => {
     return [];
   };
 
-  const getTagsDisplay = () => {
-    const tagsToShow = getTagsToDisplay();
-    if (tagsToShow.length === 0) {
-      return 'Nenhuma tag configurada';
-    }
-    
-    if (action === 'clear') {
-      return 'Todas as tags serão removidas';
-    }
-
-    return tagsToShow;
-  };
-
-  const getTargetInfo = () => {
-    if (targetContact === 'variable' && contactVariable) {
-      return `Contato: ${contactVariable}`;
-    }
-    return `Alvo: ${getTargetDisplay(targetContact)}`;
-  };
+  const tagsToShow = getTagsToDisplay();
 
   return (
-    <div className={classes.nodeContainer}>
-      {/* Status Indicator */}
-      <div className={classes.statusIndicator}>
-        {getStatusIcon()}
-      </div>
-
-      {/* Input Handle */}
-      <Handle
-        type="target"
-        position={Position.Top}
-        className={`${classes.handle} ${classes.handleTop}`}
-        id="input"
-      />
-
-      {/* Node Header */}
-      <div className={classes.nodeHeader}>
-        <AiOutlineTag className={classes.nodeIcon} />
+    <Paper 
+      className={`${classes.nodeContainer} ${selected ? 'selected' : ''}`}
+      elevation={0}
+    >
+      {/* Header */}
+      <Box className={classes.nodeHeader}>
+        <LocalOffer className={classes.nodeIcon} />
         <Typography className={classes.nodeTitle}>
           {label}
         </Typography>
-      </div>
-
-      {/* Action Chip */}
-      <Box display="flex" marginBottom="8px">
-        <Chip
-          icon={getActionIcon(action)}
-          label={getActionDisplay(action)}
-          className={classes.actionChip}
-          style={{ backgroundColor: getActionColor(action), color: 'white' }}
-          size="small"
-        />
       </Box>
 
-      {/* Tags Display */}
-      {action !== 'clear' && (
-        <div className={classes.tagsContainer}>
-          {Array.isArray(getTagsDisplay()) ? (
-            getTagsDisplay().map((tag, index) => (
+      {/* Body */}
+      <Box className={classes.nodeBody}>
+        <Chip
+          label={getActionLabel(action)}
+          className={classes.actionChip}
+          size="small"
+        />
+        
+        {tagsToShow.length > 0 ? (
+          <Box className={classes.tagsContainer}>
+            {tagsToShow.slice(0, 3).map((tag, index) => (
               <Chip
                 key={index}
                 label={tag}
                 className={classes.tagChip}
                 size="small"
               />
-            ))
-          ) : (
-            <div className={classes.tagInfo}>
-              {getTagsDisplay()}
-            </div>
-          )}
-        </div>
-      )}
-
-      {/* Target Info */}
-      <Typography className={classes.nodeContent}>
-        {getTargetInfo()}
-        {conditions && conditions.length > 0 && (
-          <div>🔍 Com condições</div>
+            ))}
+            {tagsToShow.length > 3 && (
+              <Chip
+                label={`+${tagsToShow.length - 3}`}
+                className={classes.tagChip}
+                size="small"
+              />
+            )}
+          </Box>
+        ) : (
+          <Typography className={classes.infoText}>
+            Nenhuma tag configurada
+          </Typography>
         )}
-      </Typography>
 
-      {/* Output Handle */}
+        <Typography className={classes.nodeLabel} style={{ marginTop: 8 }}>
+          Alvo: Contato Atual
+        </Typography>
+      </Box>
+
+      {/* Handles */}
+      <Handle
+        type="target"
+        position={Position.Top}
+        className={`${classes.handle} ${classes.handleTarget}`}
+      />
+
       <Handle
         type="source"
         position={Position.Bottom}
-        className={`${classes.handle} ${classes.handleBottom}`}
-        id="output"
+        className={`${classes.handle} ${classes.handleSource}`}
       />
-    </div>
+    </Paper>
   );
 };
 

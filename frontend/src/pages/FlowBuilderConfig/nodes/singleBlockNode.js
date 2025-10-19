@@ -1,7 +1,15 @@
 import React from 'react';
-import { Handle, Position } from 'reactflow';
+import { Handle, Position, useReactFlow } from 'reactflow';
 import { Paper, Typography, Box } from '@material-ui/core';
-import { TextSnippet } from '@mui/icons-material';
+import { 
+  TextSnippet, 
+  ImageOutlined, 
+  Mic, 
+  VideocamOutlined, 
+  InsertDriveFileOutlined, 
+  AccessTime,
+  PlaylistPlay 
+} from '@mui/icons-material';
 import { makeStyles } from '@material-ui/core/styles';
 
 const useStyles = makeStyles((theme) => ({
@@ -25,10 +33,16 @@ const useStyles = makeStyles((theme) => ({
   nodeHeader: {
     display: 'flex',
     alignItems: 'center',
+    justifyContent: 'space-between',
     padding: theme.spacing(1, 1.5),
     backgroundColor: '#FF9800',
     borderRadius: '10px 10px 0 0',
     color: 'white'
+  },
+  headerLeft: {
+    display: 'flex',
+    alignItems: 'center',
+    flex: 1
   },
   nodeIcon: {
     marginRight: theme.spacing(1),
@@ -44,7 +58,11 @@ const useStyles = makeStyles((theme) => ({
     minHeight: 40,
     display: 'flex',
     flexDirection: 'column',
-    justifyContent: 'center'
+    justifyContent: 'center',
+    cursor: 'pointer',
+    '&:hover': {
+      backgroundColor: '#f9f9f9'
+    }
   },
   nodeLabel: {
     fontSize: 12,
@@ -75,14 +93,158 @@ const useStyles = makeStyles((theme) => ({
   },
   handleTarget: {
     top: -6
+  },
+  emptyContent: {
+    color: '#bbb',
+    fontStyle: 'italic',
+    fontSize: 11
   }
 }));
 
-const SingleBlockNode = ({ data, selected }) => {
+const SingleBlockNode = ({ data, selected, id }) => {
   const classes = useStyles();
 
-  const content = data?.content || data?.message || 'Clique para configurar o conteúdo desta mensagem...';
-  const truncatedContent = content.length > 60 ? `${content.substring(0, 60)}...` : content;
+  // Function to analyze block content and return display information
+  const getBlockInfo = () => {
+    console.log('SingleBlockNode - data received:', data);
+    
+    const result = {
+      hasContent: false,
+      displayText: '',
+      elementTypes: [],
+      totalElements: 0,
+      icon: TextSnippet,
+      title: 'Mensagem'
+    };
+
+    // New format: elements + seq
+    if (data?.elements && data?.seq && data.seq.length > 0) {
+      result.totalElements = data.seq.length;
+      
+      // Analyze all elements to determine types
+      const elementTypeCounts = {};
+      let firstTextContent = '';
+      
+      data.seq.forEach(elementId => {
+        let element;
+        
+        // Support both object map and array formats
+        if (Array.isArray(data.elements)) {
+          element = data.elements.find(el => el?.number === elementId);
+        } else {
+          element = data.elements[elementId];
+        }
+        
+        if (element) {
+          // Determine element type
+          let elementType = element.type;
+          if (!elementType) {
+            if (elementId.startsWith('message')) elementType = 'message';
+            else if (elementId.startsWith('img')) elementType = 'image';
+            else if (elementId.startsWith('audio')) elementType = 'audio';
+            else if (elementId.startsWith('video')) elementType = 'video';
+            else if (elementId.startsWith('file')) elementType = 'file';
+            else if (elementId.startsWith('interval')) elementType = 'interval';
+          }
+          
+          elementTypeCounts[elementType] = (elementTypeCounts[elementType] || 0) + 1;
+          
+          // Get first text content for display
+          if (elementType === 'message' && !firstTextContent) {
+            const contentField = element?.content ?? element?.value;
+            if (typeof contentField === 'string' && contentField.trim()) {
+              firstTextContent = contentField.trim();
+            }
+          }
+        }
+      });
+      
+      result.elementTypes = Object.keys(elementTypeCounts);
+      result.hasContent = result.elementTypes.length > 0;
+      
+      // Determine primary icon and title based on content
+      if (result.elementTypes.length === 1) {
+        const singleType = result.elementTypes[0];
+        switch (singleType) {
+          case 'image':
+            result.icon = ImageOutlined;
+            result.title = 'Imagem';
+            result.displayText = `${elementTypeCounts.image} imagem(ns)`;
+            break;
+          case 'audio':
+            result.icon = Mic;
+            result.title = 'Áudio';
+            result.displayText = `${elementTypeCounts.audio} áudio(s)`;
+            break;
+          case 'video':
+            result.icon = VideocamOutlined;
+            result.title = 'Vídeo';
+            result.displayText = `${elementTypeCounts.video} vídeo(s)`;
+            break;
+          case 'file':
+            result.icon = InsertDriveFileOutlined;
+            result.title = 'Arquivo';
+            result.displayText = `${elementTypeCounts.file} arquivo(s)`;
+            break;
+          case 'interval':
+            result.icon = AccessTime;
+            result.title = 'Intervalo';
+            result.displayText = `${elementTypeCounts.interval} intervalo(s)`;
+            break;
+          case 'message':
+          default:
+            result.icon = TextSnippet;
+            result.title = 'Mensagem';
+            result.displayText = firstTextContent || 'Mensagem de texto';
+            break;
+        }
+      } else if (result.elementTypes.length > 1) {
+        // Mixed content
+        result.icon = PlaylistPlay;
+        result.title = 'Conteúdo Misto';
+        
+        const descriptions = [];
+        if (elementTypeCounts.message) descriptions.push(`${elementTypeCounts.message} texto`);
+        if (elementTypeCounts.image) descriptions.push(`${elementTypeCounts.image} imagem`);
+        if (elementTypeCounts.audio) descriptions.push(`${elementTypeCounts.audio} áudio`);
+        if (elementTypeCounts.video) descriptions.push(`${elementTypeCounts.video} vídeo`);
+        if (elementTypeCounts.file) descriptions.push(`${elementTypeCounts.file} arquivo`);
+        if (elementTypeCounts.interval) descriptions.push(`${elementTypeCounts.interval} intervalo`);
+        
+        result.displayText = descriptions.join(', ');
+      }
+      
+      // If we have text content, show it (truncated)
+      if (firstTextContent) {
+        result.displayText = firstTextContent.length > 60 ? 
+          `${firstTextContent.substring(0, 60)}...` : firstTextContent;
+      }
+    }
+    
+    // Legacy format fallbacks
+    if (!result.hasContent) {
+      if (typeof data?.content === 'string' && data.content.trim()) {
+        result.hasContent = true;
+        result.displayText = data.content.trim();
+        result.displayText = result.displayText.length > 60 ? 
+          `${result.displayText.substring(0, 60)}...` : result.displayText;
+      } else if (typeof data?.message === 'string' && data.message.trim()) {
+        result.hasContent = true;
+        result.displayText = data.message.trim();
+        result.displayText = result.displayText.length > 60 ? 
+          `${result.displayText.substring(0, 60)}...` : result.displayText;
+      }
+    }
+
+    return result;
+  };
+
+  const blockInfo = getBlockInfo();
+  
+  console.log('SingleBlockNode - blockInfo:', blockInfo);
+
+  // Dynamic icon component
+  const IconComponent = blockInfo.icon;
 
   return (
     <Paper 
@@ -91,10 +253,12 @@ const SingleBlockNode = ({ data, selected }) => {
     >
       {/* Header do node */}
       <Box className={classes.nodeHeader}>
-        <TextSnippet className={classes.nodeIcon} />
-        <Typography className={classes.nodeTitle}>
-          Mensagem
-        </Typography>
+        <Box className={classes.headerLeft}>
+          <IconComponent className={classes.nodeIcon} />
+          <Typography className={classes.nodeTitle}>
+            {blockInfo.title}
+          </Typography>
+        </Box>
       </Box>
 
       {/* Corpo do node */}
@@ -103,9 +267,15 @@ const SingleBlockNode = ({ data, selected }) => {
           {data?.label || 'Bloco de conteúdo'}
         </Typography>
         
-        <Typography className={classes.nodeContent}>
-          {truncatedContent}
-        </Typography>
+        {blockInfo.hasContent ? (
+          <Typography className={classes.nodeContent}>
+            {blockInfo.displayText}
+          </Typography>
+        ) : (
+          <Typography className={classes.emptyContent}>
+            Clique para configurar o conteúdo desta mensagem...
+          </Typography>
+        )}
       </Box>
 
       {/* Handle de entrada (top) */}

@@ -1,5 +1,4 @@
-import { Dispatch, SetStateAction, useMemo } from 'react';
-import { Fragment } from 'react/jsx-runtime';
+import React, { Fragment } from 'react';
 import FlowBuilderAddHttpModal from '../FlowBuilderAddHttpModal';
 import FlowBuilderAddIfNodeModal from '../FlowBuilderAddIfNodeModal';
 import FlowBuilderAddInputNodeModal from '../FlowBuilderAddInputNodeModal';
@@ -22,18 +21,6 @@ import FlowBuilderAddIAAgentModal from '../FlowBuilderAddIAAgentModal';
 import FlowBuilderAddClassifierModal from '../FlowBuilderAddClassifierModal';
 import FlowBuilderAddAsaasModal from '../FlowBuilderAddAsaasModal';
 
-interface IProps {
-  currentModal: string | null;
-  setCurrentModal: Dispatch<SetStateAction<string | null>>;
-  openType: 'create' | 'edit' | null;
-  modalAdd: any;
-  dataNode: any;
-  setOpenType: (openType: 'create' | 'edit' | null) => void;
-  updateNode: (data: any) => void;
-  variables: Record<string, string>;
-  setVariables: Dispatch<SetStateAction<Record<string, string>>>;
-}
-
 export default function FlowBuilderNodeModals({
   currentModal,
   setCurrentModal,
@@ -44,18 +31,20 @@ export default function FlowBuilderNodeModals({
   updateNode,
   variables,
   setVariables,
-}: IProps) {
+}) {
   console.log('currentModal', currentModal);
   console.log('openType', openType);
 
-  const onClose = (type: 'create' | 'edit' | null) => {
+  const onClose = (type) => {
     setOpenType(type);
     setCurrentModal(null);
   };
 
-  const modal = useMemo(() => {
-    if (!dataNode) return <Fragment />;
+  if (!dataNode) {
+    return <Fragment />;
+  }
 
+  const renderModal = () => {
     switch (currentModal) {
       // case 'start':
       //   return (
@@ -74,7 +63,7 @@ export default function FlowBuilderNodeModals({
             onSave={modalAdd.singleBlock}
             data={dataNode}
             onUpdate={updateNode}
-            close={onClose}
+            onClose={onClose}
             variables={variables}
             setVariables={setVariables}
           />
@@ -308,7 +297,7 @@ export default function FlowBuilderNodeModals({
       default:
         return <Fragment />;
     }
-  }, [currentModal, openType, dataNode]);
+  };
 
-  return <Fragment>{modal}</Fragment>;
+  return <Fragment>{renderModal()}</Fragment>;
 }
