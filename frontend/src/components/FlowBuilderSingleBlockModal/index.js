@@ -443,6 +443,8 @@ const FlowBuilderSingleBlockModal = ({
   // Helper function to reconstruct elements from saved data
   const reconstructElementsFromData = (savedElements, savedSeq = []) => {
     try {
+      console.log('DEBUG - reconstructElementsFromData called with:', { savedElements, savedSeq });
+      
       const reconstructedElements = [];
 
       // Converter arrays antigos para mapa serializável baseado em seq
@@ -453,6 +455,8 @@ const FlowBuilderSingleBlockModal = ({
             return acc;
           }, {})
         : (savedElements || {});
+        
+      console.log('DEBUG - elementsMap after conversion:', elementsMap);
 
       // Normalizar campos para o modal (value -> content, tipos numéricos)
       const normalizedMap = Object.entries(elementsMap).reduce((acc, [id, el]) => {
@@ -470,9 +474,16 @@ const FlowBuilderSingleBlockModal = ({
 
       // set data map first
       setElementsData(normalizedMap);
+      
+      console.log('DEBUG - normalizedMap set to elementsData:', normalizedMap);
 
       savedSeq.forEach(elementId => {
         const num = parseInt(elementId.replace(/[^0-9]/g, ''), 10) || 1;
+        
+        if (elementId.startsWith('video')) {
+          console.log(`DEBUG - Reconstructing video element ${elementId} with data:`, normalizedMap[elementId]);
+        }
+        
         if (elementId.startsWith('message')) {
           reconstructedElements.push(messageLayout(num));
         } else if (elementId.startsWith('interval')) {
@@ -538,6 +549,10 @@ const FlowBuilderSingleBlockModal = ({
   const handleSaveNode = async () => {
     setLoading(true);
     try {
+      // Debug: Log elementsData before sanitization
+      console.log('DEBUG - elementsData before save:', elementsData);
+      console.log('DEBUG - elementsSeq before save:', elementsSeq);
+      
       // Remover objetos não serializáveis e manter metadados
       const sanitizeElementsForSave = (dataMap) => {
         const out = {};
@@ -545,6 +560,13 @@ const FlowBuilderSingleBlockModal = ({
           const { file, url, fileUrl, ...rest } = el || {};
           const sanitized = { ...rest };
           if (fileUrl || url) sanitized.fileUrl = fileUrl || url;
+          
+          // Debug: Log video elements specifically
+          if (id.startsWith('video')) {
+            console.log(`DEBUG - Video element ${id}:`, el);
+            console.log(`DEBUG - Sanitized video element ${id}:`, sanitized);
+          }
+          
           out[id] = sanitized;
         });
         return out;
@@ -552,6 +574,10 @@ const FlowBuilderSingleBlockModal = ({
 
       const currentElements = sanitizeElementsForSave(elementsData);
       const currentSeq = [...elementsSeq];
+      
+      // Debug: Log final data structure
+      console.log('DEBUG - currentElements after sanitization:', currentElements);
+      console.log('DEBUG - currentSeq:', currentSeq);
 
       const firstMessageId = currentSeq.find(id => id.startsWith('message'));
       const firstMessageContent = firstMessageId ? (currentElements[firstMessageId]?.content || '') : '';
@@ -742,6 +768,9 @@ const FlowBuilderSingleBlockModal = ({
                     } else if (elementId.startsWith('img')) {
                       const imgNumber = parseInt(elementId.replace('img', ''));
                       element = imgLayout(imgNumber);
+                    } else if (elementId.startsWith('file')) {
+                      const fileNumber = parseInt(elementId.replace('file', ''));
+                      element = fileLayout(fileNumber);
                     } else if (elementId.startsWith('interval')) {
                       const intervalNumber = parseInt(elementId.replace('interval', ''));
                       element = intervalLayout(intervalNumber);

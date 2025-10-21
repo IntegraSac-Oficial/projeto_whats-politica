@@ -1,8 +1,10 @@
-import React from 'react';
+import React, { useState, useEffect } from 'react';
 import { Handle, Position } from 'reactflow';
 import { Paper, Typography, Box, Chip } from '@material-ui/core';
-import { LocalOffer } from '@mui/icons-material';
+import { LocalOffer } from '@material-ui/icons';
 import { makeStyles } from '@material-ui/core/styles';
+import api from '../../../services/api';
+import { toast } from 'react-toastify';
 
 const useStyles = makeStyles((theme) => ({
   nodeContainer: {
@@ -100,13 +102,33 @@ const useStyles = makeStyles((theme) => ({
 
 const TagNode = ({ data, selected }) => {
   const classes = useStyles();
+  const [allTags, setAllTags] = useState([]);
   
   const {
     label = 'Tag',
-    action = 'add',
+    method = 'add',
+    tagIds = [],
+    // Manter compatibilidade com dados antigos
+    action,
     tags = [],
     tagNames = ''
   } = data;
+
+  // Usar method se disponível, senão usar action para compatibilidade
+  const currentAction = method || action || 'add';
+
+  useEffect(() => {
+    loadTags();
+  }, []);
+
+  const loadTags = async () => {
+    try {
+      const { data } = await api.get(`/tags/list`, { params: { kanban: 0 } });
+      setAllTags(data);
+    } catch (err) {
+      console.error('Erro ao carregar tags de atendimento:', err);
+    }
+  };
 
   const getActionLabel = (action) => {
     const labels = {
@@ -119,6 +141,14 @@ const TagNode = ({ data, selected }) => {
   };
 
   const getTagsToDisplay = () => {
+    // Priorizar tagIds (novo formato)
+    if (tagIds && tagIds.length > 0 && allTags.length > 0) {
+      return allTags
+        .filter(tag => tagIds.includes(tag.id))
+        .map(tag => tag.name);
+    }
+    
+    // Fallback para formato antigo
     if (tags && tags.length > 0) {
       return tags;
     }
@@ -146,7 +176,7 @@ const TagNode = ({ data, selected }) => {
       {/* Body */}
       <Box className={classes.nodeBody}>
         <Chip
-          label={getActionLabel(action)}
+          label={getActionLabel(currentAction)}
           className={classes.actionChip}
           size="small"
         />

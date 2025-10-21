@@ -1,7 +1,7 @@
 import React from 'react';
 import { Handle, Position } from 'reactflow';
-import { Paper, Typography, Box, Chip } from '@material-ui/core';
-import { ConfirmationNumber } from '@mui/icons-material';
+import { Paper, Typography, Box } from '@material-ui/core';
+import { ConfirmationNumber } from '@material-ui/icons';
 import { makeStyles } from '@material-ui/core/styles';
 
 const useStyles = makeStyles((theme) => ({
@@ -40,30 +40,23 @@ const useStyles = makeStyles((theme) => ({
     flex: 1
   },
   nodeBody: {
-    padding: theme.spacing(1, 1.5),
-    minHeight: 40
-  },
-  nodeLabel: {
-    fontSize: 12,
-    color: '#666',
-    marginBottom: theme.spacing(0.5),
-    fontWeight: 500
-  },
-  actionChip: {
-    fontSize: 10,
-    height: 20,
-    backgroundColor: '#FFF3E0',
-    color: '#E65100',
-    marginBottom: theme.spacing(0.5),
-    '& .MuiChip-label': {
-      padding: '0 6px'
-    }
+    padding: theme.spacing(1.5),
+    minHeight: 40,
+    backgroundColor: '#f5f5f5',
+    borderRadius: '0 0 10px 10px',
+    border: `1px solid ${theme.palette.divider}`,
+    textAlign: 'center'
   },
   infoText: {
-    fontSize: 11,
-    color: '#888',
+    fontSize: 14,
+    color: theme.palette.text.primary,
     lineHeight: 1.4,
-    marginTop: theme.spacing(0.5)
+    marginBottom: theme.spacing(0.5)
+  },
+  secondaryText: {
+    fontSize: 12,
+    color: theme.palette.text.secondary,
+    lineHeight: 1.4
   },
   handle: {
     width: 12,
@@ -84,71 +77,50 @@ const useStyles = makeStyles((theme) => ({
 
 const TicketNode = ({ data, selected }) => {
   const classes = useStyles();
-  
-  const {
-    name = 'Sistema de Tickets',
-    action = 'create',
-    title = '',
-    department = '',
-    priority = 'medium'
-  } = data;
 
-  const getActionLabel = (action) => {
-    const labels = {
-      create: 'CRIAR',
-      update: 'ATUALIZAR',
-      close: 'FECHAR',
-      assign: 'ATRIBUIR'
-    };
-    return labels[action] || 'AÇÃO';
-  };
+  console.log('=== TICKET NODE RENDER DEBUG ===');
+  console.log('Full data object:', data);
+  console.log('data.queue:', data.queue);
+  console.log('data.user:', data.user);
+  console.log('data.queueId:', data.queueId);
+  console.log('data.userId:', data.userId);
+
+  const { label, queueId, userId, queue, user } = data;
 
   return (
-    <Paper 
-      className={`${classes.nodeContainer} ${selected ? 'selected' : ''}`}
-      elevation={0}
-    >
-      {/* Header */}
-      <Box className={classes.nodeHeader}>
-        <ConfirmationNumber className={classes.nodeIcon} />
-        <Typography className={classes.nodeTitle}>
-          {name}
-        </Typography>
-      </Box>
-
-      {/* Body */}
-      <Box className={classes.nodeBody}>
-        <Chip
-          label={getActionLabel(action)}
-          className={classes.actionChip}
-          size="small"
-        />
-        
-        {title && (
-          <Typography className={classes.infoText}>
-            <strong>Título:</strong> {title.length > 25 ? `${title.substring(0, 25)}...` : title}
-          </Typography>
-        )}
-        
-        {department && (
-          <Typography className={classes.infoText}>
-            <strong>Departamento:</strong> {department}
-          </Typography>
-        )}
-
-        {!title && !department && (
-          <Typography className={classes.infoText} style={{ fontStyle: 'italic' }}>
-            Clique para configurar
-          </Typography>
-        )}
-      </Box>
-
-      {/* Handles */}
+    <Paper className={`${classes.nodeContainer} ${selected ? 'selected' : ''}`}>
       <Handle
         type="target"
         position={Position.Top}
         className={`${classes.handle} ${classes.handleTarget}`}
       />
+      
+      <Box className={classes.nodeHeader}>
+        <ConfirmationNumber className={classes.nodeIcon} />
+        <Typography className={classes.nodeTitle}>
+          {label || 'Transferir Ticket'}
+        </Typography>
+      </Box>
+
+      <Box className={classes.nodeBody}>
+        {(queue || queueId) && (
+          <Typography className={classes.infoText}>
+            <strong>Fila:</strong> {queue?.name || queue || `ID: ${queueId}`}
+          </Typography>
+        )}
+
+        {(user || userId) && (
+          <Typography className={classes.secondaryText}>
+            <strong>Usuário:</strong> {user?.name || user || `ID: ${userId}`}
+          </Typography>
+        )}
+
+        {!queue && !queueId && !user && !userId && (
+          <Typography className={classes.secondaryText}>
+            Nenhuma configuração definida
+          </Typography>
+        )}
+      </Box>
 
       <Handle
         type="source"

@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useRef, useCallback } from 'react';
+import React, { useState, useEffect, useRef, useCallback, useMemo } from 'react';
 import {
   Dialog,
   DialogTitle,
@@ -27,7 +27,8 @@ import toastError from '../../errors/toastError';
 const TagsContainer = ({
   initialTagIds,
   selectedTags,
-  setSelectedTags
+  setSelectedTags,
+  isOpen
 }) => {
   const isMounted = useRef(true);
   const theme = useTheme();
@@ -45,13 +46,22 @@ const TagsContainer = ({
     }
   }, []);
 
+  // Recarregar tags sempre que o modal for aberto
   useEffect(() => {
-    setSelectedTags(
-      tags.filter(tag => initialTagIds.find(id => id === tag.id))
-    );
+    if (isOpen && (isOpen === 'edit' || isOpen === 'create')) {
+      console.log('Modal opened, reloading tags...');
+      loadTags();
+    }
+  }, [isOpen]);
+
+  useEffect(() => {
+    if (tags.length > 0 && initialTagIds.length > 0) {
+      const filteredTags = tags.filter(tag => initialTagIds.find(id => id === tag.id));
+      setSelectedTags(filteredTags);
+    }
   }, [tags, initialTagIds]);
 
-  const createTag = async (data: { name: string; color?: string }) => {
+  const createTag = async (data) => {
     try {
       const response = await api.post(`/tags`, data);
       return response.data;
@@ -62,35 +72,57 @@ const TagsContainer = ({
 
   const loadTags = async () => {
     try {
-      const { data } = await api.get(`/tags/list`);
+      console.log('Loading attendance tags from backend...');
+      const { data } = await api.get(`/tags/list`, { params: { kanban: 0 } });
+      console.log('Attendance tags loaded from backend:', data);
       setTags(data);
     } catch (err) {
       toastError(err);
     }
   };
 
-  const onChange = async (value: (ITag | string)[], reason: string) => {
-    let optionsChanged: ITag[] = [];
+  const onChange = async (event, value, reason) => {
+    console.log('onChange called:', { value, reason, selectedTags });
+    let optionsChanged = [];
 
     if (reason === 'create-option') {
+      console.log('Creating new tag option');
       if (Array.isArray(value)) {
+        // Começar com as tags já selecionadas (objetos válidos)
+        optionsChanged = selectedTags.slice();
+        
         for (const item of value) {
           if (typeof item === 'string') {
             if (item.length > 0) {
+              console.log('Creating tag with name:', item);
               const newTag = await createTag({ name: item });
+              console.log('New tag created:', newTag);
               if (newTag) {
                 optionsChanged.push(newTag);
+                // Atualizar a lista de tags disponíveis
+                setTags(prevTags => [...prevTags, newTag]);
               }
             }
           } else {
-            optionsChanged.push(item);
+            // Se é um objeto (tag existente), verificar se já não está na lista
+            const exists = optionsChanged.find(tag => tag.id === item.id);
+            if (!exists) {
+              optionsChanged.push(item);
+            }
           }
         }
       }
     } else {
-      optionsChanged = value.filter((item) => typeof item !== 'string');
+      // Para seleção normal, manter todas as tags válidas (objetos)
+      if (Array.isArray(value)) {
+        optionsChanged = value;
+      } else {
+        // Se value não é um array, tratar como array vazio
+        optionsChanged = [];
+      }
     }
 
+    console.log('Setting selectedTags to:', optionsChanged);
     setSelectedTags(optionsChanged);
   };
 
@@ -103,6 +135,15 @@ const TagsContainer = ({
         value={selectedTags}
         onChange={onChange}
         getOptionLabel={(option) => typeof option === 'string' ? option : option.name}
+        isOptionEqualToValue={(option, value) => {
+          if (typeof option === 'string' && typeof value === 'string') {
+            return option === value;
+          }
+          if (typeof option === 'object' && typeof value === 'object') {
+            return option.id === value.id;
+          }
+          return false;
+        }}
         renderTags={(value, getTagProps) =>
           value.map((option, index) => (
             <Chip
@@ -131,8 +172,8 @@ const TagsContainer = ({
   );
 };
 
-const FlowBuilderAddTagModal: React.FC<FlowBuilderAddTagModalProps> = ({
-  open,
+const FlowBuilderAddTagModal = ({
+  isOpen,
   onClose,
   onSave,
   onUpdate,
@@ -148,14 +189,18 @@ const FlowBuilderAddTagModal: React.FC<FlowBuilderAddTagModalProps> = ({
     setSelectedTags(tags);
   }, []);
 
+  const initialTagIds = useMemo(() => {
+    return data?.data?.tagIds || [];
+  }, [data?.data?.tagIds]);
+
   useEffect(() => {
-    if (open === 'edit') {
+    if (isOpen === 'edit') {
       if (!data) {
         throw new Error('Data is required');
       }
       setActiveModal(true);
       setMethod(data.data?.method || 'add');
-    } else if (open === 'create') {
+    } else if (isOpen === 'create') {
       setActiveModal(true);
       setMethod('add');
     } else {
@@ -165,14 +210,14 @@ const FlowBuilderAddTagModal: React.FC<FlowBuilderAddTagModalProps> = ({
     return () => {
       isMounted.current = false;
     };
-  }, [open, data]);
+  }, [isOpen, data]);
 
   // Separate useEffect to handle selectedTags reset for create mode
   useEffect(() => {
-    if (open === 'create') {
+    if (isOpen === 'create') {
       setSelectedTags([]);
     }
-  }, [open]);
+  }, [isOpen]);
 
   const handleClose = () => {
     setActiveModal(false);
@@ -180,23 +225,31 @@ const FlowBuilderAddTagModal: React.FC<FlowBuilderAddTagModalProps> = ({
   };
 
   const handleSave = () => {
-    const formData: ITagNodeData = {
+    const formData = {
       tagIds: selectedTags.map(tag => tag.id),
       method,
     };
 
-    if (open === 'edit') {
+    console.log('FlowBuilderAddTagModal handleSave called');
+    console.log('selectedTags:', selectedTags);
+    console.log('formData:', formData);
+    console.log('open mode:', isOpen);
+    console.log('data prop:', data);
+
+    if (isOpen === 'edit') {
       if (!data) {
         console.error('Propriedade data não encontrada.');
         toast.error('Erro interno ao editar o node.');
         return;
       }
 
-      onUpdate({
-        ...data,
-        data: formData,
-      });
-    } else if (open === 'create') {
+      console.log('Calling onUpdate with formData directly:', formData);
+
+      // Para o modo edit, passar apenas os dados do formulário
+      // O handleNodeConfigSave vai mesclar com os dados existentes do node
+      onUpdate(formData);
+    } else if (isOpen === 'create') {
+      console.log('Calling onSave with:', formData);
       onSave(formData);
     }
 
@@ -204,8 +257,8 @@ const FlowBuilderAddTagModal: React.FC<FlowBuilderAddTagModalProps> = ({
   };
 
   const labels = {
-    title: open === 'edit' ? 'Editar Tags' : 'Adicionar Tags',
-    btn: open === 'edit' ? 'Salvar' : 'Adicionar'
+    title: isOpen === 'edit' ? 'Editar Tags' : 'Adicionar Tags',
+    btn: isOpen === 'edit' ? 'Salvar' : 'Adicionar'
   };
 
   return (
@@ -268,9 +321,10 @@ const FlowBuilderAddTagModal: React.FC<FlowBuilderAddTagModalProps> = ({
         </FormControl>
 
         <TagsContainer
-          initialTagIds={data?.data?.tagIds || []}
+          initialTagIds={initialTagIds}
           selectedTags={selectedTags}
           setSelectedTags={handleSetSelectedTags}
+          isOpen={isOpen}
         />
       </DialogContent>
 

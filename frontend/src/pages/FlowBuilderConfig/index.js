@@ -288,7 +288,43 @@ const FlowBuilderConfigContent = () => {
     try {
       console.log('handleLoad called with flowId:', flowId);
       
-      // Carregar do localStorage (temporário até implementar API)
+      // Primeiro, tentar carregar do backend
+      try {
+        const response = await api.get(`/flowbuilder/${flowId}`);
+        const backendData = response.data.flow;
+        
+        console.log('Backend data loaded:', backendData);
+        
+        if (backendData && backendData.flow) {
+          const flowData = backendData.flow;
+          
+          // Converter connections para edges (formato do React Flow)
+          const edges = (flowData.connections || []).map(conn => ({
+            id: conn.id,
+            source: conn.source,
+            target: conn.target,
+            sourceHandle: conn.sourceHandle,
+            targetHandle: conn.targetHandle,
+            type: 'custom',
+            animated: true
+          }));
+          
+          console.log('Loading nodes from backend:', flowData.nodes);
+          console.log('Loading edges from backend:', edges);
+          
+          setNodes(flowData.nodes || initialNodes);
+          setEdges(edges);
+          setFlowName(backendData.name || 'Novo Fluxo');
+          setVariables(flowData.variables || {});
+          
+          toast.success('Fluxo carregado do servidor!');
+          return;
+        }
+      } catch (apiError) {
+        console.log('Failed to load from backend, trying localStorage:', apiError);
+      }
+      
+      // Se falhar no backend, carregar do localStorage como fallback
       const savedFlows = JSON.parse(localStorage.getItem('flowbuilder_flows') || '{}');
       const flowData = savedFlows[flowId];
 
@@ -297,7 +333,7 @@ const FlowBuilderConfigContent = () => {
       console.log('Flow data found:', flowData);
 
       if (flowData && flowData.nodes && flowData.nodes.length > 0) {
-        console.log('Loading nodes:', flowData.nodes);
+        console.log('Loading nodes from localStorage:', flowData.nodes);
         setNodes(flowData.nodes);
         setEdges(flowData.edges || []);
         setFlowName(flowData.name || 'Novo Fluxo');
@@ -307,7 +343,7 @@ const FlowBuilderConfigContent = () => {
           reactFlowInstance.setViewport(flowData.viewport);
         }
         
-        toast.success('Fluxo carregado com sucesso!');
+        toast.success('Fluxo carregado do cache local!');
       } else {
         console.log('No flow data found, creating new flow');
         // Se não existe, criar fluxo novo com nó inicial
@@ -315,10 +351,6 @@ const FlowBuilderConfigContent = () => {
         setEdges(initialEdges);
         setFlowName(`Fluxo ${flowId}`);
       }
-
-      // TODO: Implementar chamada para API quando backend estiver pronto
-      // const response = await api.get(`/flows/${flowId}`);
-      // const flowData = response.data;
       
     } catch (error) {
       console.error('Erro ao carregar fluxo:', error);
@@ -575,9 +607,21 @@ const FlowBuilderConfigContent = () => {
 
   // Função para lidar com teclas pressionadas
   const handleKeyDown = useCallback((event) => {
+    // Verificar se o foco está em um campo de input, textarea ou elemento editável
+    const activeElement = document.activeElement;
+    const isInputFocused = activeElement && (
+      activeElement.tagName === 'INPUT' ||
+      activeElement.tagName === 'TEXTAREA' ||
+      activeElement.contentEditable === 'true' ||
+      activeElement.isContentEditable
+    );
+
     if (event.key === 'Delete' || event.key === 'Backspace') {
-      event.preventDefault();
-      deleteSelectedNodes();
+      // Só processar delete/backspace se não estivermos em um campo de input
+      if (!isInputFocused) {
+        event.preventDefault();
+        deleteSelectedNodes();
+      }
     }
     
     if (event.key === 'Escape') {
@@ -886,6 +930,8 @@ const FlowBuilderConfigContent = () => {
   const handleNodeConfigSave = useCallback((nodeData) => {
     console.log('handleNodeConfigSave called with:', nodeData);
     console.log('selectedNode:', selectedNode);
+    console.log('nodeData type:', typeof nodeData);
+    console.log('nodeData keys:', Object.keys(nodeData || {}));
     
     if (selectedNode) {
       console.log('Updating node with ID:', selectedNode.id);
@@ -913,6 +959,9 @@ const FlowBuilderConfigContent = () => {
             
             const updatedNode = { ...node, data: updatedData };
             console.log('Updated node:', updatedNode);
+            console.log('Updated node data.config:', updatedNode.data.config);
+            console.log('Updated node data.tagIds:', updatedNode.data.tagIds);
+            console.log('Updated node data.method:', updatedNode.data.method);
             return updatedNode;
           }
           return node;

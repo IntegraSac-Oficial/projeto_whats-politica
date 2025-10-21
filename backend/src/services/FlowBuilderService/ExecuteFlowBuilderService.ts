@@ -735,33 +735,63 @@ class ExecuteFlowBuilderService {
   private async executeTagNode(node: ITagNode): Promise<void> {
     const { tagIds, method } = node.data;
     
+    logger.info(`[DEBUG] Executing TAG node - Method: ${method}, TagIds: ${JSON.stringify(tagIds)}`);
+    logger.info(`[DEBUG] Contact ID: ${this.context.contact?.id}, Contact: ${JSON.stringify(this.context.contact)}`);
+    
     try {
-      const TicketTag = (await import("../../models/TicketTag")).default;
+      const ContactTag = (await import("../../models/ContactTag")).default;
       const Tag = (await import("../../models/Tag")).default;
       
       if (method === "add") {
-        // Add tags to ticket
+        logger.info(`[DEBUG] Adding ${tagIds.length} tags to contact ${this.context.contact.id}`);
+        
+        // Add tags to contact
         for (const tagId of tagIds) {
-          await TicketTag.findOrCreate({
+          logger.info(`[DEBUG] Processing tagId: ${tagId}`);
+          
+          // Verify tag exists and is a service tag (kanban: 0)
+          const tag = await Tag.findOne({
             where: {
-              ticketId: this.context.ticket.id,
+              id: tagId,
+              companyId: this.context.companyId,
+              kanban: 0
+            }
+          });
+          
+          if (!tag) {
+            logger.warn(`[DEBUG] Tag ${tagId} not found or is not a service tag (kanban: 0)`);
+            continue;
+          }
+          
+          logger.info(`[DEBUG] Tag found: ${JSON.stringify(tag)}`);
+          
+          const [contactTag, created] = await ContactTag.findOrCreate({
+            where: {
+              contactId: this.context.contact.id,
               tagId
             }
           });
+          
+          logger.info(`[DEBUG] ContactTag result - Created: ${created}, ContactTag: ${JSON.stringify(contactTag)}`);
         }
-        logger.info(`Added ${tagIds.length} tags to ticket ${this.context.ticket.id}`);
+        logger.info(`Added ${tagIds.length} tags to contact ${this.context.contact.id}`);
       } else if (method === "remove") {
-        // Remove tags from ticket
-        await TicketTag.destroy({
+        logger.info(`[DEBUG] Removing ${tagIds.length} tags from contact ${this.context.contact.id}`);
+        
+        // Remove tags from contact
+        const destroyResult = await ContactTag.destroy({
           where: {
-            ticketId: this.context.ticket.id,
+            contactId: this.context.contact.id,
             tagId: tagIds
           }
         });
-        logger.info(`Removed ${tagIds.length} tags from ticket ${this.context.ticket.id}`);
+        
+        logger.info(`[DEBUG] Destroyed ${destroyResult} ContactTag records`);
+        logger.info(`Removed ${tagIds.length} tags from contact ${this.context.contact.id}`);
       }
     } catch (error) {
-      logger.error(`Error executing TAG node: ${error}`);
+      logger.error(`[DEBUG] Error executing TAG node: ${error}`);
+      logger.error(`[DEBUG] Error stack: ${error.stack}`);
     }
     
     await this.continueToNextNode(node.id);

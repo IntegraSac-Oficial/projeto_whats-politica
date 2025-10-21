@@ -227,11 +227,13 @@ export default function FlowBuilderNodeModals({
       case 'tag':
         return (
           <FlowBuilderAddTagModal
-            open={openType}
+            isOpen={openType}
             onSave={modalAdd.tag}
             data={dataNode}
             onUpdate={updateNode}
             onClose={onClose}
+            variables={variables}
+            setVariables={setVariables}
           />
         );
       case 'lane':
