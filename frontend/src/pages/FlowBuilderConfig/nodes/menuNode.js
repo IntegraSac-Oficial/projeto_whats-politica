@@ -7,7 +7,6 @@ import { makeStyles } from '@material-ui/core/styles';
 const useStyles = makeStyles((theme) => ({
   nodeContainer: {
     minWidth: 200,
-    minHeight: 80,
     border: '2px solid #2196F3',
     borderRadius: 12,
     backgroundColor: '#ffffff',
@@ -51,16 +50,20 @@ const useStyles = makeStyles((theme) => ({
   },
   optionsContainer: {
     display: 'flex',
-    flexWrap: 'wrap',
-    gap: theme.spacing(0.5)
+    flexDirection: 'column',
+    gap: 8,
+    marginTop: 12,
+    paddingRight: 20 // espaço para os handles
   },
   optionChip: {
-    fontSize: 10,
-    height: 20,
     backgroundColor: '#E3F2FD',
     color: '#1565C0',
+    width: '100%',
+    justifyContent: 'flex-start',
+    height: 28,
     '& .MuiChip-label': {
-      padding: '0 6px'
+      padding: '0 8px',
+      fontSize: '0.75rem'
     }
   },
   handle: {
@@ -83,16 +86,30 @@ const useStyles = makeStyles((theme) => ({
 const MenuNode = ({ data, selected }) => {
   const classes = useStyles();
 
-  // Opções padrão do menu
-  const defaultOptions = data?.options || [
-    { id: 1, text: 'Opção 1' },
-    { id: 2, text: 'Opção 2' },
-    { id: 3, text: 'Opção 3' }
+  // Opções do menu usando arrayOption (formato correto)
+  const arrayOption = data?.arrayOption || [
+    { number: 1, value: 'Opção 1' },
+    { number: 2, value: 'Opção 2' },
+    { number: 3, value: 'Opção 3' }
   ];
+
+  // Calcular altura dinâmica baseada no número de opções
+  const headerHeight = 60; // altura do header + label
+  const optionHeight = 36; // altura de cada opção (28px + gap)
+  const padding = 20; // padding inferior
+  const dynamicHeight = headerHeight + (arrayOption.length * optionHeight) + padding;
+
+  // Calcular posicionamento dos handles alinhados com as opções
+  const calculateHandlePosition = (index) => {
+    const optionStartY = headerHeight + 12; // início das opções
+    const optionCenterY = optionStartY + (index * optionHeight) + 14; // centro da opção
+    return optionCenterY;
+  };
 
   return (
     <div 
       className={`${classes.nodeContainer} ${selected ? 'selected' : ''}`}
+      style={{ minHeight: dynamicHeight }}
     >
       {/* Header do node */}
       <Box className={classes.nodeHeader}>
@@ -109,21 +126,17 @@ const MenuNode = ({ data, selected }) => {
         </Typography>
         
         <Box className={classes.optionsContainer}>
-          {defaultOptions.slice(0, 3).map((option, index) => (
-            <Chip
-              key={option.id || index}
-              label={option.text || `Opção ${index + 1}`}
-              size="small"
-              className={classes.optionChip}
-            />
-          ))}
-          {defaultOptions.length > 3 && (
-            <Chip
-              label={`+${defaultOptions.length - 3}`}
-              size="small"
-              className={classes.optionChip}
-            />
-          )}
+          {arrayOption.map((option, index) => {
+            const identifier = option.identifier || option.number?.toString() || (index + 1).toString();
+            return (
+              <Chip
+                key={option.number || index}
+                label={`${identifier}: ${option.value || `Opção ${index + 1}`}`}
+                size="small"
+                className={classes.optionChip}
+              />
+            );
+          })}
         </Box>
       </Box>
 
@@ -135,19 +148,22 @@ const MenuNode = ({ data, selected }) => {
       />
 
       {/* Handles de saída (right) - um para cada opção */}
-      {defaultOptions.slice(0, 4).map((option, index) => (
-        <Handle
-          key={`source-${option.id || index}`}
-          type="source"
-          position={Position.Right}
-          id={`option-${option.id || index}`}
-          className={`${classes.handle} ${classes.handleSource}`}
-          style={{ 
-            top: `${30 + (index * 15)}%`,
-            right: -6
-          }}
-        />
-      ))}
+      {arrayOption.map((option, index) => {
+        const handleTop = calculateHandlePosition(index);
+        return (
+          <Handle
+            key={`source-${option.number}`}
+            type="source"
+            position={Position.Right}
+            id={`a${option.number}`}
+            className={`${classes.handle} ${classes.handleSource}`}
+            style={{ 
+              top: `${handleTop}px`,
+              right: -6
+            }}
+          />
+        );
+      })}
     </div>
   );
 };

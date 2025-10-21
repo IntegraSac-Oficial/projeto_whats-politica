@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import {
   Dialog,
   DialogTitle,
@@ -7,91 +7,42 @@ import {
   Button,
   TextField,
   Typography,
-  Box,
   IconButton,
-  Grid,
+  Box,
   FormControl,
   InputLabel,
   Select,
   MenuItem,
+  Toolbar,
   Divider,
-  Paper,
-  List,
-  ListItem,
-  ListItemText,
-  ListItemSecondaryAction
+  Tooltip
 } from '@material-ui/core';
 import {
   Close,
-  Add,
+  AddCircle,
   Delete,
-  Menu,
-  DragIndicator
-} from '@mui/icons-material';
-import { makeStyles } from '@material-ui/core/styles';
-import FlowBuilderVariablesButton from '../FlowBuilderVariablesButton';
+  FormatBold,
+  FormatItalic,
+  FormatUnderlined
+} from '@material-ui/icons';
+import { makeStyles, useTheme } from '@material-ui/core/styles';
+import FlowBuilderMenuModalCustomErrorMessageConfig from './FlowBuilderMenuModalCustomErrorMessageConfig';
 
 const useStyles = makeStyles((theme) => ({
-  dialogTitle: {
+  root: {
     display: 'flex',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-    padding: theme.spacing(2, 3),
-    backgroundColor: '#f5f5f5',
-    borderBottom: '1px solid #e0e0e0'
+    flexWrap: 'wrap',
   },
-  titleContent: {
-    display: 'flex',
-    alignItems: 'center',
-    gap: theme.spacing(1)
+  textField: {
+    marginRight: theme.spacing(1),
+    flex: 1,
   },
-  dialogContent: {
-    padding: theme.spacing(3),
-    minHeight: 400,
-    minWidth: 600
+  sectionContainer: {
+    backgroundColor: theme.palette.type === 'dark' ? 'rgba(255, 255, 255, 0.03)' : 'rgba(0, 0, 0, 0.02)',
+    padding: '16px',
+    borderRadius: '12px',
+    marginBottom: '16px',
   },
-  section: {
-    marginBottom: theme.spacing(3)
-  },
-  sectionTitle: {
-    fontSize: 16,
-    fontWeight: 600,
-    marginBottom: theme.spacing(2),
-    color: '#333'
-  },
-  optionItem: {
-    display: 'flex',
-    alignItems: 'center',
-    gap: theme.spacing(1),
-    marginBottom: theme.spacing(1),
-    padding: theme.spacing(1),
-    border: '1px solid #e0e0e0',
-    borderRadius: 8,
-    backgroundColor: '#fafafa'
-  },
-  optionInput: {
-    flex: 1
-  },
-  addButton: {
-    marginTop: theme.spacing(1)
-  },
-  previewBox: {
-    padding: theme.spacing(2),
-    backgroundColor: '#f8f9fa',
-    borderRadius: 8,
-    border: '1px solid #e0e0e0'
-  },
-  menuOption: {
-    padding: theme.spacing(1),
-    margin: theme.spacing(0.5, 0),
-    backgroundColor: '#fff',
-    border: '1px solid #ddd',
-    borderRadius: 4,
-    cursor: 'pointer',
-    '&:hover': {
-      backgroundColor: '#f0f0f0'
-    }
-  }
 }));
 
 export default function FlowBuilderMenuModal({
@@ -104,305 +55,617 @@ export default function FlowBuilderMenuModal({
   setVariables
 }) {
   const classes = useStyles();
-  const [nodeData, setNodeData] = useState({
-    name: '',
-    message: '',
-    options: [],
-    waitTime: 30,
-    invalidMessage: 'Opção inválida. Por favor, escolha uma das opções disponíveis.',
-    ...data
+  const theme = useTheme();
+
+  const [activeModal, setActiveModal] = useState(false);
+  const [textDig, setTextDig] = useState('');
+  const [arrayOption, setArrayOption] = useState([]);
+  const [customErrorMessageEnabled, setCustomErrorMessageEnabled] = useState(false);
+  const [customErrorMessage, setCustomErrorMessage] = useState('');
+  const [showOptionsOnErrorEnabled, setShowOptionsOnErrorEnabled] = useState(false);
+  const [identifierType, setIdentifierType] = useState('numbers');
+
+  // Estados para formatação de texto
+  const [textFormatting, setTextFormatting] = useState({
+    bold: false,
+    italic: false,
+    underline: false
+  });
+  const textAreaRef = useRef(null);
+
+  const [labels, setLabels] = useState({
+    title: 'Adicionar menu ao fluxo',
+    btn: 'Adicionar',
   });
 
-  const [newOption, setNewOption] = useState({ text: '', value: '', description: '' });
+  // Cores baseadas no tema
+  const darkMode = theme.palette.type === 'dark';
+  const headerBgColor = darkMode ? '#2c2c2c' : '#f5f5f5';
+  const contentBgColor = darkMode ? '#1e1e1e' : '#ffffff';
+  const borderColor = darkMode ? 'rgba(255, 255, 255, 0.1)' : 'rgba(0, 0, 0, 0.1)';
+  const sectionBgColor = darkMode ? 'rgba(255, 255, 255, 0.03)' : 'rgba(0, 0, 0, 0.02)';
+  const inputBgColor = darkMode ? 'rgba(255, 255, 255, 0.05)' : '#fff';
+  const primaryTextColor = darkMode ? 'rgba(255, 255, 255, 0.7)' : 'rgba(0, 0, 0, 0.6)';
+  const secondaryTextColor = darkMode ? 'rgba(255, 255, 255, 0.5)' : 'rgba(0, 0, 0, 0.5)';
+  const deleteButtonColor = darkMode ? '#ff5252' : '#d32f2f';
+  const deleteButtonBgColor = darkMode ? 'rgba(255, 82, 82, 0.08)' : 'rgba(211, 47, 47, 0.04)';
+  const deleteButtonBorderColor = darkMode ? 'rgba(255, 82, 82, 0.5)' : 'rgba(211, 47, 47, 0.5)';
+  const primaryButtonShadow = darkMode ? '0 2px 8px rgba(0, 0, 0, 0.3)' : '0 2px 8px rgba(0, 0, 0, 0.1)';
+
+  const getErrorMessage = () => {
+    if (customErrorMessageEnabled) {
+      return customErrorMessage;
+    }
+    return undefined;
+  };
+
+  // Função para gerar identificador baseado no tipo
+  const generateIdentifier = (index, type) => {
+    switch (type) {
+      case 'emojis':
+        const number = index + 1;
+        if (number <= 10) {
+          const emojis = ['1️⃣', '2️⃣', '3️⃣', '4️⃣', '5️⃣', '6️⃣', '7️⃣', '8️⃣', '9️⃣', '🔟'];
+          return emojis[index];
+        } else {
+          // Para números acima de 10, usar dois emojis separados
+          const numberStr = number.toString();
+          const emojiMap = {
+            '0': '0️⃣', '1': '1️⃣', '2': '2️⃣', '3': '3️⃣', '4': '4️⃣',
+            '5': '5️⃣', '6': '6️⃣', '7': '7️⃣', '8': '8️⃣', '9': '9️⃣'
+          };
+          return numberStr.split('').map(digit => emojiMap[digit]).join('');
+        }
+      case 'numbers':
+      default:
+        return (index + 1).toString();
+    }
+  };
+
+  // Função para atualizar identificadores quando o tipo muda
+  const updateIdentifiersForType = (newType) => {
+    setArrayOption(old => old.map((option, index) => ({
+      ...option,
+      identifier: generateIdentifier(index, newType)
+    })));
+  };
+
+  // Funções para formatação de texto
+  const applyFormatting = (formatType) => {
+    const textarea = textAreaRef.current;
+    if (!textarea) return;
+
+    const start = textarea.selectionStart;
+    const end = textarea.selectionEnd;
+    const selectedText = textDig.substring(start, end);
+    
+    if (selectedText) {
+      let formattedText = selectedText;
+      
+      switch (formatType) {
+        case 'bold':
+          formattedText = `*${selectedText}*`;
+          break;
+        case 'italic':
+          formattedText = `_${selectedText}_`;
+          break;
+        case 'underline':
+          formattedText = `~${selectedText}~`;
+          break;
+        default:
+          break;
+      }
+      
+      const newText = textDig.substring(0, start) + formattedText + textDig.substring(end);
+      setTextDig(newText);
+      
+      // Reposicionar cursor
+      setTimeout(() => {
+        textarea.focus();
+        textarea.setSelectionRange(start + formattedText.length, start + formattedText.length);
+      }, 0);
+    }
+  };
+
+  const toggleFormatting = (formatType) => {
+    setTextFormatting(prev => ({
+      ...prev,
+      [formatType]: !prev[formatType]
+    }));
+    
+    if (formatType !== 'alignment') {
+      applyFormatting(formatType);
+    }
+  };
+
+
 
   useEffect(() => {
-    if (data) {
-      setNodeData({
-        name: data.name || '',
-        message: data.message || '',
-        options: data.options || [],
-        waitTime: data.waitTime || 30,
-        invalidMessage: data.invalidMessage || 'Opção inválida. Por favor, escolha uma das opções disponíveis.',
-        ...data
+    if (open === 'edit') {
+      if (!data) {
+        throw new Error('Cannot open in edit mode menu node without data');
+      }
+
+      console.log('🔍 [MenuModal] Loading data for edit mode:', data);
+      console.log('🔍 [MenuModal] data.data:', data.data);
+      console.log('🔍 [MenuModal] data.data.message:', data.data?.message);
+      console.log('🔍 [MenuModal] data.data.arrayOption:', data.data?.arrayOption);
+      console.log('🔍 [MenuModal] data.data.customErrorMessage:', data.data?.customErrorMessage);
+      console.log('🔍 [MenuModal] data.data.showOptionsOnError:', data.data?.showOptionsOnError);
+
+      setLabels({
+        title: 'Editar menu',
+        btn: 'Salvar',
       });
-    }
-  }, [data]);
 
-  const handleAddOption = () => {
-    if (newOption.text && newOption.value) {
-      setNodeData(prev => ({
-        ...prev,
-        options: [...prev.options, { ...newOption, id: Date.now() }]
-      }));
-      setNewOption({ text: '', value: '', description: '' });
-    }
-  };
+      setTextDig(data.data.message || data.message || '');
+      setArrayOption(data.data.arrayOption || data.arrayOption || []);
+      setCustomErrorMessageEnabled(
+        typeof data.data?.customErrorMessage === 'string' || typeof data?.customErrorMessage === 'string',
+      );
+      setCustomErrorMessage(data.data?.customErrorMessage || data?.customErrorMessage || '');
+      setShowOptionsOnErrorEnabled(data.data?.showOptionsOnError || data?.showOptionsOnError || false);
+      setIdentifierType(data.data?.identifierType || data?.identifierType || 'numbers');
 
-  const handleRemoveOption = (index) => {
-    setNodeData(prev => ({
-      ...prev,
-      options: prev.options.filter((_, i) => i !== index)
-    }));
-  };
+      setActiveModal(true);
+    } else if (open === 'create') {
+      setLabels({
+        title: 'Adicionar menu ao fluxo',
+        btn: 'Adicionar',
+      });
 
-  const handleOptionChange = (index, field, value) => {
-    setNodeData(prev => ({
-      ...prev,
-      options: prev.options.map((option, i) => 
-        i === index ? { ...option, [field]: value } : option
-      )
-    }));
-  };
-
-  const handleSave = () => {
-    const saveData = {
-      ...nodeData,
-      type: 'menu',
-      id: data?.id || `menu_${Date.now()}`
-    };
-
-    if (data?.id) {
-      onUpdate(saveData);
+      setTextDig('');
+      setArrayOption([]);
+      setCustomErrorMessageEnabled(false);
+      setCustomErrorMessage('');
+      setShowOptionsOnErrorEnabled(false);
+      setIdentifierType('numbers');
+      setActiveModal(true);
     } else {
-      onSave(saveData);
+      setActiveModal(false);
     }
-    
-    close('create');
-  };
+  }, [open, data]);
 
   const handleClose = () => {
-    close('create');
+    close(null);
+    setActiveModal(false);
   };
 
-  const insertVariable = (variable) => {
-    // Implementar inserção de variável no campo ativo
-    console.log('Inserir variável:', variable);
+  const handleSave = async () => {
+    if (open === 'edit') {
+      if (!data) {
+        throw new Error('Cannot update menu node without data');
+      }
+
+      console.log('💾 [MenuModal] Saving data in edit mode');
+      console.log('💾 [MenuModal] Current state:');
+      console.log('💾 [MenuModal] textDig:', textDig);
+      console.log('💾 [MenuModal] arrayOption:', arrayOption);
+      console.log('💾 [MenuModal] customErrorMessageEnabled:', customErrorMessageEnabled);
+      console.log('💾 [MenuModal] customErrorMessage:', customErrorMessage);
+      console.log('💾 [MenuModal] showOptionsOnErrorEnabled:', showOptionsOnErrorEnabled);
+
+      handleClose();
+
+      const errorMessage = getErrorMessage();
+      
+      const updatedData = {
+        ...data,
+        data: {
+          message: textDig,
+          arrayOption: arrayOption,
+          customErrorMessage: customErrorMessageEnabled ? errorMessage : undefined,
+          showOptionsOnError: customErrorMessageEnabled ? showOptionsOnErrorEnabled : undefined,
+          identifierType: identifierType,
+        },
+      };
+
+      console.log('💾 [MenuModal] Updated data being sent to onUpdate:', updatedData);
+
+      onUpdate(updatedData);
+
+      return;
+    } else if (open === 'create') {
+      handleClose();
+      
+      const errorMessage = getErrorMessage();
+      
+      onSave({
+        message: textDig,
+        arrayOption: arrayOption,
+        customErrorMessage: customErrorMessageEnabled ? errorMessage : undefined,
+        showOptionsOnError: customErrorMessageEnabled ? showOptionsOnErrorEnabled : undefined,
+        identifierType: identifierType,
+      });
+    }
+  };
+
+  const removeOption = (number) => {
+    setArrayOption(old => old.filter(item => item.number !== number));
   };
 
   return (
-    <Dialog 
-      open={open === 'create' || open === 'edit'} 
-      onClose={handleClose}
-      maxWidth="md"
-      fullWidth
-      PaperProps={{
-        style: {
-          borderRadius: '12px',
-          overflow: 'hidden'
-        }
-      }}
-    >
-      <DialogTitle className={classes.dialogTitle}>
-        <div className={classes.titleContent}>
-          <Menu color="primary" />
-          <Typography variant="h6" style={{ fontWeight: 600 }}>
-            {data?.id ? 'Editar Menu' : 'Configurar Menu'}
-          </Typography>
-        </div>
-        <IconButton onClick={handleClose} size="small">
-          <Close />
-        </IconButton>
-      </DialogTitle>
-
-      <DialogContent className={classes.dialogContent}>
-        {/* Configurações Básicas */}
-        <Box className={classes.section}>
-          <Typography className={classes.sectionTitle}>
-            Configurações Básicas
-          </Typography>
-          
-          <Grid container spacing={2}>
-            <Grid item xs={12}>
+    <div className={classes.root}>
+      <Dialog 
+        open={Boolean(activeModal)} 
+        onClose={handleClose} 
+        fullWidth 
+        maxWidth="md"
+        PaperProps={{
+          style: {
+            borderRadius: '16px',
+            overflow: 'hidden',
+            boxShadow: '0 8px 24px rgba(0, 0, 0, 0.15)',
+          },
+        }}
+      >
+        <DialogTitle 
+          style={{
+            backgroundColor: headerBgColor,
+            borderBottom: `1px solid ${borderColor}`,
+            padding: '16px 24px',
+            margin: 0,
+          }}
+        >
+          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
+            <Typography variant="h6" style={{ fontWeight: 600 }}>
+              {labels.title}
+            </Typography>
+            <IconButton
+              onClick={handleClose}
+              size="small"
+              style={{ 
+                color: primaryTextColor,
+                padding: '8px'
+              }}
+            >
+              <Close fontSize="small" />
+            </IconButton>
+          </div>
+        </DialogTitle>
+        
+        <DialogContent 
+          dividers
+          style={{
+            padding: '24px',
+            backgroundColor: contentBgColor,
+            maxHeight: '70vh',
+            overflowY: 'auto'
+          }}
+        >
+          <Box display="flex" flexDirection="column" gap={3}>
+            {/* Mensagem do Menu */}
+            <div style={{
+              backgroundColor: sectionBgColor,
+              padding: '16px',
+              borderRadius: '12px',
+              marginBottom: '16px',
+            }}>
+              <Typography 
+                variant="subtitle1" 
+                style={{ 
+                  marginBottom: '12px',
+                  fontWeight: 500,
+                  color: primaryTextColor,
+                }}
+              >
+                Mensagem de explicação do menu
+              </Typography>
+              
+              {/* Barra de Ferramentas de Formatação */}
+              <div style={{
+                backgroundColor: darkMode ? 'rgba(255, 255, 255, 0.08)' : 'rgba(0, 0, 0, 0.04)',
+                borderRadius: '8px 8px 0 0',
+                padding: '8px',
+                borderBottom: `1px solid ${borderColor}`,
+                display: 'flex',
+                gap: '4px',
+                flexWrap: 'wrap'
+              }}>
+                <Tooltip title="Negrito (*texto*)">
+                  <IconButton
+                    size="small"
+                    onClick={() => toggleFormatting('bold')}
+                    style={{
+                      color: textFormatting.bold ? theme.palette.primary.main : primaryTextColor,
+                      backgroundColor: textFormatting.bold ? 'rgba(25, 118, 210, 0.1)' : 'transparent'
+                    }}
+                  >
+                    <FormatBold fontSize="small" />
+                  </IconButton>
+                </Tooltip>
+                
+                <Tooltip title="Itálico (_texto_)">
+                  <IconButton
+                    size="small"
+                    onClick={() => toggleFormatting('italic')}
+                    style={{
+                      color: textFormatting.italic ? theme.palette.primary.main : primaryTextColor,
+                      backgroundColor: textFormatting.italic ? 'rgba(25, 118, 210, 0.1)' : 'transparent'
+                    }}
+                  >
+                    <FormatItalic fontSize="small" />
+                  </IconButton>
+                </Tooltip>
+                
+                <Tooltip title="Sublinhado (~texto~)">
+                   <IconButton
+                     size="small"
+                     onClick={() => toggleFormatting('underline')}
+                     style={{
+                       color: textFormatting.underline ? theme.palette.primary.main : primaryTextColor,
+                       backgroundColor: textFormatting.underline ? 'rgba(25, 118, 210, 0.1)' : 'transparent'
+                     }}
+                   >
+                     <FormatUnderlined fontSize="small" />
+                   </IconButton>
+                 </Tooltip>
+              </div>
+              
+              {/* Campo de Texto */}
               <TextField
-                label="Nome do Node"
-                value={nodeData.name}
-                onChange={(e) => setNodeData(prev => ({ ...prev, name: e.target.value }))}
-                fullWidth
+                inputRef={textAreaRef}
+                placeholder="Digite a mensagem de explicação do menu..."
+                rows={4}
+                name="text"
+                multiline
                 variant="outlined"
-                size="small"
+                value={textDig}
+                onChange={e => setTextDig(e.target.value)}
+                className={classes.textField}
+                style={{ 
+                  width: '100%',
+                  backgroundColor: inputBgColor,
+                }}
+                InputProps={{
+                   style: {
+                     borderRadius: '0 0 8px 8px',
+                     fontWeight: textFormatting.bold ? 'bold' : 'normal',
+                     fontStyle: textFormatting.italic ? 'italic' : 'normal',
+                     textDecoration: textFormatting.underline ? 'underline' : 'none'
+                   }
+                 }}
               />
-            </Grid>
-            
-            <Grid item xs={12}>
-              <Box display="flex" alignItems="center" gap={1}>
-                <TextField
-                  label="Mensagem do Menu"
-                  value={nodeData.message}
-                  onChange={(e) => setNodeData(prev => ({ ...prev, message: e.target.value }))}
-                  fullWidth
-                  multiline
-                  rows={3}
+              
+              {/* Preview da Formatação */}
+              <div style={{
+                marginTop: '8px',
+                padding: '8px',
+                backgroundColor: darkMode ? 'rgba(255, 255, 255, 0.03)' : 'rgba(0, 0, 0, 0.02)',
+                borderRadius: '4px',
+                fontSize: '12px',
+                color: primaryTextColor
+              }}>
+                <strong>Preview:</strong> Use *negrito*, _itálico_, ~sublinhado~ para formatar o texto
+              </div>
+            </div>
+
+            {/* Tipo de Identificador */}
+            <div style={{
+              backgroundColor: sectionBgColor,
+              padding: '16px',
+              borderRadius: '12px',
+              marginBottom: '16px',
+            }}>
+              <Typography 
+                variant="subtitle1" 
+                style={{ 
+                  marginBottom: '12px',
+                  fontWeight: 500,
+                  color: primaryTextColor,
+                }}
+              >
+                Tipo de Identificador
+              </Typography>
+              <FormControl 
+                variant="outlined" 
+                style={{ 
+                  width: '100%',
+                  backgroundColor: inputBgColor,
+                  borderRadius: '8px',
+                }}
+              >
+                <InputLabel>Tipo de Identificador</InputLabel>
+                <Select
+                  value={identifierType}
+                  onChange={(e) => {
+                    const newType = e.target.value;
+                    setIdentifierType(newType);
+                    updateIdentifiersForType(newType);
+                  }}
+                  label="Tipo de Identificador"
+                  style={{
+                    borderRadius: '8px',
+                  }}
+                >
+                  <MenuItem value="numbers">Números (1, 2, 3...)</MenuItem>
+                  <MenuItem value="emojis">Emojis (1️⃣, 2️⃣, 3️⃣...)</MenuItem>
+                </Select>
+              </FormControl>
+            </div>
+
+            {/* Opções do Menu */}
+            <div style={{
+              backgroundColor: sectionBgColor,
+              padding: '16px',
+              borderRadius: '12px',
+              marginBottom: '16px',
+            }}>
+              <Box display="flex" flexDirection="row" justifyContent="space-between" alignItems="center" style={{ marginBottom: '16px' }}>
+                <Typography 
+                  variant="subtitle1" 
+                  style={{ 
+                    fontWeight: 500,
+                    color: primaryTextColor,
+                  }}
+                >
+                  Opções do Menu
+                </Typography>
+                <Button
+                  onClick={() =>
+                    setArrayOption(old => {
+                      const newIndex = old.length;
+                      return [
+                        ...old,
+                        { 
+                          number: newIndex + 1, 
+                          value: '',
+                          identifier: generateIdentifier(newIndex, identifierType)
+                        },
+                      ];
+                    })
+                  }
                   variant="outlined"
-                  size="small"
-                  placeholder="Digite a mensagem que será exibida junto com as opções do menu..."
-                />
-                <FlowBuilderVariablesButton
-                  variables={variables}
-                  setVariables={setVariables}
-                  onInsertVariable={insertVariable}
-                />
+                  startIcon={<AddCircle />}
+                  style={{
+                    borderRadius: '8px',
+                    textTransform: 'none',
+                    padding: '6px 16px',
+                    borderColor: theme.palette.primary.main,
+                    color: theme.palette.primary.main,
+                    backgroundColor: darkMode ? 'rgba(63, 81, 181, 0.08)' : 'rgba(63, 81, 181, 0.04)',
+                  }}
+                >
+                  Adicionar Opção
+                </Button>
               </Box>
-            </Grid>
 
-            <Grid item xs={6}>
-              <TextField
-                label="Tempo de Espera (segundos)"
-                type="number"
-                value={nodeData.waitTime}
-                onChange={(e) => setNodeData(prev => ({ ...prev, waitTime: parseInt(e.target.value) }))}
-                fullWidth
-                variant="outlined"
-                size="small"
-                inputProps={{ min: 1, max: 300 }}
-              />
-            </Grid>
-
-            <Grid item xs={12}>
-              <TextField
-                label="Mensagem para Opção Inválida"
-                value={nodeData.invalidMessage}
-                onChange={(e) => setNodeData(prev => ({ ...prev, invalidMessage: e.target.value }))}
-                fullWidth
-                variant="outlined"
-                size="small"
-                placeholder="Mensagem exibida quando o usuário escolhe uma opção inválida"
-              />
-            </Grid>
-          </Grid>
-        </Box>
-
-        <Divider />
-
-        {/* Opções do Menu */}
-        <Box className={classes.section}>
-          <Typography className={classes.sectionTitle}>
-            Opções do Menu
-          </Typography>
-
-          {/* Lista de Opções Existentes */}
-          {nodeData.options.length > 0 && (
-            <Paper variant="outlined" style={{ marginBottom: 16 }}>
-              <List dense>
-                {nodeData.options.map((option, index) => (
-                  <ListItem key={index} divider>
-                    <DragIndicator style={{ marginRight: 8, color: '#999' }} />
-                    <ListItemText
-                      primary={`${option.value} - ${option.text}`}
-                      secondary={option.description}
+              {arrayOption.map((item, index) => (
+                 <Box width={'100%'} key={item.number} style={{ marginBottom: '16px' }}>
+                   <Typography 
+                     variant="body2" 
+                     style={{ 
+                       marginBottom: '8px',
+                       fontWeight: 500,
+                       color: primaryTextColor,
+                     }}
+                   >
+                     Opção {item.identifier || item.number}
+                   </Typography>
+                   <Box display="flex" flexDirection="row" width={'100%'} style={{ gap: '8px' }}>
+                    <TextField
+                      placeholder={'Digite opção'}
+                      variant="outlined"
+                      defaultValue={item.value}
+                      style={{ 
+                        width: '100%',
+                        backgroundColor: inputBgColor,
+                      }}
+                      InputProps={{
+                        style: {
+                          borderRadius: '8px',
+                        }
+                      }}
+                      onChange={event =>
+                        setArrayOption(old => {
+                          const newArr = [...old];
+                          newArr[index].value = event.target.value;
+                          return newArr;
+                        })
+                      }
                     />
-                    <ListItemSecondaryAction>
+                    {arrayOption.length === item.number && (
                       <IconButton 
-                        edge="end" 
-                        onClick={() => handleRemoveOption(index)}
-                        size="small"
+                        onClick={() => removeOption(item.number)}
+                        style={{
+                          color: deleteButtonColor,
+                          backgroundColor: deleteButtonBgColor,
+                          borderRadius: '8px',
+                        }}
                       >
                         <Delete />
                       </IconButton>
-                    </ListItemSecondaryAction>
-                  </ListItem>
-                ))}
-              </List>
-            </Paper>
-          )}
-
-          {/* Adicionar Nova Opção */}
-          <Paper variant="outlined" style={{ padding: 16 }}>
-            <Typography variant="subtitle2" style={{ marginBottom: 12 }}>
-              Adicionar Nova Opção
-            </Typography>
-            
-            <Grid container spacing={2}>
-              <Grid item xs={3}>
-                <TextField
-                  label="Valor"
-                  value={newOption.value}
-                  onChange={(e) => setNewOption(prev => ({ ...prev, value: e.target.value }))}
-                  fullWidth
-                  variant="outlined"
-                  size="small"
-                  placeholder="1, 2, 3..."
-                />
-              </Grid>
-              
-              <Grid item xs={5}>
-                <TextField
-                  label="Texto da Opção"
-                  value={newOption.text}
-                  onChange={(e) => setNewOption(prev => ({ ...prev, text: e.target.value }))}
-                  fullWidth
-                  variant="outlined"
-                  size="small"
-                  placeholder="Ex: Falar com Atendente"
-                />
-              </Grid>
-              
-              <Grid item xs={4}>
-                <TextField
-                  label="Descrição (opcional)"
-                  value={newOption.description}
-                  onChange={(e) => setNewOption(prev => ({ ...prev, description: e.target.value }))}
-                  fullWidth
-                  variant="outlined"
-                  size="small"
-                  placeholder="Descrição da opção"
-                />
-              </Grid>
-            </Grid>
-            
-            <Button
-              onClick={handleAddOption}
-              startIcon={<Add />}
-              variant="outlined"
-              className={classes.addButton}
-              disabled={!newOption.text || !newOption.value}
-            >
-              Adicionar Opção
-            </Button>
-          </Paper>
-        </Box>
-
-        {/* Preview */}
-        {nodeData.message && nodeData.options.length > 0 && (
-          <Box className={classes.section}>
-            <Typography className={classes.sectionTitle}>
-              Preview do Menu
-            </Typography>
-            
-            <Box className={classes.previewBox}>
-              <Typography variant="body2" style={{ marginBottom: 12 }}>
-                {nodeData.message}
-              </Typography>
-              
-              {nodeData.options.map((option, index) => (
-                <Box key={index} className={classes.menuOption}>
-                  <Typography variant="body2">
-                    <strong>{option.value}</strong> - {option.text}
-                    {option.description && (
-                      <Typography variant="caption" display="block" color="textSecondary">
-                        {option.description}
-                      </Typography>
                     )}
-                  </Typography>
-                </Box>
+                  </Box>
+                 </Box>
               ))}
-            </Box>
-          </Box>
-        )}
-      </DialogContent>
 
-      <DialogActions style={{ padding: '16px 24px' }}>
-        <Button onClick={handleClose} color="primary">
-          Cancelar
-        </Button>
-        <Button 
-          onClick={handleSave} 
-          color="primary" 
-          variant="contained"
-          disabled={!nodeData.name || !nodeData.message || nodeData.options.length === 0}
+              {arrayOption.length === 0 && (
+                <Typography 
+                  variant="body2" 
+                  style={{ 
+                    color: secondaryTextColor,
+                    fontStyle: 'italic',
+                    textAlign: 'center',
+                    padding: '8px'
+                  }}
+                >
+                  Nenhuma opção adicionada
+                </Typography>
+              )}
+            </div>
+
+            {/* Configurações de Erro */}
+            <div style={{
+              backgroundColor: sectionBgColor,
+              padding: '16px',
+              borderRadius: '12px',
+              marginBottom: '16px',
+            }}>
+              <Typography 
+                variant="subtitle1" 
+                style={{ 
+                  marginBottom: '12px',
+                  fontWeight: 500,
+                  color: primaryTextColor,
+                }}
+              >
+                Configurações de Erro
+              </Typography>
+              <FlowBuilderMenuModalCustomErrorMessageConfig
+                customErrorMessageEnabled={customErrorMessageEnabled}
+                setCustomErrorMessageEnabled={setCustomErrorMessageEnabled}
+                showOptionsOnErrorEnabled={showOptionsOnErrorEnabled}
+                setShowOptionsOnErrorEnabled={setShowOptionsOnErrorEnabled}
+                customErrorMessage={customErrorMessage}
+                setCustomErrorMessage={setCustomErrorMessage}
+                variables={variables}
+                setVariables={setVariables}
+              />
+            </div>
+           </Box>
+        </DialogContent>
+        
+        <DialogActions
+          style={{
+            padding: '16px 24px',
+            borderTop: `1px solid ${borderColor}`,
+            backgroundColor: headerBgColor,
+            justifyContent: 'flex-end',
+            gap: '12px',
+          }}
         >
-          {data?.id ? 'Atualizar' : 'Salvar'}
-        </Button>
-      </DialogActions>
-    </Dialog>
+          <Button
+            onClick={handleClose}
+            variant="outlined"
+            style={{
+              borderRadius: '8px',
+              textTransform: 'none',
+              padding: '8px 16px',
+              color: deleteButtonColor,
+              borderColor: deleteButtonBorderColor,
+              backgroundColor: deleteButtonBgColor,
+            }}
+          >
+            Cancelar
+          </Button>
+          <Button
+            type="submit"
+            variant="contained"
+            onClick={() => handleSave()}
+            style={{
+              borderRadius: '8px',
+              textTransform: 'none',
+              padding: '8px 24px',
+              boxShadow: primaryButtonShadow,
+              backgroundColor: theme.palette.primary.main,
+              color: theme.palette.primary.contrastText,
+            }}
+          >
+            {`${labels.btn}`}
+          </Button>
+        </DialogActions>
+      </Dialog>
+    </div>
   );
 }

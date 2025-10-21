@@ -22,6 +22,19 @@ export const handleFlowExecution = async ({
   companyId
 }: HandleFlowRequest): Promise<boolean> => {
   try {
+    // First, try to resume any paused execution
+    const resumed = await resumeFlowExecution({
+      ticket,
+      contact,
+      message,
+      companyId
+    });
+    
+    if (resumed) {
+      logger.info(`Resumed paused flow for ticket ${ticket.id}`);
+      return true;
+    }
+
     // Check if ticket is eligible for flow execution
     if (!shouldExecuteFlow(ticket)) {
       return false;
@@ -91,11 +104,30 @@ export const resumeFlowExecution = async ({
   companyId
 }: HandleFlowRequest): Promise<boolean> => {
   try {
-    // TODO: Implement flow state persistence
-    // For now, this is a placeholder
-    logger.info(`Resume flow execution for ticket ${ticket.id} - TO BE IMPLEMENTED`);
+    const FlowExecution = (await import("../models/FlowExecution")).default;
     
-    return false;
+    // Look for paused execution for this ticket
+    const pausedExecution = await FlowExecution.findOne({
+      where: {
+        ticketId: ticket.id,
+        companyId,
+        status: "paused"
+      },
+      order: [["lastExecutedAt", "DESC"]]
+    });
+
+    if (!pausedExecution) {
+      logger.info(`No paused execution found for ticket ${ticket.id}`);
+      return false;
+    }
+
+    logger.info(`Found paused execution ${pausedExecution.id} for ticket ${ticket.id}, resuming...`);
+    
+    // Resume execution with user input
+    const executor = new ExecuteFlowBuilderService();
+    await executor.resume(pausedExecution.id, message || "");
+
+    return true;
 
   } catch (error) {
     logger.error(`Error in resumeFlowExecution: ${error}`);

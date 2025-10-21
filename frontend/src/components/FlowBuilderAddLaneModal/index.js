@@ -1,81 +1,45 @@
-import React, { useState, useEffect, useRef } from 'react';
-import {
-  Button,
-  Dialog,
-  DialogActions,
-  DialogContent,
-  DialogTitle,
-  FormControl,
-  FormControlLabel,
-  IconButton,
-  InputLabel,
-  MenuItem,
-  Radio,
-  RadioGroup,
-  Select,
-  TextField,
-  Typography,
-  Box,
-  Paper,
-  Chip,
-  Grid
-} from '@material-ui/core';
+import { MenuItem, Paper, Select, Typography } from '@material-ui/core';
+import Button from '@material-ui/core/Button';
+import { green } from '@material-ui/core/colors';
+import Dialog from '@material-ui/core/Dialog';
+import DialogActions from '@material-ui/core/DialogActions';
+import DialogContent from '@material-ui/core/DialogContent';
+import DialogTitle from '@material-ui/core/DialogTitle';
+import IconButton from '@material-ui/core/IconButton';
 import { makeStyles, useTheme } from '@material-ui/core/styles';
-import { Close, SwapHoriz, AccountTree, Info } from '@material-ui/icons';
+import { Close } from '@material-ui/icons';
+
+import { Dispatch, SetStateAction, useEffect, useRef, useState } from 'react';
 import { toast } from 'react-toastify';
+import toastError from '../../errors/toastError';
 import api from '../../services/api';
 
 const useStyles = makeStyles(theme => ({
   root: {
+    display: 'flex',
     flexWrap: 'wrap',
   },
-  formControl: {
-    marginBottom: theme.spacing(2),
-    minWidth: 200,
+  textField: {
+    marginRight: theme.spacing(1),
+    flex: 1,
+  },
+  btnWrapper: {
+    position: 'relative',
+  },
+  buttonProgress: {
+    color: green[500],
+    position: 'absolute',
+    top: '50%',
+    left: '50%',
+    marginTop: -12,
+    marginLeft: -12,
   },
   sectionContainer: {
-    backgroundColor: theme.palette.type === 'dark' ? 'rgba(255, 255, 255, 0.03)' : 'rgba(0, 0, 0, 0.02)',
-    padding: theme.spacing(2),
-    borderRadius: theme.spacing(1),
-    marginBottom: theme.spacing(2),
-  },
-  dialogTitle: {
-    backgroundColor: theme.palette.type === 'dark' ? '#2c2c2c' : '#f5f5f5',
-    borderBottom: `1px solid ${theme.palette.type === 'dark' ? 'rgba(255, 255, 255, 0.1)' : 'rgba(0, 0, 0, 0.1)'}`,
-  },
-  dialogContent: {
-    backgroundColor: theme.palette.type === 'dark' ? '#1e1e1e' : '#ffffff',
-    padding: theme.spacing(3),
-  },
-  laneItem: {
-    padding: theme.spacing(1),
-    marginBottom: theme.spacing(1),
-    border: `1px solid ${theme.palette.divider}`,
-    borderRadius: theme.spacing(0.5),
-    cursor: 'pointer',
-    transition: 'all 0.2s ease',
-    '&:hover': {
-      backgroundColor: theme.palette.action.hover,
-    },
-  },
-  selectedLane: {
-    backgroundColor: theme.palette.primary.main + '20',
-    borderColor: theme.palette.primary.main,
-  },
-  infoBox: {
-    backgroundColor: theme.palette.info.main + '10',
-    border: `1px solid ${theme.palette.info.main}40`,
-    borderRadius: theme.spacing(1),
-    padding: theme.spacing(2),
-    marginBottom: theme.spacing(2),
+    padding: '16px',
+    borderRadius: '12px',
+    marginBottom: '16px',
   },
 }));
-
-const LANE_METHODS = [
-  { value: 'move', label: 'Mover para Lane', description: 'Move o contato para a lane selecionada' },
-  { value: 'copy', label: 'Copiar para Lane', description: 'Cria uma cópia do contato na lane selecionada' },
-  { value: 'assign', label: 'Atribuir Lane', description: 'Atribui a lane sem mover o contato' },
-];
 
 export default function FlowBuilderAddLaneModal({
   open,
@@ -83,69 +47,47 @@ export default function FlowBuilderAddLaneModal({
   data,
   onUpdate,
   close,
-  variables,
-  setVariables,
 }) {
   const classes = useStyles();
   const theme = useTheme();
   const isMounted = useRef(true);
-  
   const [activeModal, setActiveModal] = useState(false);
-  const [selectedLaneId, setSelectedLaneId] = useState('');
+
+  // Definindo cores baseadas no tema para evitar funções de callback nos estilos
+  const darkMode = theme.palette.type === 'dark';
+  const headerBgColor = darkMode ? '#2c2c2c' : '#f5f5f5';
+  const contentBgColor = darkMode ? '#1e1e1e' : '#ffffff';
+  const borderColor = darkMode ? 'rgba(255, 255, 255, 0.1)' : 'rgba(0, 0, 0, 0.1)';
+  const sectionBgColor = darkMode ? 'rgba(255, 255, 255, 0.03)' : 'rgba(0, 0, 0, 0.02)';
+  const inputBgColor = darkMode ? 'rgba(255, 255, 255, 0.05)' : '#fff';
+  const primaryTextColor = darkMode ? 'rgba(255, 255, 255, 0.7)' : 'rgba(0, 0, 0, 0.6)';
+  const deleteButtonColor = darkMode ? '#ff5252' : '#d32f2f';
+  const deleteButtonBgColor = darkMode ? 'rgba(255, 82, 82, 0.08)' : 'rgba(211, 47, 47, 0.04)';
+  const deleteButtonBorderColor = darkMode ? 'rgba(255, 82, 82, 0.5)' : 'rgba(211, 47, 47, 0.5)';
+  const primaryButtonShadow = darkMode ? '0 2px 8px rgba(0, 0, 0, 0.3)' : '0 2px 8px rgba(0, 0, 0, 0.1)';
+
+  const [selectedLaneId, setSelectedLaneId] = useState(null);
   const [method, setMethod] = useState('move');
-  const [nodeName, setNodeName] = useState('');
-  const [lanes, setLanes] = useState([]);
-  const [loading, setLoading] = useState(false);
 
   useEffect(() => {
     if (open === 'edit') {
       if (!data) {
-        toast.error('Não é possível editar sem dados');
-        return;
+        throw new Error('Data is required');
       }
 
-      setNodeName(data.name || '');
-      setSelectedLaneId(data.data?.laneId || '');
-      setMethod(data.data?.method || 'move');
       setActiveModal(true);
+      // Os dados agora estão diretamente em data.laneId e data.method
+      setSelectedLaneId(data.laneId || data.data?.laneId);
+      setMethod(data.method || data.data?.method || 'move');
     } else if (open === 'create') {
-      setNodeName('');
-      setSelectedLaneId('');
-      setMethod('move');
       setActiveModal(true);
-    } else {
-      setActiveModal(false);
+      setSelectedLaneId(null);
+      setMethod('move');
     }
-  }, [open, data]);
-
-  useEffect(() => {
-    if (activeModal) {
-      loadLanes();
-    }
-  }, [activeModal]);
-
-  useEffect(() => {
     return () => {
       isMounted.current = false;
     };
-  }, []);
-
-  const loadLanes = async () => {
-    setLoading(true);
-    try {
-      const { data: lanesData } = await api.get('/queues');
-      if (isMounted.current) {
-        setLanes(lanesData || []);
-      }
-    } catch (error) {
-      console.error('Erro ao carregar lanes:', error);
-      toast.error('Erro ao carregar lanes');
-    } finally {
-      if (isMounted.current) {
-        setLoading(false);
-      }
-    }
-  };
+  }, [open, data]);
 
   const handleClose = () => {
     close(null);
@@ -153,13 +95,8 @@ export default function FlowBuilderAddLaneModal({
   };
 
   const handleSave = () => {
-    if (!nodeName.trim()) {
-      toast.error('Nome do nó é obrigatório');
-      return;
-    }
-
     if (!selectedLaneId) {
-      toast.error('Selecione uma lane');
+      toast.error('Selecione uma lane para salvar.');
       return;
     }
 
@@ -170,247 +107,200 @@ export default function FlowBuilderAddLaneModal({
 
     if (open === 'edit') {
       if (!data) {
-        toast.error('Erro interno ao editar o nó');
+        console.error('Propriedade data não encontrada. data: ', data);
+        toast.error('Erro interno ao editar o node.');
         return;
       }
 
-      onUpdate({
-        ...data,
-        name: nodeName,
-        data: formData,
-      });
+      // Passar os dados diretamente para o handleNodeConfigSave
+      onUpdate(formData);
     } else if (open === 'create') {
-      onSave({
-        name: nodeName,
-        ...formData,
-      });
+      onSave(formData);
     }
 
     handleClose();
   };
 
-  const getSelectedLane = () => {
-    if (selectedLaneId === 'default') {
-      return { id: 'default', name: 'Fila Padrão', color: '#666' };
-    }
-    return lanes.find(lane => lane.id === selectedLaneId);
-  };
+  return (
+    <div className={classes.root}>
+      <Dialog
+        open={activeModal}
+        onClose={handleClose}
+        fullWidth
+        maxWidth="md"
+        PaperProps={{
+          style: {
+            borderRadius: '16px',
+            overflow: 'hidden',
+            boxShadow: '0 8px 24px rgba(0, 0, 0, 0.15)',
+          },
+        }}
+      >
+        <DialogTitle 
+          style={{
+            backgroundColor: headerBgColor,
+            borderBottom: `1px solid ${borderColor}`,
+            padding: '16px 24px',
+            margin: 0,
+          }}
+        >
+          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
+            <Typography variant="h6" style={{ fontWeight: 600 }}>
+              {open === 'create' ? 'Adicionar Lane' : 'Editar Lane'}
+            </Typography>
+            <IconButton
+              onClick={handleClose}
+              size="small"
+              style={{ 
+                color: primaryTextColor,
+                padding: '8px'
+              }}
+            >
+              <Close fontSize="small" />
+            </IconButton>
+          </div>
+        </DialogTitle>
+        <DialogContent
+          dividers
+          style={{
+            padding: '24px',
+            backgroundColor: contentBgColor,
+            maxHeight: '70vh',
+            overflowY: 'auto'
+          }}
+        >
+          <div style={{
+            backgroundColor: sectionBgColor,
+            padding: '16px',
+            borderRadius: '12px',
+            marginBottom: '16px',
+          }}>
+            <Typography 
+              variant="subtitle1" 
+              style={{ 
+                marginBottom: '12px',
+                fontWeight: 500,
+                color: primaryTextColor,
+              }}
+            >
+              Selecionar Lane
+            </Typography>
+            
+            <LaneContainer
+              initialLaneId={data?.data?.laneId || null}
+              selectedLaneId={selectedLaneId}
+              setSelectedLaneId={setSelectedLaneId}
+              inputBgColor={inputBgColor}
+            />
+          </div>
+        </DialogContent>
+        <DialogActions
+          style={{
+            padding: '16px 24px',
+            borderTop: `1px solid ${borderColor}`,
+            backgroundColor: headerBgColor,
+            justifyContent: 'flex-end',
+            gap: '12px',
+          }}
+        >
+          <Button 
+            onClick={handleClose} 
+            style={{
+              borderRadius: '8px',
+              textTransform: 'none',
+              padding: '8px 16px',
+              color: deleteButtonColor,
+              borderColor: deleteButtonBorderColor,
+              backgroundColor: deleteButtonBgColor,
+            }}
+            variant="outlined"
+          >
+            Cancelar
+          </Button>
+          <Button
+            color="primary"
+            variant="contained"
+            onClick={handleSave}
+            style={{
+              borderRadius: '8px',
+              textTransform: 'none',
+              padding: '8px 24px',
+              boxShadow: primaryButtonShadow,
+            }}
+          >
+            {open === 'create' ? 'Salvar' : 'Editar'}
+          </Button>
+        </DialogActions>
+      </Dialog>
+    </div>
+  );
+}
 
-  const getMethodInfo = () => {
-    return LANE_METHODS.find(m => m.value === method);
+function LaneContainer({
+  initialLaneId,
+  selectedLaneId,
+  setSelectedLaneId,
+  inputBgColor,
+}) {
+  const isMounted = useRef(true);
+
+  const [lanes, setLanes] = useState([]);
+
+  useEffect(() => {
+    return () => {
+      isMounted.current = false;
+    };
+  }, []);
+
+  useEffect(() => {
+    if (isMounted.current) {
+      loadTags();
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [isMounted.current]);
+
+  useEffect(() => {
+    if (initialLaneId === 'default') {
+      setSelectedLaneId('default');
+      return;
+    }
+
+    const initial = lanes.find(lane => lane.id === initialLaneId);
+
+    setSelectedLaneId(initial?.id || null);
+  }, [lanes, initialLaneId]);
+
+  useEffect(() => {
+    console.log('selectedLaneId', selectedLaneId);
+  }, [selectedLaneId]);
+
+  const loadTags = async () => {
+    try {
+      const { data } = await api.get('/tag/kanban/');
+      setLanes(data.lista);
+    } catch (err) {
+      toastError(err);
+    }
   };
 
   return (
-    <Dialog
-      open={activeModal}
-      onClose={handleClose}
-      maxWidth="md"
-      fullWidth
-      aria-labelledby="lane-modal-title"
-    >
-      <DialogTitle className={classes.dialogTitle}>
-        <Box display="flex" alignItems="center" justifyContent="space-between">
-          <Box display="flex" alignItems="center">
-            <AccountTree style={{ marginRight: 8 }} />
-            {open === 'edit' ? 'Editar Configuração de Lane' : 'Configurar Lane'}
-          </Box>
-          <IconButton onClick={handleClose} size="small">
-            <Close />
-          </IconButton>
-        </Box>
-      </DialogTitle>
-
-      <DialogContent className={classes.dialogContent}>
-        <Box className={classes.sectionContainer}>
-          <TextField
-            label="Nome do Nó"
-            value={nodeName}
-            onChange={(e) => setNodeName(e.target.value)}
-            fullWidth
-            variant="outlined"
-            required
-            placeholder="Ex: Mover para Suporte"
-          />
-        </Box>
-
-        <Box className={classes.infoBox}>
-          <Box display="flex" alignItems="center" marginBottom={1}>
-            <Info style={{ marginRight: 8, color: theme.palette.info.main }} />
-            <Typography variant="subtitle2" color="textPrimary">
-              Sobre Lanes/Filas
-            </Typography>
-          </Box>
-          <Typography variant="body2" color="textSecondary">
-            As lanes (filas) permitem organizar e direcionar conversas para diferentes departamentos ou agentes.
-            Você pode mover, copiar ou atribuir contatos a diferentes lanes conforme necessário.
-          </Typography>
-        </Box>
-
-        <Box className={classes.sectionContainer}>
-          <Typography variant="h6" gutterBottom>
-            Método de Operação
-          </Typography>
-          <FormControl component="fieldset">
-            <RadioGroup
-              value={method}
-              onChange={(e) => setMethod(e.target.value)}
-            >
-              {LANE_METHODS.map((methodOption) => (
-                <FormControlLabel
-                  key={methodOption.value}
-                  value={methodOption.value}
-                  control={<Radio color="primary" />}
-                  label={
-                    <Box>
-                      <Typography variant="subtitle2">
-                        {methodOption.label}
-                      </Typography>
-                      <Typography variant="caption" color="textSecondary">
-                        {methodOption.description}
-                      </Typography>
-                    </Box>
-                  }
-                />
-              ))}
-            </RadioGroup>
-          </FormControl>
-
-          {getMethodInfo() && (
-            <Box mt={2}>
-              <Chip
-                icon={<SwapHoriz />}
-                label={`Método: ${getMethodInfo().label}`}
-                color="primary"
-                variant="outlined"
-              />
-            </Box>
-          )}
-        </Box>
-
-        <Box className={classes.sectionContainer}>
-          <Typography variant="h6" gutterBottom>
-            Selecionar Lane de Destino
-          </Typography>
-          
-          {loading ? (
-            <Typography>Carregando lanes...</Typography>
-          ) : (
-            <FormControl fullWidth variant="outlined" className={classes.formControl}>
-              <InputLabel>Lane de Destino</InputLabel>
-              <Select
-                value={selectedLaneId}
-                onChange={(e) => setSelectedLaneId(e.target.value)}
-                label="Lane de Destino"
-              >
-                <MenuItem value="default">
-                  <Box display="flex" alignItems="center">
-                    <Box
-                      width={12}
-                      height={12}
-                      borderRadius="50%"
-                      bgcolor="#666"
-                      marginRight={1}
-                    />
-                    Fila Padrão
-                  </Box>
-                </MenuItem>
-                {lanes.map((lane) => (
-                  <MenuItem key={lane.id} value={lane.id}>
-                    <Box display="flex" alignItems="center">
-                      <Box
-                        width={12}
-                        height={12}
-                        borderRadius="50%"
-                        bgcolor={lane.color || '#2196f3'}
-                        marginRight={1}
-                      />
-                      {lane.name}
-                    </Box>
-                  </MenuItem>
-                ))}
-              </Select>
-            </FormControl>
-          )}
-
-          {selectedLaneId && (
-            <Box mt={2}>
-              <Typography variant="subtitle2" gutterBottom>
-                Lane Selecionada:
-              </Typography>
-              <Paper className={classes.laneItem}>
-                <Box display="flex" alignItems="center" justifyContent="space-between">
-                  <Box display="flex" alignItems="center">
-                    <Box
-                      width={16}
-                      height={16}
-                      borderRadius="50%"
-                      bgcolor={getSelectedLane()?.color || '#666'}
-                      marginRight={2}
-                    />
-                    <Typography variant="body1">
-                      {getSelectedLane()?.name || 'Lane não encontrada'}
-                    </Typography>
-                  </Box>
-                  <Chip
-                    size="small"
-                    label={selectedLaneId === 'default' ? 'Padrão' : 'Personalizada'}
-                    color={selectedLaneId === 'default' ? 'default' : 'primary'}
-                  />
-                </Box>
-              </Paper>
-            </Box>
-          )}
-        </Box>
-
-        {selectedLaneId && method && (
-          <Box className={classes.sectionContainer}>
-            <Typography variant="h6" gutterBottom>
-              Resumo da Configuração
-            </Typography>
-            <Grid container spacing={2}>
-              <Grid item xs={12} sm={6}>
-                <Typography variant="subtitle2" color="textSecondary">
-                  Ação:
-                </Typography>
-                <Typography variant="body1">
-                  {getMethodInfo()?.label}
-                </Typography>
-              </Grid>
-              <Grid item xs={12} sm={6}>
-                <Typography variant="subtitle2" color="textSecondary">
-                  Lane de Destino:
-                </Typography>
-                <Typography variant="body1">
-                  {getSelectedLane()?.name}
-                </Typography>
-              </Grid>
-              <Grid item xs={12}>
-                <Typography variant="subtitle2" color="textSecondary">
-                  Descrição:
-                </Typography>
-                <Typography variant="body2">
-                  {getMethodInfo()?.description}
-                </Typography>
-              </Grid>
-            </Grid>
-          </Box>
-        )}
-      </DialogContent>
-
-      <DialogActions style={{ padding: 16 }}>
-        <Button onClick={handleClose} color="default">
-          Cancelar
-        </Button>
-        <Button
-          onClick={handleSave}
-          color="primary"
-          variant="contained"
-          startIcon={<AccountTree />}
-          disabled={!selectedLaneId || !nodeName.trim()}
-        >
-          {open === 'edit' ? 'Atualizar' : 'Salvar'}
-        </Button>
-      </DialogActions>
-    </Dialog>
+    <div style={{ width: '100%' }}>
+      <Select
+        variant="outlined"
+        value={selectedLaneId}
+        onChange={e => setSelectedLaneId(e.target.value)}
+        placeholder="Escolha a Lane"
+        fullWidth
+        style={{ 
+          backgroundColor: inputBgColor,
+          borderRadius: '8px',
+        }}
+      >
+        <MenuItem value="default">Em aberto (Padrão)</MenuItem>
+        {lanes.map(lane => (
+          <MenuItem key={lane.id} value={lane.id}>{lane.name}</MenuItem>
+        ))}
+      </Select>
+    </div>
   );
 }

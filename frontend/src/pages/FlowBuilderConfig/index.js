@@ -738,10 +738,10 @@ const FlowBuilderConfigContent = () => {
 
       // Para nós de menu, validar se o handle de saída é válido
       if (sourceNode.type === 'menu' && params.sourceHandle) {
-        const optionIndex = parseInt(params.sourceHandle.replace('option-', ''));
-        const menuOptions = sourceNode.data.config?.options || [];
+        const optionNumber = parseInt(params.sourceHandle.replace('a', ''));
+        const menuOptions = sourceNode.data.arrayOption || [];
         
-        if (optionIndex >= menuOptions.length) {
+        if (!menuOptions.find(option => option.number === optionNumber)) {
           toast.warning('Opção de menu inválida');
           return;
         }
@@ -928,15 +928,24 @@ const FlowBuilderConfigContent = () => {
 
   // Função para salvar configurações do node
   const handleNodeConfigSave = useCallback((nodeData) => {
-    console.log('handleNodeConfigSave called with:', nodeData);
-    console.log('selectedNode:', selectedNode);
-    console.log('nodeData type:', typeof nodeData);
-    console.log('nodeData keys:', Object.keys(nodeData || {}));
+    console.log('🔧 [FlowBuilderConfig] handleNodeConfigSave called with:', nodeData);
+    console.log('🔧 [FlowBuilderConfig] selectedNode:', selectedNode);
+    console.log('🔧 [FlowBuilderConfig] selectedNode.type:', selectedNode?.type);
+    console.log('🔧 [FlowBuilderConfig] nodeData type:', typeof nodeData);
+    console.log('🔧 [FlowBuilderConfig] nodeData keys:', Object.keys(nodeData || {}));
+    
+    if (selectedNode?.type === 'menu') {
+      console.log('🍔 [FlowBuilderConfig] Processing MENU node data:');
+      console.log('🍔 [FlowBuilderConfig] nodeData.data.message:', nodeData.data?.message);
+      console.log('🍔 [FlowBuilderConfig] nodeData.data.arrayOption:', nodeData.data?.arrayOption);
+      console.log('🍔 [FlowBuilderConfig] nodeData.data.customErrorMessage:', nodeData.data?.customErrorMessage);
+      console.log('🍔 [FlowBuilderConfig] nodeData.data.showOptionsOnError:', nodeData.data?.showOptionsOnError);
+    }
     
     if (selectedNode) {
-      console.log('Updating node with ID:', selectedNode.id);
-      console.log('Current node data:', selectedNode.data);
-      console.log('New node data to merge:', nodeData);
+      console.log('🔧 [FlowBuilderConfig] Updating node with ID:', selectedNode.id);
+      console.log('🔧 [FlowBuilderConfig] Current node data:', selectedNode.data);
+      console.log('🔧 [FlowBuilderConfig] New node data to merge:', nodeData);
       
       setNodes((nds) => {
         const updatedNodes = nds.map((node) => {
@@ -954,14 +963,27 @@ const FlowBuilderConfigContent = () => {
               };
             } else {
               // Outros tipos de node - mesclar normalmente
-              updatedData = { ...node.data, ...nodeData };
+              // Se nodeData tem uma propriedade 'data', usar ela; senão usar nodeData diretamente
+              const dataToMerge = nodeData.data ? nodeData.data : nodeData;
+              console.log('🔀 [FlowBuilderConfig] Data to merge:', dataToMerge);
+              updatedData = { ...node.data, ...dataToMerge };
+              console.log('🔀 [FlowBuilderConfig] Updated data after merge:', updatedData);
             }
             
             const updatedNode = { ...node, data: updatedData };
-            console.log('Updated node:', updatedNode);
-            console.log('Updated node data.config:', updatedNode.data.config);
-            console.log('Updated node data.tagIds:', updatedNode.data.tagIds);
-            console.log('Updated node data.method:', updatedNode.data.method);
+            console.log('🔄 [FlowBuilderConfig] Updated node:', updatedNode);
+            
+            if (selectedNode?.type === 'menu') {
+              console.log('🍔 [FlowBuilderConfig] Final MENU node data:');
+              console.log('🍔 [FlowBuilderConfig] updatedNode.data.message:', updatedNode.data?.message);
+              console.log('🍔 [FlowBuilderConfig] updatedNode.data.arrayOption:', updatedNode.data?.arrayOption);
+              console.log('🍔 [FlowBuilderConfig] updatedNode.data.customErrorMessage:', updatedNode.data?.customErrorMessage);
+              console.log('🍔 [FlowBuilderConfig] updatedNode.data.showOptionsOnError:', updatedNode.data?.showOptionsOnError);
+            }
+            
+            console.log('🔄 [FlowBuilderConfig] Updated node data.config:', updatedNode.data.config);
+            console.log('🔄 [FlowBuilderConfig] Updated node data.tagIds:', updatedNode.data.tagIds);
+            console.log('🔄 [FlowBuilderConfig] Updated node data.method:', updatedNode.data.method);
             return updatedNode;
           }
           return node;

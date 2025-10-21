@@ -52,11 +52,21 @@ export interface IRandomizerNode extends IBaseNode {
 }
 
 // MENU NODE
+export type TMenuIdentifierType = 'numbers' | 'letters' | 'emojis';
+
+export interface IMenuOption {
+  identifier: string; // Pode ser número, letra ou emoji
+  value: string;
+  // Mantemos 'number' para compatibilidade com dados existentes
+  number?: number;
+}
+
 export interface IMenuNode extends IBaseNode {
   type: "menu";
   data: {
     message: string;
-    arrayOption: Array<{ number: number; value: string }>;
+    arrayOption: Array<IMenuOption>;
+    identifierType?: TMenuIdentifierType; // Tipo de identificador (padrão: 'numbers')
     customErrorMessage?: string;
     showOptionsOnError?: boolean;
   };

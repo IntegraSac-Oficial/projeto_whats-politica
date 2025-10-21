@@ -55,11 +55,12 @@ class ExecuteFlowBuilderService {
   private connections: IConnections[] = [];
   private context: FlowContext;
   
-  // Execution limits
+  // Execution control
   private readonly EXECUTION_TIMEOUT = 300000; // 5 minutes
   private readonly MAX_NODES_EXECUTED = 100;
   private executionStartTime: number = 0;
   private nodesExecutedCount: number = 0;
+  private isResumedMenuExecution: boolean = false;
 
   constructor() {
     this.context = {} as FlowContext;
@@ -218,16 +219,71 @@ class ExecuteFlowBuilderService {
    * Get next node by connection
    */
   private getNextNode(currentNodeId: string, handle?: string): TNodes | null {
-    const connection = this.connections.find(
-      conn => conn.source === currentNodeId && 
-               (!handle || conn.sourceHandle === handle)
-    );
+    logger.info(`[DEBUG] getNextNode called with currentNodeId: ${currentNodeId}, handle: ${handle}`);
+    
+    // Log all connections for this node
+    let nodeConnections = this.connections.filter(conn => conn.source === currentNodeId);
+    
+    // Sort connections by sourceHandle to ensure consistent ordering
+    // This fixes the issue where the first execution might get the wrong connection
+    nodeConnections = nodeConnections.sort((a, b) => {
+      const handleA = a.sourceHandle || '';
+      const handleB = b.sourceHandle || '';
+      return handleA.localeCompare(handleB);
+    });
+    
+    logger.info(`[DEBUG] Available connections from node ${currentNodeId} (sorted):`, nodeConnections);
+    
+    // Log all connections with their sourceHandles for debugging
+    nodeConnections.forEach((conn, index) => {
+      logger.info(`[DEBUG] Connection ${index}: sourceHandle=${conn.sourceHandle}, targetHandle=${conn.targetHandle}, target=${conn.target}`);
+    });
+    
+    // If handle is specified, find the connection with matching sourceHandle
+    let connection;
+    if (handle) {
+      logger.info(`[DEBUG] Looking for connection with sourceHandle: "${handle}" (type: ${typeof handle})`);
+      
+      // Log detailed comparison for each connection
+      nodeConnections.forEach((conn, index) => {
+        const match = conn.sourceHandle === handle;
+        logger.info(`[DEBUG] Connection ${index}: sourceHandle="${conn.sourceHandle}" (type: ${typeof conn.sourceHandle}), matches="${match}"`);
+      });
+      
+      connection = nodeConnections.find(
+        conn => conn.sourceHandle === handle
+      );
+      
+      if (!connection) {
+        logger.info(`[DEBUG] ❌ No connection found with exact sourceHandle: "${handle}"`);
+        logger.info(`[DEBUG] ❌ Available sourceHandles: [${nodeConnections.map(c => `"${c.sourceHandle}"`).join(', ')}]`);
+        
+        // Try to find any connection that might match with string conversion
+        const stringHandle = String(handle);
+        const alternativeConnection = nodeConnections.find(conn => String(conn.sourceHandle) === stringHandle);
+        if (alternativeConnection) {
+          logger.info(`[DEBUG] 🔄 Found alternative match with string conversion: ${alternativeConnection.sourceHandle}`);
+          connection = alternativeConnection;
+        }
+      } else {
+        logger.info(`[DEBUG] ✅ Found matching connection: sourceHandle="${connection.sourceHandle}", target="${connection.target}"`);
+      }
+    } else {
+      // If no handle specified, just take the first connection (now sorted)
+      connection = nodeConnections[0];
+      logger.info(`[DEBUG] No handle specified, using first connection: ${connection?.sourceHandle}`);
+    }
 
     if (!connection) {
+      logger.info(`[DEBUG] No connection found for currentNodeId: ${currentNodeId}, handle: ${handle}`);
       return null;
     }
 
-    return this.nodes.find(node => node.id === connection.target) || null;
+    logger.info(`[DEBUG] Found connection:`, connection);
+    const nextNode = this.nodes.find(node => node.id === connection.target) || null;
+    logger.info(`[DEBUG] Next node:`, nextNode ? { id: nextNode.id, type: nextNode.type } : null);
+    
+    return nextNode;
   }
 
   /**
@@ -314,10 +370,15 @@ class ExecuteFlowBuilderService {
           break;
         default:
           logger.warn(`Node type ${node.type} not implemented yet`);
-          await this.continueToNextNode(node.id);
+          // Don't continue automatically for unimplemented node types
+          // This prevents fallback to first connection
+          logger.error(`Cannot continue execution: Node type ${node.type} is not implemented`);
+          throw new AppError(`Node type ${node.type} is not implemented`, 501);
       }
     } catch (error) {
       logger.error(`Error executing node ${node.id}: ${error}`);
+      logger.error(`Error details:`, error);
+      // Don't continue to next node on error - this was causing the fallback to first connection
       throw error;
     }
   }
@@ -386,18 +447,107 @@ class ExecuteFlowBuilderService {
    * Execute MENU node
    */
   private async executeMenuNode(node: IMenuNode): Promise<void> {
-    let menuText = this.replaceVariables(node.data.message || "");
+    logger.info(`[DEBUG MENU] Executing menu node ${node.id}, userInput: ${this.context.userInput}`);
+    logger.info(`[DEBUG MENU] Menu options:`, node.data.arrayOption);
     
-    // Add options
-    node.data.arrayOption?.forEach((option) => {
-      menuText += `\n${option.number} - ${option.value}`;
-    });
+    // Check if this is a resumed execution (user responding to menu)
+    // We need to check if we're resuming from a paused state specifically for this menu node
+    const isResumedExecution = this.isResumedMenuExecution;
+    
+    logger.info(`[DEBUG MENU] isResumedExecution: ${isResumedExecution}`);
+    
+    // If this is a resumed execution and we have user input, process the menu selection
+    if (isResumedExecution && this.context.userInput) {
+      const userChoice = this.context.userInput.trim();
+      logger.info(`[DEBUG MENU] Processing menu choice: ${userChoice}`);
+      
+      // Find the selected option - suporte para identificadores variáveis
+      const selectedOption = node.data.arrayOption?.find(option => {
+        // Primeiro tenta com o novo campo 'identifier'
+        if (option.identifier) {
+          return option.identifier === userChoice;
+        }
+        // Fallback para compatibilidade com dados antigos usando 'number'
+        if (option.number !== undefined) {
+          return option.number.toString() === userChoice;
+        }
+        return false;
+      });
+      
+      logger.info(`[DEBUG MENU] Selected option found:`, selectedOption);
+      
+      if (selectedOption) {
+        const displayIdentifier = selectedOption.identifier || selectedOption.number?.toString() || 'unknown';
+        logger.info(`[DEBUG MENU] ✅ Selected option: ${displayIdentifier} - "${selectedOption.value}"`);
+        logger.info(`[DEBUG MENU] 📊 Selected identifier type: ${typeof displayIdentifier}, value: ${displayIdentifier}`);
+        logger.info(`[DEBUG MENU] 📊 User choice type: ${typeof userChoice}, value: ${userChoice}`);
+        
+        // Valid option selected - continue to the corresponding output
+        // Para compatibilidade, usa number se identifier não existir
+        const handleValue = selectedOption.identifier || selectedOption.number?.toString() || '1';
+        const handle = `a${handleValue}`;
+        logger.info(`[DEBUG MENU] 🎯 Generated handle: "${handle}" (type: ${typeof handle})`);
+        
+        // Log all available options for comparison
+        logger.info(`[DEBUG MENU] 📋 All available options:`);
+        node.data.arrayOption?.forEach((opt, index) => {
+          const optIdentifier = opt.identifier || opt.number?.toString() || 'unknown';
+          const optHandle = `a${optIdentifier}`;
+          logger.info(`[DEBUG MENU]   Option ${index}: identifier=${optIdentifier}, text="${opt.value}", handle="${optHandle}"`);
+        });
+        
+        // Reset the flag
+        this.isResumedMenuExecution = false;
+        
+        await this.continueToNextNode(node.id, handle);
+        return;
+      } else {
+        // Invalid option - show error message if configured
+        let messageToSend = "";
+        
+        if (node.data.customErrorMessage) {
+          messageToSend = this.replaceVariables(node.data.customErrorMessage);
+        } else {
+          messageToSend = "*Opção inválida!* Escolha uma das opções abaixo:";
+        }
+        
+        // Check if we should show options on error (default is true, like sistema base)
+        const shouldShowOptions = node.data.showOptionsOnError !== false;
+        
+        if (shouldShowOptions) {
+          // Add the menu options to the error message - suporte para identificadores variáveis
+          messageToSend = `${messageToSend}\n\n${node.data.arrayOption?.map(option => {
+            const identifier = option.identifier || option.number?.toString() || '?';
+            return `${identifier} - ${option.value}`;
+          }).join('\n')}`;
+        }
+        
+        await this.sendMessage(messageToSend);
+        
+        // Pause execution again to wait for valid input
+        await this.pauseExecution(node.id, "menuChoice");
+        logger.info("Invalid menu option. Error message sent. Waiting for valid user response...");
+        return;
+      }
+    } else {
+      // First time executing this menu node - send menu and pause
+      logger.info(`[DEBUG MENU] First time executing menu node - sending menu`);
+      
+      let menuText = this.replaceVariables(node.data.message || "");
+      
+      // Add options - suporte para identificadores variáveis
+      node.data.arrayOption?.forEach((option) => {
+        const identifier = option.identifier || option.number?.toString() || '?';
+        menuText += `\n${identifier} - ${option.value}`;
+      });
 
-    await this.sendMessage(menuText);
-    
-    // TODO: Wait for user response and route to correct option
-    // For now, just end execution (will be completed in next phase)
-    logger.info("Menu sent. Waiting for user response...");
+      await this.sendMessage(menuText);
+      
+      // Save state and pause execution to wait for user response
+      await this.pauseExecution(node.id, "menuChoice");
+      
+      logger.info("Menu sent. Waiting for user response...");
+    }
   }
 
   /**
@@ -798,15 +948,109 @@ class ExecuteFlowBuilderService {
   }
 
   /**
-   * Execute LANE node (Queue)
+   * Execute LANE node (Kanban Lane via TicketTag)
    */
   private async executeLaneNode(node: ILaneNode): Promise<void> {
     const { laneId, method } = node.data;
     
+    logger.info(`[DEBUG] Executing LANE node - Method: ${method}, LaneId: ${laneId}, LaneId Type: ${typeof laneId}`);
+    logger.info(`[DEBUG] Current ticket ID: ${this.context.ticket.id}, Current queueId: ${this.context.ticket.queueId}`);
+    logger.info(`[DEBUG] Node data: ${JSON.stringify(node.data)}`);
+    logger.info(`[DEBUG] Full node: ${JSON.stringify(node)}`);
+    
     try {
       if (method === "move" && laneId !== "default") {
-        await this.context.ticket.update({ queueId: laneId as number });
-        logger.info(`Moved ticket ${this.context.ticket.id} to queue ${laneId}`);
+        logger.info(`[DEBUG] Attempting to move ticket ${this.context.ticket.id} to lane ${laneId}`);
+        
+        // Verificar se a lane (tag com kanban=1) existe
+        const Tag = (await import("../../models/Tag")).default;
+        const TicketTag = (await import("../../models/TicketTag")).default;
+        
+        const targetLane = await Tag.findOne({
+          where: {
+            id: laneId,
+            companyId: this.context.companyId,
+            kanban: 1 // Lane tags have kanban=1
+          }
+        });
+        
+        if (!targetLane) {
+          logger.error(`[DEBUG] Lane ${laneId} not found for company ${this.context.companyId}`);
+          logger.error(`[DEBUG] Available lanes for company:`, await Tag.findAll({
+            where: { companyId: this.context.companyId, kanban: 1 },
+            attributes: ['id', 'name', 'color']
+          }));
+        } else {
+          logger.info(`[DEBUG] Target lane found: ${targetLane.name} (ID: ${targetLane.id})`);
+          
+          // Remove existing lane tags (kanban=1) from ticket
+          const existingLaneTags = await TicketTag.findAll({
+            where: { ticketId: this.context.ticket.id },
+            include: [{
+              model: Tag,
+              as: 'tag',
+              where: { kanban: 1 }
+            }]
+          });
+          
+          if (existingLaneTags.length > 0) {
+            await TicketTag.destroy({
+              where: {
+                ticketId: this.context.ticket.id,
+                tagId: existingLaneTags.map(tt => tt.tagId)
+              }
+            });
+            logger.info(`[DEBUG] Removed ${existingLaneTags.length} existing lane tags from ticket`);
+          }
+          
+          // Add new lane tag
+          const [ticketTag, created] = await TicketTag.findOrCreate({
+            where: {
+              ticketId: this.context.ticket.id,
+              tagId: laneId as number
+            }
+          });
+          
+          logger.info(`[DEBUG] Lane tag ${created ? 'created' : 'already exists'}: ${JSON.stringify(ticketTag)}`);
+          logger.info(`Moved ticket ${this.context.ticket.id} to lane ${targetLane.name} (${laneId})`);
+          
+          // Emit socket event for ticket update
+          const io = getIO();
+          io.to(`company-${this.context.companyId}-ticket-${this.context.ticket.id}`)
+            .emit("ticket", {
+              action: "update",
+              ticket: this.context.ticket
+            });
+          
+          logger.info(`[DEBUG] Socket event emitted for ticket lane update`);
+        }
+      } else if (method === "move" && laneId === "default") {
+        logger.info(`[DEBUG] Moving ticket ${this.context.ticket.id} to default lane (removing all lane tags)`);
+        
+        // Remove all lane tags (kanban=1) from ticket for default lane
+        const Tag = (await import("../../models/Tag")).default;
+        const TicketTag = (await import("../../models/TicketTag")).default;
+        
+        const existingLaneTags = await TicketTag.findAll({
+          where: { ticketId: this.context.ticket.id },
+          include: [{
+            model: Tag,
+            as: 'tag',
+            where: { kanban: 1 }
+          }]
+        });
+        
+        if (existingLaneTags.length > 0) {
+          await TicketTag.destroy({
+            where: {
+              ticketId: this.context.ticket.id,
+              tagId: existingLaneTags.map(tt => tt.tagId)
+            }
+          });
+          logger.info(`[DEBUG] Removed ${existingLaneTags.length} lane tags for default lane`);
+        }
+        
+        logger.info(`Moved ticket ${this.context.ticket.id} to default lane`);
         
         // Emit socket event
         const io = getIO();
@@ -815,9 +1059,15 @@ class ExecuteFlowBuilderService {
             action: "update",
             ticket: this.context.ticket
           });
+      } else {
+        logger.info(`[DEBUG] Lane node execution skipped - Method: ${method}, LaneId: ${laneId}`);
       }
     } catch (error) {
-      logger.error(`Error executing LANE node: ${error}`);
+      logger.error(`[DEBUG] Error executing LANE node: ${error}`);
+      logger.error(`[DEBUG] Error details:`, error);
+      if (error.name === 'SequelizeForeignKeyConstraintError') {
+        logger.error(`[DEBUG] Foreign key constraint error - invalid tagId: ${laneId}`);
+      }
     }
     
     await this.continueToNextNode(node.id);
@@ -1003,13 +1253,47 @@ class ExecuteFlowBuilderService {
       this.executionStartTime = Date.now();
       this.nodesExecutedCount = 0;
       
-      logger.info(`Resuming flow execution from node ${execution.currentNodeId}`);
+      logger.info(`Resuming flow execution from node ${execution.currentNodeId} with userInput: ${userInput}`);
       
-      // Find the node we paused at and continue from there
+      // Find the node we paused at
       const currentNode = this.nodes.find(n => n.id === execution.currentNodeId);
       if (currentNode) {
-        // Continue to next node (don't re-execute the input node)
-        await this.continueToNextNode(execution.currentNodeId);
+        let handle: string | undefined = undefined;
+        
+        // If we're resuming from a menu node, we need to determine the correct handle
+        if (currentNode.type === "menu") {
+          const menuNode = currentNode as IMenuNode;
+          const userChoice = userInput.trim();
+          
+          logger.info(`[DEBUG RESUME] Processing menu choice: ${userChoice} for menu node ${currentNode.id}`);
+          
+          // Set flag to indicate this is a resumed menu execution
+          this.isResumedMenuExecution = true;
+          
+          // Find the selected option
+          const selectedOption = menuNode.data.arrayOption?.find(option => 
+            option.number.toString() === userChoice
+          );
+          
+          if (selectedOption) {
+            handle = `a${selectedOption.number}`;
+            logger.info(`[DEBUG RESUME] ✅ Generated handle for menu choice: "${handle}"`);
+            // Reset flag since we found a valid option and will continue to next node
+            this.isResumedMenuExecution = false;
+            // Continue to next node with the appropriate handle
+            await this.continueToNextNode(execution.currentNodeId, handle);
+            return;
+          } else {
+            logger.info(`[DEBUG RESUME] ❌ Invalid menu choice: ${userChoice}`);
+            // Re-execute the menu node to show error and re-send menu
+            // Keep the flag set so executeMenuNode knows this is a resumed execution
+            await this.executeNode(currentNode);
+            return;
+          }
+        }
+        
+        // Continue to next node with the appropriate handle (for non-menu nodes)
+        await this.continueToNextNode(execution.currentNodeId, handle);
       }
       
       // Update execution status
