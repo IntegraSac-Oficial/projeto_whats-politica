@@ -1439,8 +1439,12 @@ class ExecuteFlowBuilderService {
       const variablesToSave: Record<string, any> = {};
       Object.entries(this.context.variables).forEach(([key, value]) => {
         if (!systemVariables.includes(key)) {
-          variablesToSave[key] = value;
-          logger.info(`🔧 [VARIABLE DEBUG] Including variable: ${key} = ${JSON.stringify(value)}`);
+          if (value !== null && value !== undefined) {
+            variablesToSave[key] = value;
+            logger.info(`🔧 [VARIABLE DEBUG] Including variable: ${key} = ${JSON.stringify(value)}`);
+          } else {
+            logger.info(`🔧 [VARIABLE DEBUG] Skipping variable with null/undefined to preserve existing: ${key}`);
+          }
         } else {
           logger.info(`🔧 [VARIABLE DEBUG] Excluding system variable: ${key}`);
         }

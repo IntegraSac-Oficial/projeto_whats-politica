@@ -35,6 +35,9 @@ flowBuilderRoutes.post("/flowbuilder/duplicate", isAuth, FlowBuilderController.d
 // Test HTTP request
 flowBuilderRoutes.post("/flowbuilder/test/http", isAuth, FlowBuilderController.testHttp);
 
+// Test SQL query
+flowBuilderRoutes.post("/flowbuilder/test/sql", isAuth, FlowBuilderController.testSql);
+
 // Execute flowbuilder
 flowBuilderRoutes.post("/flowbuilder/:id/execute", isAuth, FlowBuilderController.execute);
 

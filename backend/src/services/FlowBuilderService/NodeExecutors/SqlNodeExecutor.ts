@@ -23,35 +23,49 @@ export class SqlNodeExecutor {
     variables: Record<string, any>
   ): Promise<SqlExecutorResult> {
     try {
-      const { type, host, port, database, user, password, query, setters } = node.data;
+      const { type, host, port, database, user, password, query, setters, dbConfig, timeout } = (node.data as any);
 
       // Replace variables in query
       const processedQuery = this.replaceVariables(query, variables);
 
-      logger.info(`Executing SQL query on ${type}: ${processedQuery.substring(0, 100)}...`);
+      // Resolve config from both legacy shape and new frontend shape
+      const dbTypeRaw = type || database; // frontend uses "database" to store DB type
+      const dbType = (dbTypeRaw || "").toString();
+
+      const resolvedHost = host || dbConfig?.host;
+      const resolvedPortStr = port || dbConfig?.port || (dbType.toLowerCase() === "mysql" || dbType.toLowerCase() === "mariadb" ? "3306" : "5432");
+      const resolvedPort = parseInt(String(resolvedPortStr), 10);
+      // If node.data.type exists, node.data.database is likely the DB name; otherwise use dbConfig.databaseName
+      const resolvedDatabaseName = type ? database : (dbConfig?.databaseName || database);
+      const resolvedUser = user || dbConfig?.username;
+      const resolvedPassword = password || dbConfig?.password;
+
+      logger.info(`[SQL] Executando consulta em ${dbType}: ${processedQuery.substring(0, 100)}...`);
+      logger.info(`[SQL] Config resolvida -> type=${dbType}, host=${resolvedHost}, port=${resolvedPort}, database=${resolvedDatabaseName}, user=${resolvedUser}`);
 
       let result: any;
 
-      if (type === "PostgreSQL") {
+      const typeNorm = dbType.toLowerCase();
+      if (typeNorm === "postgresql" || typeNorm === "postgres") {
         result = await this.executePostgreSQL({
-          host,
-          port: parseInt(port, 10),
-          database,
-          user,
-          password,
+          host: resolvedHost,
+          port: resolvedPort,
+          database: resolvedDatabaseName,
+          user: resolvedUser,
+          password: resolvedPassword,
           query: processedQuery
         });
-      } else if (type === "MySQL") {
+      } else if (typeNorm === "mysql" || typeNorm === "mariadb") {
         result = await this.executeMySQL({
-          host,
-          port: parseInt(port, 10),
-          database,
-          user,
-          password,
+          host: resolvedHost,
+          port: resolvedPort,
+          database: resolvedDatabaseName,
+          user: resolvedUser,
+          password: resolvedPassword,
           query: processedQuery
         });
       } else {
-        throw new Error(`Unsupported database type: ${type}`);
+        throw new Error(`Unsupported database type: ${dbType}`);
       }
 
       // Process setters - assign results to variables
@@ -170,31 +184,76 @@ export class SqlNodeExecutor {
   }
 
   /**
-   * Evaluate path in object (e.g., "rows[0].name")
+   * Evaluate path in object (e.g., "rows[0].name", "response[0].name" or "data.items[0].id")
    */
   private static evaluatePath(obj: any, path: string): any {
-    // Replace "rows" with actual data
-    const normalizedPath = path.replace(/^rows/, "");
-    
-    if (!normalizedPath || normalizedPath === "") {
+    logger.info(`Evaluating SQL path: "${path}" on object: ${JSON.stringify(obj)}`);
+
+    // Normalize incoming path: strip moustache {{ }} and whitespace
+    const cleanPath = (path || "").replace(/^\{\{|\}\}$/g, "").trim();
+    if (!cleanPath) {
       return obj;
     }
 
-    // Simple implementation for common cases
-    // Example: "[0].name" or "[0]['name']"
-    const arrayMatch = normalizedPath.match(/^\[(\d+)\]\.(\w+)$/);
-    if (arrayMatch) {
-      const index = parseInt(arrayMatch[1], 10);
-      const field = arrayMatch[2];
-      return obj[index]?.[field];
+    // Remove chained top-level aliases repeatedly (response/resp/body/data/rows)
+    // Supports alias followed by '.' or '[' or end-of-string
+    const aliasRegex = /^(response|resp|body|data|rows)(?:\.|\[|$)/;
+    let normalized = cleanPath;
+    while (aliasRegex.test(normalized)) {
+      normalized = normalized.replace(aliasRegex, "");
+    }
+    // Remove any leading dot left by alias stripping
+    normalized = normalized.replace(/^\./, "");
+
+    // If the whole path is just an alias (e.g., "response"), treat as root
+    if (/^(response|resp|body|data|rows)$/.test(cleanPath)) {
+      normalized = "";
     }
 
-    // Fallback: try direct access
-    try {
-      return eval(`obj${normalizedPath}`);
-    } catch {
-      return null;
+    logger.info(`SQL path normalized: "${normalized}"`);
+
+    // Helper: split a segment into name + optional [index] parts
+    const segmentize = (seg: string): (string | number)[] => {
+      const parts: (string | number)[] = [];
+      const re = /([^\[\]]+)|(\[(\d+)\])/g;
+      let match: RegExpExecArray | null;
+      while ((match = re.exec(seg)) !== null) {
+        if (match[1]) parts.push(match[1]);
+        if (match[3]) parts.push(Number(match[3]));
+      }
+      return parts.length ? parts : [seg];
+    };
+
+    const segments: (string | number)[] = normalized
+      .split(".")
+      .filter(Boolean)
+      .flatMap(segmentize);
+
+    // Traverse utility over object/array
+    const traverse = (root: any, segs: (string | number)[]): any => {
+      let current = root;
+      for (const s of segs) {
+        if (current === undefined || current === null) return undefined;
+        if (typeof s === "number") {
+          current = Array.isArray(current) ? current[s] : undefined;
+        } else {
+          current = current?.[s];
+        }
+      }
+      return current;
+    };
+
+    // Try direct path from provided root (SQL result is typically an array of rows)
+    let result = traverse(obj, segments);
+
+    // If not found and obj is wrapped under "data" (some drivers), try under data
+    if (result === undefined && obj && typeof obj === "object" && "data" in obj) {
+      const fallbackSegments: (string | number)[] = ["data", ...segments];
+      result = traverse(obj, fallbackSegments);
     }
+
+    logger.info(`SQL path evaluation result: ${JSON.stringify(result)}`);
+    return result;
   }
 
   /**

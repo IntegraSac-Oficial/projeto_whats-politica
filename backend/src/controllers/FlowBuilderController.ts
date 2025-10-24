@@ -278,6 +278,48 @@ export const testHttp = async (req: Request, res: Response): Promise<Response> =
   }
 };
 
+// Test SQL query
+export const testSql = async (req: Request, res: Response): Promise<Response> => {
+  const { query, database, dbConfig, timeout, variables } = req.body;
+
+  try {
+    // Import SqlNodeExecutor
+    const SqlNodeExecutor = (await import("../services/FlowBuilderService/NodeExecutors/SqlNodeExecutor")).default;
+
+    // Create a mock SQL node with the test data
+    const mockNode = {
+      id: "test-node",
+      type: "sql",
+      data: {
+        type: database, // MySQL, PostgreSQL, etc.
+        host: dbConfig.host,
+        port: dbConfig.port || (database === "MySQL" ? "3306" : "5432"),
+        database: dbConfig.databaseName,
+        user: dbConfig.username,
+        password: dbConfig.password,
+        query: query,
+        setters: {}
+      }
+    };
+
+    // Execute the SQL query
+    const result = await SqlNodeExecutor.execute(mockNode, variables || {});
+
+    return res.status(200).json({
+      success: result.success,
+      data: result.data,
+      rowCount: result.rowCount,
+      error: result.error
+    });
+
+  } catch (error: any) {
+    return res.status(500).json({
+      success: false,
+      error: error.message || "Erro interno do servidor"
+    });
+  }
+};
+
 // Execute a flowbuilder
 export const execute = async (req: Request, res: Response): Promise<Response> => {
   const { id: flowId } = req.params;

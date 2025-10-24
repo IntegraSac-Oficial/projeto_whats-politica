@@ -1328,7 +1328,6 @@ const FlowBuilderConfigContent = () => {
             // Bubble nodes
             { type: 'start', onDragStart: null },
             { type: 'singleBlock', onDragStart: null },
-            { type: 'message', onDragStart: null },
             { type: 'flow', onDragStart: null },
             // Action nodes
             { type: 'ticket', onDragStart: null },

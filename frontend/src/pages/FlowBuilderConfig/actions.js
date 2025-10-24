@@ -21,10 +21,6 @@ import {
   Event,
   Cloud,
   Payment,
-  AudioFile,
-  VideoFile,
-  Image,
-  ChatBubble,
   Rule,
   LocalOffer
 } from '@mui/icons-material';
@@ -80,14 +76,7 @@ export const actions = [
     description: 'Envio de mensagem ativa',
     onDragStart: (event) => onDragStart(event, 'activeMessage'),
   },
-  {
-    icon: <ChatBubble />,
-    name: 'Mensagem',
-    type: 'message',
-    category: 'communication',
-    description: 'Envio de mensagem simples',
-    onDragStart: (event) => onDragStart(event, 'message'),
-  },
+  // NODE TEXTO/MENSAGEM - REMOVIDO
 
   // NODES TÉCNICOS
   {
@@ -247,31 +236,7 @@ export const actions = [
     onDragStart: (event) => onDragStart(event, 'asaas'),
   },
 
-  // NODES DE MÍDIA
-  {
-    icon: <AudioFile />,
-    name: 'Áudio',
-    type: 'audio',
-    category: 'media',
-    description: 'Envio de arquivo de áudio',
-    onDragStart: (event) => onDragStart(event, 'audio'),
-  },
-  {
-    icon: <VideoFile />,
-    name: 'Vídeo',
-    type: 'video',
-    category: 'media',
-    description: 'Envio de arquivo de vídeo',
-    onDragStart: (event) => onDragStart(event, 'video'),
-  },
-  {
-    icon: <Image />,
-    name: 'Imagem',
-    type: 'img',
-    category: 'media',
-    description: 'Envio de imagem',
-    onDragStart: (event) => onDragStart(event, 'img'),
-  }
+  // NODES DE MÍDIA - REMOVIDOS
 ];
 
 // Categorias para organização dos nodes
@@ -320,11 +285,6 @@ export const nodeCategories = {
     name: 'Sistema',
     color: '#3F51B5',
     description: 'Integrações com sistemas externos'
-  },
-  media: {
-    name: 'Mídia',
-    color: '#FF5722',
-    description: 'Envio de arquivos de mídia'
   }
 };
 

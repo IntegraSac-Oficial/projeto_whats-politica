@@ -205,7 +205,7 @@ const useStyles = makeStyles(theme => ({
 }));
 
 // Definição dos tipos de nodes por categoria
-const BUBBLE_NODES = ['start', 'singleBlock', 'message'];
+const BUBBLE_NODES = ['start', 'singleBlock'];
 const ACTION_NODES = ['ticket', 'tag', 'lane', 'end'];
 const INPUT_NODES = ['input', 'menu'];
 const LOGIC_NODES = [
@@ -216,7 +216,6 @@ const LOGIC_NODES = [
   'classifier',
 ];
 const INTEGRATION_NODES = ['sql', 'http', 'mcpClient', 'iaAgent', 'asaas'];
-const MEDIA_NODES = ['audio', 'video', 'img'];
 const ADVANCED_NODES = ['carteira', 'schedule'];
 
 export default function FlowBuilderNodesAddPanel({
@@ -319,13 +318,7 @@ export default function FlowBuilderNodesAddPanel({
               clickActions={clickActions} 
             />
 
-            {/* Mídia */}
-            <PanelSubtitle>Mídia</PanelSubtitle>
-            <PanelNodeSection 
-              nodes={MEDIA_NODES} 
-              actions={actions} 
-              clickActions={clickActions} 
-            />
+
 
             {/* Avançados */}
             <PanelSubtitle>Avançados</PanelSubtitle>
@@ -522,12 +515,11 @@ function getNodeIcon(type, color = '#757575') {
 
 function getCategoryColor(category) {
   const colorMap = {
-    bubble: '#3B82F6', // Azul
-    action: '#10B981', // Verde
+    bubble: '#10B981', // Verde
+    action: '#EF4444', // Vermelho
     input: '#8B5CF6', // Roxo
     logic: '#F59E0B', // Laranja
     integration: '#06B6D4', // Ciano
-    media: '#EC4899', // Rosa
     advanced: '#6366F1', // Índigo
   };
   return colorMap[category] || '#757575';
@@ -539,7 +531,6 @@ function getNodeCategory(type) {
   if (INPUT_NODES.includes(type)) return 'input';
   if (LOGIC_NODES.includes(type)) return 'logic';
   if (INTEGRATION_NODES.includes(type)) return 'integration';
-  if (MEDIA_NODES.includes(type)) return 'media';
   if (ADVANCED_NODES.includes(type)) return 'advanced';
   return '';
 }

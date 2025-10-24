@@ -30,10 +30,6 @@ export const TNodeTypes = {
   SCHEDULE: "schedule",
   MCP_CLIENT: "mcpClient",
   ASAAS: "asaas",
-  AUDIO: "audio",
-  VIDEO: "video",
-  IMG: "img",
-  MESSAGE: "message",
   CONDITION: "condition",
   TAG: "tag"
 };

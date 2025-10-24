@@ -106,27 +106,9 @@ interface ISingleBlockIntervalElement extends ISingleBlockElementBase {
   type: "interval";
 }
 
-interface ISingleBlockImgElement extends ISingleBlockElementBase {
-  type: "img";
-  original: string;
-}
-
-interface ISingleBlockAudioElement extends ISingleBlockElementBase {
-  type: "audio";
-  record: boolean;
-}
-
-interface ISingleBlockVideoElement extends ISingleBlockElementBase {
-  type: "video";
-  original: string;
-}
-
 type TSingleBlockElements =
   | ISingleBlockMessageElement
-  | ISingleBlockIntervalElement
-  | ISingleBlockImgElement
-  | ISingleBlockAudioElement
-  | ISingleBlockVideoElement;
+  | ISingleBlockIntervalElement;
 
 export interface ISingleBlockNode extends IBaseNode {
   type: "singleBlock";
@@ -156,20 +138,34 @@ export interface ITicketNode extends IBaseNode {
 }
 
 // SQL NODE
-export type TSqlNodeType = "PostgreSQL" | "MySQL";
+export type TSqlNodeType = "PostgreSQL" | "MySQL" | "MariaDB";
 
 export interface ISqlNode extends IBaseNode {
   type: "sql";
   data: {
-    database: string;
-    host: string;
-    password: string;
-    port: string;
+    // Forma antiga do backend
+    database?: string; // nome do banco (quando 'type' está presente)
+    host?: string;
+    password?: string;
+    port?: string;
     query: string;
     setters: Record<string, string>;
-    type: TSqlNodeType;
-    user: string;
-    variablesTestValues: Record<string, string>;
+    type?: TSqlNodeType; // tipo do banco; no frontend atual vem em 'database'
+    user?: string;
+    variablesTestValues?: Record<string, string>;
+    // Forma nova do frontend
+    name?: string;
+    timeout?: number;
+    dbConfig?: {
+      host: string;
+      port?: string;
+      username?: string;
+      password?: string;
+      databaseName?: string;
+      schema?: string;
+      ssl?: boolean;
+      connectionOptions?: string;
+    };
   };
 }
 

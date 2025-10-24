@@ -41,8 +41,19 @@ const UpdateFlowBuilderService = async ({
   // Se vier flow junto (salvamento da UI), usa o payload como fonte autoritativa (permite exclusões).
   if (variables !== undefined) {
     if (flow === undefined) {
-      const mergedVariables = { ...(flowBuilder.variables || {}), ...(variables as any) };
-      logger.info(`🔧 [UPDATE DEBUG] Merging variables (execution save): existing=${JSON.stringify(flowBuilder.variables || {})}, incoming=${JSON.stringify(variables)}, merged=${JSON.stringify(mergedVariables)}`);
+      // Execução do fluxo → merge, mas não sobrescrever com null/undefined
+      const existingVars = flowBuilder.variables || {};
+      const incomingVars = variables as any;
+      const filteredIncoming: Record<string, any> = {};
+      Object.entries(incomingVars || {}).forEach(([k, v]) => {
+        if (v !== null && v !== undefined) {
+          filteredIncoming[k] = v;
+        } else {
+          logger.info(`🔧 [UPDATE DEBUG] Skipping null/undefined variable on execution save: ${k}`);
+        }
+      });
+      const mergedVariables = { ...existingVars, ...filteredIncoming };
+      logger.info(`🔧 [UPDATE DEBUG] Merging variables (execution save): existing=${JSON.stringify(existingVars)}, incoming=${JSON.stringify(incomingVars)}, filteredIncoming=${JSON.stringify(filteredIncoming)}, merged=${JSON.stringify(mergedVariables)}`);
       updateData.variables = mergedVariables;
     } else {
       logger.info(`🔧 [UPDATE DEBUG] Using variables payload from UI (no merge), keys=${JSON.stringify(Object.keys(variables as any))}`);

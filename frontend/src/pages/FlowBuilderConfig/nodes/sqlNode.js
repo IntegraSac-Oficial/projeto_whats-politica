@@ -1,32 +1,32 @@
-import React from 'react';
+import React, { memo } from 'react';
 import { Handle, Position } from 'reactflow';
-import { Paper, Typography, Box, Chip } from '@material-ui/core';
-import { Storage } from '@mui/icons-material';
+import { Paper, Typography, Box, Chip, IconButton } from '@material-ui/core';
+import { Storage, FileCopy, Delete } from '@material-ui/icons';
 import { makeStyles } from '@material-ui/core/styles';
 
 const useStyles = makeStyles((theme) => ({
   nodeContainer: {
     minWidth: 200,
     minHeight: 80,
-    border: '2px solid #1976D2',
+    border: '2px solid #4CAF50',
     borderRadius: 12,
     backgroundColor: '#ffffff',
-    boxShadow: '0 4px 12px rgba(25, 118, 210, 0.15)',
+    boxShadow: '0 4px 12px rgba(76, 175, 80, 0.15)',
     transition: 'all 0.2s ease',
     '&:hover': {
-      boxShadow: '0 6px 20px rgba(25, 118, 210, 0.25)',
+      boxShadow: '0 6px 20px rgba(76, 175, 80, 0.25)',
       transform: 'translateY(-2px)'
     },
     '&.selected': {
-      borderColor: '#1565C0',
-      boxShadow: '0 0 0 3px rgba(25, 118, 210, 0.3)'
+      borderColor: '#388E3C',
+      boxShadow: '0 0 0 3px rgba(76, 175, 80, 0.3)'
     }
   },
   nodeHeader: {
     display: 'flex',
     alignItems: 'center',
     padding: theme.spacing(1, 1.5),
-    backgroundColor: '#1976D2',
+    backgroundColor: '#4CAF50',
     borderRadius: '10px 10px 0 0',
     color: 'white'
   },
@@ -38,6 +38,17 @@ const useStyles = makeStyles((theme) => ({
     fontSize: 14,
     fontWeight: 600,
     flex: 1
+  },
+  actionButtons: {
+    display: 'flex',
+    gap: theme.spacing(0.5)
+  },
+  actionButton: {
+    padding: 4,
+    color: 'white',
+    '&:hover': {
+      backgroundColor: 'rgba(255, 255, 255, 0.1)'
+    }
   },
   nodeBody: {
     padding: theme.spacing(1, 1.5),
@@ -52,24 +63,22 @@ const useStyles = makeStyles((theme) => ({
   queryChip: {
     fontSize: 10,
     height: 20,
-    backgroundColor: '#E3F2FD',
-    color: '#0D47A1',
     marginBottom: theme.spacing(0.5),
+    backgroundColor: '#4CAF50',
+    color: 'white',
     '& .MuiChip-label': {
       padding: '0 6px'
     }
   },
-  queryBox: {
-    fontSize: 10,
+  queryText: {
+    fontSize: 11,
     color: '#333',
-    backgroundColor: '#E3F2FD',
+    backgroundColor: '#E8F5E8',
     padding: theme.spacing(0.5, 1),
     borderRadius: 4,
     marginTop: theme.spacing(0.5),
-    fontFamily: 'monospace',
-    maxHeight: 40,
-    overflow: 'hidden',
-    textOverflow: 'ellipsis'
+    wordBreak: 'break-all',
+    fontFamily: 'monospace'
   },
   infoText: {
     fontSize: 11,
@@ -81,10 +90,10 @@ const useStyles = makeStyles((theme) => ({
   handle: {
     width: 12,
     height: 12,
-    backgroundColor: '#1976D2',
+    backgroundColor: '#4CAF50',
     border: '2px solid white',
     '&:hover': {
-      backgroundColor: '#1565C0'
+      backgroundColor: '#388E3C'
     }
   },
   handleSource: {
@@ -95,77 +104,87 @@ const useStyles = makeStyles((theme) => ({
   }
 }));
 
-const SqlNode = ({ data, selected }) => {
+const SqlNode = ({ data, selected, id }) => {
   const classes = useStyles();
-  
-  const {
-    name = 'Consulta SQL',
-    query = '',
-    database = ''
-  } = data;
 
-  const getQueryType = (query) => {
-    if (!query) return 'QUERY';
-    const trimmed = query.trim().toUpperCase();
-    if (trimmed.startsWith('SELECT')) return 'SELECT';
-    if (trimmed.startsWith('INSERT')) return 'INSERT';
-    if (trimmed.startsWith('UPDATE')) return 'UPDATE';
-    if (trimmed.startsWith('DELETE')) return 'DELETE';
-    return 'QUERY';
+  const truncateQuery = (query, maxLength = 50) => {
+    if (!query) return 'Nenhuma query definida';
+    return query.length > maxLength ? `${query.substring(0, maxLength)}...` : query;
+  };
+
+  const handleDuplicate = (e) => {
+    e.stopPropagation();
+    if (data?.onDuplicate) {
+      data.onDuplicate(id);
+    }
+  };
+
+  const handleDelete = (e) => {
+    e.stopPropagation();
+    if (data?.onDelete) {
+      data.onDelete(id);
+    }
   };
 
   return (
-    <Paper 
-      className={`${classes.nodeContainer} ${selected ? 'selected' : ''}`}
-      elevation={0}
-    >
-      {/* Header */}
-      <Box className={classes.nodeHeader}>
-        <Storage className={classes.nodeIcon} />
-        <Typography className={classes.nodeTitle}>
-          {name}
-        </Typography>
-      </Box>
-
-      {/* Body */}
-      <Box className={classes.nodeBody}>
-        <Chip
-          label={getQueryType(query)}
-          className={classes.queryChip}
-          size="small"
-        />
-        
-        {database && (
-          <Typography className={classes.nodeLabel}>
-            BD: {database}
-          </Typography>
-        )}
-        
-        {query ? (
-          <Box className={classes.queryBox}>
-            {query.length > 60 ? `${query.substring(0, 60)}...` : query}
-          </Box>
-        ) : (
-          <Typography className={classes.infoText}>
-            Clique para configurar a query
-          </Typography>
-        )}
-      </Box>
-
-      {/* Handles */}
+    <div className={`${classes.nodeContainer} ${selected ? 'selected' : ''}`}>
       <Handle
         type="target"
         position={Position.Top}
         className={`${classes.handle} ${classes.handleTarget}`}
       />
-
+      
+      <div className={classes.nodeHeader}>
+        <Storage className={classes.nodeIcon} />
+        <Typography className={classes.nodeTitle}>
+          {data?.label || 'Consulta SQL'}
+        </Typography>
+        
+        <div className={classes.actionButtons}>
+          <IconButton 
+            className={classes.actionButton}
+            onClick={handleDuplicate}
+            size="small"
+            title="Duplicar"
+          >
+            <FileCopy />
+          </IconButton>
+          <IconButton 
+            className={classes.actionButton}
+            onClick={handleDelete}
+            size="small"
+            title="Deletar"
+          >
+            <Delete />
+          </IconButton>
+        </div>
+      </div>
+      
+      <div className={classes.nodeBody}>
+        <Chip 
+          label={data?.database || data?.type || 'SQL'}
+          className={classes.queryChip}
+          size="small"
+        />
+        
+        {data?.query ? (
+          <div className={classes.queryText}>
+            {truncateQuery(data.query, 100)}
+          </div>
+        ) : (
+          <div className={classes.infoText}>
+            Nenhuma query definida
+          </div>
+        )}
+      </div>
+      
       <Handle
         type="source"
         position={Position.Bottom}
         className={`${classes.handle} ${classes.handleSource}`}
       />
-    </Paper>
+    </div>
   );
 };
 
-export default SqlNode;
+export default memo(SqlNode);
