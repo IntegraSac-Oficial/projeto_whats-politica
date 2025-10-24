@@ -95,16 +95,28 @@ const useStyles = makeStyles((theme) => ({
 const IntervalNode = ({ data, selected }) => {
   const classes = useStyles();
   
+  // Extrair dados do nó, considerando a estrutura correta
+  const nodeData = data.data || data;
+  
   const {
-    label = 'Intervalo',
-    duration = 5,
-    unit = 'seconds'
-  } = data;
+    label = nodeData.name || 'Intervalo',
+    intervalType = 'fixed',
+    fixedTime = 5,
+    timeUnit = 'minutes',
+    randomMin = 1,
+    randomMax = 10,
+    businessHoursStart = '09:00',
+    businessHoursEnd = '18:00',
+    variableName = '',
+    // Fallback para compatibilidade com dados antigos
+    duration = fixedTime,
+    unit = timeUnit
+  } = nodeData;
 
   const getUnitLabel = (unit) => {
     const labels = {
       seconds: 'segundos',
-      minutes: 'minutos',
+      minutes: 'minutos', 
       hours: 'horas',
       days: 'dias'
     };
@@ -112,7 +124,29 @@ const IntervalNode = ({ data, selected }) => {
   };
 
   const formatDuration = () => {
-    return `${duration} ${getUnitLabel(unit)}`;
+    switch (intervalType) {
+      case 'fixed':
+        return `${fixedTime} ${getUnitLabel(timeUnit)}`;
+      case 'random':
+        return `${randomMin}-${randomMax} ${getUnitLabel(timeUnit)}`;
+      case 'business_hours':
+        return `${businessHoursStart}-${businessHoursEnd}`;
+      case 'variable':
+        return `Var: ${variableName}`;
+      default:
+        // Fallback para dados antigos
+        return `${duration} ${getUnitLabel(unit)}`;
+    }
+  };
+
+  const getIntervalTypeLabel = () => {
+    const labels = {
+      fixed: 'Fixo',
+      random: 'Aleatório',
+      business_hours: 'Comercial',
+      variable: 'Variável'
+    };
+    return labels[intervalType] || 'Fixo';
   };
 
   return (
@@ -131,7 +165,7 @@ const IntervalNode = ({ data, selected }) => {
       {/* Body */}
       <Box className={classes.nodeBody}>
         <Chip
-          label={getUnitLabel(unit)}
+          label={getIntervalTypeLabel()}
           className={classes.unitChip}
           size="small"
         />

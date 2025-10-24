@@ -1,756 +1,490 @@
-import React, { useState, useEffect } from 'react';
-import {
-  Dialog,
-  DialogTitle,
-  DialogContent,
-  DialogActions,
-  Button,
-  TextField,
-  Typography,
-  Box,
-  IconButton,
-  Grid,
-  FormControl,
-  InputLabel,
-  Select,
-  MenuItem,
-  Divider,
-  Paper,
-  List,
-  ListItem,
-  ListItemText,
-  ListItemSecondaryAction,
-  Chip,
-  Switch,
-  FormControlLabel,
-  Accordion,
-  AccordionSummary,
-  AccordionDetails,
-  Table,
-  TableBody,
-  TableCell,
-  TableContainer,
-  TableHead,
-  TableRow,
-  ButtonGroup
-} from '@material-ui/core';
-import {
-  Close,
-  Add,
-  Delete,
-  AccountTree,
-  Code,
-  ExpandMore,
-  PlayArrow,
-  Stop,
-  CompareArrows,
-  Functions,
-  Visibility,
-  Edit
-} from '@mui/icons-material';
-import { makeStyles } from '@material-ui/core/styles';
+import Button from "@material-ui/core/Button";
+import { green } from "@material-ui/core/colors";
+import Dialog from "@material-ui/core/Dialog";
+import DialogActions from "@material-ui/core/DialogActions";
+import DialogContent from "@material-ui/core/DialogContent";
+import DialogTitle from "@material-ui/core/DialogTitle";
+import MenuItem from '@material-ui/core/MenuItem';
+import Select from '@material-ui/core/Select';
+import { makeStyles, useTheme } from "@material-ui/core/styles";
+import AddIcon from '@mui/icons-material/Add';
+import DeleteIcon from '@mui/icons-material/Delete';
+import CloseIcon from '@mui/icons-material/Close';
+import { Stack, Typography } from "@mui/material";
+import IconButton from '@mui/material/IconButton';
+import React, { useEffect, useState } from "react";
+import { toast } from "react-toastify";
+import VariableInput from "../VariableInput";
 
-const useStyles = makeStyles((theme) => ({
-  dialogTitle: {
-    display: 'flex',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-    padding: theme.spacing(2, 3),
-    backgroundColor: '#f5f5f5',
-    borderBottom: '1px solid #e0e0e0'
+const useStyles = makeStyles(theme => ({
+  root: {
+    display: "flex",
+    flexWrap: "wrap"
   },
-  titleContent: {
-    display: 'flex',
-    alignItems: 'center',
-    gap: theme.spacing(1)
+  textField: {
+    marginRight: theme.spacing(1),
+    flex: 1
+  },
+  btnWrapper: {
+    position: "relative"
+  },
+  buttonProgress: {
+    color: green[500],
+    position: "absolute",
+    top: "50%",
+    left: "50%",
+    marginTop: -12,
+    marginLeft: -12
+  },
+  dialogTitle: {
+    background: 'linear-gradient(135deg, #667eea 0%, #764ba2 100%)',
+    color: 'white',
+    padding: theme.spacing(3),
+    '& .MuiTypography-h6': {
+      fontWeight: 600,
+      fontSize: '1.25rem'
+    }
   },
   dialogContent: {
     padding: theme.spacing(3),
-    minHeight: 600,
-    minWidth: 800
+    backgroundColor: theme.palette.type === 'dark' ? '#1e1e1e' : '#fafafa',
+    minHeight: '400px'
   },
-  section: {
-    marginBottom: theme.spacing(3)
+  conditionGroup: {
+    border: '2px solid',
+    borderColor: theme.palette.type === 'dark' ? 'rgba(103, 126, 234, 0.3)' : 'rgba(103, 126, 234, 0.2)',
+    borderRadius: '12px',
+    padding: theme.spacing(3),
+    marginBottom: theme.spacing(3),
+    position: 'relative',
+    backgroundColor: theme.palette.type === 'dark' ? 'rgba(103, 126, 234, 0.05)' : 'rgba(103, 126, 234, 0.03)',
+    boxShadow: '0 4px 12px rgba(103, 126, 234, 0.1)',
+    transition: 'all 0.3s ease',
+    '&:hover': {
+      borderColor: theme.palette.type === 'dark' ? 'rgba(103, 126, 234, 0.5)' : 'rgba(103, 126, 234, 0.4)',
+      boxShadow: '0 6px 20px rgba(103, 126, 234, 0.15)',
+    }
   },
-  sectionTitle: {
-    fontSize: 16,
-    fontWeight: 600,
+  conditionHeader: {
+    display: 'flex',
+    alignItems: 'center',
+    justifyContent: 'space-between',
     marginBottom: theme.spacing(2),
-    color: '#333'
+    '& .MuiTypography-root': {
+      fontWeight: 600,
+      color: theme.palette.type === 'dark' ? '#667eea' : '#5a67d8',
+      fontSize: '1.1rem'
+    }
   },
   conditionRow: {
     display: 'flex',
     alignItems: 'center',
-    gap: theme.spacing(1),
-    marginBottom: theme.spacing(1),
-    padding: theme.spacing(2),
-    backgroundColor: '#f8f9fa',
-    borderRadius: 8,
-    border: '1px solid #e0e0e0'
-  },
-  logicalOperator: {
-    padding: theme.spacing(1, 2),
-    backgroundColor: theme.palette.primary.main,
-    color: 'white',
-    borderRadius: 4,
-    fontSize: '0.875rem',
-    fontWeight: 'bold',
-    minWidth: 60,
-    textAlign: 'center'
-  },
-  previewBox: {
-    padding: theme.spacing(2),
-    backgroundColor: '#f8f9fa',
-    borderRadius: 8,
-    border: '1px solid #e0e0e0',
-    fontFamily: 'monospace',
-    fontSize: '0.875rem'
-  },
-  pathCard: {
-    padding: theme.spacing(2),
-    border: '2px solid #e0e0e0',
-    borderRadius: 8,
-    marginBottom: theme.spacing(1),
-    '&.true-path': {
-      borderColor: '#4caf50',
-      backgroundColor: '#e8f5e8'
-    },
-    '&.false-path': {
-      borderColor: '#f44336',
-      backgroundColor: '#ffeaea'
-    }
-  },
-  accordion: {
+    gap: theme.spacing(2),
     marginBottom: theme.spacing(2),
-    '&:before': {
-      display: 'none'
+    padding: theme.spacing(1.5),
+    borderRadius: '8px',
+    backgroundColor: theme.palette.type === 'dark' ? 'rgba(255, 255, 255, 0.02)' : 'rgba(255, 255, 255, 0.7)',
+  },
+  subCondition: {
+    marginLeft: theme.spacing(4),
+    marginTop: theme.spacing(2),
+    padding: theme.spacing(2),
+    borderLeft: '3px solid #667eea',
+    backgroundColor: theme.palette.type === 'dark' ? 'rgba(255, 255, 255, 0.02)' : 'rgba(255, 255, 255, 0.5)',
+    borderRadius: '0 8px 8px 0'
+  },
+  addButton: {
+    background: 'linear-gradient(135deg, #667eea 0%, #764ba2 100%)',
+    color: 'white',
+    borderRadius: '8px',
+    padding: theme.spacing(1, 2),
+    '&:hover': {
+      background: 'linear-gradient(135deg, #5a67d8 0%, #6b46c1 100%)',
+      transform: 'translateY(-1px)',
+      boxShadow: '0 4px 12px rgba(103, 126, 234, 0.3)'
     }
   },
-  operatorButton: {
-    minWidth: 80,
-    fontSize: '0.75rem'
+  deleteButton: {
+    color: '#ef4444',
+    '&:hover': {
+      backgroundColor: 'rgba(239, 68, 68, 0.1)',
+      transform: 'scale(1.1)'
+    }
   }
 }));
 
-const COMPARISON_OPERATORS = [
-  { value: '==', label: 'Igual (==)', description: 'Valores são iguais' },
-  { value: '!=', label: 'Diferente (!=)', description: 'Valores são diferentes' },
-  { value: '>', label: 'Maior (>)', description: 'Primeiro valor é maior' },
-  { value: '>=', label: 'Maior ou igual (>=)', description: 'Primeiro valor é maior ou igual' },
-  { value: '<', label: 'Menor (<)', description: 'Primeiro valor é menor' },
-  { value: '<=', label: 'Menor ou igual (<=)', description: 'Primeiro valor é menor ou igual' },
-  { value: 'contains', label: 'Contém', description: 'Texto contém substring' },
-  { value: 'startsWith', label: 'Inicia com', description: 'Texto inicia com substring' },
-  { value: 'endsWith', label: 'Termina com', description: 'Texto termina com substring' },
-  { value: 'isEmpty', label: 'Está vazio', description: 'Valor está vazio ou nulo' },
-  { value: 'isNotEmpty', label: 'Não está vazio', description: 'Valor não está vazio' },
-  { value: 'regex', label: 'Regex', description: 'Corresponde à expressão regular' }
-];
-
-const LOGICAL_OPERATORS = [
-  { value: 'AND', label: 'E (AND)', description: 'Todas as condições devem ser verdadeiras' },
-  { value: 'OR', label: 'OU (OR)', description: 'Pelo menos uma condição deve ser verdadeira' }
-];
-
-const VARIABLE_TYPES = [
-  { value: 'variable', label: 'Variável' },
-  { value: 'value', label: 'Valor fixo' },
-  { value: 'function', label: 'Função' }
-];
+const initialCondition = {
+  variable: "",
+  operator: "equals_to",
+  value: "",
+  andConditions: [],
+  orConditions: []
+};
 
 export default function FlowBuilderAddIfNodeModal({
   open,
-  close,
   onSave,
-  onUpdate,
   data,
+  onUpdate,
+  close,
   variables,
-  setVariables
+  setVariables,
 }) {
   const classes = useStyles();
-  const [nodeData, setNodeData] = useState({
-    name: '',
-    conditions: [],
-    logicalOperator: 'AND',
-    truePath: { name: 'Verdadeiro', description: '' },
-    falsePath: { name: 'Falso', description: '' },
-    description: '',
-    ...data
-  });
-
-  const [newCondition, setNewCondition] = useState({
-    leftOperand: '',
-    leftOperandType: 'variable',
-    operator: '==',
-    rightOperand: '',
-    rightOperandType: 'value',
-    description: ''
-  });
+  const theme = useTheme();
+  const [activeModal, setActiveModal] = useState(false);
+  const [conditions, setConditions] = useState([{ ...initialCondition }]);
 
   useEffect(() => {
-    if (data) {
-      setNodeData({
-        name: data.name || '',
-        conditions: data.conditions || [],
-        logicalOperator: data.logicalOperator || 'AND',
-        truePath: data.truePath || { name: 'Verdadeiro', description: '' },
-        falsePath: data.falsePath || { name: 'Falso', description: '' },
-        description: data.description || '',
-        ...data
-      });
+    if (open === 'edit' && data?.data) {
+      setConditions(data.data.conditions || [{ ...initialCondition }]);
+      setActiveModal(true);
+    } else if (open === 'create') {
+      setActiveModal(true);
+      setConditions([{ ...initialCondition }]);
     }
-  }, [data]);
+  }, [open, data]);
 
-  const handleAddCondition = () => {
-    if (newCondition.leftOperand && newCondition.operator) {
-      const condition = {
-        ...newCondition,
-        id: Date.now()
-      };
-      
-      setNodeData(prev => ({
-        ...prev,
-        conditions: [...prev.conditions, condition]
-      }));
-      
-      setNewCondition({
-        leftOperand: '',
-        leftOperandType: 'variable',
-        operator: '==',
-        rightOperand: '',
-        rightOperandType: 'value',
-        description: ''
-      });
-    }
-  };
-
-  const handleRemoveCondition = (index) => {
-    setNodeData(prev => ({
-      ...prev,
-      conditions: prev.conditions.filter((_, i) => i !== index)
-    }));
-  };
-
-  const handleConditionChange = (index, field, value) => {
-    setNodeData(prev => ({
-      ...prev,
-      conditions: prev.conditions.map((condition, i) => 
-        i === index ? { ...condition, [field]: value } : condition
-      )
-    }));
-  };
-
-  const generateConditionPreview = () => {
-    if (nodeData.conditions.length === 0) return 'Nenhuma condição definida';
-    
-    const conditionStrings = nodeData.conditions.map(condition => {
-      const left = condition.leftOperandType === 'variable' ? `{${condition.leftOperand}}` : condition.leftOperand;
-      const right = condition.rightOperandType === 'variable' ? `{${condition.rightOperand}}` : `"${condition.rightOperand}"`;
-      
-      if (['isEmpty', 'isNotEmpty'].includes(condition.operator)) {
-        return `${left} ${condition.operator}`;
-      }
-      
-      return `${left} ${condition.operator} ${right}`;
-    });
-    
-    return conditionStrings.join(` ${nodeData.logicalOperator} `);
+  const handleClose = () => {
+    close(null);
+    setActiveModal(false);
+    setConditions([{ ...initialCondition }]);
   };
 
   const handleSave = () => {
-    const saveData = {
-      ...nodeData,
-      type: 'if',
-      id: data?.id || `if_${Date.now()}`
+    if (conditions.some(c => !c.variable || !c.value)) {
+      toast.error('Por favor, preencha todas as condições principais');
+      return;
+    }
+
+    const formData = {
+      conditions: conditions
     };
 
-    if (data?.id) {
-      onUpdate(saveData);
-    } else {
-      onSave(saveData);
+    if (open === 'edit') {
+      onUpdate({
+        ...data,
+        data: formData
+      });
+    } else if (open === 'create') {
+      onSave(formData);
     }
+    handleClose();
+  };
+
+  const addCondition = () => {
+    setConditions([...conditions, { ...initialCondition }]);
+  };
+
+  const removeCondition = (index) => {
+    setConditions(conditions.filter((_, i) => i !== index));
+  };
+
+  const updateCondition = (index, field, value) => {
+    const newConditions = [...conditions];
+    newConditions[index][field] = value;
+    setConditions(newConditions);
+  };
+
+  const addSubCondition = (conditionIndex) => {
+    const newConditions = [...conditions];
+    newConditions[conditionIndex].andConditions = [
+      ...newConditions[conditionIndex].andConditions,
+      { ...initialCondition, type: 'and' }
+    ];
+    setConditions(newConditions);
+  };
+
+  const removeSubCondition = (conditionIndex, subIndex, type) => {
+    const newConditions = [...conditions];
+    const subConditions = type === 'and' ? 'andConditions' : 'orConditions';
+    newConditions[conditionIndex][subConditions] = newConditions[conditionIndex][subConditions]
+      .filter((_, i) => i !== subIndex);
+    setConditions(newConditions);
+  };
+
+  const updateSubCondition = (conditionIndex, subIndex, type, field, value) => {
+    const newConditions = [...conditions];
+    const subConditions = type === 'and' ? 'andConditions' : 'orConditions';
+    newConditions[conditionIndex][subConditions][subIndex][field] = value;
+    setConditions(newConditions);
+  };
+
+  const changeSubConditionType = (conditionIndex, subIndex, oldType, newType) => {
+    const newConditions = [...conditions];
+    const subCondition = newConditions[conditionIndex][`${oldType}Conditions`][subIndex];
     
-    close('create');
+    newConditions[conditionIndex][`${oldType}Conditions`] = 
+      newConditions[conditionIndex][`${oldType}Conditions`].filter((_, i) => i !== subIndex);
+    
+    newConditions[conditionIndex][`${newType}Conditions`] = [
+      ...newConditions[conditionIndex][`${newType}Conditions`],
+      { ...subCondition, type: newType }
+    ];
+    
+    setConditions(newConditions);
   };
 
-  const handleClose = () => {
-    close('create');
-  };
+  const renderConditionInputs = (condition, onChange) => (
+    <Stack direction="row" spacing={2} alignItems="center">
+      <VariableInput
+        variables={variables}
+        setVariables={setVariables}
+        label="Variável"
+        value={condition.variable}
+        onChange={(value) => onChange('variable', value)}
+        fullWidth
+      />
+      
+      <Select
+        value={condition.operator}
+        onChange={(e) => onChange('operator', e.target.value)}
+        style={{ 
+          width: "200px",
+          borderRadius: '8px',
+          backgroundColor: theme.palette.type === 'dark' ? 'rgba(255, 255, 255, 0.05)' : '#fff',
+        }}
+      >
+        <MenuItem value="equals_to">Igual a</MenuItem>
+        <MenuItem value="not_equals_to">Diferente de</MenuItem>
+        <MenuItem value="contains">Contém</MenuItem>
+        <MenuItem value="greater_than">Maior que</MenuItem>
+        <MenuItem value="less_than">Menor que</MenuItem>
+        <MenuItem value="greater_than_or_equals">Maior ou igual a</MenuItem>
+        <MenuItem value="less_than_or_equals">Menor ou igual a</MenuItem>
+      </Select>
 
-  const getOperatorDescription = (operator) => {
-    const op = COMPARISON_OPERATORS.find(o => o.value === operator);
-    return op ? op.description : '';
-  };
+      <VariableInput
+        variables={variables}
+        setVariables={setVariables}
+        label="Valor"
+        value={condition.value}
+        onChange={(value) => onChange('value', value)}
+        fullWidth
+      />
+    </Stack>
+  );
 
   return (
-    <Dialog 
-      open={open === 'create' || open === 'edit'} 
-      onClose={handleClose}
-      maxWidth="lg"
-      fullWidth
-      PaperProps={{
-        style: {
-          borderRadius: '12px',
-          overflow: 'hidden'
-        }
-      }}
-    >
-      <DialogTitle className={classes.dialogTitle}>
-        <div className={classes.titleContent}>
-          <AccountTree color="primary" />
-          <Typography variant="h6" style={{ fontWeight: 600 }}>
-            {data?.id ? 'Editar Condição (If)' : 'Configurar Condição (If)'}
-          </Typography>
-        </div>
-        <IconButton onClick={handleClose} size="small">
-          <Close />
-        </IconButton>
-      </DialogTitle>
-
-      <DialogContent className={classes.dialogContent}>
-        {/* Configurações Básicas */}
-        <Box className={classes.section}>
-          <Typography className={classes.sectionTitle}>
-            Configurações Básicas
-          </Typography>
-          
-          <Grid container spacing={2}>
-            <Grid item xs={12}>
-              <TextField
-                label="Nome do Node"
-                value={nodeData.name}
-                onChange={(e) => setNodeData(prev => ({ ...prev, name: e.target.value }))}
-                fullWidth
-                variant="outlined"
-                size="small"
-              />
-            </Grid>
-            
-            <Grid item xs={12}>
-              <TextField
-                label="Descrição (opcional)"
-                value={nodeData.description}
-                onChange={(e) => setNodeData(prev => ({ ...prev, description: e.target.value }))}
-                fullWidth
-                multiline
-                rows={2}
-                variant="outlined"
-                size="small"
-                placeholder="Descreva o propósito desta condição..."
-              />
-            </Grid>
-          </Grid>
-        </Box>
-
-        <Divider />
-
-        {/* Operador Lógico */}
-        {nodeData.conditions.length > 1 && (
-          <Box className={classes.section}>
-            <Typography className={classes.sectionTitle}>
-              Operador Lógico entre Condições
+    <div className={classes.root}>
+      <Dialog 
+        open={Boolean(activeModal)} 
+        onClose={handleClose} 
+        fullWidth 
+        maxWidth="md"
+        PaperProps={{
+          style: {
+            borderRadius: '16px',
+            overflow: 'hidden',
+            boxShadow: '0 8px 24px rgba(0, 0, 0, 0.15)',
+          },
+        }}
+      >
+        <DialogTitle className={classes.dialogTitle}>
+          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
+            <Typography variant="h6">
+              Adicionar Condições
             </Typography>
-
-            <ButtonGroup variant="outlined" color="primary">
-              {LOGICAL_OPERATORS.map((op) => (
-                <Button
-                  key={op.value}
-                  variant={nodeData.logicalOperator === op.value ? 'contained' : 'outlined'}
-                  onClick={() => setNodeData(prev => ({ ...prev, logicalOperator: op.value }))}
-                  className={classes.operatorButton}
-                >
-                  {op.label}
-                </Button>
-              ))}
-            </ButtonGroup>
-            
-            <Typography variant="body2" color="textSecondary" style={{ marginTop: 8 }}>
-              {LOGICAL_OPERATORS.find(op => op.value === nodeData.logicalOperator)?.description}
-            </Typography>
-          </Box>
-        )}
-
-        {/* Condições */}
-        <Box className={classes.section}>
-          <Typography className={classes.sectionTitle}>
-            Condições
-          </Typography>
-
-          {/* Lista de Condições Existentes */}
-          {nodeData.conditions.length > 0 && (
-            <Box mb={2}>
-              {nodeData.conditions.map((condition, index) => (
-                <Box key={index}>
-                  {index > 0 && (
-                    <Box display="flex" justifyContent="center" my={1}>
-                      <div className={classes.logicalOperator}>
-                        {nodeData.logicalOperator}
-                      </div>
-                    </Box>
-                  )}
-                  
-                  <Paper className={classes.conditionRow}>
-                    <Grid container spacing={2} alignItems="center">
-                      <Grid item xs={2}>
-                        <Typography variant="body2" fontWeight="bold">
-                          {condition.leftOperandType === 'variable' ? `{${condition.leftOperand}}` : condition.leftOperand}
-                        </Typography>
-                        <Typography variant="caption" color="textSecondary">
-                          {condition.leftOperandType}
-                        </Typography>
-                      </Grid>
-                      
-                      <Grid item xs={2}>
-                        <Chip 
-                          label={COMPARISON_OPERATORS.find(op => op.value === condition.operator)?.label || condition.operator}
-                          size="small"
-                          color="primary"
-                        />
-                      </Grid>
-                      
-                      {!['isEmpty', 'isNotEmpty'].includes(condition.operator) && (
-                        <Grid item xs={2}>
-                          <Typography variant="body2" fontWeight="bold">
-                            {condition.rightOperandType === 'variable' ? `{${condition.rightOperand}}` : `"${condition.rightOperand}"`}
-                          </Typography>
-                          <Typography variant="caption" color="textSecondary">
-                            {condition.rightOperandType}
-                          </Typography>
-                        </Grid>
-                      )}
-                      
-                      <Grid item xs={condition.description ? 4 : 5}>
-                        {condition.description && (
-                          <Typography variant="body2" color="textSecondary">
-                            {condition.description}
-                          </Typography>
-                        )}
-                      </Grid>
-                      
-                      <Grid item xs={1}>
-                        <IconButton 
-                          size="small" 
-                          onClick={() => handleRemoveCondition(index)}
-                        >
-                          <Delete />
-                        </IconButton>
-                      </Grid>
-                    </Grid>
-                  </Paper>
-                </Box>
-              ))}
-            </Box>
-          )}
-
-          {/* Adicionar Nova Condição */}
-          <Accordion className={classes.accordion}>
-            <AccordionSummary expandIcon={<ExpandMore />}>
-              <Box display="flex" alignItems="center" gap={1}>
-                <Add color="primary" />
-                <Typography variant="subtitle2" fontWeight="bold">
-                  Adicionar Nova Condição
-                </Typography>
-              </Box>
-            </AccordionSummary>
-            <AccordionDetails>
-              <Box width="100%">
-                <Grid container spacing={2}>
-                  {/* Operando Esquerdo */}
-                  <Grid item xs={12} md={6}>
-                    <Typography variant="subtitle2" gutterBottom>
-                      Operando Esquerdo
+            <IconButton
+              onClick={handleClose}
+              size="small"
+              style={{ 
+                color: 'rgba(255, 255, 255, 0.8)',
+                padding: '8px',
+                '&:hover': {
+                  backgroundColor: 'rgba(255, 255, 255, 0.1)'
+                }
+              }}
+            >
+              <CloseIcon fontSize="small" />
+            </IconButton>
+          </div>
+        </DialogTitle>
+        <DialogContent className={classes.dialogContent}>
+          <Stack spacing={3}>
+            {conditions.map((condition, index) => (
+              <div key={index} className={classes.conditionGroup}>
+                {/* Condição Principal */}
+                <Stack spacing={2}>
+                  <div className={classes.conditionHeader}>
+                    <Typography variant="subtitle2">
+                      Condição {index + 1}
                     </Typography>
-                    
-                    <Grid container spacing={1}>
-                      <Grid item xs={4}>
-                        <FormControl fullWidth variant="outlined" size="small">
-                          <InputLabel>Tipo</InputLabel>
-                          <Select
-                            value={newCondition.leftOperandType}
-                            onChange={(e) => setNewCondition(prev => ({ ...prev, leftOperandType: e.target.value }))}
-                            label="Tipo"
-                          >
-                            {VARIABLE_TYPES.map((type) => (
-                              <MenuItem key={type.value} value={type.value}>
-                                {type.label}
-                              </MenuItem>
-                            ))}
-                          </Select>
-                        </FormControl>
-                      </Grid>
-                      
-                      <Grid item xs={8}>
-                        {newCondition.leftOperandType === 'variable' ? (
-                          <FormControl fullWidth variant="outlined" size="small">
-                            <InputLabel>Variável</InputLabel>
-                            <Select
-                              value={newCondition.leftOperand}
-                              onChange={(e) => setNewCondition(prev => ({ ...prev, leftOperand: e.target.value }))}
-                              label="Variável"
-                            >
-                              {variables?.map((variable) => (
-                                <MenuItem key={variable} value={variable}>
-                                  {variable}
-                                </MenuItem>
-                              ))}
-                            </Select>
-                          </FormControl>
-                        ) : (
-                          <TextField
-                            label={newCondition.leftOperandType === 'function' ? 'Função' : 'Valor'}
-                            value={newCondition.leftOperand}
-                            onChange={(e) => setNewCondition(prev => ({ ...prev, leftOperand: e.target.value }))}
-                            fullWidth
-                            variant="outlined"
-                            size="small"
-                            placeholder={newCondition.leftOperandType === 'function' ? 'Ex: length(texto)' : 'Digite o valor'}
-                          />
-                        )}
-                      </Grid>
-                    </Grid>
-                  </Grid>
-
-                  {/* Operador */}
-                  <Grid item xs={12} md={6}>
-                    <Typography variant="subtitle2" gutterBottom>
-                      Operador de Comparação
-                    </Typography>
-                    
-                    <FormControl fullWidth variant="outlined" size="small">
-                      <InputLabel>Operador</InputLabel>
-                      <Select
-                        value={newCondition.operator}
-                        onChange={(e) => setNewCondition(prev => ({ ...prev, operator: e.target.value }))}
-                        label="Operador"
+                    {conditions.length > 1 && (
+                      <IconButton 
+                        onClick={() => removeCondition(index)} 
+                        size="small"
+                        className={classes.deleteButton}
                       >
-                        {COMPARISON_OPERATORS.map((op) => (
-                          <MenuItem key={op.value} value={op.value}>
-                            {op.label}
-                          </MenuItem>
-                        ))}
-                      </Select>
-                    </FormControl>
-                    
-                    <Typography variant="caption" color="textSecondary" style={{ marginTop: 4, display: 'block' }}>
-                      {getOperatorDescription(newCondition.operator)}
-                    </Typography>
-                  </Grid>
+                        <DeleteIcon fontSize="small" />
+                      </IconButton>
+                    )}
+                  </div>
 
-                  {/* Operando Direito */}
-                  {!['isEmpty', 'isNotEmpty'].includes(newCondition.operator) && (
-                    <Grid item xs={12} md={6}>
-                      <Typography variant="subtitle2" gutterBottom>
-                        Operando Direito
-                      </Typography>
-                      
-                      <Grid container spacing={1}>
-                        <Grid item xs={4}>
-                          <FormControl fullWidth variant="outlined" size="small">
-                            <InputLabel>Tipo</InputLabel>
-                            <Select
-                              value={newCondition.rightOperandType}
-                              onChange={(e) => setNewCondition(prev => ({ ...prev, rightOperandType: e.target.value }))}
-                              label="Tipo"
-                            >
-                              {VARIABLE_TYPES.map((type) => (
-                                <MenuItem key={type.value} value={type.value}>
-                                  {type.label}
-                                </MenuItem>
-                              ))}
-                            </Select>
-                          </FormControl>
-                        </Grid>
-                        
-                        <Grid item xs={8}>
-                          {newCondition.rightOperandType === 'variable' ? (
-                            <FormControl fullWidth variant="outlined" size="small">
-                              <InputLabel>Variável</InputLabel>
-                              <Select
-                                value={newCondition.rightOperand}
-                                onChange={(e) => setNewCondition(prev => ({ ...prev, rightOperand: e.target.value }))}
-                                label="Variável"
-                              >
-                                {variables?.map((variable) => (
-                                  <MenuItem key={variable} value={variable}>
-                                    {variable}
-                                  </MenuItem>
-                                ))}
-                              </Select>
-                            </FormControl>
-                          ) : (
-                            <TextField
-                              label={newCondition.rightOperandType === 'function' ? 'Função' : 'Valor'}
-                              value={newCondition.rightOperand}
-                              onChange={(e) => setNewCondition(prev => ({ ...prev, rightOperand: e.target.value }))}
-                              fullWidth
-                              variant="outlined"
-                              size="small"
-                              placeholder={newCondition.rightOperandType === 'function' ? 'Ex: now()' : 'Digite o valor'}
-                            />
-                          )}
-                        </Grid>
-                      </Grid>
-                    </Grid>
-                  )}
+                  <div className={classes.conditionRow}>
+                    {renderConditionInputs(condition, (field, value) => updateCondition(index, field, value))}
+                  </div>
 
-                  {/* Descrição */}
-                  <Grid item xs={12} md={6}>
-                    <Typography variant="subtitle2" gutterBottom>
-                      Descrição (opcional)
-                    </Typography>
-                    
-                    <TextField
-                      label="Descrição da condição"
-                      value={newCondition.description}
-                      onChange={(e) => setNewCondition(prev => ({ ...prev, description: e.target.value }))}
-                      fullWidth
-                      variant="outlined"
-                      size="small"
-                      placeholder="Ex: Verifica se usuário é premium"
-                    />
-                  </Grid>
+                  {/* Subcondições AND */}
+                  {condition.andConditions?.map((subCondition, subIndex) => (
+                    <div key={`and_${subIndex}`} className={classes.subCondition}>
+                      <Stack spacing={1}>
+                        <div style={{ 
+                          display: 'flex', 
+                          alignItems: 'center', 
+                          gap: '8px',
+                          backgroundColor: theme.palette.type === 'dark' ? 'rgba(0, 128, 255, 0.1)' : 'rgba(0, 128, 255, 0.05)',
+                          padding: '6px 10px',
+                          borderRadius: '6px',
+                        }}>
+                          <Select
+                            value="and"
+                            onChange={(e) => changeSubConditionType(index, subIndex, 'and', e.target.value)}
+                            style={{ 
+                              width: '100px',
+                              borderRadius: '6px',
+                              backgroundColor: theme.palette.type === 'dark' ? 'rgba(255, 255, 255, 0.1)' : '#fff',
+                              fontSize: '0.875rem'
+                            }}
+                          >
+                            <MenuItem value="and">AND</MenuItem>
+                            <MenuItem value="or">OR</MenuItem>
+                          </Select>
+                          <IconButton
+                            size="small"
+                            onClick={() => removeSubCondition(index, subIndex, 'and')}
+                            style={{
+                              color: theme.palette.type === 'dark' ? '#ff5252' : '#d32f2f',
+                              backgroundColor: theme.palette.type === 'dark' ? 'rgba(255, 82, 82, 0.08)' : 'rgba(211, 47, 47, 0.04)',
+                            }}
+                          >
+                            <DeleteIcon fontSize="small" />
+                          </IconButton>
+                        </div>
+                        {renderConditionInputs(
+                          subCondition,
+                          (field, value) => updateSubCondition(index, subIndex, 'and', field, value)
+                        )}
+                      </Stack>
+                    </div>
+                  ))}
 
-                  <Grid item xs={12}>
+                  {/* Subcondições OR */}
+                  {condition.orConditions?.map((subCondition, subIndex) => (
+                    <div key={`or_${subIndex}`} className={classes.subCondition}>
+                      <Stack spacing={1}>
+                        <div style={{ 
+                          display: 'flex', 
+                          alignItems: 'center', 
+                          gap: '8px',
+                          backgroundColor: theme.palette.type === 'dark' ? 'rgba(255, 128, 0, 0.1)' : 'rgba(255, 128, 0, 0.05)',
+                          padding: '6px 10px',
+                          borderRadius: '6px',
+                        }}>
+                          <Select
+                            value="or"
+                            onChange={(e) => changeSubConditionType(index, subIndex, 'or', e.target.value)}
+                            style={{ 
+                              width: '100px',
+                              borderRadius: '6px',
+                              backgroundColor: theme.palette.type === 'dark' ? 'rgba(255, 255, 255, 0.1)' : '#fff',
+                              fontSize: '0.875rem'
+                            }}
+                          >
+                            <MenuItem value="and">AND</MenuItem>
+                            <MenuItem value="or">OR</MenuItem>
+                          </Select>
+                          <IconButton
+                            size="small"
+                            onClick={() => removeSubCondition(index, subIndex, 'or')}
+                            style={{
+                              color: theme.palette.type === 'dark' ? '#ff5252' : '#d32f2f',
+                              backgroundColor: theme.palette.type === 'dark' ? 'rgba(255, 82, 82, 0.08)' : 'rgba(211, 47, 47, 0.04)',
+                            }}
+                          >
+                            <DeleteIcon fontSize="small" />
+                          </IconButton>
+                        </div>
+                        {renderConditionInputs(
+                          subCondition,
+                          (field, value) => updateSubCondition(index, subIndex, 'or', field, value)
+                        )}
+                      </Stack>
+                    </div>
+                  ))}
+
+                  {/* Botão centralizado para adicionar subcondição */}
+                  <div style={{ display: 'flex', justifyContent: 'center', marginTop: '8px' }}>
                     <Button
-                      onClick={handleAddCondition}
-                      startIcon={<Add />}
+                      size="small"
+                      startIcon={<AddIcon />}
+                      onClick={() => addSubCondition(index)}
                       variant="outlined"
-                      color="primary"
-                      disabled={!newCondition.leftOperand || !newCondition.operator}
+                      className={classes.addButton}
+                      style={{ fontSize: '0.875rem' }}
                     >
-                      Adicionar Condição
+                      Adicionar Subcondição
                     </Button>
-                  </Grid>
-                </Grid>
-              </Box>
-            </AccordionDetails>
-          </Accordion>
-        </Box>
+                  </div>
+                </Stack>
+              </div>
+            ))}
 
-        <Divider />
-
-        {/* Caminhos de Execução */}
-        <Box className={classes.section}>
-          <Typography className={classes.sectionTitle}>
-            Caminhos de Execução
-          </Typography>
-
-          <Grid container spacing={2}>
-            <Grid item xs={12} md={6}>
-              <Paper className={`${classes.pathCard} true-path`}>
-                <Box display="flex" alignItems="center" gap={1} mb={1}>
-                  <PlayArrow style={{ color: '#4caf50' }} />
-                  <Typography variant="subtitle2" fontWeight="bold">
-                    Caminho Verdadeiro
-                  </Typography>
-                </Box>
-                
-                <TextField
-                  label="Nome do caminho"
-                  value={nodeData.truePath.name}
-                  onChange={(e) => setNodeData(prev => ({
-                    ...prev,
-                    truePath: { ...prev.truePath, name: e.target.value }
-                  }))}
-                  fullWidth
-                  variant="outlined"
-                  size="small"
-                  style={{ marginBottom: 8 }}
-                />
-                
-                <TextField
-                  label="Descrição"
-                  value={nodeData.truePath.description}
-                  onChange={(e) => setNodeData(prev => ({
-                    ...prev,
-                    truePath: { ...prev.truePath, description: e.target.value }
-                  }))}
-                  fullWidth
-                  multiline
-                  rows={2}
-                  variant="outlined"
-                  size="small"
-                  placeholder="O que acontece quando a condição é verdadeira"
-                />
-              </Paper>
-            </Grid>
-
-            <Grid item xs={12} md={6}>
-              <Paper className={`${classes.pathCard} false-path`}>
-                <Box display="flex" alignItems="center" gap={1} mb={1}>
-                  <Stop style={{ color: '#f44336' }} />
-                  <Typography variant="subtitle2" fontWeight="bold">
-                    Caminho Falso
-                  </Typography>
-                </Box>
-                
-                <TextField
-                  label="Nome do caminho"
-                  value={nodeData.falsePath.name}
-                  onChange={(e) => setNodeData(prev => ({
-                    ...prev,
-                    falsePath: { ...prev.falsePath, name: e.target.value }
-                  }))}
-                  fullWidth
-                  variant="outlined"
-                  size="small"
-                  style={{ marginBottom: 8 }}
-                />
-                
-                <TextField
-                  label="Descrição"
-                  value={nodeData.falsePath.description}
-                  onChange={(e) => setNodeData(prev => ({
-                    ...prev,
-                    falsePath: { ...prev.falsePath, description: e.target.value }
-                  }))}
-                  fullWidth
-                  multiline
-                  rows={2}
-                  variant="outlined"
-                  size="small"
-                  placeholder="O que acontece quando a condição é falsa"
-                />
-              </Paper>
-            </Grid>
-          </Grid>
-        </Box>
-
-        {/* Preview */}
-        {nodeData.conditions.length > 0 && (
-          <Box className={classes.section}>
-            <Typography className={classes.sectionTitle}>
-              Preview da Condição
-            </Typography>
-            
-            <Box className={classes.previewBox}>
-              <Typography variant="body2" fontWeight="bold" gutterBottom>
-                IF ({generateConditionPreview()})
-              </Typography>
-              <Typography variant="body2" style={{ color: '#4caf50', marginLeft: 16 }}>
-                THEN → {nodeData.truePath.name}
-              </Typography>
-              <Typography variant="body2" style={{ color: '#f44336', marginLeft: 16 }}>
-                ELSE → {nodeData.falsePath.name}
-              </Typography>
-            </Box>
-          </Box>
-        )}
-      </DialogContent>
-
-      <DialogActions style={{ padding: '16px 24px' }}>
-        <Button onClick={handleClose} color="primary">
-          Cancelar
-        </Button>
-        <Button 
-          onClick={handleSave} 
-          color="primary" 
-          variant="contained"
-          disabled={!nodeData.name || nodeData.conditions.length === 0}
+            <Button
+              variant="contained"
+              startIcon={<AddIcon />}
+              onClick={addCondition}
+              fullWidth
+              className={classes.addButton}
+              style={{ 
+                fontSize: '1rem',
+                fontWeight: 600,
+                textTransform: 'none'
+              }}
+            >
+              Adicionar Nova Condição
+            </Button>
+          </Stack>
+        </DialogContent>
+        <DialogActions
+          style={{
+            padding: '16px 24px',
+            borderTop: `1px solid ${theme.palette.type === 'dark' ? 'rgba(255, 255, 255, 0.1)' : 'rgba(0, 0, 0, 0.1)'}`,
+            backgroundColor: theme.palette.type === 'dark' ? '#2c2c2c' : '#f5f5f5',
+            justifyContent: 'flex-end',
+            gap: '12px',
+          }}
         >
-          {data?.id ? 'Atualizar' : 'Salvar'}
-        </Button>
-      </DialogActions>
-    </Dialog>
+          <Button
+            onClick={handleClose}
+            variant="outlined"
+            style={{
+              borderRadius: '8px',
+              textTransform: 'none',
+              padding: '8px 16px',
+              color: theme.palette.type === 'dark' ? '#ff5252' : '#d32f2f',
+              borderColor: theme.palette.type === 'dark' ? 'rgba(255, 82, 82, 0.5)' : 'rgba(211, 47, 47, 0.5)',
+              backgroundColor: theme.palette.type === 'dark' ? 'rgba(255, 82, 82, 0.08)' : 'rgba(211, 47, 47, 0.04)',
+            }}
+          >
+            Cancelar
+          </Button>
+          <Button
+            variant="contained"
+            onClick={handleSave}
+            style={{
+              borderRadius: '8px',
+              textTransform: 'none',
+              padding: '8px 24px',
+              boxShadow: theme.palette.type === 'dark' ? '0 2px 8px rgba(0, 0, 0, 0.3)' : '0 2px 8px rgba(0, 0, 0, 0.1)',
+              backgroundColor: theme.palette.primary.main,
+              color: theme.palette.primary.contrastText,
+            }}
+          >
+            {open === 'create' ? 'Salvar' : 'Editar'}
+          </Button>
+        </DialogActions>
+      </Dialog>
+    </div>
   );
-}
+};

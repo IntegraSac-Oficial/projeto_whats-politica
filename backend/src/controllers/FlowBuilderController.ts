@@ -4,6 +4,7 @@ import ListFlowBuildersService from "../services/FlowBuilderService/ListFlowBuil
 import ShowFlowBuilderService from "../services/FlowBuilderService/ShowFlowBuilderService";
 import UpdateFlowBuilderService from "../services/FlowBuilderService/UpdateFlowBuilderService";
 import DeleteFlowBuilderService from "../services/FlowBuilderService/DeleteFlowBuilderService";
+import logger from "../utils/logger";
 
 type IndexQuery = {
   searchParam?: string;
@@ -59,18 +60,27 @@ export const showFlow = async (req: Request, res: Response): Promise<Response> =
   const { id } = req.params;
   const { companyId } = req.user;
 
+  logger.info(`🔧 [CONTROLLER DEBUG] showFlow called for flowId: ${id}, companyId: ${companyId}`);
+
   const flowBuilder = await ShowFlowBuilderService({
     id,
     companyId
   });
 
-  return res.status(200).json({ 
+  logger.info(`🔧 [CONTROLLER DEBUG] FlowBuilder found: ${flowBuilder.id}`);
+  logger.info(`🔧 [CONTROLLER DEBUG] FlowBuilder variables from DB: ${JSON.stringify(flowBuilder.variables)}`);
+
+  const response = { 
     id: flowBuilder.id,
     name: flowBuilder.name,
     active: flowBuilder.active,
     flow: flowBuilder.flow || { nodes: [], connections: [] },
     variables: flowBuilder.variables || {}
-  });
+  };
+
+  logger.info(`✅ [CONTROLLER DEBUG] Returning response with variables: ${JSON.stringify(response.variables)}`);
+
+  return res.status(200).json(response);
 };
 
 // Show full flow details
@@ -125,11 +135,14 @@ export const saveFlow = async (req: Request, res: Response): Promise<Response> =
     });
   }
 
+  // Guard: não enviar variables vazias para evitar apagar dados no DB
+  const variablesPayload = variables && Object.keys(variables).length > 0 ? variables : undefined;
+
   const flowBuilder = await UpdateFlowBuilderService({
     id: flowBuilderId.toString(),
     companyId,
     flow: { nodes, connections },
-    variables
+    variables: variablesPayload
   });
 
   console.log('✅ [DEBUG] Flow salvo com sucesso:', {
@@ -164,12 +177,15 @@ export const update = async (req: Request, res: Response): Promise<Response> => 
     });
   }
 
+  // Guard: não enviar variables vazias
+  const variablesPayload = variables && Object.keys(variables).length > 0 ? variables : undefined;
+
   const flowBuilder = await UpdateFlowBuilderService({
     id,
     companyId,
     name,
     flow,
-    variables,
+    variables: variablesPayload,
     active
   });
 
@@ -219,6 +235,47 @@ export const duplicate = async (req: Request, res: Response): Promise<Response> 
     message: "Flow duplicated successfully", 
     flow: duplicatedFlow 
   });
+};
+
+// Test HTTP request
+export const testHttp = async (req: Request, res: Response): Promise<Response> => {
+  const { method, url, queryParams, headers, body, variables } = req.body;
+
+  try {
+    // Import HttpNodeExecutor
+    const { HttpNodeExecutor } = await import("../services/FlowBuilderService/NodeExecutors/HttpNodeExecutor");
+
+    // Create a mock HTTP node with the test data
+    const mockNode = {
+      id: "test-node",
+      type: "http",
+      data: {
+        method,
+        url,
+        headers: headers || [],
+        queryParams: queryParams || [],
+        body: body || "",
+        setters: {}
+      }
+    };
+
+    // Execute the HTTP request
+    const result = await HttpNodeExecutor.execute(mockNode, variables || {});
+
+    return res.status(200).json({
+      success: result.success,
+      data: result.data,
+      status: result.status,
+      headers: result.headers,
+      error: result.error
+    });
+
+  } catch (error: any) {
+    return res.status(500).json({
+      success: false,
+      error: error.message || "Erro interno do servidor"
+    });
+  }
 };
 
 // Execute a flowbuilder

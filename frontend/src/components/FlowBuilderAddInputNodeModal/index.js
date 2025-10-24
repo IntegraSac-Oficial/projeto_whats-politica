@@ -6,798 +6,289 @@ import {
   DialogActions,
   Button,
   TextField,
-  Typography,
   Box,
-  IconButton,
-  Grid,
   FormControl,
   InputLabel,
   Select,
   MenuItem,
-  Divider,
-  Paper,
-  List,
-  ListItem,
-  ListItemText,
-  ListItemSecondaryAction,
   Chip,
-  Switch,
   FormControlLabel,
-  Accordion,
-  AccordionSummary,
-  AccordionDetails,
-  Table,
-  TableBody,
-  TableCell,
-  TableContainer,
-  TableHead,
-  TableRow,
-  ButtonGroup,
-  Slider
+  Switch,
+  Typography,
+  IconButton
 } from '@material-ui/core';
 import {
   Close,
-  Add,
-  Delete,
-  Input,
-  TextFields,
-  ExpandMore,
-  Phone,
-  Email,
-  DateRange,
-  AttachMoney,
-  FormatListNumbered,
-  CheckBox,
-  RadioButtonChecked,
-  CloudUpload,
-  Visibility,
-  Settings
-} from '@mui/icons-material';
+  Input
+} from '@material-ui/icons';
 import { makeStyles } from '@material-ui/core/styles';
+import { SYSTEM_VARIABLES_LIST } from '../../constants/systemVariables';
 
 const useStyles = makeStyles((theme) => ({
-  dialogTitle: {
+  root: {
     display: 'flex',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-    padding: theme.spacing(2, 3),
-    backgroundColor: '#f5f5f5',
-    borderBottom: '1px solid #e0e0e0'
+    flexWrap: 'wrap',
   },
-  titleContent: {
-    display: 'flex',
-    alignItems: 'center',
-    gap: theme.spacing(1)
+  textField: {
+    marginRight: theme.spacing(1),
+    flex: 1,
   },
-  dialogContent: {
-    padding: theme.spacing(3),
-    minHeight: 600,
-    minWidth: 800
+  sectionContainer: {
+    padding: '16px',
+    borderRadius: '12px',
+    marginBottom: '16px',
   },
-  section: {
-    marginBottom: theme.spacing(3)
-  },
-  sectionTitle: {
-    fontSize: 16,
-    fontWeight: 600,
+  variableSelector: {
     marginBottom: theme.spacing(2),
-    color: '#333'
   },
-  inputTypeCard: {
-    padding: theme.spacing(2),
-    border: '2px solid #e0e0e0',
-    borderRadius: 8,
-    cursor: 'pointer',
-    transition: 'all 0.2s',
-    '&:hover': {
-      borderColor: theme.palette.primary.main,
-      backgroundColor: '#f5f5f5'
-    },
-    '&.selected': {
-      borderColor: theme.palette.primary.main,
-      backgroundColor: theme.palette.primary.light + '20'
-    }
+  systemVariableChip: {
+    backgroundColor: '#e3f2fd',
+    color: '#1976d2',
+    margin: theme.spacing(0.5),
   },
-  validationRow: {
+  customVariableChip: {
+    backgroundColor: '#f3e5f5',
+    color: '#7b1fa2',
+    margin: theme.spacing(0.5),
+  },
+  variableContainer: {
     display: 'flex',
-    alignItems: 'center',
+    flexWrap: 'wrap',
     gap: theme.spacing(1),
-    marginBottom: theme.spacing(1),
-    padding: theme.spacing(1),
-    backgroundColor: '#f8f9fa',
-    borderRadius: 4,
-    border: '1px solid #e0e0e0'
+    marginTop: theme.spacing(1),
   },
-  previewBox: {
-    padding: theme.spacing(2),
-    backgroundColor: '#f8f9fa',
-    borderRadius: 8,
-    border: '1px solid #e0e0e0'
-  },
-  optionItem: {
-    display: 'flex',
-    alignItems: 'center',
-    gap: theme.spacing(1),
-    marginBottom: theme.spacing(1),
-    padding: theme.spacing(1),
-    backgroundColor: 'white',
-    borderRadius: 4,
-    border: '1px solid #e0e0e0'
-  },
-  accordion: {
-    marginBottom: theme.spacing(2),
-    '&:before': {
-      display: 'none'
-    }
-  }
 }));
 
-const INPUT_TYPES = [
-  { 
-    value: 'text', 
-    label: 'Texto', 
-    icon: TextFields, 
-    description: 'Campo de texto livre',
-    validations: ['required', 'minLength', 'maxLength', 'pattern']
-  },
-  { 
-    value: 'number', 
-    label: 'Número', 
-    icon: FormatListNumbered, 
-    description: 'Campo numérico',
-    validations: ['required', 'min', 'max', 'integer']
-  },
-  { 
-    value: 'email', 
-    label: 'Email', 
-    icon: Email, 
-    description: 'Campo de email com validação',
-    validations: ['required', 'email']
-  },
-  { 
-    value: 'phone', 
-    label: 'Telefone', 
-    icon: Phone, 
-    description: 'Campo de telefone com máscara',
-    validations: ['required', 'phone']
-  },
-  { 
-    value: 'date', 
-    label: 'Data', 
-    icon: DateRange, 
-    description: 'Seletor de data',
-    validations: ['required', 'minDate', 'maxDate']
-  },
-  { 
-    value: 'currency', 
-    label: 'Moeda', 
-    icon: AttachMoney, 
-    description: 'Campo monetário formatado',
-    validations: ['required', 'min', 'max']
-  },
-  { 
-    value: 'select', 
-    label: 'Seleção', 
-    icon: RadioButtonChecked, 
-    description: 'Lista de opções (uma escolha)',
-    validations: ['required']
-  },
-  { 
-    value: 'multiselect', 
-    label: 'Múltipla Seleção', 
-    icon: CheckBox, 
-    description: 'Lista de opções (múltiplas escolhas)',
-    validations: ['required', 'minItems', 'maxItems']
-  },
-  { 
-    value: 'file', 
-    label: 'Arquivo', 
-    icon: CloudUpload, 
-    description: 'Upload de arquivo',
-    validations: ['required', 'fileType', 'maxSize']
-  }
-];
-
-const VALIDATION_TYPES = {
-  required: { label: 'Obrigatório', type: 'boolean' },
-  minLength: { label: 'Comprimento mínimo', type: 'number' },
-  maxLength: { label: 'Comprimento máximo', type: 'number' },
-  pattern: { label: 'Padrão (regex)', type: 'text' },
-  min: { label: 'Valor mínimo', type: 'number' },
-  max: { label: 'Valor máximo', type: 'number' },
-  integer: { label: 'Apenas números inteiros', type: 'boolean' },
-  email: { label: 'Formato de email válido', type: 'boolean' },
-  phone: { label: 'Formato de telefone válido', type: 'boolean' },
-  minDate: { label: 'Data mínima', type: 'date' },
-  maxDate: { label: 'Data máxima', type: 'date' },
-  minItems: { label: 'Mínimo de itens', type: 'number' },
-  maxItems: { label: 'Máximo de itens', type: 'number' },
-  fileType: { label: 'Tipos de arquivo permitidos', type: 'text' },
-  maxSize: { label: 'Tamanho máximo (MB)', type: 'number' }
-};
-
-export default function FlowBuilderAddInputNodeModal({
-  open,
-  close,
-  onSave,
-  onUpdate,
-  data,
-  variables,
-  setVariables
-}) {
+const FlowBuilderAddInputNodeModal = ({ open, onClose, onSave, initialData = null, existingVariables = {} }) => {
   const classes = useStyles();
-  const [nodeData, setNodeData] = useState({
-    name: '',
-    inputType: 'text',
-    label: '',
-    placeholder: '',
-    helpText: '',
-    variableName: '',
-    defaultValue: '',
-    validations: [],
-    options: [],
-    required: true,
-    description: '',
-    ...data
-  });
-
-  const [newValidation, setNewValidation] = useState({
-    type: '',
-    value: ''
-  });
-
-  const [newOption, setNewOption] = useState({
-    label: '',
-    value: '',
-    description: ''
-  });
+  
+  const [userMessage, setUserMessage] = useState('');
+  const [variableName, setVariableName] = useState('');
+  const [useExistingVariable, setUseExistingVariable] = useState(false);
+  const [selectedVariable, setSelectedVariable] = useState('');
 
   useEffect(() => {
-    if (data) {
-      setNodeData({
-        name: data.name || '',
-        inputType: data.inputType || 'text',
-        label: data.label || '',
-        placeholder: data.placeholder || '',
-        helpText: data.helpText || '',
-        variableName: data.variableName || '',
-        defaultValue: data.defaultValue || '',
-        validations: data.validations || [],
-        options: data.options || [],
-        required: data.required !== undefined ? data.required : true,
-        description: data.description || '',
-        ...data
-      });
+    if (initialData) {
+      setUserMessage(initialData.userMessage || '');
+      const varName = initialData.variableName || '';
+      setVariableName(varName);
+      
+      // Verificar se a variável já existe
+      const allVariables = [...SYSTEM_VARIABLES_LIST, ...Object.keys(existingVariables)];
+      if (varName && allVariables.includes(varName)) {
+        setUseExistingVariable(true);
+        setSelectedVariable(varName);
+      } else {
+        setUseExistingVariable(false);
+        setSelectedVariable('');
+      }
+    } else {
+      setUserMessage('');
+      setVariableName('');
+      setUseExistingVariable(false);
+      setSelectedVariable('');
     }
-  }, [data]);
-
-  const handleInputTypeChange = (inputType) => {
-    setNodeData(prev => ({
-      ...prev,
-      inputType,
-      validations: [],
-      options: ['select', 'multiselect'].includes(inputType) ? prev.options : []
-    }));
-  };
-
-  const handleAddValidation = () => {
-    if (newValidation.type) {
-      const validation = {
-        type: newValidation.type,
-        value: newValidation.value,
-        id: Date.now()
-      };
-      
-      setNodeData(prev => ({
-        ...prev,
-        validations: [...prev.validations, validation]
-      }));
-      
-      setNewValidation({ type: '', value: '' });
-    }
-  };
-
-  const handleRemoveValidation = (index) => {
-    setNodeData(prev => ({
-      ...prev,
-      validations: prev.validations.filter((_, i) => i !== index)
-    }));
-  };
-
-  const handleAddOption = () => {
-    if (newOption.label && newOption.value) {
-      const option = {
-        ...newOption,
-        id: Date.now()
-      };
-      
-      setNodeData(prev => ({
-        ...prev,
-        options: [...prev.options, option]
-      }));
-      
-      setNewOption({ label: '', value: '', description: '' });
-    }
-  };
-
-  const handleRemoveOption = (index) => {
-    setNodeData(prev => ({
-      ...prev,
-      options: prev.options.filter((_, i) => i !== index)
-    }));
-  };
-
-  const getAvailableValidations = () => {
-    const selectedType = INPUT_TYPES.find(type => type.value === nodeData.inputType);
-    return selectedType ? selectedType.validations : [];
-  };
+  }, [initialData, open, existingVariables]);
 
   const handleSave = () => {
-    const saveData = {
-      ...nodeData,
-      type: 'input',
-      id: data?.id || `input_${Date.now()}`
+    const finalVariableName = useExistingVariable ? selectedVariable : variableName.trim();
+    
+    if (!userMessage.trim() || !finalVariableName) {
+      alert('Por favor, preencha todos os campos obrigatórios.');
+      return;
+    }
+
+    const nodeData = {
+      userMessage: userMessage.trim(),
+      variableName: finalVariableName,
     };
 
-    if (data?.id) {
-      onUpdate(saveData);
-    } else {
-      onSave(saveData);
-    }
-    
-    close('create');
+    onSave(nodeData);
+    handleClose();
   };
 
   const handleClose = () => {
-    close('create');
+    setUserMessage('');
+    setVariableName('');
+    setUseExistingVariable(false);
+    setSelectedVariable('');
+    onClose();
   };
 
-  const selectedInputType = INPUT_TYPES.find(type => type.value === nodeData.inputType);
+  const handleVariableToggle = (checked) => {
+    setUseExistingVariable(checked);
+    if (checked) {
+      setVariableName('');
+    } else {
+      setSelectedVariable('');
+    }
+  };
+
+  const handleVariableSelect = (variable) => {
+    setSelectedVariable(variable);
+  };
+
+  // Obter todas as variáveis disponíveis
+  const allVariables = [...SYSTEM_VARIABLES_LIST, ...Object.keys(existingVariables)];
+  const systemVariables = SYSTEM_VARIABLES_LIST;
+  const customVariables = Object.keys(existingVariables);
 
   return (
-    <Dialog 
-      open={open === 'create' || open === 'edit'} 
-      onClose={handleClose}
-      maxWidth="lg"
-      fullWidth
-      PaperProps={{
-        style: {
-          borderRadius: '12px',
-          overflow: 'hidden'
-        }
-      }}
-    >
-      <DialogTitle className={classes.dialogTitle}>
-        <div className={classes.titleContent}>
-          <Input color="primary" />
-          <Typography variant="h6" style={{ fontWeight: 600 }}>
-            {data?.id ? 'Editar Campo de Entrada' : 'Configurar Campo de Entrada'}
-          </Typography>
-        </div>
-        <IconButton onClick={handleClose} size="small">
-          <Close />
-        </IconButton>
-      </DialogTitle>
-
-      <DialogContent className={classes.dialogContent}>
-        {/* Configurações Básicas */}
-        <Box className={classes.section}>
-          <Typography className={classes.sectionTitle}>
-            Configurações Básicas
-          </Typography>
-          
-          <Grid container spacing={2}>
-            <Grid item xs={12} md={6}>
-              <TextField
-                label="Nome do Node"
-                value={nodeData.name}
-                onChange={(e) => setNodeData(prev => ({ ...prev, name: e.target.value }))}
-                fullWidth
-                variant="outlined"
-                size="small"
-              />
-            </Grid>
-            
-            <Grid item xs={12} md={6}>
-              <TextField
-                label="Nome da Variável"
-                value={nodeData.variableName}
-                onChange={(e) => setNodeData(prev => ({ ...prev, variableName: e.target.value }))}
-                fullWidth
-                variant="outlined"
-                size="small"
-                placeholder="Ex: nome_usuario"
-                helperText="Nome da variável onde o valor será armazenado"
-              />
-            </Grid>
-            
-            <Grid item xs={12}>
-              <TextField
-                label="Descrição (opcional)"
-                value={nodeData.description}
-                onChange={(e) => setNodeData(prev => ({ ...prev, description: e.target.value }))}
-                fullWidth
-                multiline
-                rows={2}
-                variant="outlined"
-                size="small"
-                placeholder="Descreva o propósito deste campo de entrada..."
-              />
-            </Grid>
-          </Grid>
-        </Box>
-
-        <Divider />
-
-        {/* Tipo de Input */}
-        <Box className={classes.section}>
-          <Typography className={classes.sectionTitle}>
-            Tipo de Campo
-          </Typography>
-
-          <Grid container spacing={2}>
-            {INPUT_TYPES.map((inputType) => {
-              const IconComponent = inputType.icon;
-              return (
-                <Grid item xs={12} sm={6} md={4} key={inputType.value}>
-                  <Paper 
-                    className={`${classes.inputTypeCard} ${nodeData.inputType === inputType.value ? 'selected' : ''}`}
-                    onClick={() => handleInputTypeChange(inputType.value)}
-                  >
-                    <Box display="flex" alignItems="center" gap={1} mb={1}>
-                      <IconComponent color="primary" />
-                      <Typography variant="subtitle2" fontWeight="bold">
-                        {inputType.label}
-                      </Typography>
-                    </Box>
-                    <Typography variant="body2" color="textSecondary">
-                      {inputType.description}
-                    </Typography>
-                  </Paper>
-                </Grid>
-              );
-            })}
-          </Grid>
-        </Box>
-
-        <Divider />
-
-        {/* Configurações do Campo */}
-        <Box className={classes.section}>
-          <Typography className={classes.sectionTitle}>
-            Configurações do Campo
-          </Typography>
-
-          <Grid container spacing={2}>
-            <Grid item xs={12} md={6}>
-              <TextField
-                label="Rótulo do Campo"
-                value={nodeData.label}
-                onChange={(e) => setNodeData(prev => ({ ...prev, label: e.target.value }))}
-                fullWidth
-                variant="outlined"
-                size="small"
-                placeholder="Ex: Digite seu nome"
-              />
-            </Grid>
-            
-            <Grid item xs={12} md={6}>
-              <TextField
-                label="Placeholder"
-                value={nodeData.placeholder}
-                onChange={(e) => setNodeData(prev => ({ ...prev, placeholder: e.target.value }))}
-                fullWidth
-                variant="outlined"
-                size="small"
-                placeholder="Ex: João Silva"
-              />
-            </Grid>
-            
-            <Grid item xs={12} md={6}>
-              <TextField
-                label="Texto de Ajuda"
-                value={nodeData.helpText}
-                onChange={(e) => setNodeData(prev => ({ ...prev, helpText: e.target.value }))}
-                fullWidth
-                variant="outlined"
-                size="small"
-                placeholder="Informação adicional para o usuário"
-              />
-            </Grid>
-            
-            <Grid item xs={12} md={6}>
-              <TextField
-                label="Valor Padrão"
-                value={nodeData.defaultValue}
-                onChange={(e) => setNodeData(prev => ({ ...prev, defaultValue: e.target.value }))}
-                fullWidth
-                variant="outlined"
-                size="small"
-                placeholder="Valor inicial do campo"
-              />
-            </Grid>
-          </Grid>
-        </Box>
-
-        {/* Opções (para select e multiselect) */}
-        {['select', 'multiselect'].includes(nodeData.inputType) && (
-          <>
-            <Divider />
-            <Box className={classes.section}>
-              <Typography className={classes.sectionTitle}>
-                Opções de Seleção
-              </Typography>
-
-              {/* Lista de Opções Existentes */}
-              {nodeData.options.length > 0 && (
-                <Paper variant="outlined" style={{ marginBottom: 16 }}>
-                  <List dense>
-                    {nodeData.options.map((option, index) => (
-                      <ListItem key={index} divider>
-                        <ListItemText
-                          primary={option.label}
-                          secondary={
-                            <Box>
-                              <Typography variant="caption" color="textSecondary">
-                                Valor: {option.value}
-                              </Typography>
-                              {option.description && (
-                                <Typography variant="caption" color="textSecondary" display="block">
-                                  {option.description}
-                                </Typography>
-                              )}
-                            </Box>
-                          }
-                        />
-                        <ListItemSecondaryAction>
-                          <IconButton 
-                            edge="end" 
-                            onClick={() => handleRemoveOption(index)}
-                            size="small"
-                          >
-                            <Delete />
-                          </IconButton>
-                        </ListItemSecondaryAction>
-                      </ListItem>
-                    ))}
-                  </List>
-                </Paper>
-              )}
-
-              {/* Adicionar Nova Opção */}
-              <Paper variant="outlined" style={{ padding: 16 }}>
-                <Typography variant="subtitle2" style={{ marginBottom: 12 }}>
-                  Adicionar Nova Opção
-                </Typography>
-                
-                <Grid container spacing={2}>
-                  <Grid item xs={12} md={4}>
-                    <TextField
-                      label="Rótulo"
-                      value={newOption.label}
-                      onChange={(e) => setNewOption(prev => ({ ...prev, label: e.target.value }))}
-                      fullWidth
-                      variant="outlined"
-                      size="small"
-                      placeholder="Ex: Opção 1"
-                    />
-                  </Grid>
-                  
-                  <Grid item xs={12} md={4}>
-                    <TextField
-                      label="Valor"
-                      value={newOption.value}
-                      onChange={(e) => setNewOption(prev => ({ ...prev, value: e.target.value }))}
-                      fullWidth
-                      variant="outlined"
-                      size="small"
-                      placeholder="Ex: opcao_1"
-                    />
-                  </Grid>
-                  
-                  <Grid item xs={12} md={4}>
-                    <TextField
-                      label="Descrição (opcional)"
-                      value={newOption.description}
-                      onChange={(e) => setNewOption(prev => ({ ...prev, description: e.target.value }))}
-                      fullWidth
-                      variant="outlined"
-                      size="small"
-                      placeholder="Descrição da opção"
-                    />
-                  </Grid>
-                </Grid>
-                
-                <Button
-                  onClick={handleAddOption}
-                  startIcon={<Add />}
-                  variant="outlined"
-                  style={{ marginTop: 8 }}
-                  disabled={!newOption.label || !newOption.value}
-                >
-                  Adicionar Opção
-                </Button>
-              </Paper>
-            </Box>
-          </>
-        )}
-
-        {/* Validações */}
-        <Divider />
-        <Box className={classes.section}>
-          <Accordion className={classes.accordion}>
-            <AccordionSummary expandIcon={<ExpandMore />}>
-              <Box display="flex" alignItems="center" gap={1}>
-                <Settings color="primary" />
-                <Typography className={classes.sectionTitle} style={{ margin: 0 }}>
-                  Validações
-                </Typography>
-                <Chip 
-                  label={nodeData.validations.length} 
-                  size="small" 
-                  color="primary" 
-                />
-              </Box>
-            </AccordionSummary>
-            <AccordionDetails>
-              <Box width="100%">
-                {/* Lista de Validações Existentes */}
-                {nodeData.validations.length > 0 && (
-                  <TableContainer component={Paper} variant="outlined" style={{ marginBottom: 16 }}>
-                    <Table size="small">
-                      <TableHead>
-                        <TableRow>
-                          <TableCell>Tipo de Validação</TableCell>
-                          <TableCell>Valor</TableCell>
-                          <TableCell width={50}>Ações</TableCell>
-                        </TableRow>
-                      </TableHead>
-                      <TableBody>
-                        {nodeData.validations.map((validation, index) => (
-                          <TableRow key={index}>
-                            <TableCell>
-                              {VALIDATION_TYPES[validation.type]?.label || validation.type}
-                            </TableCell>
-                            <TableCell>
-                              {VALIDATION_TYPES[validation.type]?.type === 'boolean' 
-                                ? (validation.value ? 'Sim' : 'Não')
-                                : validation.value || '-'
-                              }
-                            </TableCell>
-                            <TableCell>
-                              <IconButton 
-                                size="small" 
-                                onClick={() => handleRemoveValidation(index)}
-                              >
-                                <Delete />
-                              </IconButton>
-                            </TableCell>
-                          </TableRow>
-                        ))}
-                      </TableBody>
-                    </Table>
-                  </TableContainer>
-                )}
-
-                {/* Adicionar Nova Validação */}
-                <Paper variant="outlined" style={{ padding: 16 }}>
-                  <Typography variant="subtitle2" style={{ marginBottom: 12 }}>
-                    Adicionar Validação
-                  </Typography>
-                  
-                  <Grid container spacing={2}>
-                    <Grid item xs={12} md={6}>
-                      <FormControl fullWidth variant="outlined" size="small">
-                        <InputLabel>Tipo de Validação</InputLabel>
-                        <Select
-                          value={newValidation.type}
-                          onChange={(e) => setNewValidation(prev => ({ ...prev, type: e.target.value }))}
-                          label="Tipo de Validação"
-                        >
-                          {getAvailableValidations().map((validationType) => (
-                            <MenuItem key={validationType} value={validationType}>
-                              {VALIDATION_TYPES[validationType]?.label || validationType}
-                            </MenuItem>
-                          ))}
-                        </Select>
-                      </FormControl>
-                    </Grid>
-                    
-                    <Grid item xs={12} md={6}>
-                      {newValidation.type && VALIDATION_TYPES[newValidation.type]?.type !== 'boolean' && (
-                        <TextField
-                          label="Valor"
-                          type={VALIDATION_TYPES[newValidation.type]?.type === 'number' ? 'number' : 'text'}
-                          value={newValidation.value}
-                          onChange={(e) => setNewValidation(prev => ({ ...prev, value: e.target.value }))}
-                          fullWidth
-                          variant="outlined"
-                          size="small"
-                          placeholder="Digite o valor da validação"
-                        />
-                      )}
-                    </Grid>
-                  </Grid>
-                  
-                  <Button
-                    onClick={handleAddValidation}
-                    startIcon={<Add />}
-                    variant="outlined"
-                    style={{ marginTop: 8 }}
-                    disabled={!newValidation.type}
-                  >
-                    Adicionar Validação
-                  </Button>
-                </Paper>
-              </Box>
-            </AccordionDetails>
-          </Accordion>
-        </Box>
-
-        {/* Preview */}
-        <Box className={classes.section}>
-          <Typography className={classes.sectionTitle}>
-            Preview do Campo
-          </Typography>
-          
-          <Box className={classes.previewBox}>
-            <Typography variant="body2" fontWeight="bold" gutterBottom>
-              {nodeData.label || 'Rótulo do Campo'}
+    <Dialog open={open} onClose={handleClose} maxWidth="sm" fullWidth>
+      <DialogTitle>
+        <Box display="flex" justifyContent="space-between" alignItems="center">
+          <Box display="flex" alignItems="center">
+            <Input style={{ marginRight: 8 }} />
+            <Typography variant="h6">
+              {initialData ? 'Editar Nó de Entrada' : 'Adicionar Nó de Entrada'}
             </Typography>
-            
-            <Box mb={1} p={1} border="1px solid #ccc" borderRadius={1} bgcolor="white">
-              <Typography variant="body2" color="textSecondary">
-                {nodeData.placeholder || 'Placeholder do campo...'}
-              </Typography>
-            </Box>
-            
-            {nodeData.helpText && (
-              <Typography variant="caption" color="textSecondary" display="block" mb={1}>
-                {nodeData.helpText}
-              </Typography>
-            )}
-            
-            <Box mt={2}>
-              <Typography variant="body2" fontWeight="bold">
-                Configurações:
-              </Typography>
-              <Typography variant="body2">
-                • Tipo: {selectedInputType?.label}
-              </Typography>
-              <Typography variant="body2">
-                • Variável: {nodeData.variableName || 'Não definida'}
-              </Typography>
-              <Typography variant="body2">
-                • Validações: {nodeData.validations.length}
-              </Typography>
-              {['select', 'multiselect'].includes(nodeData.inputType) && (
-                <Typography variant="body2">
-                  • Opções: {nodeData.options.length}
-                </Typography>
+          </Box>
+          <IconButton onClick={handleClose} size="small">
+            <Close />
+          </IconButton>
+        </Box>
+      </DialogTitle>
+      
+      <DialogContent>
+        <Box className={classes.sectionContainer}>
+          <TextField
+            label="Mensagem para o usuário"
+            value={userMessage}
+            onChange={(e) => setUserMessage(e.target.value)}
+            fullWidth
+            margin="normal"
+            variant="outlined"
+            placeholder="Digite a mensagem que será exibida para o usuário"
+            required
+          />
+          
+          <Box className={classes.variableSelector}>
+            <FormControlLabel
+              control={
+                <Switch
+                  checked={useExistingVariable}
+                  onChange={(e) => handleVariableToggle(e.target.checked)}
+                  color="primary"
+                />
+              }
+              label="Usar variável existente"
+            />
+          </Box>
+
+          {useExistingVariable ? (
+            <Box>
+              <FormControl fullWidth margin="normal" variant="outlined">
+                <InputLabel>Selecionar Variável</InputLabel>
+                <Select
+                  value={selectedVariable}
+                  onChange={(e) => handleVariableSelect(e.target.value)}
+                  label="Selecionar Variável"
+                >
+                  {systemVariables.length > 0 && (
+                    <MenuItem disabled style={{ fontWeight: 'bold', color: '#1976d2' }}>
+                      Variáveis do Sistema
+                    </MenuItem>
+                  )}
+                  {systemVariables.map((variable) => (
+                    <MenuItem key={variable} value={variable}>
+                      <Box display="flex" alignItems="center">
+                        <Chip 
+                          label={variable} 
+                          size="small" 
+                          className={classes.systemVariableChip}
+                          style={{ marginRight: 8 }}
+                        />
+                        <Typography variant="body2">
+                          {`{{${variable}}}`}
+                        </Typography>
+                      </Box>
+                    </MenuItem>
+                  ))}
+                  
+                  {customVariables.length > 0 && (
+                    <MenuItem disabled style={{ fontWeight: 'bold', color: '#7b1fa2', marginTop: 8 }}>
+                      Variáveis Personalizadas
+                    </MenuItem>
+                  )}
+                  {customVariables.map((variable) => (
+                    <MenuItem key={variable} value={variable}>
+                      <Box display="flex" alignItems="center">
+                        <Chip 
+                          label={variable} 
+                          size="small" 
+                          className={classes.customVariableChip}
+                          style={{ marginRight: 8 }}
+                        />
+                        <Typography variant="body2">
+                          {`{{${variable}}}`}
+                        </Typography>
+                      </Box>
+                    </MenuItem>
+                  ))}
+                </Select>
+              </FormControl>
+              
+              {allVariables.length > 0 && (
+                <Box>
+                  <Typography variant="body2" color="textSecondary" style={{ marginTop: 8 }}>
+                    Variáveis disponíveis:
+                  </Typography>
+                  <Box className={classes.variableContainer}>
+                    {systemVariables.map((variable) => (
+                      <Chip
+                        key={variable}
+                        label={`{{${variable}}}`}
+                        size="small"
+                        className={classes.systemVariableChip}
+                        onClick={() => handleVariableSelect(variable)}
+                        clickable
+                      />
+                    ))}
+                    {customVariables.map((variable) => (
+                      <Chip
+                        key={variable}
+                        label={`{{${variable}}}`}
+                        size="small"
+                        className={classes.customVariableChip}
+                        onClick={() => handleVariableSelect(variable)}
+                        clickable
+                      />
+                    ))}
+                  </Box>
+                </Box>
               )}
             </Box>
-          </Box>
+          ) : (
+            <TextField
+              label="Nome da variável"
+              value={variableName}
+              onChange={(e) => setVariableName(e.target.value)}
+              fullWidth
+              margin="normal"
+              variant="outlined"
+              placeholder="Digite o nome da variável onde será armazenada a resposta"
+              required
+              helperText="Esta variável será criada para armazenar a resposta do usuário"
+            />
+          )}
         </Box>
       </DialogContent>
-
-      <DialogActions style={{ padding: '16px 24px' }}>
-        <Button onClick={handleClose} color="primary">
+      
+      <DialogActions>
+        <Button onClick={handleClose} color="secondary">
           Cancelar
         </Button>
         <Button 
           onClick={handleSave} 
           color="primary" 
           variant="contained"
-          disabled={
-            !nodeData.name || 
-            !nodeData.variableName || 
-            !nodeData.label ||
-            (['select', 'multiselect'].includes(nodeData.inputType) && nodeData.options.length === 0)
-          }
+          disabled={!userMessage.trim() || (!useExistingVariable && !variableName.trim()) || (useExistingVariable && !selectedVariable)}
         >
-          {data?.id ? 'Atualizar' : 'Salvar'}
+          {initialData ? 'Atualizar' : 'Adicionar'}
         </Button>
       </DialogActions>
     </Dialog>
   );
-}
+};
+
+export default FlowBuilderAddInputNodeModal;

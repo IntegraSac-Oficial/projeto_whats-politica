@@ -136,30 +136,67 @@ export default function FlowBuilderIntervalModal({
 
   useEffect(() => {
     if (data) {
+      // Se estamos editando um nó existente, os dados estão em data.data
+      // Se estamos criando um novo nó, os dados estão diretamente em data
+      const nodeData = data.data || data;
+      
       setNodeData({
-        name: data.name || '',
-        intervalType: data.intervalType || TIME_TYPES.FIXED,
-        fixedTime: data.fixedTime || 5,
-        timeUnit: data.timeUnit || TIME_UNITS.MINUTES,
-        randomMin: data.randomMin || 1,
-        randomMax: data.randomMax || 10,
-        businessHoursStart: data.businessHoursStart || '09:00',
-        businessHoursEnd: data.businessHoursEnd || '18:00',
-        variableName: data.variableName || '',
-        skipWeekends: data.skipWeekends || false,
-        skipHolidays: data.skipHolidays || false,
-        message: data.message || '',
-        showMessage: data.showMessage || false,
-        ...data
+        name: nodeData.name || '',
+        intervalType: nodeData.intervalType || TIME_TYPES.FIXED,
+        fixedTime: nodeData.fixedTime || 5,
+        timeUnit: nodeData.timeUnit || TIME_UNITS.MINUTES,
+        randomMin: nodeData.randomMin || 1,
+        randomMax: nodeData.randomMax || 10,
+        businessHoursStart: nodeData.businessHoursStart || '09:00',
+        businessHoursEnd: nodeData.businessHoursEnd || '18:00',
+        variableName: nodeData.variableName || '',
+        skipWeekends: nodeData.skipWeekends || false,
+        skipHolidays: nodeData.skipHolidays || false,
+        message: nodeData.message || '',
+        showMessage: nodeData.showMessage || false,
+        ...nodeData
       });
     }
   }, [data]);
 
   const handleSave = () => {
+    // Calcular segundos para compatibilidade com backend antigo
+    const calculateSeconds = () => {
+      const { intervalType, fixedTime, timeUnit, randomMin, randomMax } = nodeData;
+      
+      const convertToSeconds = (time, unit) => {
+        switch (unit) {
+          case 'seconds': return time;
+          case 'minutes': return time * 60;
+          case 'hours': return time * 3600;
+          case 'days': return time * 86400;
+          default: return time * 60;
+        }
+      };
+
+      switch (intervalType) {
+        case TIME_TYPES.FIXED:
+          return convertToSeconds(fixedTime, timeUnit);
+        case TIME_TYPES.RANDOM:
+          // Para random, usar o valor médio
+          const avgTime = (randomMin + randomMax) / 2;
+          return convertToSeconds(avgTime, timeUnit);
+        case TIME_TYPES.BUSINESS_HOURS:
+          return 60; // 1 minuto padrão
+        case TIME_TYPES.VARIABLE:
+          return 60; // 1 minuto padrão
+        default:
+          return 60;
+      }
+    };
+
     const saveData = {
       ...nodeData,
       type: 'interval',
-      id: data?.id || `interval_${Date.now()}`
+      id: data?.id || `interval_${Date.now()}`,
+      // Adicionar campo sec para compatibilidade
+      sec: calculateSeconds().toString(),
+      label: nodeData.name || 'Intervalo'
     };
 
     if (data?.id) {

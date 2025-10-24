@@ -14,10 +14,12 @@ import {
   TextField,
   Typography,
   TextFieldProps,
+  Tooltip,
 } from '@material-ui/core';
 import React, { useRef, useState, CSSProperties } from 'react';
 import { GrTest } from 'react-icons/gr';
 import { MdOutlineEdit, MdVisibility, MdVisibilityOff } from 'react-icons/md';
+import { Code, DataObject } from '@mui/icons-material';
 import { toast } from 'react-toastify';
 import { SYSTEM_VARIABLES_LIST } from '../../constants/systemVariables';
 
@@ -269,14 +271,33 @@ export default function VariableInput({
         </IconButton>
       )}
 
-      <Button
-        variant="outlined"
-        size="small"
-        onClick={handleClick}
-        className={classes.variableButton}
-      >
-        Variáveis
-      </Button>
+      <Tooltip title="Inserir variáveis" arrow>
+        <IconButton
+          onClick={handleClick}
+          className={classes.variableButton}
+          style={{
+            marginLeft: '8px',
+            padding: '8px',
+            borderRadius: '8px',
+            border: '1px solid #3f51b5',
+            color: '#3f51b5',
+            backgroundColor: 'rgba(63, 81, 181, 0.04)',
+            transition: 'all 0.2s ease',
+          }}
+          onMouseEnter={(e) => {
+            e.target.style.backgroundColor = 'rgba(63, 81, 181, 0.08)';
+            e.target.style.borderColor = '#303f9f';
+            e.target.style.transform = 'scale(1.05)';
+          }}
+          onMouseLeave={(e) => {
+            e.target.style.backgroundColor = 'rgba(63, 81, 181, 0.04)';
+            e.target.style.borderColor = '#3f51b5';
+            e.target.style.transform = 'scale(1)';
+          }}
+        >
+          <Code style={{ fontSize: '18px' }} />
+        </IconButton>
+      </Tooltip>
 
       <Popover
         open={open}

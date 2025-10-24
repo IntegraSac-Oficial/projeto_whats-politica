@@ -1,8 +1,9 @@
 import * as Yup from "yup";
 import AppError from "../../errors/AppError";
 import FlowBuilder from "../../models/FlowBuilder";
+import logger from "../../utils/logger";
 
-interface Request {
+interface UpdateFlowBuilderData {
   id: string | number;
   companyId: number;
   name?: string;
@@ -18,39 +19,46 @@ const UpdateFlowBuilderService = async ({
   flow,
   variables,
   active
-}: Request): Promise<FlowBuilder> => {
+}: UpdateFlowBuilderData): Promise<FlowBuilder> => {
+  logger.info(`🔧 [UPDATE DEBUG] Starting UpdateFlowBuilderService for flowId: ${id}, companyId: ${companyId}`);
+  logger.info(`🔧 [UPDATE DEBUG] Update data: name=${name}, flow=${flow ? 'provided' : 'not provided'}, variables=${JSON.stringify(variables)}, active=${active}`);
+  
   const flowBuilder = await FlowBuilder.findOne({
-    where: {
-      id,
-      companyId
-    }
+    where: { id, companyId }
   });
 
   if (!flowBuilder) {
+    logger.error(`❌ [UPDATE DEBUG] FlowBuilder not found for id: ${id}, companyId: ${companyId}`);
     throw new AppError("ERR_NO_FLOWBUILDER_FOUND", 404);
   }
 
-  if (name !== undefined) {
-    const schema = Yup.object().shape({
-      name: Yup.string()
-        .required("ERR_FLOWBUILDER_NAME_REQUIRED")
-        .min(3, "ERR_FLOWBUILDER_NAME_TOO_SHORT")
-    });
-
-    try {
-      await schema.validate({ name });
-    } catch (err: any) {
-      throw new AppError(err.message);
-    }
-  }
+  logger.info(`🔧 [UPDATE DEBUG] Found FlowBuilder: ${flowBuilder.id}, current variables: ${JSON.stringify(flowBuilder.variables)}`);
 
   const updateData: any = {};
   if (name !== undefined) updateData.name = name;
   if (flow !== undefined) updateData.flow = flow;
-  if (variables !== undefined) updateData.variables = variables;
+  // Se vier apenas variables (sem flow), é salvamento de execução → merge.
+  // Se vier flow junto (salvamento da UI), usa o payload como fonte autoritativa (permite exclusões).
+  if (variables !== undefined) {
+    if (flow === undefined) {
+      const mergedVariables = { ...(flowBuilder.variables || {}), ...(variables as any) };
+      logger.info(`🔧 [UPDATE DEBUG] Merging variables (execution save): existing=${JSON.stringify(flowBuilder.variables || {})}, incoming=${JSON.stringify(variables)}, merged=${JSON.stringify(mergedVariables)}`);
+      updateData.variables = mergedVariables;
+    } else {
+      logger.info(`🔧 [UPDATE DEBUG] Using variables payload from UI (no merge), keys=${JSON.stringify(Object.keys(variables as any))}`);
+      updateData.variables = variables;
+    }
+  }
   if (active !== undefined) updateData.active = active;
 
+  logger.info(`🔧 [UPDATE DEBUG] Updating FlowBuilder with data: ${JSON.stringify(updateData)}`);
+
   await flowBuilder.update(updateData);
+
+  await flowBuilder.reload();
+
+  logger.info(`✅ [UPDATE DEBUG] FlowBuilder updated successfully. New variables: ${JSON.stringify(flowBuilder.variables)}`);
+  logger.info(`✅ [UPDATE DEBUG] FlowBuilder updatedAt: ${flowBuilder.updatedAt}`);
 
   return flowBuilder;
 };

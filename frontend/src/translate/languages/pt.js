@@ -2054,6 +2054,23 @@ const messages = {
           action: "Ação",
         },
       },
+      buttons: {
+        edit: "Editar",
+        add: "Adicionar"
+      },
+      flowBuilder: {
+        randomizer: {
+          title: "Randomizador",
+          addNewDivision: "Adicionar Nova Divisão",
+          division: "Divisão",
+          total: "Total",
+          buttons: {
+            cancel: "Cancelar",
+            save: "Salvar",
+            add: "Adicionar"
+          }
+        }
+      },
       backendErrors: {
         ERR_NO_OTHER_WHATSAPP: "Deve haver pelo menos um WhatsApp padrão.",
         ERR_NO_DEF_WAPP_FOUND:

@@ -4,12 +4,12 @@ import React, { useMemo, useState } from 'react';
 import { IoCodeOutline } from 'react-icons/io5';
 import { MdDelete, MdEdit } from 'react-icons/md';
 import { toast } from 'react-toastify';
-import { SYSTEM_VARIABLES_LIST } from '../../constants/systemVariables';
+import { SYSTEM_VARIABLES_LIST, DEFAULT_SYSTEM_VARIABLES } from '../../constants/systemVariables';
 import FlowBuilderVariableModal from '../FlowBuilderVariableModal';
 
 export default function FlowBuilderVariablesButton({
-  variables,
-  setVariables,
+  variables = {},
+  setVariables = () => {},
   className,
   sx,
   variant,
@@ -37,7 +37,9 @@ export default function FlowBuilderVariablesButton({
           return;
         }
 
-        setVariables(updatedVariables);
+        if (typeof setVariables === 'function') {
+          setVariables(updatedVariables);
+        }
         setIsEditing(false);
       } else {
         // Se não estiver editando, adiciona a variável
@@ -53,10 +55,12 @@ export default function FlowBuilderVariablesButton({
           return;
         }
 
-        setVariables({
-          ...variables,
-          [newVariable.name]: newVariable.value,
-        });
+        if (typeof setVariables === 'function') {
+          setVariables({
+            ...variables,
+            [newVariable.name]: newVariable.value,
+          });
+        }
       }
 
       setNewVariable({
@@ -80,7 +84,9 @@ export default function FlowBuilderVariablesButton({
   const handleDeleteVariable = (name) => {
     const updatedVariables = { ...variables };
     delete updatedVariables[name];
-    setVariables(updatedVariables);
+    if (typeof setVariables === 'function') {
+      setVariables(updatedVariables);
+    }
   };
 
   const handleCloseModal = () => {
@@ -122,7 +128,33 @@ export default function FlowBuilderVariablesButton({
         anchorEl={anchorEl}
         open={Boolean(anchorEl)}
         onClose={() => setAnchorEl(null)}
+        PaperProps={{
+          style: {
+            maxHeight: 400,
+            width: '300px',
+          },
+        }}
       >
+        {/* Seção de Variáveis do Sistema */}
+        <MenuItem disabled style={{ fontWeight: 'bold', color: '#1976d2' }}>
+          Variáveis do Sistema
+        </MenuItem>
+        {Object.entries(DEFAULT_SYSTEM_VARIABLES).map(([variableName, description]) => (
+          <SystemVariableMenuItem
+            key={variableName}
+            variableName={variableName}
+            description={description}
+          />
+        ))}
+        
+        {/* Separador */}
+        {Object.keys(variables).length > 0 && (
+          <MenuItem disabled style={{ fontWeight: 'bold', color: '#1976d2', marginTop: '8px' }}>
+            Variáveis Personalizadas
+          </MenuItem>
+        )}
+        
+        {/* Seção de Variáveis Personalizadas */}
         {Object.keys(variables).map(variableName => (
           <FlowBuilderVariableMenuItem
             key={variableName}
@@ -131,16 +163,49 @@ export default function FlowBuilderVariablesButton({
             handleDeleteVariable={handleDeleteVariable}
           />
         ))}
+        
         <MenuItem
           onClick={() => {
             setModalOpen(true);
             setAnchorEl(null);
           }}
+          style={{ marginTop: '8px', borderTop: '1px solid #e0e0e0' }}
         >
           + Adicionar Nova Variável
         </MenuItem>
       </Menu>
     </React.Fragment>
+  );
+}
+
+function SystemVariableMenuItem({ variableName, description }) {
+  const handleCopyVariable = (varName) => {
+    const variableText = `{{${varName}}}`;
+    navigator.clipboard.writeText(variableText);
+    toast.success(`Variável ${variableText} copiada!`);
+  };
+
+  return (
+    <MenuItem 
+      onClick={() => handleCopyVariable(variableName)}
+      style={{ cursor: 'pointer' }}
+    >
+      <div
+        style={{
+          display: 'flex',
+          flexDirection: 'column',
+          width: '100%',
+        }}
+      >
+        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+           <span style={{ fontWeight: '500' }}>{`{{${variableName}}}`}</span>
+           <span style={{ color: '#4caf50', fontSize: '0.75rem' }}>Sistema</span>
+         </div>
+        <span style={{ color: 'gray', fontSize: '0.8rem', marginTop: '2px' }}>
+          {description}
+        </span>
+      </div>
+    </MenuItem>
   );
 }
 
@@ -154,6 +219,12 @@ function FlowBuilderVariableMenuItem({
     [variableName],
   );
 
+  const handleCopyVariable = (varName) => {
+    const variableText = `{{${varName}}}`;
+    navigator.clipboard.writeText(variableText);
+    toast.success(`Variável ${variableText} copiada!`);
+  };
+
   return (
     <MenuItem style={{ cursor: 'auto' }}>
       <div
@@ -164,7 +235,12 @@ function FlowBuilderVariableMenuItem({
           width: '100%',
         }}
       >
-        <span>{variableName}</span>
+        <span 
+           onClick={() => handleCopyVariable(variableName)}
+           style={{ cursor: 'pointer', flex: 1 }}
+         >
+           {`{{${variableName}}}`}
+         </span>
         {!isSystemVariable && (
           <div>
             <IconButton

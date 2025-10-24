@@ -22,50 +22,234 @@ import DeleteIcon from '@material-ui/icons/Delete';
 import AddIcon from '@material-ui/icons/Add';
 import PlayArrowIcon from '@material-ui/icons/PlayArrow';
 import { toast } from 'react-toastify';
+import api from '../../services/api';
 // import CodeEditor from '../CodeEditor'; // Componente não existe
 import FlowBuilderJSONReturnVariableSetter from '../FlowBuilderJSONReturnVariableSetter';
 import VariableInput from '../VariableInput';
+import InteractiveJsonViewer from '../InteractiveJsonViewer';
 
 const useStyles = makeStyles((theme) => ({
   dialog: {
     '& .MuiDialog-paper': {
-      maxWidth: '90vw',
-      width: '800px',
-      maxHeight: '90vh',
+      maxWidth: '95vw',
+      width: '900px',
+      maxHeight: '95vh',
+      borderRadius: '16px',
+      boxShadow: '0 24px 48px rgba(0, 0, 0, 0.15)',
     },
   },
-  tabPanel: {
-    padding: theme.spacing(2, 0),
+  dialogTitle: {
+    backgroundColor: theme.palette.type === 'dark' ? '#1a1a1a' : '#f8fafc',
+    borderBottom: `1px solid ${theme.palette.type === 'dark' ? 'rgba(255, 255, 255, 0.08)' : 'rgba(0, 0, 0, 0.08)'}`,
+    padding: theme.spacing(3),
+    '& .MuiTypography-h6': {
+      fontWeight: 600,
+      fontSize: '1.25rem',
+      color: theme.palette.type === 'dark' ? '#ffffff' : '#1e293b',
+    }
   },
-  parameterRow: {
+  dialogContent: {
+    padding: theme.spacing(3),
+    backgroundColor: theme.palette.type === 'dark' ? '#0f0f0f' : '#ffffff',
+  },
+  methodUrlContainer: {
     display: 'flex',
-    gap: theme.spacing(1),
-    alignItems: 'center',
-    marginBottom: theme.spacing(1),
+    gap: theme.spacing(2),
+    marginBottom: theme.spacing(3),
+    padding: theme.spacing(2),
+    backgroundColor: theme.palette.type === 'dark' ? 'rgba(255, 255, 255, 0.02)' : '#f8fafc',
+    borderRadius: '12px',
+    border: `1px solid ${theme.palette.type === 'dark' ? 'rgba(255, 255, 255, 0.08)' : '#e2e8f0'}`,
+  },
+  methodSelect: {
+    minWidth: 120,
+    '& .MuiOutlinedInput-root': {
+      borderRadius: '8px',
+      backgroundColor: theme.palette.type === 'dark' ? 'rgba(255, 255, 255, 0.05)' : '#ffffff',
+    }
+  },
+  urlField: {
+    flex: 1,
+    '& .MuiOutlinedInput-root': {
+      borderRadius: '8px',
+      backgroundColor: theme.palette.type === 'dark' ? 'rgba(255, 255, 255, 0.05)' : '#ffffff',
+    }
+  },
+  testButton: {
+    borderRadius: '8px',
+    textTransform: 'none',
+    fontWeight: 600,
+    padding: theme.spacing(1, 2),
+    backgroundColor: '#10b981',
+    color: 'white',
+    '&:hover': {
+      backgroundColor: '#059669',
+      transform: 'translateY(-1px)',
+      boxShadow: '0 4px 12px rgba(16, 185, 129, 0.3)',
+    },
+    '&:disabled': {
+      backgroundColor: '#9ca3af',
+      color: 'white',
+    }
+  },
+  tabs: {
+    marginBottom: theme.spacing(3),
+    '& .MuiTabs-root': {
+      borderBottom: `1px solid ${theme.palette.type === 'dark' ? 'rgba(255, 255, 255, 0.08)' : '#e2e8f0'}`,
+    },
+    '& .MuiTab-root': {
+      textTransform: 'none',
+      fontWeight: 500,
+      fontSize: '0.95rem',
+      minHeight: 48,
+      color: theme.palette.type === 'dark' ? 'rgba(255, 255, 255, 0.7)' : '#64748b',
+      '&.Mui-selected': {
+        color: theme.palette.type === 'dark' ? '#3b82f6' : '#2563eb',
+        fontWeight: 600,
+      }
+    },
+    '& .MuiTabs-indicator': {
+      backgroundColor: theme.palette.type === 'dark' ? '#3b82f6' : '#2563eb',
+      height: 3,
+      borderRadius: '2px 2px 0 0',
+    }
+  },
+  tabPanel: {
+    padding: 0,
   },
   sectionHeader: {
     display: 'flex',
     justifyContent: 'space-between',
     alignItems: 'center',
-    marginBottom: theme.spacing(1),
-    backgroundColor: theme.palette.type === 'dark' ? 'rgba(255, 255, 255, 0.05)' : 'rgba(0, 0, 0, 0.03)',
-    padding: theme.spacing(1),
-    borderRadius: theme.spacing(0.5),
+    marginBottom: theme.spacing(2),
+    padding: theme.spacing(1.5, 2),
+    backgroundColor: theme.palette.type === 'dark' ? 'rgba(59, 130, 246, 0.08)' : 'rgba(37, 99, 235, 0.05)',
+    borderRadius: '10px',
+    border: `1px solid ${theme.palette.type === 'dark' ? 'rgba(59, 130, 246, 0.2)' : 'rgba(37, 99, 235, 0.1)'}`,
+    '& .MuiTypography-root': {
+      fontWeight: 600,
+      color: theme.palette.type === 'dark' ? '#60a5fa' : '#2563eb',
+    }
+  },
+  addButton: {
+    textTransform: 'none',
+    borderRadius: '8px',
+    fontWeight: 500,
+    padding: theme.spacing(0.5, 1.5),
+    backgroundColor: theme.palette.type === 'dark' ? '#3b82f6' : '#2563eb',
+    color: 'white',
+    '&:hover': {
+      backgroundColor: theme.palette.type === 'dark' ? '#2563eb' : '#1d4ed8',
+      transform: 'translateY(-1px)',
+      boxShadow: '0 4px 12px rgba(37, 99, 235, 0.3)',
+    }
   },
   parameterContainer: {
-    backgroundColor: theme.palette.type === 'dark' ? 'rgba(255, 255, 255, 0.03)' : 'rgba(0, 0, 0, 0.02)',
-    padding: theme.spacing(1),
-    borderRadius: theme.spacing(0.5),
+    backgroundColor: theme.palette.type === 'dark' ? 'rgba(255, 255, 255, 0.02)' : '#f8fafc',
+    border: `1px solid ${theme.palette.type === 'dark' ? 'rgba(255, 255, 255, 0.08)' : '#e2e8f0'}`,
+    borderRadius: '12px',
+    padding: theme.spacing(2),
     marginBottom: theme.spacing(2),
   },
-  testResult: {
-    marginTop: theme.spacing(2),
+  parameterRow: {
+    display: 'flex',
+    gap: theme.spacing(1.5),
+    alignItems: 'center',
+    marginBottom: theme.spacing(1.5),
     padding: theme.spacing(1),
-    backgroundColor: theme.palette.type === 'dark' ? 'rgba(255, 255, 255, 0.05)' : 'rgba(0, 0, 0, 0.03)',
-    borderRadius: theme.spacing(0.5),
+    backgroundColor: theme.palette.type === 'dark' ? 'rgba(255, 255, 255, 0.02)' : '#ffffff',
+    borderRadius: '8px',
+    border: `1px solid ${theme.palette.type === 'dark' ? 'rgba(255, 255, 255, 0.05)' : '#f1f5f9'}`,
+    '&:last-child': {
+      marginBottom: 0,
+    }
+  },
+  parameterField: {
+    flex: 1,
+    '& .MuiOutlinedInput-root': {
+      borderRadius: '6px',
+      '& fieldset': {
+        borderColor: theme.palette.type === 'dark' ? 'rgba(255, 255, 255, 0.1)' : '#e2e8f0',
+      },
+      '&:hover fieldset': {
+        borderColor: theme.palette.type === 'dark' ? 'rgba(255, 255, 255, 0.2)' : '#cbd5e1',
+      }
+    }
+  },
+  deleteButton: {
+    color: '#ef4444',
+    padding: theme.spacing(0.5),
+    '&:hover': {
+      backgroundColor: 'rgba(239, 68, 68, 0.1)',
+      transform: 'scale(1.1)',
+    }
+  },
+  bodyContainer: {
+    '& .MuiTextField-root': {
+      '& .MuiOutlinedInput-root': {
+        borderRadius: '12px',
+        fontFamily: '"Fira Code", "Monaco", "Consolas", monospace',
+        fontSize: '0.875rem',
+        backgroundColor: theme.palette.type === 'dark' ? 'rgba(255, 255, 255, 0.02)' : '#f8fafc',
+        '& fieldset': {
+          borderColor: theme.palette.type === 'dark' ? 'rgba(255, 255, 255, 0.1)' : '#e2e8f0',
+        }
+      }
+    }
+  },
+  testResult: {
+    marginTop: theme.spacing(3),
+    padding: theme.spacing(2),
+    backgroundColor: theme.palette.type === 'dark' ? 'rgba(16, 185, 129, 0.08)' : 'rgba(16, 185, 129, 0.05)',
+    border: `1px solid ${theme.palette.type === 'dark' ? 'rgba(16, 185, 129, 0.2)' : 'rgba(16, 185, 129, 0.15)'}`,
+    borderRadius: '12px',
     maxHeight: '300px',
     overflow: 'auto',
+    '& pre': {
+      fontFamily: '"Fira Code", "Monaco", "Consolas", monospace',
+      fontSize: '0.875rem',
+      lineHeight: 1.5,
+    }
   },
+  dialogActions: {
+    padding: theme.spacing(2, 3),
+    backgroundColor: theme.palette.type === 'dark' ? '#1a1a1a' : '#f8fafc',
+    borderTop: `1px solid ${theme.palette.type === 'dark' ? 'rgba(255, 255, 255, 0.08)' : 'rgba(0, 0, 0, 0.08)'}`,
+    gap: theme.spacing(1),
+  },
+  cancelButton: {
+    textTransform: 'none',
+    borderRadius: '8px',
+    fontWeight: 500,
+    padding: theme.spacing(1, 2),
+    color: theme.palette.type === 'dark' ? '#9ca3af' : '#64748b',
+    borderColor: theme.palette.type === 'dark' ? 'rgba(255, 255, 255, 0.2)' : '#cbd5e1',
+    '&:hover': {
+      borderColor: theme.palette.type === 'dark' ? 'rgba(255, 255, 255, 0.3)' : '#94a3b8',
+      backgroundColor: theme.palette.type === 'dark' ? 'rgba(255, 255, 255, 0.05)' : 'rgba(0, 0, 0, 0.02)',
+    }
+  },
+  saveButton: {
+    textTransform: 'none',
+    borderRadius: '8px',
+    fontWeight: 600,
+    padding: theme.spacing(1, 2),
+    backgroundColor: '#2563eb',
+    '&:hover': {
+      backgroundColor: '#1d4ed8',
+      transform: 'translateY(-1px)',
+      boxShadow: '0 4px 12px rgba(37, 99, 235, 0.3)',
+    },
+    '&:disabled': {
+      backgroundColor: '#9ca3af',
+    }
+  },
+  emptyState: {
+    textAlign: 'center',
+    padding: theme.spacing(3),
+    color: theme.palette.type === 'dark' ? 'rgba(255, 255, 255, 0.5)' : '#64748b',
+    fontStyle: 'italic',
+  }
 }));
 
 const HTTP_METHODS = ['GET', 'POST', 'PUT', 'DELETE', 'PATCH'];
@@ -231,27 +415,22 @@ export default function FlowBuilderAddHttpModal({
     setTestResult(null);
 
     try {
-      // Simular teste da requisição
-      const testData = {
-        method,
-        url,
-        queryParams,
-        headers,
-        body: body ? JSON.parse(body) : undefined,
-      };
-
-      // Aqui seria feita a requisição real
-      setTimeout(() => {
-        setTestResult({
-          status: 200,
-          data: { message: 'Teste simulado - requisição configurada corretamente' },
-        });
-        setTesting(false);
-      }, 1000);
+      const response = await api.post('/flowbuilder/test/http', {
+        url: url,
+        method: method,
+        queryParams: queryParams || [],
+        headers: headers || [],
+        body: body || ''
+      });
+      
+      setTestResult(response.data);
     } catch (error) {
       setTestResult({
-        error: error.message,
+        error: true,
+        message: error.response?.data?.message || error.message || 'Erro ao executar teste',
+        status: error.response?.status || 500
       });
+    } finally {
       setTesting(false);
     }
   };
@@ -273,25 +452,24 @@ export default function FlowBuilderAddHttpModal({
       className={classes.dialog}
       maxWidth={false}
     >
-      <DialogTitle>
+      <DialogTitle className={classes.dialogTitle}>
         {open === 'edit' ? 'Editar Requisição HTTP' : 'Adicionar Requisição HTTP'}
       </DialogTitle>
       
-      <DialogContent>
-        <Box mb={2}>
-          <Box display="flex" gap={2} mb={2}>
-            <FormControl variant="outlined" size="small" style={{ minWidth: 120 }}>
-              <InputLabel>Método</InputLabel>
-              <Select
-                value={method}
-                onChange={(e) => setMethod(e.target.value)}
-                label="Método"
-              >
-                {HTTP_METHODS.map(m => (
-                  <MenuItem key={m} value={m}>{m}</MenuItem>
-                ))}
-              </Select>
-            </FormControl>
+      <DialogContent className={classes.dialogContent}>
+        <Box className={classes.methodUrlContainer}>
+          <FormControl variant="outlined" size="small" className={classes.methodSelect}>
+            <InputLabel>Método</InputLabel>
+            <Select
+              value={method}
+              onChange={(e) => setMethod(e.target.value)}
+              label="Método"
+            >
+              {HTTP_METHODS.map(m => (
+                <MenuItem key={m} value={m}>{m}</MenuItem>
+              ))}
+            </Select>
+          </FormControl>
             
             <VariableInput
               label="URL"
@@ -301,25 +479,28 @@ export default function FlowBuilderAddHttpModal({
               fullWidth
               variant="outlined"
               size="small"
+              className={classes.urlField}
             />
             
             <Button
-              variant="outlined"
+              variant="contained"
               startIcon={<PlayArrowIcon />}
               onClick={testRequest}
               disabled={testing || !url.trim()}
+              className={classes.testButton}
             >
               {testing ? 'Testando...' : 'Testar'}
             </Button>
           </Box>
-        </Box>
 
-        <Tabs value={tabValue} onChange={(e, newValue) => setTabValue(newValue)}>
-          <Tab label="Parâmetros" />
-          <Tab label="Cabeçalhos" />
-          <Tab label="Corpo" />
-          <Tab label="Variáveis" />
-        </Tabs>
+        <Box className={classes.tabs}>
+          <Tabs value={tabValue} onChange={(e, newValue) => setTabValue(newValue)}>
+            <Tab label="Parâmetros" />
+            <Tab label="Cabeçalhos" />
+            <Tab label="Corpo" />
+            <Tab label="Variáveis" />
+          </Tabs>
+        </Box>
 
         <TabPanel value={tabValue} index={0} className={classes.tabPanel}>
           <div className={classes.sectionHeader}>
@@ -328,6 +509,7 @@ export default function FlowBuilderAddHttpModal({
               size="small"
               startIcon={<AddIcon />}
               onClick={() => addParameter('query')}
+              className={classes.addButton}
             >
               Adicionar
             </Button>
@@ -342,7 +524,7 @@ export default function FlowBuilderAddHttpModal({
                   onChange={(e) => updateParameter('query', index, 'key', e.target.value)}
                   size="small"
                   variant="outlined"
-                  style={{ flex: 1 }}
+                  className={classes.parameterField}
                 />
                 <VariableInput
                   placeholder="Valor"
@@ -351,20 +533,21 @@ export default function FlowBuilderAddHttpModal({
                   variables={variables}
                   size="small"
                   variant="outlined"
-                  style={{ flex: 1 }}
+                  className={classes.parameterField}
                 />
                 <IconButton
                   size="small"
                   onClick={() => removeParameter('query', index)}
+                  className={classes.deleteButton}
                 >
                   <DeleteIcon />
                 </IconButton>
               </div>
             ))}
             {queryParams.length === 0 && (
-              <Typography variant="body2" color="textSecondary">
+              <div className={classes.emptyState}>
                 Nenhum parâmetro de query definido
-              </Typography>
+              </div>
             )}
           </div>
         </TabPanel>
@@ -376,6 +559,7 @@ export default function FlowBuilderAddHttpModal({
               size="small"
               startIcon={<AddIcon />}
               onClick={() => addParameter('header')}
+              className={classes.addButton}
             >
               Adicionar
             </Button>
@@ -390,7 +574,7 @@ export default function FlowBuilderAddHttpModal({
                   onChange={(e) => updateParameter('header', index, 'key', e.target.value)}
                   size="small"
                   variant="outlined"
-                  style={{ flex: 1 }}
+                  className={classes.parameterField}
                 />
                 <VariableInput
                   placeholder="Valor"
@@ -399,41 +583,43 @@ export default function FlowBuilderAddHttpModal({
                   variables={variables}
                   size="small"
                   variant="outlined"
-                  style={{ flex: 1 }}
+                  className={classes.parameterField}
                 />
                 <IconButton
                   size="small"
                   onClick={() => removeParameter('header', index)}
+                  className={classes.deleteButton}
                 >
                   <DeleteIcon />
                 </IconButton>
               </div>
             ))}
             {headers.length === 0 && (
-              <Typography variant="body2" color="textSecondary">
+              <div className={classes.emptyState}>
                 Nenhum cabeçalho definido
-              </Typography>
+              </div>
             )}
           </div>
         </TabPanel>
 
         <TabPanel value={tabValue} index={2} className={classes.tabPanel}>
-          <Typography variant="subtitle1" gutterBottom>
-            Corpo da Requisição (JSON)
-          </Typography>
+          <div className={classes.sectionHeader}>
+            <Typography variant="subtitle1">Corpo da Requisição (JSON)</Typography>
+          </div>
           
-          <TextField
-            value={body}
-            onChange={(e) => handleBodyChange(e.target.value)}
-            multiline
-            rows={8}
-            fullWidth
-            variant="outlined"
-            placeholder="Digite o JSON aqui..."
-            style={{ fontFamily: 'monospace' }}
-            error={!!bodyError}
-            helperText={bodyError}
-          />
+          <div className={classes.bodyContainer}>
+            <TextField
+              value={body}
+              onChange={(e) => handleBodyChange(e.target.value)}
+              multiline
+              rows={8}
+              fullWidth
+              variant="outlined"
+              placeholder="Digite o JSON aqui..."
+              error={!!bodyError}
+              helperText={bodyError}
+            />
+          </div>
           
           {bodyError && (
             <Typography variant="body2" color="error" style={{ marginTop: 8 }}>
@@ -445,6 +631,7 @@ export default function FlowBuilderAddHttpModal({
         <TabPanel value={tabValue} index={3} className={classes.tabPanel}>
           <FlowBuilderJSONReturnVariableSetter
             variables={variables}
+            setVariables={setVariables}
             setters={setters}
             setSetters={setSetters}
             clipboard={clipboard}
@@ -457,36 +644,41 @@ export default function FlowBuilderAddHttpModal({
             <Typography variant="subtitle2" gutterBottom>
               Resultado do Teste:
             </Typography>
-            <pre style={{ margin: 0, fontSize: '0.875rem' }}>
-              {JSON.stringify(testResult, null, 2)}
-            </pre>
-            {testResult.data && (
-              <Box mt={1}>
-                <Typography variant="body2">
-                  Clique nos caminhos para copiar:
+            {testResult.error ? (
+              <Box>
+                <Typography variant="body2" color="error" gutterBottom>
+                  Erro: {testResult.message}
                 </Typography>
-                <Button
-                  size="small"
-                  onClick={() => copyPath('{{response.data}}')}
-                  style={{ marginRight: 8, marginTop: 4 }}
-                >
-                  {'{response.data}'}
-                </Button>
-                <Button
-                  size="small"
-                  onClick={() => copyPath('{{response.status}}')}
-                  style={{ marginTop: 4 }}
-                >
-                  {'{response.status}'}
-                </Button>
+                {testResult.status && (
+                  <Typography variant="body2" color="error">
+                    Status: {testResult.status}
+                  </Typography>
+                )}
               </Box>
-            )}
+            ) : (
+               <Box>
+                 <Typography variant="body2" gutterBottom>
+                   Clique em qualquer valor do JSON para copiar seu caminho:
+                 </Typography>
+                 <InteractiveJsonViewer 
+                   data={testResult} 
+                   onPathClick={(path) => {
+                     // Opcional: fazer algo quando um caminho é clicado
+                     console.log('Caminho clicado:', path);
+                   }}
+                 />
+               </Box>
+             )}
           </Paper>
         )}
       </DialogContent>
       
-      <DialogActions>
-        <Button onClick={handleClose}>
+      <DialogActions className={classes.dialogActions}>
+        <Button 
+          onClick={handleClose}
+          variant="outlined"
+          className={classes.cancelButton}
+        >
           Cancelar
         </Button>
         <Button
@@ -494,6 +686,7 @@ export default function FlowBuilderAddHttpModal({
           color="primary"
           variant="contained"
           disabled={!url.trim() || bodyError}
+          className={classes.saveButton}
         >
           {open === 'edit' ? 'Atualizar' : 'Adicionar'}
         </Button>

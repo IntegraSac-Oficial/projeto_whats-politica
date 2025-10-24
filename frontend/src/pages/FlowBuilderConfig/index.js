@@ -290,8 +290,8 @@ const FlowBuilderConfigContent = () => {
       
       // Primeiro, tentar carregar do backend
       try {
-        const response = await api.get(`/flowbuilder/${flowId}`);
-        const backendData = response.data.flow;
+        const response = await api.get(`/flowbuilder/flow/${flowId}`);
+        const backendData = response.data;
         
         console.log('Backend data loaded:', backendData);
         
@@ -306,16 +306,20 @@ const FlowBuilderConfigContent = () => {
             sourceHandle: conn.sourceHandle,
             targetHandle: conn.targetHandle,
             type: 'custom',
-            animated: true
+            animated: true,
+            data: {
+              onDelete: handleDeleteEdge
+            }
           }));
           
           console.log('Loading nodes from backend:', flowData.nodes);
           console.log('Loading edges from backend:', edges);
+          console.log('Loading variables from backend:', backendData.variables);
           
           setNodes(flowData.nodes || initialNodes);
           setEdges(edges);
           setFlowName(backendData.name || 'Novo Fluxo');
-          setVariables(flowData.variables || {});
+          setVariables(backendData.variables || {});
           
           toast.success('Fluxo carregado do servidor!');
           return;
@@ -337,6 +341,7 @@ const FlowBuilderConfigContent = () => {
         setNodes(flowData.nodes);
         setEdges(flowData.edges || []);
         setFlowName(flowData.name || 'Novo Fluxo');
+        setVariables(flowData.variables || {});
         
         // Restaurar viewport se disponível
         if (flowData.viewport && reactFlowInstance) {
@@ -396,7 +401,8 @@ const FlowBuilderConfigContent = () => {
         nodes: currentNodes,
         edges: currentEdges,
         name: flowName,
-        viewport: reactFlowInstance?.getViewport()
+        viewport: reactFlowInstance?.getViewport(),
+        variables: variables || {}
       };
       
       const savedFlows = JSON.parse(localStorage.getItem('flowbuilder_flows') || '{}');
@@ -419,6 +425,14 @@ const FlowBuilderConfigContent = () => {
     }, 3000), // Salva 3 segundos após a última mudança para dar tempo de processar
     [autoSave]
   );
+
+  // Salvar automaticamente quando variáveis mudarem (ex.: criar/editar/excluir)
+  useEffect(() => {
+    // Evita salvar se não houver fluxo carregado
+    if (!flowId) return;
+    // Usa o mesmo debounce para não salvar em excesso
+    debouncedAutoSave(nodes, edges);
+  }, [variables, flowId, nodes, edges, debouncedAutoSave]);
 
   // Handlers customizados com salvamento automático
   const onNodesChange = useCallback((changes) => {
@@ -492,6 +506,12 @@ const FlowBuilderConfigContent = () => {
 
     toast.success(`${selectedNodeIds.length} nó(s) deletado(s) com sucesso!`);
   }, [nodes, setNodes, setEdges]);
+
+  // Função para deletar edge específico
+  const handleDeleteEdge = useCallback((edgeId) => {
+    setEdges(eds => eds.filter(edge => edge.id !== edgeId));
+    toast.success('Conexão deletada com sucesso!');
+  }, [setEdges]);
 
   // Função para copiar nós selecionados
   const copySelectedNodes = useCallback(() => {
@@ -751,9 +771,12 @@ const FlowBuilderConfigContent = () => {
       const newEdge = {
         ...params,
         id: `edge-${params.source}-${params.target}-${Date.now()}`,
-        type: 'smoothstep',
+        type: 'custom',
         animated: true,
-        style: { stroke: '#2196f3', strokeWidth: 2 }
+        style: { stroke: '#2196f3', strokeWidth: 2 },
+        data: {
+          onDelete: handleDeleteEdge
+        }
       };
 
       setEdges((eds) => addEdge(newEdge, eds));
@@ -1090,6 +1113,7 @@ const FlowBuilderConfigContent = () => {
             <FlowBuilderVariablesButton 
               flowId={flowId}
               variables={variables}
+              setVariables={setVariables}
               disabled={false}
             />
 

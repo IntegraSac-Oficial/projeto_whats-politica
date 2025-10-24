@@ -32,6 +32,9 @@ flowBuilderRoutes.delete("/flowbuilder/:id", isAuth, FlowBuilderController.remov
 // Duplicate flowbuilder
 flowBuilderRoutes.post("/flowbuilder/duplicate", isAuth, FlowBuilderController.duplicate);
 
+// Test HTTP request
+flowBuilderRoutes.post("/flowbuilder/test/http", isAuth, FlowBuilderController.testHttp);
+
 // Execute flowbuilder
 flowBuilderRoutes.post("/flowbuilder/:id/execute", isAuth, FlowBuilderController.execute);
 

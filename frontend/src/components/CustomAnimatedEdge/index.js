@@ -39,13 +39,22 @@ const useStyles = makeStyles((theme) => ({
   edgePath: {
     strokeWidth: 2,
     transition: 'all 0.3s ease',
+    cursor: 'pointer',
+    '&:hover': {
+      strokeWidth: 4,
+      stroke: '#00bcd4 !important',
+      filter: 'drop-shadow(0 0 8px rgba(0, 188, 212, 0.8))',
+      opacity: 1
+    },
     '&.animated': {
       strokeDasharray: '5,5',
       animation: '$flowAnimation 2s linear infinite'
     },
     '&.active': {
-      strokeWidth: 3,
-      filter: 'drop-shadow(0 0 6px rgba(25, 118, 210, 0.4))'
+      strokeWidth: 4,
+      stroke: '#ff5722 !important',
+      filter: 'drop-shadow(0 0 8px rgba(255, 87, 34, 0.8))',
+      opacity: 1
     },
     '&.error': {
       stroke: '#f44336',
@@ -150,7 +159,7 @@ const useStyles = makeStyles((theme) => ({
 }));
 
 const EDGE_TYPES = {
-  default: { color: '#b1b1b7', label: 'Padrão' },
+  default: { color: '#2196f3', label: 'Padrão' },
   condition: { color: '#1976d2', label: 'Condição' },
   success: { color: '#4caf50', label: 'Sucesso' },
   error: { color: '#f44336', label: 'Erro' },
@@ -274,10 +283,11 @@ export default function CustomAnimatedEdge({
   };
 
   const edgeStyle = {
-    stroke: edgeColor,
     strokeWidth: thickness,
     strokeDasharray: dashPattern,
-    ...style
+    ...style,
+    // Só define a cor se não estiver em hover ou selecionado
+    ...(!(selected || isHovered) && { stroke: edgeColor })
   };
 
   return (

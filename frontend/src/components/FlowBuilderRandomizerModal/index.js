@@ -1,584 +1,360 @@
-import React, { useState, useEffect } from 'react';
-import {
-  Dialog,
-  DialogTitle,
-  DialogContent,
-  DialogActions,
-  Button,
-  TextField,
-  Typography,
-  Box,
-  IconButton,
-  Grid,
-  FormControl,
-  InputLabel,
-  Select,
-  MenuItem,
-  Divider,
-  Paper,
-  List,
-  ListItem,
-  ListItemText,
-  ListItemSecondaryAction,
-  Slider,
-  Chip,
-  LinearProgress
-} from '@material-ui/core';
-import {
-  Close,
-  Add,
-  Delete,
-  Casino,
-  DragIndicator,
-  Shuffle,
-  BarChart
-} from '@mui/icons-material';
-import { makeStyles } from '@material-ui/core/styles';
+import React, { useEffect, useRef, useState } from "react";
+import { toast } from "react-toastify";
 
-const useStyles = makeStyles((theme) => ({
-  dialogTitle: {
-    display: 'flex',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-    padding: theme.spacing(2, 3),
-    backgroundColor: '#f5f5f5',
-    borderBottom: '1px solid #e0e0e0'
+import Button from "@material-ui/core/Button";
+import { green } from "@material-ui/core/colors";
+import Dialog from "@material-ui/core/Dialog";
+import DialogActions from "@material-ui/core/DialogActions";
+import DialogContent from "@material-ui/core/DialogContent";
+import DialogTitle from "@material-ui/core/DialogTitle";
+import IconButton from "@material-ui/core/IconButton";
+import { makeStyles, useTheme } from "@material-ui/core/styles";
+import Typography from "@material-ui/core/Typography";
+import DeleteOutlineIcon from "@material-ui/icons/DeleteOutline";
+import CloseIcon from "@material-ui/icons/Close";
+
+import { i18n } from "../../translate/i18n";
+
+import { Slider, Stack } from "@mui/material";
+
+const useStyles = makeStyles(theme => ({
+  root: {
+    display: "flex",
+    flexWrap: "wrap"
   },
-  titleContent: {
-    display: 'flex',
-    alignItems: 'center',
-    gap: theme.spacing(1)
+  textField: {
+    marginRight: theme.spacing(1),
+    flex: 1
   },
-  dialogContent: {
-    padding: theme.spacing(3),
-    minHeight: 500,
-    minWidth: 700
+
+  extraAttr: {
+    display: "flex",
+    justifyContent: "center",
+    alignItems: "center"
   },
-  section: {
-    marginBottom: theme.spacing(3)
+
+  btnWrapper: {
+    position: "relative"
   },
-  sectionTitle: {
-    fontSize: 16,
-    fontWeight: 600,
-    marginBottom: theme.spacing(2),
-    color: '#333'
-  },
-  optionItem: {
-    display: 'flex',
-    alignItems: 'center',
-    gap: theme.spacing(1),
-    marginBottom: theme.spacing(1),
-    padding: theme.spacing(2),
-    border: '1px solid #e0e0e0',
-    borderRadius: 8,
-    backgroundColor: '#fafafa'
-  },
-  weightSlider: {
-    width: 120,
-    marginLeft: theme.spacing(2),
-    marginRight: theme.spacing(2)
-  },
-  addButton: {
-    marginTop: theme.spacing(1)
-  },
-  previewBox: {
-    padding: theme.spacing(2),
-    backgroundColor: '#f8f9fa',
-    borderRadius: 8,
-    border: '1px solid #e0e0e0'
-  },
-  probabilityBar: {
-    height: 8,
-    borderRadius: 4,
-    marginTop: theme.spacing(1)
-  },
-  randomTypeCard: {
-    padding: theme.spacing(2),
-    border: '2px solid #e0e0e0',
-    borderRadius: 8,
-    cursor: 'pointer',
-    transition: 'all 0.2s',
-    '&:hover': {
-      borderColor: theme.palette.primary.main,
-      backgroundColor: '#f5f5f5'
-    },
-    '&.selected': {
-      borderColor: theme.palette.primary.main,
-      backgroundColor: theme.palette.primary.light + '20'
-    }
+
+  buttonProgress: {
+    color: green[500],
+    position: "absolute",
+    top: "50%",
+    left: "50%",
+    marginTop: -12,
+    marginLeft: -12
   }
 }));
 
-const RANDOMIZER_TYPES = {
-  EQUAL: 'equal',
-  WEIGHTED: 'weighted',
-  PERCENTAGE: 'percentage'
-};
-
-export default function FlowBuilderRandomizerModal({
+const FlowBuilderRandomizerModal = ({
   open,
-  close,
   onSave,
-  onUpdate,
   data,
-  variables,
-  setVariables
-}) {
+  onUpdate,
+  close
+}) => {
   const classes = useStyles();
-  const [nodeData, setNodeData] = useState({
-    name: '',
-    randomizerType: RANDOMIZER_TYPES.EQUAL,
-    options: [],
-    seed: '',
-    description: '',
-    ...data
-  });
-
-  const [newOption, setNewOption] = useState({ 
-    name: '', 
-    description: '', 
-    weight: 1,
-    percentage: 0
-  });
+  const theme = useTheme();
+  const [percentages, setPercentages] = useState([50, 50]);
+  const [activeModal, setActiveModal] = useState(false);
 
   useEffect(() => {
-    if (data) {
-      setNodeData({
-        name: data.name || '',
-        randomizerType: data.randomizerType || RANDOMIZER_TYPES.EQUAL,
-        options: data.options || [],
-        seed: data.seed || '',
-        description: data.description || '',
-        ...data
-      });
+    console.log('🎲 [RandomizerModal] useEffect triggered with data:', data);
+    
+    // Quando editando, data é o nó completo (selectedNode)
+    // Os dados do randomizer estão em data.data.percentages
+    if (data && data.data && data.data.percentages) {
+      console.log('🎲 [RandomizerModal] Loading percentages from data.data.percentages:', data.data.percentages);
+      setPercentages(data.data.percentages);
+    } else if (data && data.percentages) {
+      // Fallback para estrutura direta (caso de criação)
+      console.log('🎲 [RandomizerModal] Loading percentages from data.percentages:', data.percentages);
+      setPercentages(data.percentages);
+    } else {
+      console.log('🎲 [RandomizerModal] No percentages found, using default [50, 50]');
+      setPercentages([50, 50]);
     }
   }, [data]);
 
-  const handleAddOption = () => {
-    if (newOption.name) {
-      const option = {
-        ...newOption,
-        id: Date.now(),
-        weight: nodeData.randomizerType === RANDOMIZER_TYPES.EQUAL ? 1 : newOption.weight,
-        percentage: nodeData.randomizerType === RANDOMIZER_TYPES.PERCENTAGE ? newOption.percentage : 0
-      };
-      
-      setNodeData(prev => ({
-        ...prev,
-        options: [...prev.options, option]
-      }));
-      
-      setNewOption({ name: '', description: '', weight: 1, percentage: 0 });
-    }
+  const handleValue = (index, value) => {
+    const newPercentages = [...percentages];
+    newPercentages[index] = value;
+    setPercentages(newPercentages);
   };
 
-  const handleRemoveOption = (index) => {
-    setNodeData(prev => ({
-      ...prev,
-      options: prev.options.filter((_, i) => i !== index)
-    }));
+  const addNewDivision = () => {
+    const currentTotal = getTotalPercentage();
+    const remainingPercentage = 100 - currentTotal;
+    const newPercentage = Math.max(1, Math.min(remainingPercentage, 10));
+    setPercentages([...percentages, newPercentage]);
   };
 
-  const handleOptionChange = (index, field, value) => {
-    setNodeData(prev => ({
-      ...prev,
-      options: prev.options.map((option, i) => 
-        i === index ? { ...option, [field]: value } : option
-      )
-    }));
-  };
-
-  const calculateProbabilities = () => {
-    if (nodeData.randomizerType === RANDOMIZER_TYPES.EQUAL) {
-      const equalProb = 100 / nodeData.options.length;
-      return nodeData.options.map(() => equalProb);
+  const removeDivision = (index) => {
+    if (percentages.length > 1) {
+      const newPercentages = percentages.filter((_, i) => i !== index);
+      setPercentages(newPercentages);
     }
-    
-    if (nodeData.randomizerType === RANDOMIZER_TYPES.WEIGHTED) {
-      const totalWeight = nodeData.options.reduce((sum, option) => sum + option.weight, 0);
-      return nodeData.options.map(option => (option.weight / totalWeight) * 100);
-    }
-    
-    if (nodeData.randomizerType === RANDOMIZER_TYPES.PERCENTAGE) {
-      return nodeData.options.map(option => option.percentage);
-    }
-    
-    return [];
   };
 
   const getTotalPercentage = () => {
-    if (nodeData.randomizerType === RANDOMIZER_TYPES.PERCENTAGE) {
-      return nodeData.options.reduce((sum, option) => sum + option.percentage, 0);
-    }
-    return 100;
+    return percentages.reduce((sum, percent) => sum + percent, 0);
   };
 
-  const handleSave = () => {
-    const saveData = {
-      ...nodeData,
-      type: 'randomizer',
-      id: data?.id || `randomizer_${Date.now()}`
-    };
-
-    if (data?.id) {
-      onUpdate(saveData);
-    } else {
-      onSave(saveData);
+  const handleSaveContact = async () => {
+    const total = getTotalPercentage();
+    
+    if (percentages.some(p => p <= 0)) {
+      toast.error("Todas as porcentagens devem ser maiores que zero");
+      return;
     }
     
-    close('create');
+    if (total > 100) {
+      toast.error("A soma das porcentagens não pode exceder 100%");
+      return;
+    }
+
+    const contactData = {
+      percentages: percentages
+    };
+
+    try {
+      if (open === "edit") {
+        await onUpdate(contactData);
+      } else {
+        await onSave(contactData);
+      }
+      handleClose();
+    } catch (err) {
+      console.error(err);
+    }
   };
 
   const handleClose = () => {
-    close('create');
+    close();
+    setActiveModal(false);
   };
 
-  const probabilities = calculateProbabilities();
-  const totalPercentage = getTotalPercentage();
-
   return (
-    <Dialog 
-      open={open === 'create' || open === 'edit'} 
-      onClose={handleClose}
-      maxWidth="md"
-      fullWidth
-      PaperProps={{
-        style: {
-          borderRadius: '12px',
-          overflow: 'hidden'
-        }
-      }}
-    >
-      <DialogTitle className={classes.dialogTitle}>
-        <div className={classes.titleContent}>
-          <Casino color="primary" />
-          <Typography variant="h6" style={{ fontWeight: 600 }}>
-            {data?.id ? 'Editar Randomizador' : 'Configurar Randomizador'}
+    <div className={classes.root}>
+      <Dialog
+        open={open !== ""}
+        onClose={handleClose}
+        maxWidth="sm"
+        fullWidth
+        scroll="paper"
+        PaperProps={{
+          style: {
+            borderRadius: '16px',
+            backgroundColor: theme.palette.type === 'dark' ? '#1e1e1e' : '#ffffff',
+            boxShadow: theme.palette.type === 'dark' 
+              ? '0 8px 32px rgba(0, 0, 0, 0.6)' 
+              : '0 8px 32px rgba(0, 0, 0, 0.12)',
+          }
+        }}
+      >
+        <DialogTitle
+          style={{
+            padding: '20px 24px 16px',
+            borderBottom: `1px solid ${theme.palette.type === 'dark' ? 'rgba(255, 255, 255, 0.1)' : 'rgba(0, 0, 0, 0.1)'}`,
+            backgroundColor: theme.palette.type === 'dark' ? '#2c2c2c' : '#f8f9fa',
+            display: 'flex',
+            justifyContent: 'space-between',
+            alignItems: 'center',
+          }}
+        >
+          <Typography 
+            variant="h6" 
+            style={{ 
+              fontWeight: 'bold',
+              color: theme.palette.type === 'dark' ? '#ffffff' : '#333333',
+            }}
+          >
+            {open === "edit" ? `${i18n.t("buttons.edit")} ${i18n.t("flowBuilder.randomizer.title")}` : `${i18n.t("buttons.add")} ${i18n.t("flowBuilder.randomizer.title")}`}
           </Typography>
-        </div>
-        <IconButton onClick={handleClose} size="small">
-          <Close />
-        </IconButton>
-      </DialogTitle>
+          <IconButton 
+            onClick={handleClose}
+            style={{
+              color: theme.palette.type === 'dark' ? '#ffffff' : '#666666',
+            }}
+          >
+            <CloseIcon />
+          </IconButton>
+        </DialogTitle>
 
-      <DialogContent className={classes.dialogContent}>
-        {/* Configurações Básicas */}
-        <Box className={classes.section}>
-          <Typography className={classes.sectionTitle}>
-            Configurações Básicas
-          </Typography>
-          
-          <Grid container spacing={2}>
-            <Grid item xs={12}>
-              <TextField
-                label="Nome do Node"
-                value={nodeData.name}
-                onChange={(e) => setNodeData(prev => ({ ...prev, name: e.target.value }))}
-                fullWidth
-                variant="outlined"
-                size="small"
-              />
-            </Grid>
-            
-            <Grid item xs={12}>
-              <TextField
-                label="Descrição (opcional)"
-                value={nodeData.description}
-                onChange={(e) => setNodeData(prev => ({ ...prev, description: e.target.value }))}
-                fullWidth
-                multiline
-                rows={2}
-                variant="outlined"
-                size="small"
-                placeholder="Descreva o propósito deste randomizador..."
-              />
-            </Grid>
-
-            <Grid item xs={12}>
-              <TextField
-                label="Seed (opcional)"
-                value={nodeData.seed}
-                onChange={(e) => setNodeData(prev => ({ ...prev, seed: e.target.value }))}
-                fullWidth
-                variant="outlined"
-                size="small"
-                placeholder="Valor para garantir resultados reproduzíveis"
-              />
-            </Grid>
-          </Grid>
-        </Box>
-
-        <Divider />
-
-        {/* Tipo de Randomização */}
-        <Box className={classes.section}>
-          <Typography className={classes.sectionTitle}>
-            Tipo de Randomização
-          </Typography>
-
-          <Grid container spacing={2}>
-            <Grid item xs={4}>
-              <Paper 
-                className={`${classes.randomTypeCard} ${nodeData.randomizerType === RANDOMIZER_TYPES.EQUAL ? 'selected' : ''}`}
-                onClick={() => setNodeData(prev => ({ ...prev, randomizerType: RANDOMIZER_TYPES.EQUAL }))}
+        <DialogContent
+          style={{
+            padding: '24px',
+            backgroundColor: theme.palette.type === 'dark' ? '#1e1e1e' : '#ffffff',
+          }}
+        >
+          <Stack spacing={3}>
+            <div
+              style={{
+                padding: '16px',
+                backgroundColor: getTotalPercentage() > 100 
+                  ? (theme.palette.type === 'dark' ? 'rgba(244, 67, 54, 0.1)' : 'rgba(244, 67, 54, 0.05)')
+                  : (theme.palette.type === 'dark' ? 'rgba(76, 175, 80, 0.1)' : 'rgba(76, 175, 80, 0.05)'),
+                borderRadius: '12px',
+                border: `1px solid ${getTotalPercentage() > 100 
+                  ? (theme.palette.type === 'dark' ? 'rgba(244, 67, 54, 0.3)' : 'rgba(244, 67, 54, 0.2)')
+                  : (theme.palette.type === 'dark' ? 'rgba(76, 175, 80, 0.3)' : 'rgba(76, 175, 80, 0.2)')}`,
+              }}
+            >
+              <Typography 
+                variant="h6" 
+                style={{ 
+                  textAlign: 'center',
+                  fontWeight: 'bold',
+                  color: getTotalPercentage() > 100 
+                    ? (theme.palette.type === 'dark' ? '#ff5252' : '#d32f2f')
+                    : (theme.palette.type === 'dark' ? '#4caf50' : '#2e7d32'),
+                }}
               >
-                <Box display="flex" alignItems="center" gap={1} mb={1}>
-                  <Shuffle color="primary" />
-                  <Typography variant="subtitle2" fontWeight="bold">
-                    Igual
-                  </Typography>
-                </Box>
-                <Typography variant="body2" color="textSecondary">
-                  Todas as opções têm a mesma probabilidade
-                </Typography>
-              </Paper>
-            </Grid>
+{i18n.t("flowBuilder.randomizer.total")}: {getTotalPercentage()}%
+              </Typography>
+            </div>
 
-            <Grid item xs={4}>
-              <Paper 
-                className={`${classes.randomTypeCard} ${nodeData.randomizerType === RANDOMIZER_TYPES.WEIGHTED ? 'selected' : ''}`}
-                onClick={() => setNodeData(prev => ({ ...prev, randomizerType: RANDOMIZER_TYPES.WEIGHTED }))}
+            {percentages.map((percent, index) => (
+              <div
+                key={index}
+                style={{
+                  display: 'flex',
+                  alignItems: 'center',
+                  gap: '16px',
+                  padding: '12px 16px',
+                  backgroundColor: theme.palette.type === 'dark' ? 'rgba(255, 255, 255, 0.03)' : 'rgba(0, 0, 0, 0.02)',
+                  borderRadius: '12px',
+                }}
               >
-                <Box display="flex" alignItems="center" gap={1} mb={1}>
-                  <BarChart color="primary" />
-                  <Typography variant="subtitle2" fontWeight="bold">
-                    Por Peso
-                  </Typography>
-                </Box>
-                <Typography variant="body2" color="textSecondary">
-                  Probabilidade baseada em pesos relativos
+                <Typography 
+                  style={{ 
+                    minWidth: '40px', 
+                    fontWeight: 'bold',
+                    color: theme.palette.type === 'dark' ? '#e0e0e0' : '#333',
+                  }}
+                >
+                  {percent}%
                 </Typography>
-              </Paper>
-            </Grid>
-
-            <Grid item xs={4}>
-              <Paper 
-                className={`${classes.randomTypeCard} ${nodeData.randomizerType === RANDOMIZER_TYPES.PERCENTAGE ? 'selected' : ''}`}
-                onClick={() => setNodeData(prev => ({ ...prev, randomizerType: RANDOMIZER_TYPES.PERCENTAGE }))}
-              >
-                <Box display="flex" alignItems="center" gap={1} mb={1}>
-                  <Casino color="primary" />
-                  <Typography variant="subtitle2" fontWeight="bold">
-                    Percentual
-                  </Typography>
-                </Box>
-                <Typography variant="body2" color="textSecondary">
-                  Probabilidade definida por percentuais específicos
-                </Typography>
-              </Paper>
-            </Grid>
-          </Grid>
-        </Box>
-
-        <Divider />
-
-        {/* Opções do Randomizador */}
-        <Box className={classes.section}>
-          <Typography className={classes.sectionTitle}>
-            Opções do Randomizador
-          </Typography>
-
-          {/* Lista de Opções Existentes */}
-          {nodeData.options.length > 0 && (
-            <Paper variant="outlined" style={{ marginBottom: 16 }}>
-              <List dense>
-                {nodeData.options.map((option, index) => (
-                  <ListItem key={index} divider>
-                    <DragIndicator style={{ marginRight: 8, color: '#999' }} />
-                    <ListItemText
-                      primary={
-                        <Box display="flex" alignItems="center" gap={1}>
-                          <Typography variant="body2" fontWeight="bold">
-                            {option.name}
-                          </Typography>
-                          <Chip 
-                            label={`${probabilities[index]?.toFixed(1)}%`} 
-                            size="small" 
-                            color="primary" 
-                          />
-                        </Box>
-                      }
-                      secondary={option.description}
-                    />
-                    
-                    {nodeData.randomizerType === RANDOMIZER_TYPES.WEIGHTED && (
-                      <Box className={classes.weightSlider}>
-                        <Typography variant="caption">Peso: {option.weight}</Typography>
-                        <Slider
-                          value={option.weight}
-                          onChange={(e, value) => handleOptionChange(index, 'weight', value)}
-                          min={1}
-                          max={10}
-                          step={1}
-                          size="small"
-                        />
-                      </Box>
-                    )}
-                    
-                    {nodeData.randomizerType === RANDOMIZER_TYPES.PERCENTAGE && (
-                      <Box style={{ width: 100, marginRight: 16 }}>
-                        <TextField
-                          label="%"
-                          type="number"
-                          value={option.percentage}
-                          onChange={(e) => handleOptionChange(index, 'percentage', parseFloat(e.target.value) || 0)}
-                          size="small"
-                          inputProps={{ min: 0, max: 100, step: 0.1 }}
-                        />
-                      </Box>
-                    )}
-                    
-                    <ListItemSecondaryAction>
-                      <IconButton 
-                        edge="end" 
-                        onClick={() => handleRemoveOption(index)}
-                        size="small"
-                      >
-                        <Delete />
-                      </IconButton>
-                    </ListItemSecondaryAction>
-                  </ListItem>
-                ))}
-              </List>
-            </Paper>
-          )}
-
-          {/* Adicionar Nova Opção */}
-          <Paper variant="outlined" style={{ padding: 16 }}>
-            <Typography variant="subtitle2" style={{ marginBottom: 12 }}>
-              Adicionar Nova Opção
-            </Typography>
-            
-            <Grid container spacing={2}>
-              <Grid item xs={nodeData.randomizerType === RANDOMIZER_TYPES.EQUAL ? 6 : 4}>
-                <TextField
-                  label="Nome da Opção"
-                  value={newOption.name}
-                  onChange={(e) => setNewOption(prev => ({ ...prev, name: e.target.value }))}
-                  fullWidth
-                  variant="outlined"
-                  size="small"
-                  placeholder="Ex: Caminho A"
+                <Slider
+                  aria-label={`${i18n.t("flowBuilder.randomizer.division")} ${index + 1}`}
+                  value={percent}
+                  valueLabelDisplay="auto"
+                  onChange={(_, newValue) => handleValue(index, newValue)}
+                  step={1}
+                  marks={false}
+                  min={0}
+                  max={100}
+                  style={{ flex: 1 }}
+                  sx={{
+                    color: theme.palette.primary.main,
+                    height: 8,
+                    '& .MuiSlider-thumb': {
+                      height: 20,
+                      width: 20,
+                      backgroundColor: theme.palette.primary.main,
+                      boxShadow: '0 2px 4px rgba(0, 0, 0, 0.2)',
+                      '&:hover': {
+                        boxShadow: '0 3px 6px rgba(0, 0, 0, 0.3)',
+                      },
+                    },
+                    '& .MuiSlider-track': {
+                      height: 8,
+                      borderRadius: 4,
+                      backgroundColor: theme.palette.primary.main,
+                    },
+                    '& .MuiSlider-rail': {
+                      height: 8,
+                      borderRadius: 4,
+                      backgroundColor: theme.palette.type === 'dark' ? 'rgba(255, 255, 255, 0.15)' : 'rgba(0, 0, 0, 0.08)',
+                      opacity: 1,
+                    },
+                    '& .MuiSlider-valueLabel': {
+                      backgroundColor: theme.palette.primary.main,
+                    }
+                  }}
                 />
-              </Grid>
-              
-              <Grid item xs={nodeData.randomizerType === RANDOMIZER_TYPES.EQUAL ? 6 : 4}>
-                <TextField
-                  label="Descrição (opcional)"
-                  value={newOption.description}
-                  onChange={(e) => setNewOption(prev => ({ ...prev, description: e.target.value }))}
-                  fullWidth
-                  variant="outlined"
-                  size="small"
-                  placeholder="Descrição da opção"
-                />
-              </Grid>
-              
-              {nodeData.randomizerType === RANDOMIZER_TYPES.WEIGHTED && (
-                <Grid item xs={4}>
-                  <TextField
-                    label="Peso"
-                    type="number"
-                    value={newOption.weight}
-                    onChange={(e) => setNewOption(prev => ({ ...prev, weight: parseInt(e.target.value) || 1 }))}
-                    fullWidth
-                    variant="outlined"
-                    size="small"
-                    inputProps={{ min: 1, max: 10 }}
-                  />
-                </Grid>
-              )}
-              
-              {nodeData.randomizerType === RANDOMIZER_TYPES.PERCENTAGE && (
-                <Grid item xs={4}>
-                  <TextField
-                    label="Percentual (%)"
-                    type="number"
-                    value={newOption.percentage}
-                    onChange={(e) => setNewOption(prev => ({ ...prev, percentage: parseFloat(e.target.value) || 0 }))}
-                    fullWidth
-                    variant="outlined"
-                    size="small"
-                    inputProps={{ min: 0, max: 100, step: 0.1 }}
-                  />
-                </Grid>
-              )}
-            </Grid>
+                {percentages.length > 1 && (
+                  <IconButton 
+                    size="small" 
+                    onClick={() => removeDivision(index)}
+                    style={{
+                      color: theme.palette.type === 'dark' ? '#f44336' : '#d32f2f',
+                      backgroundColor: theme.palette.type === 'dark' ? 'rgba(244, 67, 54, 0.08)' : 'rgba(244, 67, 54, 0.04)',
+                    }}
+                  >
+                    <DeleteOutlineIcon fontSize="small" />
+                  </IconButton>
+                )}
+              </div>
+            ))}
             
             <Button
-              onClick={handleAddOption}
-              startIcon={<Add />}
               variant="outlined"
-              className={classes.addButton}
-              disabled={!newOption.name}
+              onClick={addNewDivision}
+              disabled={getTotalPercentage() >= 100}
+              style={{
+                borderRadius: '8px',
+                textTransform: 'none',
+                padding: '10px 16px',
+                marginTop: '8px',
+                color: theme.palette.primary.main,
+                borderColor: theme.palette.type === 'dark' 
+                  ? `rgba(${parseInt(theme.palette.primary.main.slice(1, 3), 16)}, ${parseInt(theme.palette.primary.main.slice(3, 5), 16)}, ${parseInt(theme.palette.primary.main.slice(5, 7), 16)}, 0.5)` 
+                  : `rgba(${parseInt(theme.palette.primary.main.slice(1, 3), 16)}, ${parseInt(theme.palette.primary.main.slice(3, 5), 16)}, ${parseInt(theme.palette.primary.main.slice(5, 7), 16)}, 0.5)`,
+                backgroundColor: theme.palette.type === 'dark' 
+                  ? `rgba(${parseInt(theme.palette.primary.main.slice(1, 3), 16)}, ${parseInt(theme.palette.primary.main.slice(3, 5), 16)}, ${parseInt(theme.palette.primary.main.slice(5, 7), 16)}, 0.08)` 
+                  : `rgba(${parseInt(theme.palette.primary.main.slice(1, 3), 16)}, ${parseInt(theme.palette.primary.main.slice(3, 5), 16)}, ${parseInt(theme.palette.primary.main.slice(5, 7), 16)}, 0.04)`,
+              }}
             >
-              Adicionar Opção
+{i18n.t("flowBuilder.randomizer.addNewDivision")}
             </Button>
-          </Paper>
-
-          {/* Validação de Percentual */}
-          {nodeData.randomizerType === RANDOMIZER_TYPES.PERCENTAGE && nodeData.options.length > 0 && (
-            <Box mt={2}>
-              <Typography variant="body2" color={totalPercentage === 100 ? 'primary' : 'error'}>
-                Total: {totalPercentage.toFixed(1)}% {totalPercentage !== 100 && '(deve somar 100%)'}
-              </Typography>
-              <LinearProgress 
-                variant="determinate" 
-                value={Math.min(totalPercentage, 100)} 
-                color={totalPercentage === 100 ? 'primary' : 'secondary'}
-                style={{ marginTop: 4 }}
-              />
-            </Box>
-          )}
-        </Box>
-
-        {/* Preview */}
-        {nodeData.options.length > 0 && (
-          <Box className={classes.section}>
-            <Typography className={classes.sectionTitle}>
-              Preview das Probabilidades
-            </Typography>
-            
-            <Box className={classes.previewBox}>
-              {nodeData.options.map((option, index) => (
-                <Box key={index} mb={1}>
-                  <Box display="flex" justifyContent="space-between" alignItems="center">
-                    <Typography variant="body2" fontWeight="bold">
-                      {option.name}
-                    </Typography>
-                    <Typography variant="body2" color="primary">
-                      {probabilities[index]?.toFixed(1)}%
-                    </Typography>
-                  </Box>
-                  <LinearProgress 
-                    variant="determinate" 
-                    value={probabilities[index] || 0} 
-                    className={classes.probabilityBar}
-                  />
-                </Box>
-              ))}
-            </Box>
-          </Box>
-        )}
-      </DialogContent>
-
-      <DialogActions style={{ padding: '16px 24px' }}>
-        <Button onClick={handleClose} color="primary">
-          Cancelar
-        </Button>
-        <Button 
-          onClick={handleSave} 
-          color="primary" 
-          variant="contained"
-          disabled={
-            !nodeData.name || 
-            nodeData.options.length === 0 || 
-            (nodeData.randomizerType === RANDOMIZER_TYPES.PERCENTAGE && totalPercentage !== 100)
-          }
+          </Stack>
+        </DialogContent>
+        
+        <DialogActions
+          style={{
+            padding: '16px 24px',
+            borderTop: `1px solid ${theme.palette.type === 'dark' ? 'rgba(255, 255, 255, 0.1)' : 'rgba(0, 0, 0, 0.1)'}`,
+            backgroundColor: theme.palette.type === 'dark' ? '#2c2c2c' : '#f5f5f5',
+            justifyContent: 'flex-end',
+            gap: '12px',
+          }}
         >
-          {data?.id ? 'Atualizar' : 'Salvar'}
-        </Button>
-      </DialogActions>
-    </Dialog>
+          <Button 
+            onClick={handleClose} 
+            variant="outlined"
+            style={{
+              borderRadius: '8px',
+              textTransform: 'none',
+              padding: '8px 16px',
+              color: theme.palette.type === 'dark' ? '#ff5252' : '#d32f2f',
+              borderColor: theme.palette.type === 'dark' ? 'rgba(255, 82, 82, 0.5)' : 'rgba(211, 47, 47, 0.5)',
+              backgroundColor: theme.palette.type === 'dark' ? 'rgba(255, 82, 82, 0.08)' : 'rgba(211, 47, 47, 0.04)',
+            }}
+          >
+{i18n.t("flowBuilder.randomizer.buttons.cancel")}
+          </Button>
+          <Button
+            type="submit"
+            color="primary"
+            variant="contained"
+            onClick={handleSaveContact}
+            style={{
+              borderRadius: '8px',
+              textTransform: 'none',
+              padding: '8px 24px',
+              boxShadow: theme.palette.type === 'dark' ? '0 2px 8px rgba(0, 0, 0, 0.3)' : '0 2px 8px rgba(0, 0, 0, 0.1)',
+              backgroundColor: theme.palette.primary.main,
+              color: theme.palette.primary.contrastText,
+            }}
+          >
+            {open === "create" ? i18n.t("flowBuilder.randomizer.buttons.add") : i18n.t("flowBuilder.randomizer.buttons.save")}
+          </Button>
+        </DialogActions>
+      </Dialog>
+    </div>
   );
-}
+};
+
+export default FlowBuilderRandomizerModal;

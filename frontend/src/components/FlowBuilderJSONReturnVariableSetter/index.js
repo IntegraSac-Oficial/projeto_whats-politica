@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useState } from 'react';
 import {
   Button,
   IconButton,
@@ -7,18 +7,27 @@ import {
   TextField,
   Typography,
   Box,
+  Dialog,
+  DialogTitle,
+  DialogContent,
+  DialogActions,
 } from '@material-ui/core';
 import DeleteIcon from '@material-ui/icons/Delete';
+import AddIcon from '@material-ui/icons/Add';
 import { toast } from 'react-toastify';
 
 export default function FlowBuilderJSONReturnVariableSetter({
   variables = {},
   setters = {},
   setSetters,
+  setVariables,
   defaultSetterValue = '{{}}',
   clipboard = false,
   setClipboard,
 }) {
+  const [newVariableDialog, setNewVariableDialog] = useState(false);
+  const [newVariableName, setNewVariableName] = useState('');
+
   const handleSetterKeyChange = (oldVariableName, newVariableName) => {
     if (Object.keys(setters).includes(newVariableName)) {
       toast.error('Variável já definida');
@@ -40,13 +49,13 @@ export default function FlowBuilderJSONReturnVariableSetter({
     }));
   };
 
-  const handleAddVariable = () => {
+  const handleAddExistingVariable = () => {
     const filteredVariables = Object.keys(variables).filter(
       variable => !Object.keys(setters).includes(variable),
     );
 
     if (filteredVariables.length === 0) {
-      toast.error('Todas as variáveis já foram definidas');
+      toast.error('Todas as variáveis existentes já foram definidas');
       return;
     }
 
@@ -54,6 +63,41 @@ export default function FlowBuilderJSONReturnVariableSetter({
       ...prev,
       [filteredVariables[0]]: defaultSetterValue,
     }));
+  };
+
+  const handleAddNewVariable = () => {
+    if (!newVariableName.trim()) {
+      toast.error('Digite um nome para a variável');
+      return;
+    }
+
+    if (Object.keys(setters).includes(newVariableName)) {
+      toast.error('Variável já definida');
+      return;
+    }
+
+    if (Object.keys(variables).includes(newVariableName)) {
+      toast.error('Variável já existe no sistema');
+      return;
+    }
+
+    // Adiciona a nova variável ao sistema
+    if (setVariables) {
+      setVariables(prev => ({
+        ...prev,
+        [newVariableName]: '',
+      }));
+    }
+
+    // Adiciona a nova variável aos setters
+    setSetters(prev => ({
+      ...prev,
+      [newVariableName]: defaultSetterValue,
+    }));
+
+    setNewVariableName('');
+    setNewVariableDialog(false);
+    toast.success(`Variável "${newVariableName}" adicionada com sucesso`);
   };
 
   const handleRemoveVariable = (variableName) => {
@@ -132,13 +176,57 @@ export default function FlowBuilderJSONReturnVariableSetter({
         </Box>
       ))}
       
-      <Button
-        variant="outlined"
-        onClick={handleAddVariable}
-        disabled={Object.keys(variables).length === Object.keys(setters).length}
+      <Box display="flex" gap={1} mt={2}>
+        <Button
+          variant="outlined"
+          onClick={handleAddExistingVariable}
+          disabled={Object.keys(variables).length === Object.keys(setters).length}
+          startIcon={<AddIcon />}
+        >
+          Usar Variável Existente
+        </Button>
+        
+        <Button
+          variant="contained"
+          color="primary"
+          onClick={() => setNewVariableDialog(true)}
+          startIcon={<AddIcon />}
+        >
+          Criar Nova Variável
+        </Button>
+      </Box>
+
+      {/* Modal para criar nova variável */}
+      <Dialog
+        open={newVariableDialog}
+        onClose={() => setNewVariableDialog(false)}
+        maxWidth="sm"
+        fullWidth
       >
-        Definir nova variável
-      </Button>
+        <DialogTitle>Criar Nova Variável</DialogTitle>
+        <DialogContent>
+          <TextField
+            autoFocus
+            margin="dense"
+            label="Nome da Variável"
+            type="text"
+            fullWidth
+            variant="outlined"
+            value={newVariableName}
+            onChange={(e) => setNewVariableName(e.target.value)}
+            placeholder="Digite o nome da nova variável"
+            helperText="Ex: userId, userName, productId, etc."
+          />
+        </DialogContent>
+        <DialogActions>
+          <Button onClick={() => setNewVariableDialog(false)} color="secondary">
+            Cancelar
+          </Button>
+          <Button onClick={handleAddNewVariable} color="primary" variant="contained">
+            Criar Variável
+          </Button>
+        </DialogActions>
+      </Dialog>
     </Box>
   );
 }

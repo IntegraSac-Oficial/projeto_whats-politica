@@ -1,32 +1,31 @@
 import React from 'react';
 import { Handle, Position } from 'reactflow';
-import { Paper, Typography, Box, Chip } from '@material-ui/core';
-import { Casino } from '@mui/icons-material';
+import { Typography, Box, Chip } from '@material-ui/core';
+import { CallSplit } from '@mui/icons-material';
 import { makeStyles } from '@material-ui/core/styles';
 
 const useStyles = makeStyles((theme) => ({
   nodeContainer: {
     minWidth: 200,
-    minHeight: 80,
-    border: '2px solid #FFC107',
+    border: '2px solid #4CAF50',
     borderRadius: 12,
     backgroundColor: '#ffffff',
-    boxShadow: '0 4px 12px rgba(255, 193, 7, 0.15)',
+    boxShadow: '0 4px 12px rgba(76, 175, 80, 0.15)',
     transition: 'all 0.2s ease',
     '&:hover': {
-      boxShadow: '0 6px 20px rgba(255, 193, 7, 0.25)',
+      boxShadow: '0 6px 20px rgba(76, 175, 80, 0.25)',
       transform: 'translateY(-2px)'
     },
     '&.selected': {
-      borderColor: '#FFA000',
-      boxShadow: '0 0 0 3px rgba(255, 193, 7, 0.3)'
+      borderColor: '#388E3C',
+      boxShadow: '0 0 0 3px rgba(76, 175, 80, 0.3)'
     }
   },
   nodeHeader: {
     display: 'flex',
     alignItems: 'center',
     padding: theme.spacing(1, 1.5),
-    backgroundColor: '#FFC107',
+    backgroundColor: '#4CAF50',
     borderRadius: '10px 10px 0 0',
     color: 'white'
   },
@@ -46,49 +45,38 @@ const useStyles = makeStyles((theme) => ({
   nodeLabel: {
     fontSize: 12,
     color: '#666',
-    marginBottom: theme.spacing(0.5),
+    marginBottom: theme.spacing(1),
     fontWeight: 500
   },
-  pathItem: {
+  divisionsContainer: {
     display: 'flex',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    fontSize: 11,
-    backgroundColor: '#FFF8E1',
-    padding: theme.spacing(0.5, 1),
-    borderRadius: 4,
-    marginBottom: theme.spacing(0.5)
+    flexDirection: 'column',
+    gap: 8,
+    marginTop: 12,
+    paddingRight: 20 // espaço para os handles
   },
-  pathLabel: {
-    flex: 1,
-    color: '#666'
-  },
-  pathPercentage: {
-    fontWeight: 'bold',
-    fontSize: 10,
-    backgroundColor: '#FFC107',
-    color: 'white',
-    padding: '2px 6px',
-    borderRadius: 10,
-    marginLeft: theme.spacing(1)
-  },
-  infoText: {
-    fontSize: 11,
-    color: '#888',
-    lineHeight: 1.4,
-    marginTop: theme.spacing(0.5)
+  percentageChip: {
+    backgroundColor: '#E8F5E8',
+    color: '#2E7D32',
+    width: '100%',
+    justifyContent: 'flex-start',
+    height: 28,
+    '& .MuiChip-label': {
+      padding: '0 8px',
+      fontSize: '0.75rem'
+    }
   },
   handle: {
     width: 12,
     height: 12,
-    backgroundColor: '#FFC107',
+    backgroundColor: '#4CAF50',
     border: '2px solid white',
     '&:hover': {
-      backgroundColor: '#FFA000'
+      backgroundColor: '#388E3C'
     }
   },
   handleSource: {
-    bottom: -6
+    right: -6
   },
   handleTarget: {
     top: -6
@@ -97,68 +85,78 @@ const useStyles = makeStyles((theme) => ({
 
 const RandomizerNode = ({ data, selected }) => {
   const classes = useStyles();
-  
-  const {
-    label = 'Randomizador',
-    percentages = [50, 50]
-  } = data;
+
+  const percentages = data?.percentages || [50, 50];
+
+  // Calcular altura dinâmica baseada no número de divisões
+  const headerHeight = 60; // altura do header + label
+  const divisionHeight = 36; // altura de cada divisão (28px + gap)
+  const padding = 20; // padding inferior
+  const dynamicHeight = headerHeight + (percentages.length * divisionHeight) + padding;
+
+  // Calcular posicionamento dos handles alinhados com as divisões
+  const calculateHandlePosition = (index) => {
+    const divisionStartY = headerHeight + 12; // início das divisões
+    const divisionCenterY = divisionStartY + (index * divisionHeight) + 14; // centro da divisão
+    return divisionCenterY;
+  };
 
   return (
-    <Paper 
+    <div 
       className={`${classes.nodeContainer} ${selected ? 'selected' : ''}`}
-      elevation={0}
+      style={{ minHeight: dynamicHeight }}
     >
-      {/* Header */}
+      {/* Header do node */}
       <Box className={classes.nodeHeader}>
-        <Casino className={classes.nodeIcon} />
+        <CallSplit className={classes.nodeIcon} />
         <Typography className={classes.nodeTitle}>
-          {label}
+          Randomizador
         </Typography>
       </Box>
 
-      {/* Body */}
+      {/* Corpo do node */}
       <Box className={classes.nodeBody}>
         <Typography className={classes.nodeLabel}>
-          Porcentagens
+          Divisões de probabilidade
         </Typography>
         
-        {percentages && percentages.length > 0 ? (
-          percentages.slice(0, 3).map((percentage, index) => (
-            <Box key={index} className={classes.pathItem}>
-              <span className={classes.pathLabel}>
-                Caminho {index + 1}
-              </span>
-              <span className={classes.pathPercentage}>
-                {percentage}%
-              </span>
-            </Box>
-          ))
-        ) : (
-          <Typography className={classes.infoText} style={{ fontStyle: 'italic' }}>
-            Clique para configurar
-          </Typography>
-        )}
-
-        {percentages && percentages.length > 3 && (
-          <Typography className={classes.infoText}>
-            +{percentages.length - 3} mais...
-          </Typography>
-        )}
+        <Box className={classes.divisionsContainer}>
+          {percentages.map((percentage, index) => (
+            <Chip
+              key={index}
+              label={`Divisão ${index + 1}: ${percentage}%`}
+              size="small"
+              className={classes.percentageChip}
+            />
+          ))}
+        </Box>
       </Box>
 
-      {/* Handles */}
+      {/* Handle de entrada (top) */}
       <Handle
         type="target"
         position={Position.Top}
         className={`${classes.handle} ${classes.handleTarget}`}
       />
 
-      <Handle
-        type="source"
-        position={Position.Bottom}
-        className={`${classes.handle} ${classes.handleSource}`}
-      />
-    </Paper>
+      {/* Handles de saída (right) - um para cada divisão */}
+      {percentages.map((percentage, index) => {
+        const handleTop = calculateHandlePosition(index);
+        return (
+          <Handle
+            key={`source-${index}`}
+            type="source"
+            position={Position.Right}
+            id={`a${index + 1}`}
+            className={`${classes.handle} ${classes.handleSource}`}
+            style={{ 
+              top: `${handleTop}px`,
+              right: -6
+            }}
+          />
+        );
+      })}
+    </div>
   );
 };
 

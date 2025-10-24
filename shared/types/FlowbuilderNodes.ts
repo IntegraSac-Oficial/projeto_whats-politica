@@ -37,7 +37,24 @@ export interface IStartNode extends IBaseNode {
 // INTERVAL NODE
 export interface IIntervalNode extends IBaseNode {
   type: "interval";
-  data: { label: string; sec: string };
+  data: { 
+    label: string; 
+    sec?: string; // Mantido para compatibilidade
+    // Nova estrutura
+    name?: string;
+    intervalType?: 'fixed' | 'random' | 'business_hours' | 'variable';
+    fixedTime?: number;
+    timeUnit?: 'seconds' | 'minutes' | 'hours' | 'days';
+    randomMin?: number;
+    randomMax?: number;
+    businessHoursStart?: string;
+    businessHoursEnd?: string;
+    variableName?: string;
+    skipWeekends?: boolean;
+    skipHolidays?: boolean;
+    message?: string;
+    showMessage?: boolean;
+  };
 }
 
 // RANDOMIZER NODE

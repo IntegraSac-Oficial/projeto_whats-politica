@@ -203,13 +203,11 @@ export default function FlowBuilderNodeModals({
       case 'input':
         return (
           <FlowBuilderAddInputNodeModal
-            open={openType}
+            open={openType === 'edit' || openType === 'create'}
+            onClose={() => onClose(null)}
             onSave={modalAdd.input}
-            data={dataNode}
-            onUpdate={updateNode}
-            close={onClose}
-            variables={variables}
-            setVariables={setVariables}
+            initialData={dataNode?.data}
+            existingVariables={variables}
           />
         );
       case 'setVariable':

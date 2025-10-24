@@ -173,13 +173,19 @@ class ExecuteFlowBuilderService {
     companyId: number,
     externalVariables?: Record<string, any>
   ): void {
+    logger.info(`🔧 [CONTEXT DEBUG] Initializing context for flowId: ${flowId}, companyId: ${companyId}`);
+    
     const flowVariables = (this.flowBuilder?.variables as Record<string, any>) || {};
+    logger.info(`🔧 [CONTEXT DEBUG] Flow variables from FlowBuilder: ${JSON.stringify(flowVariables)}`);
+    logger.info(`🔧 [CONTEXT DEBUG] External variables: ${JSON.stringify(externalVariables || {})}`);
     
     // Merge flow variables with external variables (external takes precedence)
     const variables = {
       ...flowVariables,
       ...(externalVariables || {})
     };
+    
+    logger.info(`🔧 [CONTEXT DEBUG] Merged variables (before system variables): ${JSON.stringify(variables)}`);
     
     // Add system variables
     this.context = {
@@ -206,6 +212,8 @@ class ExecuteFlowBuilderService {
         connection: ticket.whatsappId || ""
       }
     };
+    
+    logger.info(`✅ [CONTEXT DEBUG] Final context variables: ${JSON.stringify(this.context.variables)}`);
   }
 
   /**
@@ -554,25 +562,59 @@ class ExecuteFlowBuilderService {
    * Execute IF node (conditional)
    */
   private async executeIfNode(node: IIfNode): Promise<void> {
-    let result = false;
+    logger.info(`[DEBUG IF] Executing IF node ${node.id}`);
+    logger.info(`[DEBUG IF] Node data:`, JSON.stringify(node.data, null, 2));
+    
+    let matchedConditionIndex = -1;
 
     try {
-      // Evaluate all conditions (simplified - takes first condition)
+      // Evaluate all conditions
       if (node.data.conditions && node.data.conditions.length > 0) {
-        const condition = node.data.conditions[0];
-        const variableValue = this.replaceVariables(`{{${condition.variable}}}`);
-        const compareValue = this.replaceVariables(condition.value);
+        logger.info(`[DEBUG IF] Evaluating ${node.data.conditions.length} conditions`);
         
-        result = this.evaluateCondition(variableValue, condition.operator, compareValue);
-        
-        // TODO: Implement AND/OR logic with andConditions and orConditions
+        for (let i = 0; i < node.data.conditions.length; i++) {
+          const condition = node.data.conditions[i];
+          logger.info(`[DEBUG IF] Evaluating condition ${i}:`, condition);
+          
+          // Handle variable name - check if it already has {{}} or not
+          let variableName = condition.variable;
+          if (!variableName.startsWith('{{')) {
+            variableName = `{{${variableName}}}`;
+          }
+          
+          const variableValue = this.replaceVariables(variableName);
+          const compareValue = this.replaceVariables(condition.value);
+          
+          logger.info(`[DEBUG IF] Variable name: "${variableName}", Variable value: "${variableValue}", Compare value: "${compareValue}", Operator: "${condition.operator}"`);
+          
+          const result = this.evaluateCondition(variableValue, condition.operator, compareValue);
+          logger.info(`[DEBUG IF] Condition ${i} result: ${result}`);
+          
+          if (result) {
+            matchedConditionIndex = i;
+            logger.info(`[DEBUG IF] Condition ${i} matched! Breaking evaluation.`);
+            break;
+          }
+        }
       }
     } catch (error) {
-      logger.error(`Error evaluating condition: ${error}`);
+      logger.error(`[DEBUG IF] Error evaluating condition: ${error}`);
     }
 
-    // Route to true or false path
-    const handle = result ? "true" : "false";
+    // Determine the handle based on which condition matched
+    let handle: string;
+    if (matchedConditionIndex >= 0) {
+      // Use output-{index} for matched condition
+      handle = `output-${matchedConditionIndex}`;
+      logger.info(`[DEBUG IF] Using handle for matched condition: ${handle}`);
+    } else {
+      // Use the last output (else/senão) - output-{totalConditions}
+      const totalConditions = node.data.conditions?.length || 0;
+      handle = `output-${totalConditions}`;
+      logger.info(`[DEBUG IF] No conditions matched, using else handle: ${handle}`);
+    }
+
+    logger.info(`[DEBUG IF] Continuing to next node with handle: ${handle}`);
     await this.continueToNextNode(node.id, handle);
   }
 
@@ -602,6 +644,10 @@ class ExecuteFlowBuilderService {
     this.context.variables[variableName] = value;
     
     logger.info(`Variable ${variableName} set to: ${value}`);
+    
+    // Save modified variables back to FlowBuilder
+    await this.saveVariablesToFlowBuilder();
+    
     await this.continueToNextNode(node.id);
   }
 
@@ -609,12 +655,60 @@ class ExecuteFlowBuilderService {
    * Execute INTERVAL node (delay)
    */
   private async executeIntervalNode(node: IIntervalNode): Promise<void> {
-    const seconds = parseInt(node.data.sec || "0", 10);
+    let seconds = 0;
     
-    logger.info(`Waiting ${seconds} seconds...`);
+    // Verificar se é a estrutura antiga (compatibilidade)
+    if (node.data.sec) {
+      seconds = parseInt(node.data.sec, 10);
+    } else {
+      // Nova estrutura
+      const { intervalType = 'fixed', fixedTime = 5, timeUnit = 'minutes', randomMin = 1, randomMax = 10 } = node.data;
+      
+      switch (intervalType) {
+        case 'fixed':
+          seconds = this.convertToSeconds(fixedTime, timeUnit);
+          break;
+        case 'random':
+          const randomTime = Math.floor(Math.random() * (randomMax - randomMin + 1)) + randomMin;
+          seconds = this.convertToSeconds(randomTime, timeUnit);
+          break;
+        case 'business_hours':
+          // Para horário comercial, usar um tempo padrão de 1 minuto
+          // TODO: Implementar lógica de horário comercial
+          seconds = 60;
+          break;
+        case 'variable':
+          // Para variável, tentar obter do contexto
+          const variableValue = this.context.variables[node.data.variableName || ''];
+          seconds = parseInt(variableValue || "60", 10);
+          break;
+        default:
+          seconds = 60; // Padrão de 1 minuto
+      }
+    }
+    
+    logger.info(`Waiting ${seconds} seconds (${node.data.intervalType || 'legacy'} interval)...`);
     await this.delay(seconds * 1000);
     
     await this.continueToNextNode(node.id);
+  }
+
+  /**
+   * Helper: Convert time to seconds
+   */
+  private convertToSeconds(time: number, unit: string): number {
+    switch (unit) {
+      case 'seconds':
+        return time;
+      case 'minutes':
+        return time * 60;
+      case 'hours':
+        return time * 3600;
+      case 'days':
+        return time * 86400;
+      default:
+        return time * 60; // Default to minutes
+    }
   }
 
   /**
@@ -841,6 +935,9 @@ class ExecuteFlowBuilderService {
     
     if (result.success) {
       logger.info(`SQL query executed successfully. Rows: ${result.rowCount}`);
+      
+      // Save modified variables back to FlowBuilder
+      await this.saveVariablesToFlowBuilder();
     } else {
       logger.error(`SQL query failed: ${result.error}`);
     }
@@ -856,6 +953,9 @@ class ExecuteFlowBuilderService {
     
     if (result.success) {
       logger.info(`HTTP request successful. Status: ${result.status}`);
+      
+      // Save modified variables back to FlowBuilder
+      await this.saveVariablesToFlowBuilder();
     } else {
       logger.error(`HTTP request failed: ${result.error}`);
     }
@@ -1116,6 +1216,8 @@ class ExecuteFlowBuilderService {
     const { percentages } = node.data;
     
     try {
+      logger.info(`[RANDOMIZER] Executing randomizer node ${node.id} with percentages:`, percentages);
+      
       if (!percentages || percentages.length === 0) {
         logger.warn(`Randomizer node ${node.id} has no percentages, using default path`);
         await this.continueToNextNode(node.id);
@@ -1124,30 +1226,37 @@ class ExecuteFlowBuilderService {
       
       // Generate random number from 0 to 100
       const random = Math.random() * 100;
+      logger.info(`[RANDOMIZER] Generated random number: ${random.toFixed(2)}`);
       
       // Find which option to execute based on percentages
       let accumulated = 0;
       let selectedHandle = null;
+      let selectedIndex = -1;
       
       for (let i = 0; i < percentages.length; i++) {
         accumulated += percentages[i];
+        logger.info(`[RANDOMIZER] Index ${i}: percentage=${percentages[i]}%, accumulated=${accumulated.toFixed(2)}%`);
+        
         if (random <= accumulated) {
-          selectedHandle = `option${i + 1}`;
+          selectedHandle = `a${i + 1}`; // Frontend uses a1, a2, a3, etc.
+          selectedIndex = i;
           break;
         }
       }
       
       // Fallback to first option if no match
       if (!selectedHandle) {
-        selectedHandle = 'option1';
+        selectedHandle = 'a1';
+        selectedIndex = 0;
+        logger.warn(`[RANDOMIZER] No handle selected, using fallback: ${selectedHandle}`);
       }
       
-      logger.info(`Randomizer node ${node.id} selected ${selectedHandle} (random: ${random.toFixed(2)})`);
+      logger.info(`[RANDOMIZER] Node ${node.id} selected handle "${selectedHandle}" (index ${selectedIndex}) with random: ${random.toFixed(2)}%, accumulated: ${accumulated.toFixed(2)}%`);
       
       // Continue to the selected path
       await this.continueToNextNode(node.id, selectedHandle);
     } catch (error) {
-      logger.error(`Error executing RANDOMIZER node: ${error}`);
+      logger.error(`[RANDOMIZER] Error executing RANDOMIZER node: ${error}`);
       // Fallback to default path on error
       await this.continueToNextNode(node.id);
     }
@@ -1307,6 +1416,50 @@ class ExecuteFlowBuilderService {
     } catch (error) {
       logger.error(`Error resuming execution: ${error}`);
       throw error;
+    }
+  }
+
+  /**
+   * Save modified variables back to FlowBuilder
+   */
+  private async saveVariablesToFlowBuilder(): Promise<void> {
+    try {
+      logger.info(`🔧 [VARIABLE DEBUG] Starting saveVariablesToFlowBuilder for flow ${this.context.flowId}`);
+      logger.info(`🔧 [VARIABLE DEBUG] All context variables: ${JSON.stringify(this.context.variables)}`);
+      
+      // Import UpdateFlowBuilderService dynamically to avoid circular dependency
+      const { default: UpdateFlowBuilderService } = await import("./UpdateFlowBuilderService");
+      
+      // Filter out system variables that shouldn't be persisted
+      const systemVariables = [
+        'firstName', 'name', 'number', 'ticketId', 'user', 'ms', 'hour', 
+        'date', 'dataHora', 'weekDay', 'queue', 'connection', '__awaiting_variable'
+      ];
+      
+      const variablesToSave: Record<string, any> = {};
+      Object.entries(this.context.variables).forEach(([key, value]) => {
+        if (!systemVariables.includes(key)) {
+          variablesToSave[key] = value;
+          logger.info(`🔧 [VARIABLE DEBUG] Including variable: ${key} = ${JSON.stringify(value)}`);
+        } else {
+          logger.info(`🔧 [VARIABLE DEBUG] Excluding system variable: ${key}`);
+        }
+      });
+      
+      logger.info(`🔧 [VARIABLE DEBUG] Variables to save: ${JSON.stringify(variablesToSave)}`);
+      logger.info(`🔧 [VARIABLE DEBUG] Calling UpdateFlowBuilderService with flowId: ${this.context.flowId}, companyId: ${this.context.companyId}`);
+      
+      const result = await UpdateFlowBuilderService({
+        id: this.context.flowId,
+        companyId: this.context.companyId,
+        variables: variablesToSave
+      });
+      
+      logger.info(`✅ [VARIABLE DEBUG] Variables successfully saved to FlowBuilder ${this.context.flowId}`);
+      logger.info(`✅ [VARIABLE DEBUG] UpdateFlowBuilderService result: ${JSON.stringify({ id: result.id, updatedAt: result.updatedAt })}`);
+    } catch (error) {
+      logger.error(`❌ [VARIABLE DEBUG] Error saving variables to FlowBuilder: ${error}`);
+      logger.error(`❌ [VARIABLE DEBUG] Error stack: ${error.stack}`);
     }
   }
 

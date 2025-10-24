@@ -55,8 +55,29 @@ export class HttpNodeExecutor {
       const response: AxiosResponse = await axios(config);
 
       // Process setters - assign response data to variables
-      if (setters && response.data) {
-        this.processSetters(setters, response.data, variables);
+      if (setters) {
+        logger.info(`Processing setters: ${JSON.stringify(setters)}`);
+        
+        // Create a complete response object for setters
+        const responseObject = {
+          data: response.data,
+          status: response.status,
+          headers: response.headers,
+          statusText: response.statusText,
+          // Add alias to support paths starting with "response."
+          response: {
+            data: response.data,
+            status: response.status,
+            headers: response.headers,
+            statusText: response.statusText
+          }
+        };
+        
+        logger.info(`Complete response object: ${JSON.stringify(responseObject)}`);
+        this.processSetters(setters, responseObject, variables);
+        logger.info(`Variables after processing setters: ${JSON.stringify(variables)}`);
+      } else {
+        logger.warn(`No setters defined for this HTTP request`);
       }
 
       return {
@@ -143,25 +164,76 @@ export class HttpNodeExecutor {
     responseData: any,
     variables: Record<string, any>
   ): void {
+    logger.info(`Processing ${Object.keys(setters).length} setters`);
     Object.entries(setters).forEach(([variableName, path]) => {
       try {
+        logger.info(`Processing setter: ${variableName} = ${path}`);
         const value = this.evaluatePath(responseData, path);
         variables[variableName] = value;
-        logger.info(`Set variable ${variableName} = ${value}`);
+        logger.info(`Set variable ${variableName} = ${JSON.stringify(value)} (type: ${typeof value})`);
       } catch (error: any) {
-        logger.error(`Error setting variable ${variableName}: ${error.message}`);
+        logger.error(`Error setting variable ${variableName} with path ${path}: ${error.message}`);
         variables[variableName] = null;
       }
     });
   }
 
   /**
-   * Evaluate path in object (e.g., "data.user.name")
+   * Evaluate path in object (e.g., "data.user.name" or "response.data.items[0].id")
    */
   private static evaluatePath(obj: any, path: string): any {
-    return path.split(".").reduce((current, key) => {
-      return current?.[key];
-    }, obj);
+    logger.info(`Evaluating path: "${path}" on object: ${JSON.stringify(obj)}`);
+    
+    // Normalize incoming path
+    const cleanPath = (path || '').replace(/^\{\{|\}\}$/g, '').trim();
+    let normalized = cleanPath;
+
+    // Remove common top-level aliases that users might include
+    // e.g. "response." (from UI helper), "body." etc.
+    normalized = normalized.replace(/^(response|resp|body)\./, '');
+
+    // Break segments and support bracket indices like items[0]
+    const segmentize = (seg: string): (string|number)[] => {
+      const parts: (string|number)[] = [];
+      const re = /([^\[\]]+)|(\[(\d+)\])/g; // capture name or [index]
+      let m: RegExpExecArray | null;
+      while ((m = re.exec(seg)) !== null) {
+        if (m[1]) parts.push(m[1]);
+        else if (m[3]) parts.push(Number(m[3]));
+      }
+      return parts;
+    };
+
+    const segments: (string|number)[] = normalized
+      .split('.')
+      .filter(Boolean)
+      .flatMap(segmentize);
+
+    // Helper to traverse
+    const traverse = (root: any, segs: (string|number)[]): any => {
+      let current = root;
+      for (const s of segs) {
+        if (current === undefined || current === null) return undefined;
+        if (typeof s === 'number') {
+          current = Array.isArray(current) ? current[s] : undefined;
+        } else {
+          current = current?.[s];
+        }
+      }
+      return current;
+    };
+
+    // Try direct path
+    let result = traverse(obj, segments);
+
+    // Fallback: if not found and there is a data object, try under data.
+    if (result === undefined && obj && typeof obj === 'object' && 'data' in obj) {
+      const fallbackSegments: (string|number)[] = ['data', ...segments];
+      result = traverse(obj, fallbackSegments);
+    }
+
+    logger.info(`Path evaluation result: ${JSON.stringify(result)}`);
+    return result;
   }
 
   /**
