@@ -627,7 +627,7 @@ const FlowBuilderConfigContent = () => {
 
   // Função para lidar com teclas pressionadas
   const handleKeyDown = useCallback((event) => {
-    // Verificar se o foco está em um campo de input, textarea ou elemento editável
+    // Verificar se o foco está em um campo de input/textarea ou dentro de um modal/dialog
     const activeElement = document.activeElement;
     const isInputFocused = activeElement && (
       activeElement.tagName === 'INPUT' ||
@@ -635,27 +635,33 @@ const FlowBuilderConfigContent = () => {
       activeElement.contentEditable === 'true' ||
       activeElement.isContentEditable
     );
+    const isDialogFocused = !!(activeElement && typeof activeElement.closest === 'function' && (
+      activeElement.closest('[role="dialog"]') || activeElement.closest('.MuiDialog-root')
+    ));
+    const isTypingContext = isInputFocused || isDialogFocused;
+
+    // Não interceptar atalhos globais enquanto o usuário está digitando/colando em inputs ou dentro de modais
+    if (isTypingContext) {
+      return;
+    }
 
     if (event.key === 'Delete' || event.key === 'Backspace') {
-      // Só processar delete/backspace se não estivermos em um campo de input
-      if (!isInputFocused) {
-        event.preventDefault();
-        deleteSelectedNodes();
-      }
+      event.preventDefault();
+      deleteSelectedNodes();
     }
     
-    if (event.key === 'Escape') {
+    if (event.key.toLowerCase() === 'escape') {
       event.preventDefault();
       deselectAllNodes();
     }
     
-    if (event.key === 'h') {
+    if (event.key.toLowerCase() === 'h') {
       event.preventDefault();
       setShowHelpPanel(!showHelpPanel);
     }
     
     if (event.ctrlKey || event.metaKey) {
-      switch (event.key) {
+      switch (event.key.toLowerCase()) {
         case 's':
           event.preventDefault();
           handleSave();
