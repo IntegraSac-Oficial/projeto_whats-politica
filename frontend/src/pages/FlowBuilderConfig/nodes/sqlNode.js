@@ -140,24 +140,26 @@ const SqlNode = ({ data, selected, id }) => {
           {data?.label || 'Consulta SQL'}
         </Typography>
         
-        <div className={classes.actionButtons}>
-          <IconButton 
-            className={classes.actionButton}
-            onClick={handleDuplicate}
-            size="small"
-            title="Duplicar"
-          >
-            <FileCopy />
-          </IconButton>
-          <IconButton 
-            className={classes.actionButton}
-            onClick={handleDelete}
-            size="small"
-            title="Deletar"
-          >
-            <Delete />
-          </IconButton>
-        </div>
+        {!(data?.onDuplicate || data?.onDelete) && (
+          <div className={classes.actionButtons}>
+            <IconButton 
+              className={classes.actionButton}
+              onClick={handleDuplicate}
+              size="small"
+              title="Duplicar"
+            >
+              <FileCopy />
+            </IconButton>
+            <IconButton 
+              className={classes.actionButton}
+              onClick={handleDelete}
+              size="small"
+              title="Deletar"
+            >
+              <Delete />
+            </IconButton>
+          </div>
+        )}
       </div>
       
       <div className={classes.nodeBody}>

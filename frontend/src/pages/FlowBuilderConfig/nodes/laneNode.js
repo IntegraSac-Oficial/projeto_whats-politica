@@ -134,26 +134,28 @@ const LaneNode = ({ data, selected, id }) => {
         className={classes.handle}
       />
       
-      <div className={classes.actionButtons}>
-        <Tooltip title="Editar">
-          <IconButton
-            size="small"
-            className={classes.actionButton}
-            onClick={handleEdit}
-          >
-            <EditIcon fontSize="small" />
-          </IconButton>
-        </Tooltip>
-        <Tooltip title="Excluir">
-          <IconButton
-            size="small"
-            className={classes.actionButton}
-            onClick={handleDelete}
-          >
-            <DeleteIcon fontSize="small" />
-          </IconButton>
-        </Tooltip>
-      </div>
+      {!(data?.onUpdateLabel || data?.onDelete || data?.onDuplicate) && (
+        <div className={classes.actionButtons}>
+          <Tooltip title="Editar">
+            <IconButton
+              size="small"
+              className={classes.actionButton}
+              onClick={handleEdit}
+            >
+              <EditIcon fontSize="small" />
+            </IconButton>
+          </Tooltip>
+          <Tooltip title="Excluir">
+            <IconButton
+              size="small"
+              className={classes.actionButton}
+              onClick={handleDelete}
+            >
+              <DeleteIcon fontSize="small" />
+            </IconButton>
+          </Tooltip>
+        </div>
+      )}
 
       <div className={classes.nodeHeader}>
         <Typography className={classes.nodeTitle}>

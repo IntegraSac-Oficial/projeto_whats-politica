@@ -68,6 +68,7 @@ import RandomizerNode from './nodes/randomizerNode';
 import SqlNode from './nodes/sqlNode';
 import TicketNode from './nodes/ticketNode';
 import CallFlowNode from './nodes/callFlowNode';
+import withNodeHeader from '../../components/FlowBuilderNodeHeader/withNodeHeader';
 
 // Components (will be created)
 import FlowBuilderNodeModals from '../../components/FlowBuilderNodeModals';
@@ -178,32 +179,85 @@ const useStyles = makeStyles((theme) => ({
 
 // Tipos de nodes disponíveis
 const nodeTypes = {
-  // Nodes básicos
-  start: StartNode,
-  end: EndNode,
-  menu: MenuNode,
-  singleBlock: SingleBlockNode,
+  // Todos os nodes envolvidos recebem o wrapper com NodeHeader
+  start: withNodeHeader(StartNode),
+  end: withNodeHeader(EndNode),
+  menu: withNodeHeader(MenuNode),
+  singleBlock: withNodeHeader(SingleBlockNode),
   
   // Fase 2 - Nodes funcionais
-  http: HttpNode,
-  if: IfNode,
-  input: InputNode,
-  lane: LaneNode,
-  setVariable: SetVariableNode,
-  tag: TagNode,
-  interval: IntervalNode,
-  randomizer: RandomizerNode,
+  http: withNodeHeader(HttpNode),
+  if: withNodeHeader(IfNode),
+  input: withNodeHeader(InputNode),
+  lane: withNodeHeader(LaneNode),
+  setVariable: withNodeHeader(SetVariableNode),
+  tag: withNodeHeader(TagNode),
+  interval: withNodeHeader(IntervalNode),
+  randomizer: withNodeHeader(RandomizerNode),
   
   // Fase 3 - Nodes avançados
-  sql: SqlNode,
-  ticket: TicketNode,
-  callFlow: CallFlowNode
+  sql: withNodeHeader(SqlNode),
+  ticket: withNodeHeader(TicketNode),
+  callFlow: withNodeHeader(CallFlowNode)
 };
 
 // Tipos de edges customizados
 const edgeTypes = {
   ...customEdgeTypes
 };
+
+// Helpers para injetar handlers globais nos nodes
+const addGlobalHandlers = (node, { setNodes, setEdges, debouncedAutoSave, edges, toast }) => ({
+  ...node,
+  data: {
+    ...node.data,
+    onUpdateLabel: (nodeId, newLabel) => {
+      setNodes((nds) => {
+        const updated = nds.map(n => n.id === nodeId ? { ...n, data: { ...n.data, label: newLabel } } : n);
+        setTimeout(() => { debouncedAutoSave(updated, edges); }, 500);
+        return updated;
+      });
+    },
+    onDelete: (nodeId) => {
+      setNodes((nds) => {
+        const nodeToDelete = nds.find(n => n.id === nodeId);
+        if (!nodeToDelete) return nds;
+        if (nodeToDelete.type === 'start') {
+          toast.warning('Não é possível deletar o nó de início');
+          return nds;
+        }
+        const newNodes = nds.filter(n => n.id !== nodeId);
+        const newEdges = edges.filter(e => e.source !== nodeId && e.target !== nodeId);
+        setEdges(newEdges);
+        setTimeout(() => { debouncedAutoSave(newNodes, newEdges); }, 500);
+        return newNodes;
+      });
+    },
+    onDuplicate: (nodeId) => {
+      setNodes((nds) => {
+        const original = nds.find(n => n.id === nodeId);
+        if (!original) return nds;
+        if (original.type === 'start') {
+          toast.warning('Apenas um nó de início é permitido');
+          return nds;
+        }
+        if (original.type === 'end') {
+          toast.warning('Apenas um nó de fim é permitido');
+          return nds;
+        }
+        const newNode = {
+          ...original,
+          id: `${original.type}-${Date.now()}`,
+          position: { x: original.position.x + 50, y: original.position.y + 50 },
+          selected: false
+        };
+        const newNodes = [...nds, newNode];
+        setTimeout(() => { debouncedAutoSave(newNodes, edges); }, 500);
+        return newNodes;
+      });
+    }
+  }
+});
 
 // Configuração inicial de nodes
 const initialNodes = [
@@ -316,7 +370,7 @@ const FlowBuilderConfigContent = () => {
           console.log('Loading edges from backend:', edges);
           console.log('Loading variables from backend:', backendData.variables);
           
-          setNodes(flowData.nodes || initialNodes);
+          setNodes((flowData.nodes || initialNodes).map(n => addGlobalHandlers(n, { setNodes, setEdges, debouncedAutoSave, edges, toast })));
           setEdges(edges);
           setFlowName(backendData.name || 'Novo Fluxo');
           setVariables(backendData.variables || {});
@@ -338,7 +392,7 @@ const FlowBuilderConfigContent = () => {
 
       if (flowData && flowData.nodes && flowData.nodes.length > 0) {
         console.log('Loading nodes from localStorage:', flowData.nodes);
-        setNodes(flowData.nodes);
+        setNodes((flowData.nodes).map(n => addGlobalHandlers(n, { setNodes, setEdges, debouncedAutoSave, edges, toast })));
         setEdges(flowData.edges || []);
         setFlowName(flowData.name || 'Novo Fluxo');
         setVariables(flowData.variables || {});
@@ -352,7 +406,7 @@ const FlowBuilderConfigContent = () => {
       } else {
         console.log('No flow data found, creating new flow');
         // Se não existe, criar fluxo novo com nó inicial
-        setNodes(initialNodes);
+        setNodes(initialNodes.map(n => addGlobalHandlers(n, { setNodes, setEdges, debouncedAutoSave, edges, toast })));
         setEdges(initialEdges);
         setFlowName(`Fluxo ${flowId}`);
       }
@@ -569,7 +623,10 @@ const FlowBuilderConfigContent = () => {
     }).filter(Boolean); // Remove nós null
 
     if (newNodes.length > 0) {
-      setNodes(nds => [...nds, ...newNodes]);
+      setNodes(nds => {
+  const appended = [...nds, ...newNodes];
+  return appended.map(n => addGlobalHandlers(n, { setNodes, setEdges, debouncedAutoSave, edges, toast }));
+});
       toast.success(`${newNodes.length} nó(s) colado(s)!`);
     }
   }, [copiedNodes, nodes, setNodes]);
@@ -851,7 +908,8 @@ const FlowBuilderConfigContent = () => {
       console.log('onDrop - current nodes before add:', nodes);
 
       setNodes((nds) => {
-        const newNodes = nds.concat(newNode);
+        const newNodesRaw = nds.concat(newNode);
+const newNodes = newNodesRaw.map(n => addGlobalHandlers(n, { setNodes, setEdges, debouncedAutoSave, edges, toast }));
         console.log('onDrop - new nodes after add:', newNodes);
         
         // Trigger auto-save after adding node
@@ -920,7 +978,7 @@ const FlowBuilderConfigContent = () => {
         const flowData = JSON.parse(e.target.result);
         
         if (flowData.nodes && flowData.edges) {
-          setNodes(flowData.nodes);
+          setNodes((flowData.nodes).map(n => addGlobalHandlers(n, { setNodes, setEdges, debouncedAutoSave, edges, toast })));
           setEdges(flowData.edges);
           setFlowName(flowData.name || 'Fluxo Importado');
           
@@ -1023,7 +1081,7 @@ const FlowBuilderConfigContent = () => {
           debouncedAutoSave(updatedNodes, edges);
         }, 1000); // Aumentar timeout para garantir que o estado seja atualizado
         
-        return updatedNodes;
+        return updatedNodes.map(n => addGlobalHandlers(n, { setNodes, setEdges, debouncedAutoSave, edges, toast }));
       });
     }
     setModalOpen(false);
