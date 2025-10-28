@@ -472,6 +472,29 @@ export interface IAsaasNode extends IBaseNode {
   };
 }
 
+// AGENDAMENTO NODE
+export type TAgendamentoOperation = 
+  | 'listar_agendamentos'
+  | 'criar_agendamento'
+  | 'verificar_disponibilidade'
+  | 'listar_servicos'
+  | 'listar_profissionais'
+  | 'cancelar_agendamento';
+
+export interface IAgendamentoNode extends IBaseNode {
+  type: 'agendamento';
+  data: {
+    apiUrl: string;
+    apiToken: string;
+    operation: TAgendamentoOperation;
+    endpoint: string;
+    parameters: Record<string, any>;
+    setters: Record<string, string>;
+    variablesTestValues: Record<string, string>;
+    configured: boolean;
+  };
+}
+
 export type TNodes =
   | IStartNode
   | IMenuNode
@@ -494,7 +517,8 @@ export type TNodes =
   | IScheduleNode
   | IIAAgentNode
   | IClassifierNode
-  | IAsaasNode;
+  | IAsaasNode
+  | IAgendamentoNode;
 
 export type TNodeTypes = Pick<TNodes, "type">;
 

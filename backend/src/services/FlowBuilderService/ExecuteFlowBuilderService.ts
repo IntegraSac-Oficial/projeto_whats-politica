@@ -24,11 +24,13 @@ import {
   ILaneNode,
   ITicketNode,
   IRandomizerNode,
-  IFlowNode
+  IFlowNode,
+  IAgendamentoNode
 } from "@shared/types/FlowbuilderNodes";
 import { SqlNodeExecutor } from "./NodeExecutors/SqlNodeExecutor";
 import { HttpNodeExecutor } from "./NodeExecutors/HttpNodeExecutor";
 import { IAAgentNodeExecutor } from "./NodeExecutors/IAAgentNodeExecutor";
+import { AgendamentoNodeExecutor } from "./NodeExecutors/AgendamentoNodeExecutor";
 
 interface ExecuteRequest {
   flowId: number | string;
@@ -354,6 +356,9 @@ class ExecuteFlowBuilderService {
           break;
         case "http":
           await this.executeHttpNode(node as IHttpNode);
+          break;
+        case "agendamento":
+          await this.executeAgendamentoNode(node as IAgendamentoNode);
           break;
         case "iaAgent":
           await this.executeIAAgentNode(node as IIAAgentNode);
@@ -958,6 +963,24 @@ class ExecuteFlowBuilderService {
       await this.saveVariablesToFlowBuilder();
     } else {
       logger.error(`HTTP request failed: ${result.error}`);
+    }
+    
+    await this.continueToNextNode(node.id);
+  }
+
+  /**
+   * Execute AGENDAMENTO node
+   */
+  private async executeAgendamentoNode(node: IAgendamentoNode): Promise<void> {
+    const result = await AgendamentoNodeExecutor.execute(node, this.context.variables);
+    
+    if (result.success) {
+      logger.info(`Agendamento request successful. Status: ${result.status}`);
+      
+      // Save modified variables back to FlowBuilder
+      await this.saveVariablesToFlowBuilder();
+    } else {
+      logger.error(`Agendamento request failed: ${result.error}`);
     }
     
     await this.continueToNextNode(node.id);

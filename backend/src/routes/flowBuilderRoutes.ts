@@ -38,6 +38,9 @@ flowBuilderRoutes.post("/flowbuilder/test/http", isAuth, FlowBuilderController.t
 // Test SQL query
 flowBuilderRoutes.post("/flowbuilder/test/sql", isAuth, FlowBuilderController.testSql);
 
+// Test agendamento request
+flowBuilderRoutes.post("/flowbuilder/test/agendamento", isAuth, FlowBuilderController.testAgendamento);
+
 // Execute flowbuilder
 flowBuilderRoutes.post("/flowbuilder/:id/execute", isAuth, FlowBuilderController.execute);
 

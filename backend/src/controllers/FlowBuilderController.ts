@@ -320,6 +320,46 @@ export const testSql = async (req: Request, res: Response): Promise<Response> =>
   }
 };
 
+// Test agendamento
+export const testAgendamento = async (req: Request, res: Response): Promise<Response> => {
+  const { apiUrl, apiToken, operation, parameters, variables } = req.body;
+
+  try {
+    // Import AgendamentoNodeExecutor
+    const { AgendamentoNodeExecutor } = await import("../services/FlowBuilderService/NodeExecutors/AgendamentoNodeExecutor");
+
+    // Create a mock agendamento node with the test data
+    const mockNode = {
+      id: "test-node",
+      type: "agendamento",
+      data: {
+        apiUrl,
+        apiToken,
+        operation,
+        parameters: parameters || [],
+        setters: {}
+      }
+    };
+
+    // Execute the agendamento request
+    const result = await AgendamentoNodeExecutor.test(mockNode, variables || {});
+
+    return res.status(200).json({
+      success: result.success,
+      data: result.data,
+      status: result.status,
+      headers: result.headers,
+      error: result.error
+    });
+
+  } catch (error: any) {
+    return res.status(500).json({
+      success: false,
+      error: error.message || "Erro interno do servidor"
+    });
+  }
+};
+
 // Execute a flowbuilder
 export const execute = async (req: Request, res: Response): Promise<Response> => {
   const { id: flowId } = req.params;

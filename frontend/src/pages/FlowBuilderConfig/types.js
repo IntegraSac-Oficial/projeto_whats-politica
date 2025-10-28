@@ -31,7 +31,8 @@ export const TNodeTypes = {
   MCP_CLIENT: "mcpClient",
   ASAAS: "asaas",
   CONDITION: "condition",
-  TAG: "tag"
+  TAG: "tag",
+  AGENDAMENTO: "agendamento"
 };
 
 // Função para modal de adição

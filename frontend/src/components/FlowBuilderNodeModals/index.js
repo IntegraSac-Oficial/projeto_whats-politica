@@ -20,6 +20,7 @@ import FlowBuilderAddScheduleModal from '../FlowBuilderAddScheduleModal';
 import FlowBuilderAddIAAgentModal from '../FlowBuilderAddIAAgentModal';
 import FlowBuilderAddClassifierModal from '../FlowBuilderAddClassifierModal';
 import FlowBuilderAddAsaasModal from '../FlowBuilderAddAsaasModal';
+import FlowBuilderAddAgendamentoModal from '../FlowBuilderAddAgendamentoModal';
 
 export default function FlowBuilderNodeModals({
   currentModal,
@@ -287,6 +288,18 @@ export default function FlowBuilderNodeModals({
           <FlowBuilderAddAsaasModal
             open={openType}
             onSave={modalAdd.asaas}
+            data={dataNode}
+            onUpdate={updateNode}
+            close={onClose}
+            variables={variables}
+            setVariables={setVariables}
+          />
+        );
+      case 'agendamento':
+        return (
+          <FlowBuilderAddAgendamentoModal
+            open={openType}
+            onSave={modalAdd.agendamento}
             data={dataNode}
             onUpdate={updateNode}
             close={onClose}

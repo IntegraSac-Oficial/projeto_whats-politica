@@ -22,7 +22,8 @@ import {
   Cloud,
   Payment,
   Rule,
-  LocalOffer
+  LocalOffer,
+  CalendarToday
 } from '@mui/icons-material';
 
 // Função auxiliar para tornar elementos arrastáveis
@@ -234,6 +235,14 @@ export const actions = [
     category: 'system',
     description: 'Integração com Asaas',
     onDragStart: (event) => onDragStart(event, 'asaas'),
+  },
+  {
+    icon: <CalendarToday />,
+    name: 'Agendamento',
+    type: 'agendamento',
+    category: 'system',
+    description: 'Integração com sistema de agendamento',
+    onDragStart: (event) => onDragStart(event, 'agendamento'),
   },
 
   // NODES DE MÍDIA - REMOVIDOS

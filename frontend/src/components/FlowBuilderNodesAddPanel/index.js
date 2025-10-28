@@ -215,7 +215,7 @@ const LOGIC_NODES = [
   'setVariable',
   'classifier',
 ];
-const INTEGRATION_NODES = ['sql', 'http', 'mcpClient', 'iaAgent', 'asaas'];
+const INTEGRATION_NODES = ['sql', 'http', 'mcpClient', 'iaAgent', 'asaas', 'agendamento'];
 const ADVANCED_NODES = ['carteira', 'schedule'];
 
 export default function FlowBuilderNodesAddPanel({
@@ -459,6 +459,7 @@ function getNodeName(type) {
     mcpClient: 'MCP Client',
     carteira: 'Carteira',
     schedule: 'Agendamento',
+    agendamento: 'API Agendamento',
     iaAgent: 'IA Agent',
     classifier: 'Classificador',
     asaas: 'Asaas',
@@ -500,6 +501,7 @@ function getNodeIcon(type, color = '#757575') {
     mcpClient: <AiOutlineApi size={22} />,
     iaAgent: <AiOutlineRobot size={22} />,
     asaas: <AiOutlineDollarCircle size={22} />,
+    agendamento: <AiOutlineSchedule size={22} />,
 
     // Mídia
     audio: <AiOutlineSound size={22} />,

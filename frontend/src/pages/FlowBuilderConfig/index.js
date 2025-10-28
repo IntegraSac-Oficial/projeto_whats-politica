@@ -68,6 +68,8 @@ import RandomizerNode from './nodes/randomizerNode';
 import SqlNode from './nodes/sqlNode';
 import TicketNode from './nodes/ticketNode';
 import CallFlowNode from './nodes/callFlowNode';
+import ScheduleNode from './nodes/scheduleNode';
+import AgendamentoNode from './nodes/agendamentoNode';
 import withNodeHeader from '../../components/FlowBuilderNodeHeader/withNodeHeader';
 
 // Components (will be created)
@@ -198,7 +200,9 @@ const nodeTypes = {
   // Fase 3 - Nodes avançados
   sql: withNodeHeader(SqlNode),
   ticket: withNodeHeader(TicketNode),
-  callFlow: withNodeHeader(CallFlowNode)
+  callFlow: withNodeHeader(CallFlowNode),
+  schedule: withNodeHeader(ScheduleNode),
+  agendamento: withNodeHeader(AgendamentoNode)
 };
 
 // Tipos de edges customizados
@@ -1021,6 +1025,15 @@ const newNodes = newNodesRaw.map(n => addGlobalHandlers(n, { setNodes, setEdges,
     console.log('🔧 [FlowBuilderConfig] nodeData type:', typeof nodeData);
     console.log('🔧 [FlowBuilderConfig] nodeData keys:', Object.keys(nodeData || {}));
     
+    if (selectedNode?.type === 'agendamento') {
+      console.log('📅 [FlowBuilderConfig] Processing AGENDAMENTO node data:');
+      console.log('📅 [FlowBuilderConfig] nodeData.apiUrl:', nodeData.apiUrl);
+      console.log('📅 [FlowBuilderConfig] nodeData.apiToken:', nodeData.apiToken);
+      console.log('📅 [FlowBuilderConfig] nodeData.operation:', nodeData.operation);
+      console.log('📅 [FlowBuilderConfig] nodeData.parameters:', nodeData.parameters);
+      console.log('📅 [FlowBuilderConfig] nodeData.setters:', nodeData.setters);
+    }
+    
     if (selectedNode?.type === 'menu') {
       console.log('🍔 [FlowBuilderConfig] Processing MENU node data:');
       console.log('🍔 [FlowBuilderConfig] nodeData.data.message:', nodeData.data?.message);
@@ -1053,8 +1066,20 @@ const newNodes = newNodesRaw.map(n => addGlobalHandlers(n, { setNodes, setEdges,
               // Se nodeData tem uma propriedade 'data', usar ela; senão usar nodeData diretamente
               const dataToMerge = nodeData.data ? nodeData.data : nodeData;
               console.log('🔀 [FlowBuilderConfig] Data to merge:', dataToMerge);
+              
+              if (selectedNode?.type === 'agendamento') {
+                console.log('📅 [FlowBuilderConfig] Before merge - node.data:', node.data);
+                console.log('📅 [FlowBuilderConfig] Before merge - dataToMerge:', dataToMerge);
+              }
+              
               updatedData = { ...node.data, ...dataToMerge };
               console.log('🔀 [FlowBuilderConfig] Updated data after merge:', updatedData);
+              
+              if (selectedNode?.type === 'agendamento') {
+                console.log('📅 [FlowBuilderConfig] After merge - updatedData:', updatedData);
+                console.log('📅 [FlowBuilderConfig] After merge - updatedData.apiUrl:', updatedData.apiUrl);
+                console.log('📅 [FlowBuilderConfig] After merge - updatedData.operation:', updatedData.operation);
+              }
             }
             
             const updatedNode = { ...node, data: updatedData };
@@ -1117,7 +1142,8 @@ const newNodes = newNodesRaw.map(n => addGlobalHandlers(n, { setNodes, setEdges,
     schedule: handleNodeConfigSave,
     iaAgent: handleNodeConfigSave,
     classifier: handleNodeConfigSave,
-    asaas: handleNodeConfigSave
+    asaas: handleNodeConfigSave,
+    agendamento: handleNodeConfigSave
   };
 
   // Função para fechar modal
