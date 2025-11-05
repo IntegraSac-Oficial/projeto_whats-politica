@@ -115,6 +115,7 @@ const AgendamentoNode = ({ data, selected }) => {
       'listar_agendamentos': '#2196F3',
       'criar_agendamento': '#4CAF50',
       'verificar_disponibilidade': '#FF9800',
+      'listar_dias_disponiveis': '#00ACC1',
       'listar_servicos': '#9C27B0',
       'listar_profissionais': '#607D8B',
       'cancelar_agendamento': '#F44336'
@@ -127,6 +128,7 @@ const AgendamentoNode = ({ data, selected }) => {
       'listar_agendamentos': 'Listar',
       'criar_agendamento': 'Criar',
       'verificar_disponibilidade': 'Disponibilidade',
+      'listar_dias_disponiveis': 'Dias Disponíveis',
       'listar_servicos': 'Serviços',
       'listar_profissionais': 'Profissionais',
       'cancelar_agendamento': 'Cancelar'
@@ -142,6 +144,8 @@ const AgendamentoNode = ({ data, selected }) => {
         return <CalendarToday style={{ fontSize: 12 }} />;
       case 'verificar_disponibilidade':
         return <Schedule style={{ fontSize: 12 }} />;
+      case 'listar_dias_disponiveis':
+        return <CalendarToday style={{ fontSize: 12 }} />;
       case 'listar_servicos':
       case 'listar_profissionais':
         return <Person style={{ fontSize: 12 }} />;

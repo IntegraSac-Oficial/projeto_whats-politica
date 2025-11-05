@@ -207,7 +207,7 @@ const useStyles = makeStyles(theme => ({
 // Definição dos tipos de nodes por categoria
 const BUBBLE_NODES = ['start', 'singleBlock'];
 const ACTION_NODES = ['ticket', 'tag', 'lane', 'end'];
-const INPUT_NODES = ['input', 'menu'];
+const INPUT_NODES = ['input', 'menu', 'dynamicMenu'];
 const LOGIC_NODES = [
   'if',
   'randomizer',
@@ -449,6 +449,7 @@ function getNodeName(type) {
     end: 'Fim',
     input: 'Entrada',
     menu: 'Menu',
+    dynamicMenu: 'Menu Dinâmico',
     if: 'Condição',
     randomizer: 'Aleatório',
     interval: 'Intervalo',
@@ -486,6 +487,7 @@ function getNodeIcon(type, color = '#757575') {
     // Inputs
     input: <AiOutlineForm size={22} />,
     menu: <AiOutlineMenu size={22} />,
+    dynamicMenu: <MdCategory size={22} />,
 
     // Lógica
     if: <AiOutlineQuestionCircle size={22} />,

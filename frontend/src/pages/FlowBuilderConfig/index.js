@@ -1,4 +1,4 @@
-import React, { useState, useCallback, useRef, useEffect } from 'react';
+﻿import React, { useState, useCallback, useRef, useEffect } from 'react';
 import {
   Box,
   Paper,
@@ -52,6 +52,7 @@ import { actions } from './actions';
 import StartNode from './nodes/startNode';
 import EndNode from './nodes/endNode';
 import MenuNode from './nodes/menuNode';
+import DynamicMenuNode from './nodes/dynamicMenuNode';
 import SingleBlockNode from './nodes/singleBlockNode';
 
 // Fase 2 - Nodes funcionais
@@ -64,7 +65,7 @@ import TagNode from './nodes/tagNode';
 import IntervalNode from './nodes/intervalNode';
 import RandomizerNode from './nodes/randomizerNode';
 
-// Fase 3 - Nodes avançados
+// Fase 3 - Nodes avanÃ§ados
 import SqlNode from './nodes/sqlNode';
 import TicketNode from './nodes/ticketNode';
 import CallFlowNode from './nodes/callFlowNode';
@@ -179,12 +180,13 @@ const useStyles = makeStyles((theme) => ({
   }
 }));
 
-// Tipos de nodes disponíveis
+// Tipos de nodes disponÃ­veis
 const nodeTypes = {
   // Todos os nodes envolvidos recebem o wrapper com NodeHeader
   start: withNodeHeader(StartNode),
   end: withNodeHeader(EndNode),
   menu: withNodeHeader(MenuNode),
+  dynamicMenu: withNodeHeader(DynamicMenuNode),
   singleBlock: withNodeHeader(SingleBlockNode),
   
   // Fase 2 - Nodes funcionais
@@ -197,7 +199,7 @@ const nodeTypes = {
   interval: withNodeHeader(IntervalNode),
   randomizer: withNodeHeader(RandomizerNode),
   
-  // Fase 3 - Nodes avançados
+  // Fase 3 - Nodes avanÃ§ados
   sql: withNodeHeader(SqlNode),
   ticket: withNodeHeader(TicketNode),
   callFlow: withNodeHeader(CallFlowNode),
@@ -227,7 +229,7 @@ const addGlobalHandlers = (node, { setNodes, setEdges, debouncedAutoSave, edges,
         const nodeToDelete = nds.find(n => n.id === nodeId);
         if (!nodeToDelete) return nds;
         if (nodeToDelete.type === 'start') {
-          toast.warning('Não é possível deletar o nó de início');
+          toast.warning('NÃ£o Ã© possÃ­vel deletar o nÃ³ de inÃ­cio');
           return nds;
         }
         const newNodes = nds.filter(n => n.id !== nodeId);
@@ -242,11 +244,11 @@ const addGlobalHandlers = (node, { setNodes, setEdges, debouncedAutoSave, edges,
         const original = nds.find(n => n.id === nodeId);
         if (!original) return nds;
         if (original.type === 'start') {
-          toast.warning('Apenas um nó de início é permitido');
+          toast.warning('Apenas um nÃ³ de inÃ­cio Ã© permitido');
           return nds;
         }
         if (original.type === 'end') {
-          toast.warning('Apenas um nó de fim é permitido');
+          toast.warning('Apenas um nÃ³ de fim Ã© permitido');
           return nds;
         }
         const newNode = {
@@ -263,20 +265,20 @@ const addGlobalHandlers = (node, { setNodes, setEdges, debouncedAutoSave, edges,
   }
 });
 
-// Configuração inicial de nodes
+// ConfiguraÃ§Ã£o inicial de nodes
 const initialNodes = [
   {
     id: '1',
     type: 'start',
     position: { x: 250, y: 50 },
     data: { 
-      label: 'Início do Fluxo',
+      label: 'InÃ­cio do Fluxo',
       config: {}
     }
   }
 ];
 
-// Configuração inicial de edges
+// ConfiguraÃ§Ã£o inicial de edges
 const initialEdges = [];
 
 // Componente principal do FlowBuilder
@@ -287,7 +289,7 @@ const FlowBuilderConfigContent = () => {
   const reactFlowWrapper = useRef(null);
   const { project } = useReactFlow();
 
-  // Funções auxiliares (não dependem de estados)
+  // FunÃ§Ãµes auxiliares (nÃ£o dependem de estados)
   const getDefaultConfig = (type) => {
     switch (type) {
       case 'start':
@@ -296,11 +298,26 @@ const FlowBuilderConfigContent = () => {
         return { message: 'Obrigado pelo contato!' };
       case 'menu':
         return { 
-          message: 'Escolha uma opção:',
+          message: 'Escolha uma opÃ§Ã£o:',
           options: [
-            { id: 1, text: 'Opção 1', value: 'opcao1' },
-            { id: 2, text: 'Opção 2', value: 'opcao2' }
+            { id: 1, text: 'OpÃ§Ã£o 1', value: 'opcao1' },
+            { id: 2, text: 'OpÃ§Ã£o 2', value: 'opcao2' }
           ]
+        };
+      case 'dynamicMenu':
+        return {
+          message: 'Escolha uma opÃ§Ã£o:',
+          sourceVariable: '',
+          displayTemplate: '{{item.name}}',
+          valueTemplate: '{{item.id}}',
+          identifierType: 'numbers',
+          customErrorMessage: '',
+          showOptionsOnError: false,
+          filterCondition: '',
+          sortBy: '',
+          sortOrder: 'asc',
+          maxOptions: 10,
+          emptyMessage: 'Nenhuma opÃ§Ã£o disponÃ­vel.'
         };
       case 'singleBlock':
         return { message: 'Digite sua mensagem aqui...' };
@@ -331,17 +348,17 @@ const FlowBuilderConfigContent = () => {
   const [selectedNodeType, setSelectedNodeType] = useState(null);
   const [importModalOpen, setImportModalOpen] = useState(false);
 
-  // Estados para funcionalidades de cópia/cola
+  // Estados para funcionalidades de cÃ³pia/cola
   const [copiedNodes, setCopiedNodes] = useState([]);
   const [showHelpPanel, setShowHelpPanel] = useState(false);
 
   // Estado para feedback visual do drag
   const [isDragOver, setIsDragOver] = useState(false);
 
-  // Estado para gerenciamento de variáveis
+  // Estado para gerenciamento de variÃ¡veis
   const [variables, setVariables] = useState({});
 
-  // Função para carregar fluxo
+  // FunÃ§Ã£o para carregar fluxo
   const handleLoad = useCallback(async () => {
     try {
       console.log('handleLoad called with flowId:', flowId);
@@ -401,7 +418,7 @@ const FlowBuilderConfigContent = () => {
         setFlowName(flowData.name || 'Novo Fluxo');
         setVariables(flowData.variables || {});
         
-        // Restaurar viewport se disponível
+        // Restaurar viewport se disponÃ­vel
         if (flowData.viewport && reactFlowInstance) {
           reactFlowInstance.setViewport(flowData.viewport);
         }
@@ -409,7 +426,7 @@ const FlowBuilderConfigContent = () => {
         toast.success('Fluxo carregado do cache local!');
       } else {
         console.log('No flow data found, creating new flow');
-        // Se não existe, criar fluxo novo com nó inicial
+        // Se nÃ£o existe, criar fluxo novo com nÃ³ inicial
         setNodes(initialNodes.map(n => addGlobalHandlers(n, { setNodes, setEdges, debouncedAutoSave, edges, toast })));
         setEdges(initialEdges);
         setFlowName(`Fluxo ${flowId}`);
@@ -421,7 +438,7 @@ const FlowBuilderConfigContent = () => {
     }
   }, [flowId, reactFlowInstance, setNodes, setEdges]);
 
-  // Função para salvar fluxo automaticamente
+  // FunÃ§Ã£o para salvar fluxo automaticamente
   const autoSave = useCallback(async (currentNodes = nodes, currentEdges = edges) => {
     console.log('autoSave called with:', { currentNodes, currentEdges, flowId });
     
@@ -454,7 +471,7 @@ const FlowBuilderConfigContent = () => {
       
       console.log('Flow auto-saved successfully:', response.data);
       
-      // Também salvar no localStorage como backup
+      // TambÃ©m salvar no localStorage como backup
       const localStorageData = {
         nodes: currentNodes,
         edges: currentEdges,
@@ -476,26 +493,26 @@ const FlowBuilderConfigContent = () => {
     }
   }, [flowId, nodes, edges, variables, flowName, reactFlowInstance]);
 
-  // Debounce para salvamento automático (evita salvar a cada mudança mínima)
+  // Debounce para salvamento automÃ¡tico (evita salvar a cada mudanÃ§a mÃ­nima)
   const debouncedAutoSave = useCallback(
     debounce((currentNodes, currentEdges) => {
       autoSave(currentNodes, currentEdges);
-    }, 3000), // Salva 3 segundos após a última mudança para dar tempo de processar
+    }, 3000), // Salva 3 segundos apÃ³s a Ãºltima mudanÃ§a para dar tempo de processar
     [autoSave]
   );
 
-  // Salvar automaticamente quando variáveis mudarem (ex.: criar/editar/excluir)
+  // Salvar automaticamente quando variÃ¡veis mudarem (ex.: criar/editar/excluir)
   useEffect(() => {
-    // Evita salvar se não houver fluxo carregado
+    // Evita salvar se nÃ£o houver fluxo carregado
     if (!flowId) return;
-    // Usa o mesmo debounce para não salvar em excesso
+    // Usa o mesmo debounce para nÃ£o salvar em excesso
     debouncedAutoSave(nodes, edges);
   }, [variables, flowId, nodes, edges, debouncedAutoSave]);
 
-  // Handlers customizados com salvamento automático
+  // Handlers customizados com salvamento automÃ¡tico
   const onNodesChange = useCallback((changes) => {
     onNodesChangeOriginal(changes);
-    // Salvar automaticamente após mudanças nos nodes
+    // Salvar automaticamente apÃ³s mudanÃ§as nos nodes
     setTimeout(() => {
       debouncedAutoSave(nodes, edges);
     }, 500); // Aumentar timeout para dar tempo de processar
@@ -503,20 +520,20 @@ const FlowBuilderConfigContent = () => {
 
   const onEdgesChange = useCallback((changes) => {
     onEdgesChangeOriginal(changes);
-    // Salvar automaticamente após mudanças nas conexões
+    // Salvar automaticamente apÃ³s mudanÃ§as nas conexÃµes
     setTimeout(() => {
       debouncedAutoSave(nodes, edges);
     }, 500); // Aumentar timeout para dar tempo de processar
   }, [onEdgesChangeOriginal, nodes, edges, debouncedAutoSave]);
 
-  // Função para salvar fluxo manual
+  // FunÃ§Ã£o para salvar fluxo manual
   const handleSave = async () => {
     setIsSaving(true);
     try {
-      // Validar se o fluxo tem pelo menos um nó start
+      // Validar se o fluxo tem pelo menos um nÃ³ start
       const hasStart = nodes.some(node => node.type === 'start');
       if (!hasStart) {
-        toast.warning('O fluxo deve ter pelo menos um nó de início');
+        toast.warning('O fluxo deve ter pelo menos um nÃ³ de inÃ­cio');
         setIsSaving(false);
         return;
       }
@@ -538,67 +555,67 @@ const FlowBuilderConfigContent = () => {
     }
   }, [flowId, reactFlowInstance, handleLoad]);
 
-  // Função para deletar nós selecionados
+  // FunÃ§Ã£o para deletar nÃ³s selecionados
   const deleteSelectedNodes = useCallback(() => {
     const selectedNodeIds = nodes.filter(node => node.selected).map(node => node.id);
     
     if (selectedNodeIds.length === 0) {
-      toast.warning('Selecione pelo menos um nó para deletar');
+      toast.warning('Selecione pelo menos um nÃ³ para deletar');
       return;
     }
 
-    // Verificar se está tentando deletar nó start
+    // Verificar se estÃ¡ tentando deletar nÃ³ start
     const hasStartNode = nodes.some(node => node.selected && node.type === 'start');
     if (hasStartNode) {
-      toast.warning('Não é possível deletar o nó de início');
+      toast.warning('NÃ£o Ã© possÃ­vel deletar o nÃ³ de inÃ­cio');
       return;
     }
 
-    // Remover nós selecionados
+    // Remover nÃ³s selecionados
     setNodes(nds => nds.filter(node => !selectedNodeIds.includes(node.id)));
     
-    // Remover edges conectadas aos nós deletados
+    // Remover edges conectadas aos nÃ³s deletados
     setEdges(eds => eds.filter(edge => 
       !selectedNodeIds.includes(edge.source) && !selectedNodeIds.includes(edge.target)
     ));
 
-    toast.success(`${selectedNodeIds.length} nó(s) deletado(s) com sucesso!`);
+    toast.success(`${selectedNodeIds.length} nÃ³(s) deletado(s) com sucesso!`);
   }, [nodes, setNodes, setEdges]);
 
-  // Função para deletar edge específico
+  // FunÃ§Ã£o para deletar edge especÃ­fico
   const handleDeleteEdge = useCallback((edgeId) => {
     setEdges(eds => eds.filter(edge => edge.id !== edgeId));
-    toast.success('Conexão deletada com sucesso!');
+    toast.success('ConexÃ£o deletada com sucesso!');
   }, [setEdges]);
 
-  // Função para copiar nós selecionados
+  // FunÃ§Ã£o para copiar nÃ³s selecionados
   const copySelectedNodes = useCallback(() => {
     const selectedNodes = nodes.filter(node => node.selected);
     
     if (selectedNodes.length === 0) {
-      toast.warning('Selecione pelo menos um nó para copiar');
+      toast.warning('Selecione pelo menos um nÃ³ para copiar');
       return;
     }
 
     setCopiedNodes(selectedNodes);
-    toast.success(`${selectedNodes.length} nó(s) copiado(s)!`);
+    toast.success(`${selectedNodes.length} nÃ³(s) copiado(s)!`);
   }, [nodes]);
 
-  // Função para colar nós copiados
+  // FunÃ§Ã£o para colar nÃ³s copiados
   const pasteNodes = useCallback(() => {
     if (copiedNodes.length === 0) {
-      toast.warning('Nenhum nó foi copiado');
+      toast.warning('Nenhum nÃ³ foi copiado');
       return;
     }
 
     const newNodes = copiedNodes.map(node => {
       const newId = `${node.type}_${Date.now()}_${Math.random().toString(36).substr(2, 9)}`;
       
-      // Verificar se é nó start ou end (só pode ter um de cada)
+      // Verificar se Ã© nÃ³ start ou end (sÃ³ pode ter um de cada)
       if (node.type === 'start') {
         const hasStart = nodes.some(n => n.type === 'start');
         if (hasStart) {
-          toast.warning('Só pode existir um nó de início');
+          toast.warning('SÃ³ pode existir um nÃ³ de inÃ­cio');
           return null;
         }
       }
@@ -606,7 +623,7 @@ const FlowBuilderConfigContent = () => {
       if (node.type === 'end') {
         const hasEnd = nodes.some(n => n.type === 'end');
         if (hasEnd) {
-          toast.warning('Só pode existir um nó de fim');
+          toast.warning('SÃ³ pode existir um nÃ³ de fim');
           return null;
         }
       }
@@ -615,40 +632,40 @@ const FlowBuilderConfigContent = () => {
         ...node,
         id: newId,
         position: {
-          x: node.position.x + 50, // Offset para não sobrepor
+          x: node.position.x + 50, // Offset para nÃ£o sobrepor
           y: node.position.y + 50
         },
         selected: false,
         data: {
           ...node.data,
-          label: `${getNodeLabel(node.type)} (Cópia)`
+          label: `${getNodeLabel(node.type)} (CÃ³pia)`
         }
       };
-    }).filter(Boolean); // Remove nós null
+    }).filter(Boolean); // Remove nÃ³s null
 
     if (newNodes.length > 0) {
       setNodes(nds => {
   const appended = [...nds, ...newNodes];
   return appended.map(n => addGlobalHandlers(n, { setNodes, setEdges, debouncedAutoSave, edges, toast }));
 });
-      toast.success(`${newNodes.length} nó(s) colado(s)!`);
+      toast.success(`${newNodes.length} nÃ³(s) colado(s)!`);
     }
   }, [copiedNodes, nodes, setNodes]);
 
-  // Função para duplicar nós selecionados
+  // FunÃ§Ã£o para duplicar nÃ³s selecionados
   const duplicateSelectedNodes = useCallback(() => {
     copySelectedNodes();
-    setTimeout(() => pasteNodes(), 100); // Pequeno delay para garantir que a cópia foi feita
+    setTimeout(() => pasteNodes(), 100); // Pequeno delay para garantir que a cÃ³pia foi feita
   }, [copySelectedNodes, pasteNodes]);
 
-  // Função para centralizar visualização
+  // FunÃ§Ã£o para centralizar visualizaÃ§Ã£o
   const handleFitView = () => {
     if (reactFlowInstance) {
       reactFlowInstance.fitView({ padding: 0.1, duration: 800 });
     }
   };
 
-  // Função para controlar zoom
+  // FunÃ§Ã£o para controlar zoom
   const handleZoom = useCallback((direction) => {
     if (!reactFlowInstance) return;
 
@@ -657,16 +674,16 @@ const FlowBuilderConfigContent = () => {
     let newZoom;
 
     if (direction === 'in') {
-      newZoom = Math.min(currentZoom + zoomStep, 2); // Máximo 200%
+      newZoom = Math.min(currentZoom + zoomStep, 2); // MÃ¡ximo 200%
     } else {
-      newZoom = Math.max(currentZoom - zoomStep, 0.1); // Mínimo 10%
+      newZoom = Math.max(currentZoom - zoomStep, 0.1); // MÃ­nimo 10%
     }
 
     reactFlowInstance.zoomTo(newZoom, { duration: 300 });
     toast.info(`Zoom: ${Math.round(newZoom * 100)}%`);
   }, [reactFlowInstance]);
 
-  // Função para resetar zoom
+  // FunÃ§Ã£o para resetar zoom
   const handleResetZoom = useCallback(() => {
     if (reactFlowInstance) {
       reactFlowInstance.zoomTo(1, { duration: 500 });
@@ -674,21 +691,21 @@ const FlowBuilderConfigContent = () => {
     }
   }, [reactFlowInstance]);
 
-  // Função para selecionar todos os nós
+  // FunÃ§Ã£o para selecionar todos os nÃ³s
   const selectAllNodes = useCallback(() => {
     setNodes(nds => nds.map(node => ({ ...node, selected: true })));
-    toast.info(`${nodes.length} nó(s) selecionado(s)`);
+    toast.info(`${nodes.length} nÃ³(s) selecionado(s)`);
   }, [setNodes, nodes.length]);
 
-  // Função para deselecionar todos os nós
+  // FunÃ§Ã£o para deselecionar todos os nÃ³s
   const deselectAllNodes = useCallback(() => {
     setNodes(nds => nds.map(node => ({ ...node, selected: false })));
-    toast.info('Todos os nós foram desselecionados');
+    toast.info('Todos os nÃ³s foram desselecionados');
   }, [setNodes]);
 
-  // Função para lidar com teclas pressionadas
+  // FunÃ§Ã£o para lidar com teclas pressionadas
   const handleKeyDown = useCallback((event) => {
-    // Verificar se o foco está em um campo de input/textarea ou dentro de um modal/dialog
+    // Verificar se o foco estÃ¡ em um campo de input/textarea ou dentro de um modal/dialog
     const activeElement = document.activeElement;
     const isInputFocused = activeElement && (
       activeElement.tagName === 'INPUT' ||
@@ -701,7 +718,7 @@ const FlowBuilderConfigContent = () => {
     ));
     const isTypingContext = isInputFocused || isDialogFocused;
 
-    // Não interceptar atalhos globais enquanto o usuário está digitando/colando em inputs ou dentro de modais
+    // NÃ£o interceptar atalhos globais enquanto o usuÃ¡rio estÃ¡ digitando/colando em inputs ou dentro de modais
     if (isTypingContext) {
       return;
     }
@@ -763,12 +780,12 @@ const FlowBuilderConfigContent = () => {
         case 'z':
           event.preventDefault();
           // TODO: Implementar undo
-          toast.info('Undo ainda não implementado');
+          toast.info('Undo ainda nÃ£o implementado');
           break;
         case 'y':
           event.preventDefault();
           // TODO: Implementar redo
-          toast.info('Redo ainda não implementado');
+          toast.info('Redo ainda nÃ£o implementado');
           break;
         default:
           break;
@@ -784,57 +801,57 @@ const FlowBuilderConfigContent = () => {
     };
   }, [handleKeyDown]);
 
-  // Função para conectar nodes com validação
+  // FunÃ§Ã£o para conectar nodes com validaÃ§Ã£o
   const onConnect = useCallback(
     (params) => {
       const sourceNode = nodes.find(node => node.id === params.source);
       const targetNode = nodes.find(node => node.id === params.target);
 
-      // Validações de conexão
+      // ValidaÃ§Ãµes de conexÃ£o
       if (!sourceNode || !targetNode) {
-        toast.error('Erro: Nós não encontrados');
+        toast.error('Erro: NÃ³s nÃ£o encontrados');
         return;
       }
 
-      // Não permitir conexão de um nó com ele mesmo
+      // NÃ£o permitir conexÃ£o de um nÃ³ com ele mesmo
       if (params.source === params.target) {
-        toast.warning('Não é possível conectar um nó com ele mesmo');
+        toast.warning('NÃ£o Ã© possÃ­vel conectar um nÃ³ com ele mesmo');
         return;
       }
 
-      // Validar tipos de conexão
+      // Validar tipos de conexÃ£o
       if (sourceNode.type === 'end') {
-        toast.warning('Nós de fim não podem ter conexões de saída');
+        toast.warning('NÃ³s de fim nÃ£o podem ter conexÃµes de saÃ­da');
         return;
       }
 
       if (targetNode.type === 'start') {
-        toast.warning('Nós de início não podem ter conexões de entrada');
+        toast.warning('NÃ³s de inÃ­cio nÃ£o podem ter conexÃµes de entrada');
         return;
       }
 
-      // Verificar se já existe uma conexão entre estes nós
+      // Verificar se jÃ¡ existe uma conexÃ£o entre estes nÃ³s
       const existingConnection = edges.find(
         edge => edge.source === params.source && edge.target === params.target
       );
 
       if (existingConnection) {
-        toast.warning('Já existe uma conexão entre estes nós');
+        toast.warning('JÃ¡ existe uma conexÃ£o entre estes nÃ³s');
         return;
       }
 
-      // Para nós de menu, validar se o handle de saída é válido
+      // Para nÃ³s de menu, validar se o handle de saÃ­da Ã© vÃ¡lido
       if (sourceNode.type === 'menu' && params.sourceHandle) {
         const optionNumber = parseInt(params.sourceHandle.replace('a', ''));
         const menuOptions = sourceNode.data.arrayOption || [];
         
         if (!menuOptions.find(option => option.number === optionNumber)) {
-          toast.warning('Opção de menu inválida');
+          toast.warning('OpÃ§Ã£o de menu invÃ¡lida');
           return;
         }
       }
 
-      // Criar a conexão
+      // Criar a conexÃ£o
       const newEdge = {
         ...params,
         id: `edge-${params.source}-${params.target}-${Date.now()}`,
@@ -847,12 +864,12 @@ const FlowBuilderConfigContent = () => {
       };
 
       setEdges((eds) => addEdge(newEdge, eds));
-      toast.success('Conexão criada com sucesso!');
+      toast.success('ConexÃ£o criada com sucesso!');
     },
     [setEdges, nodes, edges]
   );
 
-  // Função para adicionar novo node via drag & drop
+  // FunÃ§Ã£o para adicionar novo node via drag & drop
   const onDrop = useCallback(
     (event) => {
       console.log('onDrop called with event:', event);
@@ -881,11 +898,11 @@ const FlowBuilderConfigContent = () => {
 
       console.log('onDrop - position:', position);
 
-      // Validação: apenas um nó start e end permitido
+      // ValidaÃ§Ã£o: apenas um nÃ³ start e end permitido
       if (type === 'start') {
         const hasStart = nodes.some(node => node.type === 'start');
         if (hasStart) {
-          toast.warning('Apenas um nó de início é permitido por fluxo');
+          toast.warning('Apenas um nÃ³ de inÃ­cio Ã© permitido por fluxo');
           return;
         }
       }
@@ -893,7 +910,7 @@ const FlowBuilderConfigContent = () => {
       if (type === 'end') {
         const hasEnd = nodes.some(node => node.type === 'end');
         if (hasEnd) {
-          toast.warning('Apenas um nó de fim é permitido por fluxo');
+          toast.warning('Apenas um nÃ³ de fim Ã© permitido por fluxo');
           return;
         }
       }
@@ -924,25 +941,25 @@ const newNodes = newNodesRaw.map(n => addGlobalHandlers(n, { setNodes, setEdges,
         return newNodes;
       });
       
-      toast.success(`Nó ${getNodeLabel(type)} adicionado com sucesso!`);
+      toast.success(`NÃ³ ${getNodeLabel(type)} adicionado com sucesso!`);
     },
     [project, setNodes, nodes, reactFlowInstance, debouncedAutoSave, edges]
   );
 
-  // Função para permitir drop com feedback visual
+  // FunÃ§Ã£o para permitir drop com feedback visual
   const onDragOver = useCallback((event) => {
     event.preventDefault();
     event.dataTransfer.dropEffect = 'move';
     setIsDragOver(true);
   }, []);
 
-  // Função para quando o drag sai da área
+  // FunÃ§Ã£o para quando o drag sai da Ã¡rea
   const onDragLeave = useCallback((event) => {
     event.preventDefault();
     setIsDragOver(false);
   }, []);
 
-  // Função para exportar fluxo
+  // FunÃ§Ã£o para exportar fluxo
   const handleExport = () => {
     try {
       const flowData = {
@@ -971,7 +988,7 @@ const newNodes = newNodesRaw.map(n => addGlobalHandlers(n, { setNodes, setEdges,
     }
   };
 
-  // Função para importar fluxo
+  // FunÃ§Ã£o para importar fluxo
   const handleImport = (event) => {
     const file = event.target.files[0];
     if (!file) return;
@@ -992,7 +1009,7 @@ const newNodes = newNodesRaw.map(n => addGlobalHandlers(n, { setNodes, setEdges,
           
           toast.success('Fluxo importado com sucesso!');
         } else {
-          toast.error('Arquivo de fluxo inválido');
+          toast.error('Arquivo de fluxo invÃ¡lido');
         }
       } catch (error) {
         console.error('Erro ao importar fluxo:', error);
@@ -1004,48 +1021,48 @@ const newNodes = newNodesRaw.map(n => addGlobalHandlers(n, { setNodes, setEdges,
     event.target.value = ''; // Reset input
   };
 
-  // Função para executar fluxo (teste)
+  // FunÃ§Ã£o para executar fluxo (teste)
   const handleRun = () => {
     toast.info('Executando fluxo em modo de teste...');
-    // TODO: Implementar execução de teste
+    // TODO: Implementar execuÃ§Ã£o de teste
   };
 
-  // Função para lidar com clique em node
+  // FunÃ§Ã£o para lidar com clique em node
   const onNodeClick = useCallback((event, node) => {
     setSelectedNode(node);
     setSelectedNodeType(node.type);
     setModalOpen(true);
   }, []);
 
-  // Função para salvar configurações do node
+  // FunÃ§Ã£o para salvar configuraÃ§Ãµes do node
   const handleNodeConfigSave = useCallback((nodeData) => {
-    console.log('🔧 [FlowBuilderConfig] handleNodeConfigSave called with:', nodeData);
-    console.log('🔧 [FlowBuilderConfig] selectedNode:', selectedNode);
-    console.log('🔧 [FlowBuilderConfig] selectedNode.type:', selectedNode?.type);
-    console.log('🔧 [FlowBuilderConfig] nodeData type:', typeof nodeData);
-    console.log('🔧 [FlowBuilderConfig] nodeData keys:', Object.keys(nodeData || {}));
+    console.log('ðŸ”§ [FlowBuilderConfig] handleNodeConfigSave called with:', nodeData);
+    console.log('ðŸ”§ [FlowBuilderConfig] selectedNode:', selectedNode);
+    console.log('ðŸ”§ [FlowBuilderConfig] selectedNode.type:', selectedNode?.type);
+    console.log('ðŸ”§ [FlowBuilderConfig] nodeData type:', typeof nodeData);
+    console.log('ðŸ”§ [FlowBuilderConfig] nodeData keys:', Object.keys(nodeData || {}));
     
     if (selectedNode?.type === 'agendamento') {
-      console.log('📅 [FlowBuilderConfig] Processing AGENDAMENTO node data:');
-      console.log('📅 [FlowBuilderConfig] nodeData.apiUrl:', nodeData.apiUrl);
-      console.log('📅 [FlowBuilderConfig] nodeData.apiToken:', nodeData.apiToken);
-      console.log('📅 [FlowBuilderConfig] nodeData.operation:', nodeData.operation);
-      console.log('📅 [FlowBuilderConfig] nodeData.parameters:', nodeData.parameters);
-      console.log('📅 [FlowBuilderConfig] nodeData.setters:', nodeData.setters);
+      console.log('ðŸ“… [FlowBuilderConfig] Processing AGENDAMENTO node data:');
+      console.log('ðŸ“… [FlowBuilderConfig] nodeData.apiUrl:', nodeData.apiUrl);
+      console.log('ðŸ“… [FlowBuilderConfig] nodeData.apiToken:', nodeData.apiToken);
+      console.log('ðŸ“… [FlowBuilderConfig] nodeData.operation:', nodeData.operation);
+      console.log('ðŸ“… [FlowBuilderConfig] nodeData.parameters:', nodeData.parameters);
+      console.log('ðŸ“… [FlowBuilderConfig] nodeData.setters:', nodeData.setters);
     }
     
     if (selectedNode?.type === 'menu') {
-      console.log('🍔 [FlowBuilderConfig] Processing MENU node data:');
-      console.log('🍔 [FlowBuilderConfig] nodeData.data.message:', nodeData.data?.message);
-      console.log('🍔 [FlowBuilderConfig] nodeData.data.arrayOption:', nodeData.data?.arrayOption);
-      console.log('🍔 [FlowBuilderConfig] nodeData.data.customErrorMessage:', nodeData.data?.customErrorMessage);
-      console.log('🍔 [FlowBuilderConfig] nodeData.data.showOptionsOnError:', nodeData.data?.showOptionsOnError);
+      console.log('ðŸ” [FlowBuilderConfig] Processing MENU node data:');
+      console.log('ðŸ” [FlowBuilderConfig] nodeData.data.message:', nodeData.data?.message);
+      console.log('ðŸ” [FlowBuilderConfig] nodeData.data.arrayOption:', nodeData.data?.arrayOption);
+      console.log('ðŸ” [FlowBuilderConfig] nodeData.data.customErrorMessage:', nodeData.data?.customErrorMessage);
+      console.log('ðŸ” [FlowBuilderConfig] nodeData.data.showOptionsOnError:', nodeData.data?.showOptionsOnError);
     }
     
     if (selectedNode) {
-      console.log('🔧 [FlowBuilderConfig] Updating node with ID:', selectedNode.id);
-      console.log('🔧 [FlowBuilderConfig] Current node data:', selectedNode.data);
-      console.log('🔧 [FlowBuilderConfig] New node data to merge:', nodeData);
+      console.log('ðŸ”§ [FlowBuilderConfig] Updating node with ID:', selectedNode.id);
+      console.log('ðŸ”§ [FlowBuilderConfig] Current node data:', selectedNode.data);
+      console.log('ðŸ”§ [FlowBuilderConfig] New node data to merge:', nodeData);
       
       setNodes((nds) => {
         const updatedNodes = nds.map((node) => {
@@ -1063,45 +1080,45 @@ const newNodes = newNodesRaw.map(n => addGlobalHandlers(n, { setNodes, setEdges,
               };
             } else {
               // Outros tipos de node - mesclar normalmente
-              // Se nodeData tem uma propriedade 'data', usar ela; senão usar nodeData diretamente
+              // Se nodeData tem uma propriedade 'data', usar ela; senÃ£o usar nodeData diretamente
               const dataToMerge = nodeData.data ? nodeData.data : nodeData;
-              console.log('🔀 [FlowBuilderConfig] Data to merge:', dataToMerge);
+              console.log('ðŸ”€ [FlowBuilderConfig] Data to merge:', dataToMerge);
               
               if (selectedNode?.type === 'agendamento') {
-                console.log('📅 [FlowBuilderConfig] Before merge - node.data:', node.data);
-                console.log('📅 [FlowBuilderConfig] Before merge - dataToMerge:', dataToMerge);
+                console.log('ðŸ“… [FlowBuilderConfig] Before merge - node.data:', node.data);
+                console.log('ðŸ“… [FlowBuilderConfig] Before merge - dataToMerge:', dataToMerge);
               }
               
               updatedData = { ...node.data, ...dataToMerge };
-              console.log('🔀 [FlowBuilderConfig] Updated data after merge:', updatedData);
+              console.log('ðŸ”€ [FlowBuilderConfig] Updated data after merge:', updatedData);
               
               if (selectedNode?.type === 'agendamento') {
-                console.log('📅 [FlowBuilderConfig] After merge - updatedData:', updatedData);
-                console.log('📅 [FlowBuilderConfig] After merge - updatedData.apiUrl:', updatedData.apiUrl);
-                console.log('📅 [FlowBuilderConfig] After merge - updatedData.operation:', updatedData.operation);
+                console.log('ðŸ“… [FlowBuilderConfig] After merge - updatedData:', updatedData);
+                console.log('ðŸ“… [FlowBuilderConfig] After merge - updatedData.apiUrl:', updatedData.apiUrl);
+                console.log('ðŸ“… [FlowBuilderConfig] After merge - updatedData.operation:', updatedData.operation);
               }
             }
             
             const updatedNode = { ...node, data: updatedData };
-            console.log('🔄 [FlowBuilderConfig] Updated node:', updatedNode);
+            console.log('ðŸ”„ [FlowBuilderConfig] Updated node:', updatedNode);
             
             if (selectedNode?.type === 'menu') {
-              console.log('🍔 [FlowBuilderConfig] Final MENU node data:');
-              console.log('🍔 [FlowBuilderConfig] updatedNode.data.message:', updatedNode.data?.message);
-              console.log('🍔 [FlowBuilderConfig] updatedNode.data.arrayOption:', updatedNode.data?.arrayOption);
-              console.log('🍔 [FlowBuilderConfig] updatedNode.data.customErrorMessage:', updatedNode.data?.customErrorMessage);
-              console.log('🍔 [FlowBuilderConfig] updatedNode.data.showOptionsOnError:', updatedNode.data?.showOptionsOnError);
+              console.log('ðŸ” [FlowBuilderConfig] Final MENU node data:');
+              console.log('ðŸ” [FlowBuilderConfig] updatedNode.data.message:', updatedNode.data?.message);
+              console.log('ðŸ” [FlowBuilderConfig] updatedNode.data.arrayOption:', updatedNode.data?.arrayOption);
+              console.log('ðŸ” [FlowBuilderConfig] updatedNode.data.customErrorMessage:', updatedNode.data?.customErrorMessage);
+              console.log('ðŸ” [FlowBuilderConfig] updatedNode.data.showOptionsOnError:', updatedNode.data?.showOptionsOnError);
             }
             
-            console.log('🔄 [FlowBuilderConfig] Updated node data.config:', updatedNode.data.config);
-            console.log('🔄 [FlowBuilderConfig] Updated node data.tagIds:', updatedNode.data.tagIds);
-            console.log('🔄 [FlowBuilderConfig] Updated node data.method:', updatedNode.data.method);
+            console.log('ðŸ”„ [FlowBuilderConfig] Updated node data.config:', updatedNode.data.config);
+            console.log('ðŸ”„ [FlowBuilderConfig] Updated node data.tagIds:', updatedNode.data.tagIds);
+            console.log('ðŸ”„ [FlowBuilderConfig] Updated node data.method:', updatedNode.data.method);
             return updatedNode;
           }
           return node;
         });
         
-        // Salvar automaticamente após atualizar o node
+        // Salvar automaticamente apÃ³s atualizar o node
         setTimeout(() => {
           debouncedAutoSave(updatedNodes, edges);
         }, 1000); // Aumentar timeout para garantir que o estado seja atualizado
@@ -1114,9 +1131,9 @@ const newNodes = newNodesRaw.map(n => addGlobalHandlers(n, { setNodes, setEdges,
     setSelectedNodeType(null);
   }, [selectedNode, setNodes, debouncedAutoSave, edges]);
 
-  // Função para criar novo node (quando não está editando)
+  // FunÃ§Ã£o para criar novo node (quando nÃ£o estÃ¡ editando)
   const handleNodeCreate = useCallback((nodeData) => {
-    // Esta função seria usada para criar novos nodes, mas no contexto atual
+    // Esta funÃ§Ã£o seria usada para criar novos nodes, mas no contexto atual
     // estamos sempre editando nodes existentes
     console.log('Creating new node with data:', nodeData);
     setModalOpen(false);
@@ -1124,10 +1141,11 @@ const newNodes = newNodesRaw.map(n => addGlobalHandlers(n, { setNodes, setEdges,
     setSelectedNodeType(null);
   }, []);
 
-  // Objeto com funções para diferentes tipos de modal
+  // Objeto com funÃ§Ãµes para diferentes tipos de modal
   const modalAddFunctions = {
     singleBlock: handleNodeConfigSave,
     menu: handleNodeConfigSave,
+    dynamicMenu: handleNodeConfigSave,
     http: handleNodeConfigSave,
     if: handleNodeConfigSave,
     input: handleNodeConfigSave,
@@ -1146,21 +1164,21 @@ const newNodes = newNodesRaw.map(n => addGlobalHandlers(n, { setNodes, setEdges,
     agendamento: handleNodeConfigSave
   };
 
-  // Função para fechar modal
+  // FunÃ§Ã£o para fechar modal
   const handleModalClose = useCallback(() => {
     setModalOpen(false);
     setSelectedNode(null);
     setSelectedNodeType(null);
   }, []);
 
-  // Função para navegar para um nó específico
+  // FunÃ§Ã£o para navegar para um nÃ³ especÃ­fico
   const focusNode = useCallback((nodeId) => {
     if (!reactFlowInstance) return;
 
     const node = nodes.find(n => n.id === nodeId);
     if (node) {
       reactFlowInstance.setCenter(node.position.x, node.position.y, { zoom: 1.2, duration: 800 });
-      toast.success(`Focalizando no nó: ${node.data.label}`);
+      toast.success(`Focalizando no nÃ³: ${node.data.label}`);
     }
   }, [reactFlowInstance, nodes]);
 
@@ -1199,7 +1217,7 @@ const newNodes = newNodesRaw.map(n => addGlobalHandlers(n, { setNodes, setEdges,
               </Button>
             </Tooltip>
 
-            {/* Botão de Variáveis */}
+            {/* BotÃ£o de VariÃ¡veis */}
             <FlowBuilderVariablesButton 
               flowId={flowId}
               variables={variables}
@@ -1241,7 +1259,7 @@ const newNodes = newNodesRaw.map(n => addGlobalHandlers(n, { setNodes, setEdges,
               </IconButton>
             </Tooltip>
             
-            <Tooltip title="Centralizar Visualização (F)">
+            <Tooltip title="Centralizar VisualizaÃ§Ã£o (F)">
                 <IconButton color="inherit" onClick={handleFitView}>
                   <CenterFocusStrong />
                 </IconButton>
@@ -1312,17 +1330,17 @@ const newNodes = newNodesRaw.map(n => addGlobalHandlers(n, { setNodes, setEdges,
             />
             <Background variant="dots" gap={20} size={1} />
             
-            {/* Panel com informações e controles */}
+            {/* Panel com informaÃ§Ãµes e controles */}
             <Panel position="top-right">
               <Paper style={{ padding: 12, backgroundColor: 'rgba(255,255,255,0.95)', minWidth: 200 }}>
                 <Typography variant="subtitle2" style={{ fontWeight: 600, marginBottom: 8 }}>
-                  Informações do Fluxo
+                  InformaÃ§Ãµes do Fluxo
                 </Typography>
                 <Typography variant="caption" display="block">
-                  Nós: {nodes.length}
+                  NÃ³s: {nodes.length}
                 </Typography>
                 <Typography variant="caption" display="block">
-                  Conexões: {edges.length}
+                  ConexÃµes: {edges.length}
                 </Typography>
                 <Typography variant="caption" display="block">
                   Selecionados: {nodes.filter(n => n.selected).length}
@@ -1371,25 +1389,25 @@ const newNodes = newNodesRaw.map(n => addGlobalHandlers(n, { setNodes, setEdges,
                   </div>
                   
                   <div style={{ display: 'grid', gap: 8, fontSize: '12px' }}>
-                    <div><strong>Navegação:</strong></div>
-                    <div>• <code>F</code> - Ajustar visualização</div>
-                    <div>• <code>0</code> - Reset zoom (100%)</div>
-                    <div>• <code>+/=</code> - Zoom in</div>
-                    <div>• <code>-</code> - Zoom out</div>
+                    <div><strong>NavegaÃ§Ã£o:</strong></div>
+                    <div>â€¢ <code>F</code> - Ajustar visualizaÃ§Ã£o</div>
+                    <div>â€¢ <code>0</code> - Reset zoom (100%)</div>
+                    <div>â€¢ <code>+/=</code> - Zoom in</div>
+                    <div>â€¢ <code>-</code> - Zoom out</div>
                     
-                    <div style={{ marginTop: 8 }}><strong>Seleção:</strong></div>
-                    <div>• <code>Ctrl+A</code> - Selecionar todos</div>
-                    <div>• <code>Esc</code> - Deselecionar</div>
+                    <div style={{ marginTop: 8 }}><strong>SeleÃ§Ã£o:</strong></div>
+                    <div>â€¢ <code>Ctrl+A</code> - Selecionar todos</div>
+                    <div>â€¢ <code>Esc</code> - Deselecionar</div>
                     
-                    <div style={{ marginTop: 8 }}><strong>Edição:</strong></div>
-                    <div>• <code>Ctrl+C</code> - Copiar</div>
-                    <div>• <code>Ctrl+V</code> - Colar</div>
-                    <div>• <code>Ctrl+D</code> - Duplicar</div>
-                    <div>• <code>Delete</code> - Excluir</div>
+                    <div style={{ marginTop: 8 }}><strong>EdiÃ§Ã£o:</strong></div>
+                    <div>â€¢ <code>Ctrl+C</code> - Copiar</div>
+                    <div>â€¢ <code>Ctrl+V</code> - Colar</div>
+                    <div>â€¢ <code>Ctrl+D</code> - Duplicar</div>
+                    <div>â€¢ <code>Delete</code> - Excluir</div>
                     
                     <div style={{ marginTop: 8 }}><strong>Geral:</strong></div>
-                    <div>• <code>Ctrl+S</code> - Salvar fluxo</div>
-                    <div>• <code>H</code> - Mostrar/ocultar ajuda</div>
+                    <div>â€¢ <code>Ctrl+S</code> - Salvar fluxo</div>
+                    <div>â€¢ <code>H</code> - Mostrar/ocultar ajuda</div>
                   </div>
                 </Paper>
               </Panel>
@@ -1397,7 +1415,7 @@ const newNodes = newNodesRaw.map(n => addGlobalHandlers(n, { setNodes, setEdges,
           </ReactFlow>
         </div>
 
-        {/* Painel de adição de nodes */}
+        {/* Painel de adiÃ§Ã£o de nodes */}
         <FlowBuilderNodesAddPanel
           open={isAddPanelOpen}
           setOpen={setIsAddPanelOpen}
@@ -1408,11 +1426,11 @@ const newNodes = newNodesRaw.map(n => addGlobalHandlers(n, { setNodes, setEdges,
               dataTransfer: {
                 getData: () => nodeType
               },
-              clientX: 400, // Posição central
+              clientX: 400, // PosiÃ§Ã£o central
               clientY: 300
             };
             onDrop(mockEvent);
-            setIsAddPanelOpen(false); // Fechar o painel após adicionar
+            setIsAddPanelOpen(false); // Fechar o painel apÃ³s adicionar
           }}
           actions={[
             // Bubble nodes
@@ -1451,7 +1469,7 @@ const newNodes = newNodesRaw.map(n => addGlobalHandlers(n, { setNodes, setEdges,
         />
       </div>
 
-      {/* Modal de configuração de nodes */}
+      {/* Modal de configuraÃ§Ã£o de nodes */}
       <FlowBuilderNodeModals
         currentModal={modalOpen ? selectedNodeType : null}
         setCurrentModal={(modal) => {
@@ -1476,12 +1494,12 @@ const newNodes = newNodesRaw.map(n => addGlobalHandlers(n, { setNodes, setEdges,
         setVariables={setVariables}
       />
 
-      {/* Modal de importação de fluxos */}
+      {/* Modal de importaÃ§Ã£o de fluxos */}
       <FlowBuildImportFlowModal
         open={importModalOpen}
         onClose={() => setImportModalOpen(false)}
         onImport={(flowData) => {
-          // Implementar lógica de importação
+          // Implementar lÃ³gica de importaÃ§Ã£o
           console.log('Importando fluxo:', flowData);
           setImportModalOpen(false);
         }}

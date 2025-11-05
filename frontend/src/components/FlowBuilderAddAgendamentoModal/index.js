@@ -146,7 +146,7 @@ const AGENDAMENTO_OPERATIONS = [
     method: 'POST',
     endpoint: '/appointments',
     description: 'Cria um novo agendamento',
-    parameters: ['customer_name', 'customer_phone', 'service_id', 'professional_id', 'appointment_date', 'appointment_time']
+    parameters: ['customer_id', 'service_id', 'professional_id', 'date', 'time']
   },
   {
     value: 'verificar_disponibilidade',
@@ -155,6 +155,14 @@ const AGENDAMENTO_OPERATIONS = [
     endpoint: '/appointments/availability',
     description: 'Verifica disponibilidade de horários',
     parameters: ['professional_id', 'service_id', 'date']
+  },
+  {
+    value: 'listar_dias_disponiveis',
+    label: 'Listar Dias Disponíveis',
+    method: 'GET',
+    endpoint: '/professionals/{professional_id}/available-days',
+    description: 'Lista dias disponíveis para o profissional',
+    parameters: ['professional_id', 'service_id', 'days']
   },
   {
     value: 'listar_servicos',

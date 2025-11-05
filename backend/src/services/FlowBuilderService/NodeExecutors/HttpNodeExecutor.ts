@@ -30,6 +30,7 @@ export class HttpNodeExecutor {
 
       // Process query params
       const params = this.processQueryParams(queryParams, variables);
+      logger.info(`HTTP query params: ${JSON.stringify(params)}`);
 
       // Process headers
       const processedHeaders = this.processHeaders(headers, variables);

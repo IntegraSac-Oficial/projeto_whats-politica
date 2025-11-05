@@ -324,6 +324,14 @@ export const testSql = async (req: Request, res: Response): Promise<Response> =>
 export const testAgendamento = async (req: Request, res: Response): Promise<Response> => {
   const { apiUrl, apiToken, operation, parameters, variables } = req.body;
 
+  console.log('🔍 [AGENDAMENTO TEST] Dados recebidos:', {
+    apiUrl,
+    apiToken: apiToken ? '***' : 'undefined',
+    operation,
+    parameters,
+    variables
+  });
+
   try {
     // Import AgendamentoNodeExecutor
     const { AgendamentoNodeExecutor } = await import("../services/FlowBuilderService/NodeExecutors/AgendamentoNodeExecutor");
@@ -336,7 +344,7 @@ export const testAgendamento = async (req: Request, res: Response): Promise<Resp
         apiUrl,
         apiToken,
         operation,
-        parameters: parameters || [],
+        parameters: parameters || {},
         setters: {}
       }
     };

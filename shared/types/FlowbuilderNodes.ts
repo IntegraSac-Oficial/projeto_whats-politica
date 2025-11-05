@@ -89,6 +89,35 @@ export interface IMenuNode extends IBaseNode {
   };
 }
 
+// DYNAMIC MENU NODE - Menu que se auto-popula baseado em variáveis
+export interface IDynamicMenuNode extends IBaseNode {
+  type: "dynamicMenu";
+  data: {
+    message: string;
+    sourceVariable: string; // Variável que contém o array de dados (ex: "servicos_disponiveis")
+    displayTemplate: string; // Template para exibir cada opção (ex: "{{nome}} - R$ {{preco}}")
+    valueTemplate: string; // Template para o valor da opção (ex: "{{id}}")
+    identifierType?: TMenuIdentifierType; // Tipo de identificador (padrão: 'numbers')
+    customErrorMessage?: string;
+    showOptionsOnError?: boolean;
+    // Configurações avançadas
+    filterCondition?: string; // Condição para filtrar itens (ex: "{{ativo}} == true")
+    sortBy?: string; // Campo para ordenação (ex: "nome")
+    sortOrder?: 'asc' | 'desc'; // Ordem de classificação
+    maxOptions?: number; // Limite máximo de opções
+    emptyMessage?: string; // Mensagem quando não há opções disponíveis
+    // Configurações de variáveis de saída
+    outputVariable?: string; // Variável customizada para receber o valor selecionado (padrão: "menuChoice")
+    namespacePrefix?: string; // Prefixo opcional para evitar colisões de variáveis (ex: "menu1_")
+    setters?: Record<string, string>; // Mapeamento de variáveis adicionais usando templates (ex: {"userId": "{{id}}", "userName": "{{name}}"})
+    // Múltiplos templates de valor
+    valueTemplates?: Array<{
+      template: string;
+      variable: string;
+    }>; // Array de templates de valor com suas respectivas variáveis
+  };
+}
+
 // SINGLE BLOCK NODE
 interface ISingleBlockElementBase {
   type: string;
@@ -477,6 +506,7 @@ export type TAgendamentoOperation =
   | 'listar_agendamentos'
   | 'criar_agendamento'
   | 'verificar_disponibilidade'
+  | 'listar_dias_disponiveis'
   | 'listar_servicos'
   | 'listar_profissionais'
   | 'cancelar_agendamento';
@@ -498,6 +528,7 @@ export interface IAgendamentoNode extends IBaseNode {
 export type TNodes =
   | IStartNode
   | IMenuNode
+  | IDynamicMenuNode
   | ISingleBlockNode
   | IActiveMessageNode
   | IRandomizerNode

@@ -10,6 +10,7 @@ import {
   TNodes,
   IStartNode,
   IMenuNode,
+  IDynamicMenuNode,
   ISingleBlockNode,
   IEndNode,
   IIfNode,
@@ -339,6 +340,9 @@ class ExecuteFlowBuilderService {
         case "menu":
           await this.executeMenuNode(node as IMenuNode);
           break;
+        case "dynamicMenu":
+          await this.executeDynamicMenuNode(node as IDynamicMenuNode);
+          break;
         case "if":
           await this.executeIfNode(node as IIfNode);
           break;
@@ -561,6 +565,582 @@ class ExecuteFlowBuilderService {
       
       logger.info("Menu sent. Waiting for user response...");
     }
+  }
+
+  /**
+   * Execute DYNAMIC MENU node - Menu que se auto-popula baseado em variáveis
+   */
+  private async executeDynamicMenuNode(node: IDynamicMenuNode): Promise<void> {
+    const { 
+      message, 
+      sourceVariable, 
+      displayTemplate, 
+      valueTemplate, 
+      identifierType = 'numbers',
+      customErrorMessage,
+      showOptionsOnError = false,
+      filterCondition,
+      sortBy,
+      sortOrder = 'asc',
+      maxOptions,
+      emptyMessage = "Nenhuma opção disponível no momento.",
+      outputVariable,
+      namespacePrefix,
+      setters
+    } = node.data;
+
+    logger.info(`Executing dynamic menu node ${node.id} with source variable: ${sourceVariable}`);
+
+    // Check if this is a resumed execution (user provided input)
+    if (this.isResumedMenuExecution && this.context.userInput) {
+      logger.info(`Processing user input for dynamic menu: ${this.context.userInput}`);
+      
+      // Get the current dynamic menu options from variables
+      const sourceData = this.context.variables[sourceVariable];
+      if (!sourceData || !Array.isArray(sourceData)) {
+        logger.error(`Source variable ${sourceVariable} is not available or not an array`);
+        await this.sendMessage(emptyMessage);
+        {
+          const outgoing = this.connections.filter(conn => conn.source === node.id);
+          const availableHandles = outgoing.map(conn => conn.sourceHandle || '');
+          let handleToUse: string | undefined = 'error';
+          if (!availableHandles.includes('error')) {
+            handleToUse = availableHandles.find(h => h && h !== 'valid') || (outgoing[0]?.sourceHandle || undefined);
+          }
+          logger.info(`[DYNAMIC MENU] Using handle for error: ${handleToUse}`);
+          await this.continueToNextNode(node.id, handleToUse);
+        }
+        return;
+      }
+
+      // Process and filter data
+      let processedData = this.processDynamicMenuData(sourceData, filterCondition, sortBy, sortOrder, maxOptions);
+      
+      if (processedData.length === 0) {
+        await this.sendMessage(emptyMessage);
+        {
+          const outgoing = this.connections.filter(conn => conn.source === node.id);
+          const availableHandles = outgoing.map(conn => conn.sourceHandle || '');
+          let handleToUse: string | undefined = 'error';
+          if (!availableHandles.includes('error')) {
+            handleToUse = availableHandles.find(h => h && h !== 'valid') || (outgoing[0]?.sourceHandle || undefined);
+          }
+          logger.info(`[DYNAMIC MENU] Using handle for error: ${handleToUse}`);
+          await this.continueToNextNode(node.id, handleToUse);
+        }
+        return;
+      }
+
+      // Generate options for validation
+      const dynamicOptions = this.generateDynamicMenuOptions(processedData, displayTemplate, valueTemplate, identifierType);
+      
+      // Find matching option
+      const userChoice = this.context.userInput.trim();
+      const lowerChoice = userChoice.toLowerCase();
+      const selectedOption = dynamicOptions.find(opt => {
+        const idMatch = opt.identifier === userChoice || opt.identifier.toLowerCase() === lowerChoice;
+        const displayMatch = opt.display?.toLowerCase?.() === lowerChoice;
+        return idMatch || displayMatch;
+      });
+
+      if (selectedOption) {
+        // Valid choice - save the selected value and continue
+        // Store in custom output variable if provided; otherwise fallback to menuChoice
+        const trimmedOutputVariable = (outputVariable || '').trim();
+        this.context.variables.selectedOption = selectedOption;
+
+        // Process multiple value templates if available
+        const { valueTemplates } = node.data;
+        if (valueTemplates && Array.isArray(valueTemplates) && valueTemplates.length > 0) {
+          // Process each value template
+          valueTemplates.forEach((template, index) => {
+            if (template.template && template.variable) {
+              const processedValue = this.replaceVariablesInObject(template.template, selectedOption.originalItem);
+              const finalVariableName = namespacePrefix ? `${namespacePrefix}.${template.variable}` : template.variable;
+              this.context.variables[finalVariableName] = processedValue;
+              logger.info(`Set value template ${index + 1} variable ${finalVariableName} = ${processedValue}`);
+            }
+          });
+          
+          // For template 1, also set menuChoice if no specific variable is provided (backward compatibility)
+          if (valueTemplates[0] && valueTemplates[0].template && !valueTemplates[0].variable) {
+            const processedValue = this.replaceVariablesInObject(valueTemplates[0].template, selectedOption.originalItem);
+            this.context.variables.menuChoice = processedValue;
+            logger.info(`Set default variable menuChoice = ${processedValue} (from template 1)`);
+          }
+        } else {
+          // Fallback to original logic for backward compatibility
+          if (trimmedOutputVariable) {
+            const finalVariableName = namespacePrefix ? `${namespacePrefix}.${trimmedOutputVariable}` : trimmedOutputVariable;
+            this.context.variables[finalVariableName] = selectedOption.value;
+            logger.info(`Set output variable ${finalVariableName} = ${selectedOption.value}`);
+          } else {
+            this.context.variables.menuChoice = selectedOption.value;
+            logger.info(`Set default variable menuChoice = ${selectedOption.value}`);
+          }
+        }
+        
+        // Process setters to map additional variables from selected item
+        if (setters && typeof setters === 'object' && Object.keys(setters).length > 0) {
+          this.processDynamicMenuSetters(setters, selectedOption.originalItem, namespacePrefix);
+        }
+        
+        logger.info(`Valid dynamic menu choice: ${userChoice} -> ${selectedOption.value}`);
+        
+        // Save variables and continue to next node
+        await this.saveVariablesToFlowBuilder();
+        // Compatibilidade de handles: tenta 'valid', senão usa identificadores antigos
+        {
+          const outgoing = this.connections.filter(conn => conn.source === node.id);
+          const availableHandles = outgoing.map(conn => conn.sourceHandle || '');
+          let handleToUse: string | undefined = 'valid';
+          if (!availableHandles.includes('valid')) {
+            const ident = selectedOption.identifier;
+            if (availableHandles.includes(ident)) {
+              handleToUse = ident;
+            } else if (availableHandles.includes(`a${ident}`)) {
+              handleToUse = `a${ident}`;
+            } else if (outgoing.length === 1) {
+              handleToUse = outgoing[0].sourceHandle || undefined;
+            } else {
+              handleToUse = availableHandles[0] || undefined;
+            }
+          }
+          logger.info(`[DYNAMIC MENU] Using handle for valid choice: ${handleToUse}`);
+          // Reset resume flag before advancing to next node
+          this.isResumedMenuExecution = false;
+          await this.continueToNextNode(node.id, handleToUse);
+        }
+      } else {
+        // Invalid choice - show error and re-send menu
+        logger.info(`Invalid dynamic menu choice: ${userChoice}`);
+        
+        let errorMessage = customErrorMessage || "Opção inválida. Por favor, escolha uma das opções disponíveis.";
+        
+        if (showOptionsOnError) {
+          const optionsText = dynamicOptions.map(opt => `${opt.identifier} - ${opt.display}`).join('\n');
+          errorMessage += `\n\n${optionsText}`;
+        }
+        
+        await this.sendMessage(errorMessage);
+        
+        // Se configurado para mostrar opções novamente, reenvia o menu e pausa
+        // Caso contrário, segue pelo handle de erro
+        if (showOptionsOnError) {
+          // Re-execute the dynamic menu node to show error and re-send menu
+          // Keep the flag set so executeDynamicMenuNode knows this is a resumed execution
+          await this.executeNode(node);
+        } else {
+          const outgoing = this.connections.filter(conn => conn.source === node.id);
+          const availableHandles = outgoing.map(conn => conn.sourceHandle || '');
+          let handleToUse: string | undefined = 'error';
+          if (!availableHandles.includes('error')) {
+            handleToUse = availableHandles.find(h => h && h !== 'valid') || (outgoing[0]?.sourceHandle || undefined);
+          }
+          logger.info(`[DYNAMIC MENU] Using handle for error: ${handleToUse}`);
+          // Reset resume flag before advancing to next node
+          this.isResumedMenuExecution = false;
+          await this.continueToNextNode(node.id, handleToUse);
+        }
+        return;
+      }
+    } else {
+      // First execution - generate and send the dynamic menu
+      logger.info(`First execution of dynamic menu node ${node.id}`);
+      
+      // Get source data from variables
+      const sourceData = this.context.variables[sourceVariable];
+      
+      if (!sourceData || !Array.isArray(sourceData)) {
+        logger.error(`Source variable ${sourceVariable} is not available or not an array. Available variables: ${Object.keys(this.context.variables).join(', ')}`);
+        await this.sendMessage(emptyMessage);
+        {
+          const outgoing = this.connections.filter(conn => conn.source === node.id);
+          const availableHandles = outgoing.map(conn => conn.sourceHandle || '');
+          let handleToUse: string | undefined = 'error';
+          if (!availableHandles.includes('error')) {
+            handleToUse = availableHandles.find(h => h && h !== 'valid') || (outgoing[0]?.sourceHandle || undefined);
+          }
+          logger.info(`[DYNAMIC MENU] Using handle for error: ${handleToUse}`);
+          // Reset resume flag before advancing to next node
+          this.isResumedMenuExecution = false;
+          await this.continueToNextNode(node.id, handleToUse);
+        }
+        return;
+      }
+
+      // Process and filter data
+      let processedData = this.processDynamicMenuData(sourceData, filterCondition, sortBy, sortOrder, maxOptions);
+      
+      if (processedData.length === 0) {
+        logger.info(`No data available after processing for dynamic menu ${node.id}`);
+        await this.sendMessage(emptyMessage);
+        {
+          const outgoing = this.connections.filter(conn => conn.source === node.id);
+          const availableHandles = outgoing.map(conn => conn.sourceHandle || '');
+          let handleToUse: string | undefined = 'error';
+          if (!availableHandles.includes('error')) {
+            handleToUse = availableHandles.find(h => h && h !== 'valid') || (outgoing[0]?.sourceHandle || undefined);
+          }
+          logger.info(`[DYNAMIC MENU] Using handle for error: ${handleToUse}`);
+          // Reset resume flag before advancing to next node
+          this.isResumedMenuExecution = false;
+          await this.continueToNextNode(node.id, handleToUse);
+        }
+        return;
+      }
+
+      // Generate dynamic options
+      const dynamicOptions = this.generateDynamicMenuOptions(processedData, displayTemplate, valueTemplate, identifierType);
+      
+      // Build menu text
+      const processedMessage = this.replaceVariables(message);
+      const optionsText = dynamicOptions.map(opt => `${opt.identifier} - ${opt.display}`).join('\n');
+      const menuText = `${processedMessage}\n\n${optionsText}`;
+
+      // Send menu message
+      await this.sendMessage(menuText);
+      
+      // Save state and pause execution to wait for user response
+      await this.pauseExecution(node.id, "menuChoice");
+      
+      logger.info(`Dynamic menu sent with ${dynamicOptions.length} options. Waiting for user response...`);
+    }
+  }
+
+  /**
+   * Process dynamic menu data with filtering, sorting and limiting
+   */
+  private processDynamicMenuData(
+    data: any[], 
+    filterCondition?: string, 
+    sortBy?: string, 
+    sortOrder: 'asc' | 'desc' = 'asc',
+    maxOptions?: number
+  ): any[] {
+    let processedData = [...data];
+
+    // Apply filter condition
+    if (filterCondition) {
+      try {
+        processedData = processedData.filter(item => {
+          const condition = this.replaceVariablesInObject(filterCondition, item);
+          return this.evaluateFilterCondition(condition);
+        });
+      } catch (error) {
+        logger.warn(`Error applying filter condition: ${error}`);
+      }
+    }
+
+    // Apply sorting
+    if (sortBy) {
+      try {
+        processedData.sort((a, b) => {
+          const aValue = this.getNestedProperty(a, sortBy);
+          const bValue = this.getNestedProperty(b, sortBy);
+          
+          if (aValue < bValue) return sortOrder === 'asc' ? -1 : 1;
+          if (aValue > bValue) return sortOrder === 'asc' ? 1 : -1;
+          return 0;
+        });
+      } catch (error) {
+        logger.warn(`Error applying sort: ${error}`);
+      }
+    }
+
+    // Apply limit
+    if (maxOptions && maxOptions > 0) {
+      processedData = processedData.slice(0, maxOptions);
+    }
+
+    return processedData;
+  }
+
+  /**
+   * Generate dynamic menu options from processed data
+   */
+  private generateDynamicMenuOptions(
+    data: any[], 
+    displayTemplate: string, 
+    valueTemplate: string, 
+    identifierType: 'numbers' | 'letters' | 'emojis'
+  ): Array<{identifier: string, display: string, value: string, originalItem: any}> {
+    return data.map((item, index) => {
+      const display = this.replaceVariablesInObject(displayTemplate, item);
+      const value = this.replaceVariablesInObject(valueTemplate, item);
+      const identifier = this.generateIdentifier(index, identifierType);
+      
+      return { identifier, display, value, originalItem: item };
+    });
+  }
+
+  /**
+   * Generate identifier based on type and index
+   */
+  private generateIdentifier(index: number, type: 'numbers' | 'letters' | 'emojis'): string {
+    switch (type) {
+      case 'letters':
+        return String.fromCharCode(65 + index); // A, B, C, ...
+      case 'emojis':
+        const emojis = ['1️⃣', '2️⃣', '3️⃣', '4️⃣', '5️⃣', '6️⃣', '7️⃣', '8️⃣', '9️⃣', '🔟'];
+        return emojis[index] || `${index + 1}️⃣`;
+      case 'numbers':
+      default:
+        return (index + 1).toString();
+    }
+  }
+
+  /**
+   * Replace variables in a string using object properties
+   */
+  private replaceVariablesInObject(template: string, obj: any): string {
+    return template.replace(/\{\{([^}]+)\}\}/g, (match, raw) => {
+      const expr = String(raw || '').trim();
+      // Support filters with pipe syntax, e.g., "path | date_br" or "path | date_br_slash"
+      const parts = expr.split('|').map(p => p.trim()).filter(Boolean);
+      const pathExpr = parts.shift() || '';
+
+      // Use evaluatePath to support nested props and array indices (e.g., locations[0].name)
+      let value = this.evaluatePath(obj, pathExpr);
+      if (value === undefined || value === null) return '';
+
+      let strVal = String(value);
+      // Apply filters, if any
+      for (const filter of parts) {
+        switch (filter) {
+          case 'date_br':
+            strVal = this.formatDateBR(strVal, '-');
+            break;
+          case 'date_br_slash':
+            strVal = this.formatDateBR(strVal, '/');
+            break;
+          case 'date_br_weekday':
+            strVal = this.formatDateBRWithWeekday(strVal, '-');
+            break;
+          case 'date_br_weekday_slash':
+            strVal = this.formatDateBRWithWeekday(strVal, '/');
+            break;
+          default:
+            // Unknown filter: keep value as is
+            break;
+        }
+      }
+
+      return strVal;
+    });
+  }
+
+  /**
+   * Get nested property from object using dot notation
+   */
+  private getNestedProperty(obj: any, path: string): any {
+    return path.split('.').reduce((current, key) => current?.[key], obj);
+  }
+
+  /**
+   * Format date strings from ISO-like formats (YYYY-MM-DD or Date parseable) to BR format.
+   * separator '-' -> DD-MM-YYYY, separator '/' -> DD/MM/YYYY
+   */
+  private formatDateBR(input: string, separator: '-' | '/'): string {
+    try {
+      const parts = this.parseDateParts(input);
+      if (parts) {
+        const dd = String(parts.day).padStart(2, '0');
+        const mm = String(parts.month).padStart(2, '0');
+        const yy = String(parts.year);
+        return `${dd}${separator}${mm}${separator}${yy}`;
+      }
+
+      // Fallback: try Date parsing
+      const dt = new Date(input);
+      if (!isNaN(dt.getTime())) {
+        const dd = String(dt.getDate()).padStart(2, '0');
+        const mm = String(dt.getMonth() + 1).padStart(2, '0');
+        const yy = String(dt.getFullYear());
+        return `${dd}${separator}${mm}${separator}${yy}`;
+      }
+
+      // If not recognized, return original input
+      return input;
+    } catch {
+      return input;
+    }
+  }
+
+  private formatDateBRWithWeekday(input: string, separator: '-' | '/'): string {
+    try {
+      const parts = this.parseDateParts(input);
+      if (parts) {
+        const dt = new Date(parts.year, parts.month - 1, parts.day);
+        const weekday = this.getWeekdayName(dt.getDay());
+        const dd = String(parts.day).padStart(2, '0');
+        const mm = String(parts.month).padStart(2, '0');
+        const yy = String(parts.year);
+        return `${dd}${separator}${mm}${separator}${yy} (${weekday})`;
+      }
+
+      const dt = new Date(input);
+      if (!isNaN(dt.getTime())) {
+        const dd = String(dt.getDate()).padStart(2, '0');
+        const mm = String(dt.getMonth() + 1).padStart(2, '0');
+        const yy = String(dt.getFullYear());
+        const weekday = this.getWeekdayName(dt.getDay());
+        return `${dd}${separator}${mm}${separator}${yy} (${weekday})`;
+      }
+
+      return input;
+    } catch {
+      return input;
+    }
+  }
+
+  private getWeekdayName(idx: number): string {
+    switch (idx) {
+      case 0: return 'Domingo';
+      case 1: return 'Segunda-Feira';
+      case 2: return 'Terça-Feira';
+      case 3: return 'Quarta-Feira';
+      case 4: return 'Quinta-Feira';
+      case 5: return 'Sexta-Feira';
+      case 6: return 'Sábado';
+      default: return '';
+    }
+  }
+
+  private parseDateParts(input: string): { day: number; month: number; year: number } | null {
+    const s = String(input || '').trim();
+
+    // ISO-like YYYY-MM-DD or YYYY/MM/DD
+    let m = s.match(/^(\d{4})[-\/]?(\d{2})[-\/]?(\d{2})(?:\D.*)?$/);
+    if (m) {
+      const year = parseInt(m[1], 10);
+      const month = parseInt(m[2], 10);
+      const day = parseInt(m[3], 10);
+      if (this.isValidYMD(year, month, day)) return { day, month, year };
+    }
+
+    // DMY-like DD-MM-YYYY or DD/MM/YYYY
+    m = s.match(/^(\d{2})[-\/]?(\d{2})[-\/]?(\d{4})(?:\D.*)?$/);
+    if (m) {
+      const day = parseInt(m[1], 10);
+      const month = parseInt(m[2], 10);
+      const year = parseInt(m[3], 10);
+      if (this.isValidYMD(year, month, day)) return { day, month, year };
+    }
+
+    return null;
+  }
+
+  private isValidYMD(year: number, month: number, day: number): boolean {
+    if (!year || !month || !day) return false;
+    if (month < 1 || month > 12) return false;
+    if (day < 1 || day > 31) return false;
+    const dt = new Date(year, month - 1, day);
+    return dt.getMonth() === month - 1 && dt.getDate() === day && dt.getFullYear() === year;
+  }
+
+  /**
+   * Evaluate filter condition (simple implementation)
+   */
+  private evaluateFilterCondition(condition: string): boolean {
+    try {
+      // Simple evaluation - can be enhanced for more complex conditions
+      // For now, support basic comparisons like "true", "false", "== value", etc.
+      if (condition === 'true') return true;
+      if (condition === 'false') return false;
+      
+      // For more complex conditions, you might want to use a safe eval library
+      // For now, return true as default
+      return true;
+    } catch (error) {
+      logger.warn(`Error evaluating filter condition: ${condition}`);
+      return true;
+    }
+  }
+
+  /**
+   * Process setters to map additional variables from selected dynamic menu item
+   */
+  private processDynamicMenuSetters(
+    setters: Record<string, string>,
+    selectedItem: any,
+    namespacePrefix?: string
+  ): void {
+    logger.info(`Processing ${Object.keys(setters).length} dynamic menu setters`);
+    
+    Object.entries(setters).forEach(([variableName, path]) => {
+      try {
+        logger.info(`Processing setter: ${variableName} = ${path}`);
+        
+        // Clean the path (remove {{ }} if present)
+        const cleanPath = (path || '').replace(/^\{\{|\}\}$/g, '').trim();
+        
+        // Evaluate the path on the selected item
+        const value = this.evaluatePath(selectedItem, cleanPath);
+        
+        // Apply namespace prefix if specified
+        const finalVariableName = namespacePrefix ? `${namespacePrefix}.${variableName}` : variableName;
+        
+        // Set the variable
+        this.context.variables[finalVariableName] = value;
+        
+        logger.info(`Set variable ${finalVariableName} = ${JSON.stringify(value)} (type: ${typeof value})`);
+      } catch (error: any) {
+        logger.error(`Error setting variable ${variableName} with path ${path}: ${error.message}`);
+        
+        // Apply namespace prefix if specified for error case too
+        const finalVariableName = namespacePrefix ? `${namespacePrefix}.${variableName}` : variableName;
+        this.context.variables[finalVariableName] = null;
+      }
+    });
+  }
+
+  /**
+   * Evaluate path in object (similar to HttpNodeExecutor.evaluatePath)
+   */
+  private evaluatePath(obj: any, path: string): any {
+    logger.info(`Evaluating path: "${path}" on object: ${JSON.stringify(obj)}`);
+    
+    // Normalize incoming path
+    const cleanPath = (path || '').replace(/^\{\{|\}\}$/g, '').trim();
+    let normalized = cleanPath;
+
+    // Break segments and support bracket indices like items[0]
+    const segmentize = (seg: string): (string|number)[] => {
+      const parts: (string|number)[] = [];
+      const re = /([^\[\]]+)|(\[(\d+)\])/g; // capture name or [index]
+      let m: RegExpExecArray | null;
+      while ((m = re.exec(seg)) !== null) {
+        if (m[1]) parts.push(m[1]);
+        else if (m[3]) parts.push(Number(m[3]));
+      }
+      return parts;
+    };
+
+    const segments: (string|number)[] = normalized
+      .split('.')
+      .filter(Boolean)
+      .flatMap(segmentize);
+
+    // Helper to traverse
+    const traverse = (root: any, segs: (string|number)[]): any => {
+      let current = root;
+      for (const s of segs) {
+        if (current === undefined || current === null) return undefined;
+        if (typeof s === 'number') {
+          current = Array.isArray(current) ? current[s] : undefined;
+        } else {
+          current = current?.[s];
+        }
+      }
+      return current;
+    };
+
+    // Try direct path
+    const result = traverse(obj, segments);
+
+    logger.info(`Path evaluation result: ${JSON.stringify(result)}`);
+    return result;
   }
 
   /**
@@ -1422,6 +2002,22 @@ class ExecuteFlowBuilderService {
             await this.executeNode(currentNode);
             return;
           }
+        }
+        
+        // If we're resuming from a dynamic menu node, we need to determine the correct handle
+        if (currentNode.type === "dynamicMenu") {
+          const dynamicMenuNode = currentNode as IDynamicMenuNode;
+          const userChoice = userInput.trim();
+          
+          logger.info(`[DEBUG RESUME] Processing dynamic menu choice: ${userChoice} for dynamic menu node ${currentNode.id}`);
+          
+          // Set flag to indicate this is a resumed menu execution
+          this.isResumedMenuExecution = true;
+          
+          // Re-execute the dynamic menu node to handle the user choice
+          // The executeDynamicMenuNode function will handle the choice validation and variable setting
+          await this.executeNode(currentNode);
+          return;
         }
         
         // Continue to next node with the appropriate handle (for non-menu nodes)

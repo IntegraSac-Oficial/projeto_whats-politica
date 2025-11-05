@@ -9,6 +9,7 @@ import FlowBuilderTicketModal from '../FlowBuilderAddTicketModal';
 import FlowBuilderCallFlowModal from '../FlowBuilderCallFlowModal';
 import FlowBuilderIntervalModal from '../FlowBuilderIntervalModal';
 import FlowBuilderMenuModal from '../FlowBuilderMenuModal';
+import FlowBuilderDynamicMenuModal from '../FlowBuilderDynamicMenuModal';
 import FlowBuilderRandomizerModal from '../FlowBuilderRandomizerModal';
 import FlowBuilderSetVariableNodeModal from '../FlowBuilderSetVariableNodeModal';
 import FlowBuilderSingleBlockModal from '../FlowBuilderSingleBlockModal';
@@ -86,6 +87,18 @@ export default function FlowBuilderNodeModals({
           <FlowBuilderMenuModal
             open={openType}
             onSave={modalAdd.menu}
+            data={dataNode}
+            onUpdate={updateNode}
+            close={onClose}
+            variables={variables}
+            setVariables={setVariables}
+          />
+        );
+      case 'dynamicMenu':
+        return (
+          <FlowBuilderDynamicMenuModal
+            open={openType}
+            onSave={modalAdd.dynamicMenu}
             data={dataNode}
             onUpdate={updateNode}
             close={onClose}

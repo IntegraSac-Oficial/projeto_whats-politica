@@ -25,14 +25,48 @@ export class AgendamentoNodeExecutor {
     try {
       const { apiUrl, apiToken, operation, parameters, setters } = node.data;
 
+      console.log('🔍 [AGENDAMENTO EXECUTOR] Dados do nó:', {
+        apiUrl,
+        apiToken: apiToken ? '***' : 'undefined',
+        operation,
+        parameters,
+        variables
+      });
+
       // Get operation configuration
       const operationConfig = this.getOperationConfig(operation);
       if (!operationConfig) {
         throw new Error(`Operação não suportada: ${operation}`);
       }
 
+      // Derivar endpoint/params efetivos (permite alternar entre dois endpoints conforme parâmetros)
+      let effectiveMethod = operationConfig.method;
+      let effectiveEndpoint = operationConfig.endpoint;
+      let effectiveAllowedParams = [...operationConfig.parameters];
+      let usedProfessionalEndpoint = false;
+
+      if (operation === 'verificar_disponibilidade') {
+        const professionalRaw = parameters?.professional_id ?? parameters?.professionalId ?? parameters?.professional;
+        const hasProfessional = professionalRaw !== undefined && professionalRaw !== null && professionalRaw !== '';
+
+        if (hasProfessional) {
+          const professionalId = this.replaceVariables(String(professionalRaw), variables);
+          // Quando há profissional, usar endpoint dedicado do profissional conforme documentação
+          effectiveEndpoint = `/professionals/${professionalId}/availability`;
+          // Para este endpoint, normalmente precisamos de date e service_id; incluir location_id se aplicável
+          effectiveAllowedParams = ['date', 'service_id', 'serviceId', 'location_id', 'locationId'];
+          logger.info(`[AGENDAMENTO EXECUTOR] Usando endpoint de disponibilidade do profissional: ${effectiveEndpoint}`);
+          usedProfessionalEndpoint = true;
+        } else {
+          // Sem profissional, manter /appointments/availability
+          effectiveEndpoint = '/appointments/availability';
+          effectiveAllowedParams = ['professional_id', 'professionalId', 'staff_id', 'staffId', 'date', 'service_id', 'serviceId', 'location_id', 'locationId'];
+          logger.info(`[AGENDAMENTO EXECUTOR] Usando endpoint de disponibilidade geral de agendamentos: ${effectiveEndpoint}`);
+        }
+      }
+
       // Build full URL
-      const fullUrl = this.buildUrl(apiUrl, operationConfig.endpoint, parameters);
+      const fullUrl = this.buildUrl(apiUrl, effectiveEndpoint, parameters);
 
       // Build headers with authentication
       const headers = [
@@ -45,17 +79,17 @@ export class AgendamentoNodeExecutor {
       let queryParams: Array<{ key: string; value: string }> = [];
       let body = '';
 
-      if (operationConfig.method === 'GET') {
+      if (effectiveMethod === 'GET') {
         // For GET requests, add parameters as query params
-        queryParams = this.buildQueryParams(parameters, operationConfig.parameters);
+        queryParams = this.buildQueryParams(parameters, effectiveAllowedParams, variables);
       } else {
         // For POST/PUT/DELETE, add parameters as body
-        body = this.buildBody(parameters, operationConfig.parameters);
+        body = this.buildBody(parameters, effectiveAllowedParams, variables);
       }
 
       // Create HTTP node data structure
       const httpNodeData = {
-        method: operationConfig.method,
+        method: effectiveMethod,
         url: fullUrl,
         headers,
         queryParams,
@@ -73,8 +107,50 @@ export class AgendamentoNodeExecutor {
 
       logger.info(`Executing agendamento operation: ${operation} -> ${operationConfig.method} ${fullUrl}`);
 
-      // Execute using HttpNodeExecutor
+      // Execute usando HttpNodeExecutor
       const result = await HttpNodeExecutor.execute(httpNode, variables);
+
+      // Fallback: se for verificar_disponibilidade com endpoint do profissional e vier vazio, tentar endpoint geral
+      if (operation === 'verificar_disponibilidade' && usedProfessionalEndpoint && result.success) {
+        const empty = this.isAvailabilityEmpty(result.data);
+        if (empty) {
+          logger.warn('[AGENDAMENTO EXECUTOR] Disponibilidade do profissional veio vazia. Tentando fallback em /appointments/availability');
+
+          const fallbackEndpoint = '/appointments/availability';
+          const fallbackUrl = this.buildUrl(apiUrl, fallbackEndpoint, parameters);
+          const fallbackAllowedParams = ['professional_id', 'professionalId', 'staff_id', 'staffId', 'date', 'service_id', 'serviceId', 'location_id', 'locationId'];
+
+          const fallbackHttpNode = {
+            ...node,
+            type: 'http' as const,
+            data: {
+              method: 'GET' as const,
+              url: fallbackUrl,
+              headers,
+              queryParams: this.buildQueryParams(parameters, fallbackAllowedParams, variables),
+              body: '',
+              setters,
+              variablesTestValues: {}
+            }
+          };
+
+          const fallbackResult = await HttpNodeExecutor.execute(fallbackHttpNode, variables);
+          // Se o fallback tiver sucesso e não estiver vazio, retornar ele
+          const fallbackEmpty = !fallbackResult.success ? true : this.isAvailabilityEmpty(fallbackResult.data);
+          if (fallbackResult.success && !fallbackEmpty) {
+            logger.info('[AGENDAMENTO EXECUTOR] Fallback retornou disponibilidade. Usando resultado do endpoint geral.');
+            return {
+              success: fallbackResult.success,
+              data: fallbackResult.data,
+              status: fallbackResult.status,
+              headers: fallbackResult.headers,
+              error: fallbackResult.error
+            };
+          } else {
+            logger.warn('[AGENDAMENTO EXECUTOR] Fallback também vazio ou sem sucesso. Mantendo resposta original.');
+          }
+        }
+      }
 
       return {
         success: result.success,
@@ -106,12 +182,17 @@ export class AgendamentoNodeExecutor {
       'criar_agendamento': {
         method: 'POST' as const,
         endpoint: '/appointments',
-        parameters: ['customer_name', 'customer_phone', 'service_id', 'professional_id', 'appointment_date', 'appointment_time']
+        parameters: ['customer_id', 'service_id', 'staff_id', 'date', 'time']
       },
       'verificar_disponibilidade': {
         method: 'GET' as const,
         endpoint: '/appointments/availability',
-        parameters: ['professional_id', 'service_id', 'date']
+        parameters: ['professional_id', 'professionalId', 'service_id', 'serviceId', 'date']
+      },
+      'listar_dias_disponiveis': {
+        method: 'GET' as const,
+        endpoint: '/professionals/{professional_id}/available-days',
+        parameters: ['professional_id', 'service_id', 'days']
       },
       'listar_servicos': {
         method: 'GET' as const,
@@ -121,7 +202,7 @@ export class AgendamentoNodeExecutor {
       'listar_profissionais': {
         method: 'GET' as const,
         endpoint: '/professionals',
-        parameters: ['service_id']
+        parameters: ['page', 'limit', 'search', 'status', 'location_id', 'service_id', 'serviceId']
       },
       'cancelar_agendamento': {
         method: 'DELETE' as const,
@@ -139,10 +220,15 @@ export class AgendamentoNodeExecutor {
   private static buildUrl(apiUrl: string, endpoint: string, parameters: Record<string, any>): string {
     let processedEndpoint = endpoint;
 
-    // Replace path parameters (e.g., {id} with actual values)
-    if (endpoint.includes('{id}') && parameters.appointment_id) {
-      processedEndpoint = endpoint.replace('{id}', parameters.appointment_id);
-    }
+    // Replace generic path parameters like {professional_id}, {customer_id}, {id}, etc.
+    // Try direct replacement from provided parameters; include special case mapping for {id} -> appointment_id.
+    processedEndpoint = processedEndpoint.replace(/\{([^}]+)\}/g, (_match, p1) => {
+      const key = String(p1);
+      const specialMap: Record<string, string> = { id: 'appointment_id' };
+      const sourceKey = specialMap[key] || key;
+      const value = parameters?.[sourceKey];
+      return value !== undefined && value !== null ? String(value) : `{${key}}`;
+    });
 
     // Normalize API base URL and ensure version segment (/v1) is present
     const normalizeApiUrl = (url: string): string => {
@@ -172,19 +258,67 @@ export class AgendamentoNodeExecutor {
    */
   private static buildQueryParams(
     parameters: Record<string, any>,
-    allowedParams: string[]
+    allowedParams: string[],
+    variables: Record<string, any> = {}
   ): Array<{ key: string; value: string }> {
+    console.log('🔍 [BUILD QUERY PARAMS] Input:', {
+      parameters,
+      allowedParams,
+      variables
+    });
+
     const queryParams: Array<{ key: string; value: string }> = [];
 
+    // Map of aliases → canonical source keys
+    const aliasToSource: Record<string, string> = {
+      // serviços
+      serviceId: 'service_id',
+      service: 'service_id',
+      // profissionais e staff
+      professionalId: 'professional_id',
+      professional: 'professional_id',
+      staffId: 'staff_id',
+      staff: 'staff_id',
+      // permitir que staff_id seja preenchido a partir de professional_id quando necessário
+      staff_id: 'professional_id',
+      // clientes
+      customerId: 'customer_id',
+      customer: 'customer_id',
+      // localização
+      locationId: 'location_id',
+      branchId: 'branch_id'
+    };
+
     for (const param of allowedParams) {
-      if (parameters[param] !== undefined && parameters[param] !== null && parameters[param] !== '') {
+      // Try direct value; if undefined, try canonical source via alias map
+      const sourceKey = aliasToSource[param];
+      const candidateValue = parameters[param] ?? (sourceKey ? parameters[sourceKey] : undefined);
+
+      console.log(`🔍 [BUILD QUERY PARAMS] Processando parâmetro: ${param}`, {
+        value: candidateValue,
+        directValue: parameters[param],
+        viaAliasFrom: sourceKey,
+        aliasSourceValue: sourceKey ? parameters[sourceKey] : undefined,
+        exists: candidateValue !== undefined,
+        notNull: candidateValue !== null,
+        notEmpty: candidateValue !== ''
+      });
+
+      if (candidateValue !== undefined && candidateValue !== null && candidateValue !== '') {
+        // Replace variables in parameter value before adding to query params
+        const rawValue = String(candidateValue);
+        const processedValue = this.replaceVariables(rawValue, variables);
+
+        console.log(`🔍 [BUILD QUERY PARAMS] Adicionando: ${param} = ${processedValue}`);
+
         queryParams.push({
           key: param,
-          value: String(parameters[param])
+          value: processedValue
         });
       }
     }
 
+    console.log('🔍 [BUILD QUERY PARAMS] Resultado final:', queryParams);
     return queryParams;
   }
 
@@ -193,17 +327,99 @@ export class AgendamentoNodeExecutor {
    */
   private static buildBody(
     parameters: Record<string, any>,
-    allowedParams: string[]
+    allowedParams: string[],
+    variables: Record<string, any> = {}
   ): string {
+    console.log('🔍 [BUILD BODY] Input:', {
+      parameters,
+      allowedParams,
+      variables
+    });
+
     const bodyData: Record<string, any> = {};
 
+    // Map of aliases → canonical source keys
+    const aliasToSource: Record<string, string> = {
+      // serviços
+      serviceId: 'service_id',
+      service: 'service_id',
+      // profissionais e staff
+      professionalId: 'professional_id',
+      professional: 'professional_id',
+      staffId: 'staff_id',
+      staff: 'staff_id',
+      staff_id: 'professional_id',
+      // clientes
+      customerId: 'customer_id',
+      customer: 'customer_id',
+      // localização
+      locationId: 'location_id',
+      branchId: 'branch_id'
+    };
+
     for (const param of allowedParams) {
-      if (parameters[param] !== undefined && parameters[param] !== null && parameters[param] !== '') {
-        bodyData[param] = parameters[param];
+      const sourceKey = aliasToSource[param];
+      const candidateValue = parameters[param] ?? (sourceKey ? parameters[sourceKey] : undefined);
+
+      console.log(`🔍 [BUILD BODY] Processando parâmetro: ${param}`, {
+        value: candidateValue,
+        directValue: parameters[param],
+        viaAliasFrom: sourceKey,
+        aliasSourceValue: sourceKey ? parameters[sourceKey] : undefined,
+        exists: candidateValue !== undefined,
+        notNull: candidateValue !== null,
+        notEmpty: candidateValue !== ''
+      });
+
+      if (candidateValue !== undefined && candidateValue !== null && candidateValue !== '') {
+        // Replace variables in parameter value before adding to body
+        const processedValue = this.replaceVariables(String(candidateValue), variables);
+        
+        console.log(`🔍 [BUILD BODY] Adicionando ao body: ${param} = ${processedValue}`);
+        
+        bodyData[param] = processedValue;
       }
     }
 
-    return JSON.stringify(bodyData);
+    const finalBody = JSON.stringify(bodyData);
+    console.log('🔍 [BUILD BODY] Body final:', finalBody);
+    
+    return finalBody;
+  }
+
+  /**
+   * Verifica se a resposta de disponibilidade está vazia em formatos comuns
+   */
+  private static isAvailabilityEmpty(payload: any): boolean {
+    try {
+      const d = payload?.data ?? payload;
+      if (Array.isArray(d)) return d.length === 0;
+      if (Array.isArray(d?.data)) return d.data.length === 0;
+      const candidates = ['available_slots', 'slots', 'times', 'availability', 'horarios'];
+      for (const key of candidates) {
+        const v = d?.[key];
+        if (Array.isArray(v)) return v.length === 0;
+        if (v && typeof v === 'object') return Object.keys(v).length === 0;
+      }
+      // se não for array e não tiver chaves conhecidas, assumir não vazio
+      return false;
+    } catch (e) {
+      return false;
+    }
+  }
+
+  /**
+   * Replace variables in string
+   */
+  private static replaceVariables(text: string, variables: Record<string, any>): string {
+    let result = text;
+
+    Object.entries(variables).forEach(([key, value]) => {
+      const placeholder = `{{${key}}}`;
+      result = result.split(placeholder).join(String(value || ""));
+    });
+
+    return result;
   }
 
   /**
