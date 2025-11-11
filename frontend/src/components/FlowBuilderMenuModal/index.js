@@ -13,19 +13,24 @@ import {
   InputLabel,
   Select,
   MenuItem,
-  Toolbar,
-  Divider,
-  Tooltip
+  Tooltip,
+  Chip
 } from '@material-ui/core';
 import {
-  Close,
-  AddCircle,
-  Delete,
-  FormatBold,
-  FormatItalic,
-  FormatUnderlined
-} from '@material-ui/icons';
+  FiX,
+  FiPlus,
+  FiTrash2,
+  FiType,
+  FiItalic,
+  FiUnderline,
+  FiMessageSquare,
+  FiHash,
+  FiList,
+  FiSettings,
+  FiCheck
+} from 'react-icons/fi';
 import { makeStyles, useTheme } from '@material-ui/core/styles';
+import { getNodeColorByCategory } from '../../pages/FlowBuilderConfig/types';
 import FlowBuilderMenuModalCustomErrorMessageConfig from './FlowBuilderMenuModalCustomErrorMessageConfig';
 
 const useStyles = makeStyles((theme) => ({
@@ -38,10 +43,193 @@ const useStyles = makeStyles((theme) => ({
     flex: 1,
   },
   sectionContainer: {
-    backgroundColor: theme.palette.type === 'dark' ? 'rgba(255, 255, 255, 0.03)' : 'rgba(0, 0, 0, 0.02)',
+    backgroundColor: theme.palette.type === 'dark' 
+      ? 'rgba(255, 255, 255, 0.04)' 
+      : 'rgba(248, 250, 252, 0.8)',
+    padding: '20px',
+    borderRadius: '16px',
+    marginBottom: '20px',
+    border: `1px solid ${theme.palette.type === 'dark' ? 'rgba(255, 255, 255, 0.08)' : 'rgba(0, 0, 0, 0.06)'}`,
+    backdropFilter: 'blur(10px)',
+    transition: 'all 0.3s cubic-bezier(0.4, 0, 0.2, 1)',
+    '&:hover': {
+      borderColor: theme.palette.type === 'dark' ? 'rgba(255, 255, 255, 0.12)' : 'rgba(0, 0, 0, 0.1)',
+      boxShadow: theme.palette.type === 'dark' 
+        ? '0 4px 12px rgba(0, 0, 0, 0.2)' 
+        : '0 4px 12px rgba(0, 0, 0, 0.04)',
+    },
+  },
+  sectionTitle: {
+    fontSize: '14px',
+    fontWeight: 600,
+    color: theme.palette.type === 'dark' ? 'rgba(255, 255, 255, 0.9)' : '#1e293b',
+    marginBottom: '16px',
+    display: 'flex',
+    alignItems: 'center',
+    gap: '8px',
+    letterSpacing: '-0.01em',
+  },
+  formatToolbar: {
+    backgroundColor: theme.palette.type === 'dark' 
+      ? 'rgba(255, 255, 255, 0.06)' 
+      : 'rgba(241, 245, 249, 0.8)',
+    borderRadius: '12px 12px 0 0',
+    padding: '8px',
+    borderBottom: `1px solid ${theme.palette.type === 'dark' ? 'rgba(255, 255, 255, 0.08)' : 'rgba(0, 0, 0, 0.06)'}`,
+    display: 'flex',
+    gap: '4px',
+    flexWrap: 'wrap',
+    backdropFilter: 'blur(10px)',
+  },
+  formatButton: {
+    width: '32px',
+    height: '32px',
+    borderRadius: '8px',
+    transition: 'all 0.2s cubic-bezier(0.4, 0, 0.2, 1)',
+    '&:hover': {
+      backgroundColor: theme.palette.type === 'dark' 
+        ? 'rgba(255, 255, 255, 0.1)' 
+        : 'rgba(0, 0, 0, 0.06)',
+      transform: 'translateY(-1px)',
+    },
+    '& svg': {
+      width: '16px',
+      height: '16px',
+    },
+  },
+  formatButtonActive: {
+    backgroundColor: theme.palette.primary.main,
+    color: '#fff',
+    '&:hover': {
+      backgroundColor: theme.palette.primary.dark,
+    },
+  },
+  modernInput: {
+    '& .MuiOutlinedInput-root': {
+      borderRadius: '0 0 12px 12px',
+      backgroundColor: theme.palette.type === 'dark' 
+        ? 'rgba(255, 255, 255, 0.05)' 
+        : '#ffffff',
+      transition: 'all 0.2s ease',
+      '&:hover': {
+        backgroundColor: theme.palette.type === 'dark' 
+          ? 'rgba(255, 255, 255, 0.08)' 
+          : '#f8fafc',
+      },
+      '&.Mui-focused': {
+        backgroundColor: theme.palette.type === 'dark' 
+          ? 'rgba(255, 255, 255, 0.08)' 
+          : '#ffffff',
+        boxShadow: `0 0 0 3px ${theme.palette.primary.main}15`,
+      },
+      '& fieldset': {
+        borderColor: theme.palette.type === 'dark' 
+          ? 'rgba(255, 255, 255, 0.1)' 
+          : 'rgba(0, 0, 0, 0.12)',
+      },
+      '&:hover fieldset': {
+        borderColor: theme.palette.type === 'dark' 
+          ? 'rgba(255, 255, 255, 0.2)' 
+          : 'rgba(0, 0, 0, 0.2)',
+      },
+      '&.Mui-focused fieldset': {
+        borderColor: theme.palette.primary.main,
+        borderWidth: '2px',
+      },
+    },
+  },
+  modernButton: {
+    borderRadius: '12px',
+    textTransform: 'none',
+    fontWeight: 600,
+    padding: '10px 20px',
+    fontSize: '14px',
+    letterSpacing: '-0.01em',
+    transition: 'all 0.2s cubic-bezier(0.4, 0, 0.2, 1)',
+    boxShadow: 'none',
+    '&:hover': {
+      transform: 'translateY(-1px)',
+      boxShadow: '0 4px 12px rgba(0, 0, 0, 0.15)',
+    },
+  },
+  addButton: {
+    borderRadius: '12px',
+    textTransform: 'none',
+    fontWeight: 600,
+    padding: '10px 20px',
+    fontSize: '14px',
+    letterSpacing: '-0.01em',
+    background: `linear-gradient(135deg, ${theme.palette.primary.main} 0%, ${theme.palette.primary.dark} 100%)`,
+    color: '#fff',
+    border: 'none',
+    transition: 'all 0.2s cubic-bezier(0.4, 0, 0.2, 1)',
+    '&:hover': {
+      transform: 'translateY(-2px)',
+      boxShadow: `0 6px 20px ${theme.palette.primary.main}40`,
+    },
+    '& svg': {
+      marginRight: '8px',
+    },
+  },
+  deleteButton: {
+    width: '40px',
+    height: '40px',
+    borderRadius: '10px',
+    color: '#ef4444',
+    backgroundColor: 'rgba(239, 68, 68, 0.1)',
+    transition: 'all 0.2s cubic-bezier(0.4, 0, 0.2, 1)',
+    '&:hover': {
+      backgroundColor: 'rgba(239, 68, 68, 0.15)',
+      transform: 'scale(1.05)',
+    },
+    '& svg': {
+      width: '18px',
+      height: '18px',
+    },
+  },
+  optionCard: {
     padding: '16px',
     borderRadius: '12px',
-    marginBottom: '16px',
+    backgroundColor: theme.palette.type === 'dark' 
+      ? 'rgba(255, 255, 255, 0.03)' 
+      : '#ffffff',
+    border: `1px solid ${theme.palette.type === 'dark' ? 'rgba(255, 255, 255, 0.06)' : 'rgba(0, 0, 0, 0.06)'}`,
+    marginBottom: '12px',
+    transition: 'all 0.2s ease',
+    '&:hover': {
+      borderColor: theme.palette.type === 'dark' 
+        ? 'rgba(255, 255, 255, 0.12)' 
+        : 'rgba(0, 0, 0, 0.12)',
+      boxShadow: theme.palette.type === 'dark' 
+        ? '0 2px 8px rgba(0, 0, 0, 0.2)' 
+        : '0 2px 8px rgba(0, 0, 0, 0.04)',
+    },
+  },
+  optionLabel: {
+    fontSize: '12px',
+    fontWeight: 600,
+    color: theme.palette.type === 'dark' ? 'rgba(255, 255, 255, 0.7)' : '#64748b',
+    marginBottom: '10px',
+    textTransform: 'uppercase',
+    letterSpacing: '0.05em',
+  },
+  emptyState: {
+    textAlign: 'center',
+    padding: '40px 20px',
+    color: theme.palette.type === 'dark' ? 'rgba(255, 255, 255, 0.4)' : '#94a3b8',
+    fontSize: '14px',
+    fontStyle: 'italic',
+  },
+  previewBox: {
+    marginTop: '12px',
+    padding: '12px',
+    backgroundColor: theme.palette.type === 'dark' 
+      ? 'rgba(255, 255, 255, 0.03)' 
+      : 'rgba(241, 245, 249, 0.6)',
+    borderRadius: '8px',
+    fontSize: '12px',
+    color: theme.palette.type === 'dark' ? 'rgba(255, 255, 255, 0.6)' : '#64748b',
+    border: `1px solid ${theme.palette.type === 'dark' ? 'rgba(255, 255, 255, 0.06)' : 'rgba(0, 0, 0, 0.06)'}`,
   },
 }));
 
@@ -80,17 +268,9 @@ export default function FlowBuilderMenuModal({
 
   // Cores baseadas no tema
   const darkMode = theme.palette.type === 'dark';
-  const headerBgColor = darkMode ? '#2c2c2c' : '#f5f5f5';
-  const contentBgColor = darkMode ? '#1e1e1e' : '#ffffff';
-  const borderColor = darkMode ? 'rgba(255, 255, 255, 0.1)' : 'rgba(0, 0, 0, 0.1)';
-  const sectionBgColor = darkMode ? 'rgba(255, 255, 255, 0.03)' : 'rgba(0, 0, 0, 0.02)';
-  const inputBgColor = darkMode ? 'rgba(255, 255, 255, 0.05)' : '#fff';
-  const primaryTextColor = darkMode ? 'rgba(255, 255, 255, 0.7)' : 'rgba(0, 0, 0, 0.6)';
-  const secondaryTextColor = darkMode ? 'rgba(255, 255, 255, 0.5)' : 'rgba(0, 0, 0, 0.5)';
-  const deleteButtonColor = darkMode ? '#ff5252' : '#d32f2f';
-  const deleteButtonBgColor = darkMode ? 'rgba(255, 82, 82, 0.08)' : 'rgba(211, 47, 47, 0.04)';
-  const deleteButtonBorderColor = darkMode ? 'rgba(255, 82, 82, 0.5)' : 'rgba(211, 47, 47, 0.5)';
-  const primaryButtonShadow = darkMode ? '0 2px 8px rgba(0, 0, 0, 0.3)' : '0 2px 8px rgba(0, 0, 0, 0.1)';
+  
+  // Obter cor da categoria do node (menu está na categoria Balões)
+  const nodeCategoryColor = getNodeColorByCategory('menu');
 
   const getErrorMessage = () => {
     if (customErrorMessageEnabled) {
@@ -290,36 +470,78 @@ export default function FlowBuilderMenuModal({
         open={Boolean(activeModal)} 
         onClose={handleClose} 
         fullWidth 
-        maxWidth="md"
+        maxWidth="sm"
         PaperProps={{
           style: {
-            borderRadius: '16px',
+            borderRadius: '24px',
             overflow: 'hidden',
-            boxShadow: '0 8px 24px rgba(0, 0, 0, 0.15)',
+            boxShadow: darkMode 
+              ? '0 20px 60px rgba(0, 0, 0, 0.5)' 
+              : '0 20px 60px rgba(0, 0, 0, 0.15)',
+            background: darkMode 
+              ? 'linear-gradient(180deg, #1e1e1e 0%, #2c2c2c 100%)' 
+              : 'linear-gradient(180deg, #ffffff 0%, #f8fafc 100%)',
+            border: `1px solid ${darkMode ? 'rgba(255, 255, 255, 0.1)' : 'rgba(0, 0, 0, 0.08)'}`,
           },
         }}
       >
         <DialogTitle 
           style={{
-            backgroundColor: headerBgColor,
-            borderBottom: `1px solid ${borderColor}`,
-            padding: '16px 24px',
+            background: darkMode 
+              ? `linear-gradient(135deg, ${nodeCategoryColor}20 0%, ${nodeCategoryColor}10 100%)` 
+              : `linear-gradient(135deg, ${nodeCategoryColor}15 0%, ${nodeCategoryColor}08 100%)`,
+            borderBottom: `2px solid ${nodeCategoryColor}40`,
+            padding: '20px 28px',
             margin: 0,
+            backdropFilter: 'blur(20px)',
+            position: 'relative',
+            overflow: 'hidden',
           }}
         >
-          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
-            <Typography variant="h6" style={{ fontWeight: 600 }}>
+          {/* Efeito de brilho sutil */}
+          <div style={{
+            position: 'absolute',
+            top: 0,
+            left: 0,
+            right: 0,
+            height: '3px',
+            background: `linear-gradient(90deg, transparent 0%, ${nodeCategoryColor} 50%, transparent 100%)`,
+            opacity: 0.6,
+          }} />
+          
+          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', position: 'relative', zIndex: 1 }}>
+            <Typography 
+              variant="h6" 
+              style={{ 
+                fontWeight: 700,
+                fontSize: '20px',
+                letterSpacing: '-0.02em',
+                color: darkMode ? 'rgba(255, 255, 255, 0.95)' : '#1e293b',
+                display: 'flex',
+                alignItems: 'center',
+                gap: '12px',
+              }}
+            >
+              <FiMessageSquare style={{ fontSize: '24px', color: nodeCategoryColor }} />
               {labels.title}
             </Typography>
             <IconButton
               onClick={handleClose}
               size="small"
               style={{ 
-                color: primaryTextColor,
-                padding: '8px'
+                color: darkMode ? 'rgba(255, 255, 255, 0.7)' : '#64748b',
+                padding: '8px',
+                borderRadius: '10px',
+                transition: 'all 0.2s ease',
+              }}
+              onMouseEnter={(e) => {
+                e.currentTarget.style.backgroundColor = darkMode ? 'rgba(255, 255, 255, 0.1)' : 'rgba(0, 0, 0, 0.06)';
+              }}
+              onMouseLeave={(e) => {
+                e.currentTarget.style.backgroundColor = 'transparent';
               }}
             >
-              <Close fontSize="small" />
+              <FiX style={{ fontSize: '20px' }} />
             </IconButton>
           </div>
         </DialogTitle>
@@ -327,79 +549,49 @@ export default function FlowBuilderMenuModal({
         <DialogContent 
           dividers
           style={{
-            padding: '24px',
-            backgroundColor: contentBgColor,
+            padding: '28px',
+            backgroundColor: darkMode ? 'rgba(30, 30, 30, 0.5)' : 'rgba(255, 255, 255, 0.5)',
             maxHeight: '70vh',
-            overflowY: 'auto'
+            overflowY: 'auto',
+            backdropFilter: 'blur(20px)',
           }}
         >
-          <Box display="flex" flexDirection="column" gap={3}>
+          <Box display="flex" flexDirection="column" gap={2.5}>
             {/* Mensagem do Menu */}
-            <div style={{
-              backgroundColor: sectionBgColor,
-              padding: '16px',
-              borderRadius: '12px',
-              marginBottom: '16px',
-            }}>
-              <Typography 
-                variant="subtitle1" 
-                style={{ 
-                  marginBottom: '12px',
-                  fontWeight: 500,
-                  color: primaryTextColor,
-                }}
-              >
+            <div className={classes.sectionContainer}>
+              <Typography className={classes.sectionTitle}>
+                <FiMessageSquare style={{ fontSize: '18px', color: theme.palette.primary.main }} />
                 Mensagem de explicação do menu
               </Typography>
               
               {/* Barra de Ferramentas de Formatação */}
-              <div style={{
-                backgroundColor: darkMode ? 'rgba(255, 255, 255, 0.08)' : 'rgba(0, 0, 0, 0.04)',
-                borderRadius: '8px 8px 0 0',
-                padding: '8px',
-                borderBottom: `1px solid ${borderColor}`,
-                display: 'flex',
-                gap: '4px',
-                flexWrap: 'wrap'
-              }}>
-                <Tooltip title="Negrito (*texto*)">
+              <div className={classes.formatToolbar}>
+                <Tooltip title="Negrito (*texto*)" arrow>
                   <IconButton
-                    size="small"
+                    className={`${classes.formatButton} ${textFormatting.bold ? classes.formatButtonActive : ''}`}
                     onClick={() => toggleFormatting('bold')}
-                    style={{
-                      color: textFormatting.bold ? theme.palette.primary.main : primaryTextColor,
-                      backgroundColor: textFormatting.bold ? 'rgba(25, 118, 210, 0.1)' : 'transparent'
-                    }}
                   >
-                    <FormatBold fontSize="small" />
+                    <FiType />
                   </IconButton>
                 </Tooltip>
                 
-                <Tooltip title="Itálico (_texto_)">
+                <Tooltip title="Itálico (_texto_)" arrow>
                   <IconButton
-                    size="small"
+                    className={`${classes.formatButton} ${textFormatting.italic ? classes.formatButtonActive : ''}`}
                     onClick={() => toggleFormatting('italic')}
-                    style={{
-                      color: textFormatting.italic ? theme.palette.primary.main : primaryTextColor,
-                      backgroundColor: textFormatting.italic ? 'rgba(25, 118, 210, 0.1)' : 'transparent'
-                    }}
                   >
-                    <FormatItalic fontSize="small" />
+                    <FiItalic />
                   </IconButton>
                 </Tooltip>
                 
-                <Tooltip title="Sublinhado (~texto~)">
-                   <IconButton
-                     size="small"
-                     onClick={() => toggleFormatting('underline')}
-                     style={{
-                       color: textFormatting.underline ? theme.palette.primary.main : primaryTextColor,
-                       backgroundColor: textFormatting.underline ? 'rgba(25, 118, 210, 0.1)' : 'transparent'
-                     }}
-                   >
-                     <FormatUnderlined fontSize="small" />
-                   </IconButton>
-                 </Tooltip>
+                <Tooltip title="Sublinhado (~texto~)" arrow>
+                  <IconButton
+                    className={`${classes.formatButton} ${textFormatting.underline ? classes.formatButtonActive : ''}`}
+                    onClick={() => toggleFormatting('underline')}
+                  >
+                    <FiUnderline />
+                  </IconButton>
+                </Tooltip>
               </div>
               
               {/* Campo de Texto */}
@@ -412,60 +604,46 @@ export default function FlowBuilderMenuModal({
                 variant="outlined"
                 value={textDig}
                 onChange={e => setTextDig(e.target.value)}
-                className={classes.textField}
-                style={{ 
-                  width: '100%',
-                  backgroundColor: inputBgColor,
-                }}
+                className={`${classes.textField} ${classes.modernInput}`}
+                style={{ width: '100%' }}
                 InputProps={{
-                   style: {
-                     borderRadius: '0 0 8px 8px',
-                     fontWeight: textFormatting.bold ? 'bold' : 'normal',
-                     fontStyle: textFormatting.italic ? 'italic' : 'normal',
-                     textDecoration: textFormatting.underline ? 'underline' : 'none'
-                   }
-                 }}
+                  style: {
+                    borderRadius: '0 0 12px 12px',
+                    fontWeight: textFormatting.bold ? 'bold' : 'normal',
+                    fontStyle: textFormatting.italic ? 'italic' : 'normal',
+                    textDecoration: textFormatting.underline ? 'underline' : 'none',
+                    fontSize: '14px',
+                  }
+                }}
               />
               
               {/* Preview da Formatação */}
-              <div style={{
-                marginTop: '8px',
-                padding: '8px',
-                backgroundColor: darkMode ? 'rgba(255, 255, 255, 0.03)' : 'rgba(0, 0, 0, 0.02)',
-                borderRadius: '4px',
-                fontSize: '12px',
-                color: primaryTextColor
-              }}>
-                <strong>Preview:</strong> Use *negrito*, _itálico_, ~sublinhado~ para formatar o texto
+              <div className={classes.previewBox}>
+                <strong>💡 Dica:</strong> Use *negrito*, _itálico_, ~sublinhado~ para formatar o texto
               </div>
             </div>
 
             {/* Tipo de Identificador */}
-            <div style={{
-              backgroundColor: sectionBgColor,
-              padding: '16px',
-              borderRadius: '12px',
-              marginBottom: '16px',
-            }}>
-              <Typography 
-                variant="subtitle1" 
-                style={{ 
-                  marginBottom: '12px',
-                  fontWeight: 500,
-                  color: primaryTextColor,
-                }}
-              >
+            <div className={classes.sectionContainer}>
+              <Typography className={classes.sectionTitle}>
+                <FiHash style={{ fontSize: '18px', color: theme.palette.primary.main }} />
                 Tipo de Identificador
               </Typography>
               <FormControl 
                 variant="outlined" 
+                fullWidth
                 style={{ 
-                  width: '100%',
-                  backgroundColor: inputBgColor,
-                  borderRadius: '8px',
+                  backgroundColor: darkMode ? 'rgba(255, 255, 255, 0.05)' : '#ffffff',
+                  borderRadius: '12px',
                 }}
               >
-                <InputLabel>Tipo de Identificador</InputLabel>
+                <InputLabel 
+                  style={{
+                    color: darkMode ? 'rgba(255, 255, 255, 0.7)' : '#64748b',
+                  }}
+                >
+                  Tipo de Identificador
+                </InputLabel>
                 <Select
                   value={identifierType}
                   onChange={(e) => {
@@ -475,30 +653,31 @@ export default function FlowBuilderMenuModal({
                   }}
                   label="Tipo de Identificador"
                   style={{
-                    borderRadius: '8px',
+                    borderRadius: '12px',
+                    color: darkMode ? 'rgba(255, 255, 255, 0.9)' : '#1e293b',
                   }}
                 >
-                  <MenuItem value="numbers">Números (1, 2, 3...)</MenuItem>
-                  <MenuItem value="emojis">Emojis (1️⃣, 2️⃣, 3️⃣...)</MenuItem>
+                  <MenuItem value="numbers">
+                    <Box display="flex" alignItems="center" gap={1}>
+                      <span>1</span>
+                      <span>Números (1, 2, 3...)</span>
+                    </Box>
+                  </MenuItem>
+                  <MenuItem value="emojis">
+                    <Box display="flex" alignItems="center" gap={1}>
+                      <span>1️⃣</span>
+                      <span>Emojis (1️⃣, 2️⃣, 3️⃣...)</span>
+                    </Box>
+                  </MenuItem>
                 </Select>
               </FormControl>
             </div>
 
             {/* Opções do Menu */}
-            <div style={{
-              backgroundColor: sectionBgColor,
-              padding: '16px',
-              borderRadius: '12px',
-              marginBottom: '16px',
-            }}>
-              <Box display="flex" flexDirection="row" justifyContent="space-between" alignItems="center" style={{ marginBottom: '16px' }}>
-                <Typography 
-                  variant="subtitle1" 
-                  style={{ 
-                    fontWeight: 500,
-                    color: primaryTextColor,
-                  }}
-                >
+            <div className={classes.sectionContainer}>
+              <Box display="flex" flexDirection="row" justifyContent="space-between" alignItems="center" style={{ marginBottom: '20px' }}>
+                <Typography className={classes.sectionTitle}>
+                  <FiList style={{ fontSize: '18px', color: theme.palette.primary.main }} />
                   Opções do Menu
                 </Typography>
                 <Button
@@ -515,45 +694,29 @@ export default function FlowBuilderMenuModal({
                       ];
                     })
                   }
-                  variant="outlined"
-                  startIcon={<AddCircle />}
-                  style={{
-                    borderRadius: '8px',
-                    textTransform: 'none',
-                    padding: '6px 16px',
-                    borderColor: theme.palette.primary.main,
-                    color: theme.palette.primary.main,
-                    backgroundColor: darkMode ? 'rgba(63, 81, 181, 0.08)' : 'rgba(63, 81, 181, 0.04)',
-                  }}
+                  className={classes.addButton}
+                  startIcon={<FiPlus />}
                 >
                   Adicionar Opção
                 </Button>
               </Box>
 
               {arrayOption.map((item, index) => (
-                 <Box width={'100%'} key={item.number} style={{ marginBottom: '16px' }}>
-                   <Typography 
-                     variant="body2" 
-                     style={{ 
-                       marginBottom: '8px',
-                       fontWeight: 500,
-                       color: primaryTextColor,
-                     }}
-                   >
+                 <div key={item.number} className={classes.optionCard}>
+                   <Typography className={classes.optionLabel}>
                      Opção {item.identifier || item.number}
                    </Typography>
-                   <Box display="flex" flexDirection="row" width={'100%'} style={{ gap: '8px' }}>
+                   <Box display="flex" flexDirection="row" width={'100%'} style={{ gap: '12px', alignItems: 'center' }}>
                     <TextField
-                      placeholder={'Digite opção'}
+                      placeholder="Digite a opção..."
                       variant="outlined"
                       defaultValue={item.value}
-                      style={{ 
-                        width: '100%',
-                        backgroundColor: inputBgColor,
-                      }}
+                      fullWidth
+                      className={classes.modernInput}
                       InputProps={{
                         style: {
-                          borderRadius: '8px',
+                          borderRadius: '12px',
+                          fontSize: '14px',
                         }
                       }}
                       onChange={event =>
@@ -567,49 +730,29 @@ export default function FlowBuilderMenuModal({
                     {arrayOption.length === item.number && (
                       <IconButton 
                         onClick={() => removeOption(item.number)}
-                        style={{
-                          color: deleteButtonColor,
-                          backgroundColor: deleteButtonBgColor,
-                          borderRadius: '8px',
-                        }}
+                        className={classes.deleteButton}
                       >
-                        <Delete />
+                        <FiTrash2 />
                       </IconButton>
                     )}
                   </Box>
-                 </Box>
+                 </div>
               ))}
 
               {arrayOption.length === 0 && (
-                <Typography 
-                  variant="body2" 
-                  style={{ 
-                    color: secondaryTextColor,
-                    fontStyle: 'italic',
-                    textAlign: 'center',
-                    padding: '8px'
-                  }}
-                >
-                  Nenhuma opção adicionada
-                </Typography>
+                <div className={classes.emptyState}>
+                  <FiList style={{ fontSize: '32px', marginBottom: '12px', opacity: 0.3 }} />
+                  <Typography variant="body2">
+                    Nenhuma opção adicionada ainda
+                  </Typography>
+                </div>
               )}
             </div>
 
             {/* Configurações de Erro */}
-            <div style={{
-              backgroundColor: sectionBgColor,
-              padding: '16px',
-              borderRadius: '12px',
-              marginBottom: '16px',
-            }}>
-              <Typography 
-                variant="subtitle1" 
-                style={{ 
-                  marginBottom: '12px',
-                  fontWeight: 500,
-                  color: primaryTextColor,
-                }}
-              >
+            <div className={classes.sectionContainer}>
+              <Typography className={classes.sectionTitle}>
+                <FiSettings style={{ fontSize: '18px', color: theme.palette.primary.main }} />
                 Configurações de Erro
               </Typography>
               <FlowBuilderMenuModalCustomErrorMessageConfig
@@ -628,23 +771,24 @@ export default function FlowBuilderMenuModal({
         
         <DialogActions
           style={{
-            padding: '16px 24px',
-            borderTop: `1px solid ${borderColor}`,
-            backgroundColor: headerBgColor,
+            padding: '20px 28px',
+            borderTop: `1px solid ${darkMode ? 'rgba(255, 255, 255, 0.08)' : 'rgba(0, 0, 0, 0.06)'}`,
+            background: darkMode 
+              ? 'linear-gradient(135deg, rgba(255, 255, 255, 0.05) 0%, rgba(255, 255, 255, 0.02) 100%)' 
+              : 'linear-gradient(135deg, rgba(248, 250, 252, 0.8) 0%, rgba(241, 245, 249, 0.6) 100%)',
             justifyContent: 'flex-end',
             gap: '12px',
+            backdropFilter: 'blur(20px)',
           }}
         >
           <Button
             onClick={handleClose}
             variant="outlined"
+            className={classes.modernButton}
             style={{
-              borderRadius: '8px',
-              textTransform: 'none',
-              padding: '8px 16px',
-              color: deleteButtonColor,
-              borderColor: deleteButtonBorderColor,
-              backgroundColor: deleteButtonBgColor,
+              color: '#ef4444',
+              borderColor: 'rgba(239, 68, 68, 0.3)',
+              backgroundColor: 'rgba(239, 68, 68, 0.05)',
             }}
           >
             Cancelar
@@ -653,16 +797,15 @@ export default function FlowBuilderMenuModal({
             type="submit"
             variant="contained"
             onClick={() => handleSave()}
+            className={classes.modernButton}
             style={{
-              borderRadius: '8px',
-              textTransform: 'none',
-              padding: '8px 24px',
-              boxShadow: primaryButtonShadow,
-              backgroundColor: theme.palette.primary.main,
-              color: theme.palette.primary.contrastText,
+              background: `linear-gradient(135deg, ${theme.palette.primary.main} 0%, ${theme.palette.primary.dark} 100%)`,
+              color: '#fff',
+              boxShadow: `0 4px 12px ${theme.palette.primary.main}30`,
             }}
+            startIcon={<FiCheck />}
           >
-            {`${labels.btn}`}
+            {labels.btn}
           </Button>
         </DialogActions>
       </Dialog>

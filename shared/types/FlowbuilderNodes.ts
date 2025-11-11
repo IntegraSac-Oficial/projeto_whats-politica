@@ -54,6 +54,11 @@ export interface IIntervalNode extends IBaseNode {
     skipHolidays?: boolean;
     message?: string;
     showMessage?: boolean;
+    // Contador de execuções
+    enableMaxExecutions?: boolean;
+    maxExecutions?: number;
+    counterVariableName?: string;
+    counterInitialValue?: number;
   };
 }
 
@@ -509,7 +514,14 @@ export type TAgendamentoOperation =
   | 'listar_dias_disponiveis'
   | 'listar_servicos'
   | 'listar_profissionais'
-  | 'cancelar_agendamento';
+  | 'cancelar_agendamento'
+  | 'listar_clientes'
+  | 'obter_cliente'
+  | 'criar_cliente'
+  | 'atualizar_cliente'
+  | 'excluir_cliente'
+  | 'gerar_link_pagamento'
+  | 'verificar_status_pagamento';
 
 export interface IAgendamentoNode extends IBaseNode {
   type: 'agendamento';

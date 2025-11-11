@@ -7,13 +7,20 @@ import DialogTitle from "@material-ui/core/DialogTitle";
 import MenuItem from '@material-ui/core/MenuItem';
 import Select from '@material-ui/core/Select';
 import { makeStyles, useTheme } from "@material-ui/core/styles";
-import AddIcon from '@mui/icons-material/Add';
-import DeleteIcon from '@mui/icons-material/Delete';
-import CloseIcon from '@mui/icons-material/Close';
+import { Box } from "@material-ui/core";
+import {
+  FiX,
+  FiPlus,
+  FiTrash2,
+  FiCheck,
+  FiCode,
+  FiGitBranch
+} from 'react-icons/fi';
 import { Stack, Typography } from "@mui/material";
 import IconButton from '@mui/material/IconButton';
 import React, { useEffect, useState } from "react";
 import { toast } from "react-toastify";
+import { getNodeColorByCategory } from '../../pages/FlowBuilderConfig/types';
 import VariableInput from "../VariableInput";
 
 const useStyles = makeStyles(theme => ({
@@ -37,8 +44,6 @@ const useStyles = makeStyles(theme => ({
     marginLeft: -12
   },
   dialogTitle: {
-    background: 'linear-gradient(135deg, #667eea 0%, #764ba2 100%)',
-    color: 'white',
     padding: theme.spacing(3),
     '& .MuiTypography-h6': {
       fontWeight: 600,
@@ -46,23 +51,27 @@ const useStyles = makeStyles(theme => ({
     }
   },
   dialogContent: {
-    padding: theme.spacing(3),
-    backgroundColor: theme.palette.type === 'dark' ? '#1e1e1e' : '#fafafa',
+    padding: '28px',
+    backgroundColor: theme.palette.type === 'dark' ? 'rgba(30, 30, 30, 0.5)' : 'rgba(255, 255, 255, 0.5)',
+    backdropFilter: 'blur(20px)',
     minHeight: '400px'
   },
   conditionGroup: {
-    border: '2px solid',
-    borderColor: theme.palette.type === 'dark' ? 'rgba(103, 126, 234, 0.3)' : 'rgba(103, 126, 234, 0.2)',
-    borderRadius: '12px',
-    padding: theme.spacing(3),
+    borderRadius: '16px',
+    padding: '20px',
     marginBottom: theme.spacing(3),
     position: 'relative',
-    backgroundColor: theme.palette.type === 'dark' ? 'rgba(103, 126, 234, 0.05)' : 'rgba(103, 126, 234, 0.03)',
-    boxShadow: '0 4px 12px rgba(103, 126, 234, 0.1)',
-    transition: 'all 0.3s ease',
+    backgroundColor: theme.palette.type === 'dark' 
+      ? 'rgba(255, 255, 255, 0.04)' 
+      : 'rgba(248, 250, 252, 0.8)',
+    backdropFilter: 'blur(10px)',
+    transition: 'all 0.3s cubic-bezier(0.4, 0, 0.2, 1)',
+    border: `1px solid ${theme.palette.type === 'dark' ? 'rgba(255, 255, 255, 0.08)' : 'rgba(0, 0, 0, 0.06)'}`,
     '&:hover': {
-      borderColor: theme.palette.type === 'dark' ? 'rgba(103, 126, 234, 0.5)' : 'rgba(103, 126, 234, 0.4)',
-      boxShadow: '0 6px 20px rgba(103, 126, 234, 0.15)',
+      boxShadow: theme.palette.type === 'dark' 
+        ? '0 4px 12px rgba(0, 0, 0, 0.2)' 
+        : '0 4px 12px rgba(0, 0, 0, 0.04)',
+      borderColor: theme.palette.type === 'dark' ? 'rgba(255, 255, 255, 0.12)' : 'rgba(0, 0, 0, 0.1)',
     }
   },
   conditionHeader: {
@@ -72,8 +81,12 @@ const useStyles = makeStyles(theme => ({
     marginBottom: theme.spacing(2),
     '& .MuiTypography-root': {
       fontWeight: 600,
-      color: theme.palette.type === 'dark' ? '#667eea' : '#5a67d8',
-      fontSize: '1.1rem'
+      fontSize: '14px',
+      color: theme.palette.type === 'dark' ? 'rgba(255, 255, 255, 0.9)' : '#1e293b',
+      display: 'flex',
+      alignItems: 'center',
+      gap: '8px',
+      letterSpacing: '-0.01em',
     }
   },
   conditionRow: {
@@ -82,35 +95,101 @@ const useStyles = makeStyles(theme => ({
     gap: theme.spacing(2),
     marginBottom: theme.spacing(2),
     padding: theme.spacing(1.5),
-    borderRadius: '8px',
-    backgroundColor: theme.palette.type === 'dark' ? 'rgba(255, 255, 255, 0.02)' : 'rgba(255, 255, 255, 0.7)',
+    borderRadius: '12px',
+    backgroundColor: theme.palette.type === 'dark' 
+      ? 'rgba(255, 255, 255, 0.03)' 
+      : 'rgba(255, 255, 255, 0.8)',
+    border: `1px solid ${theme.palette.type === 'dark' ? 'rgba(255, 255, 255, 0.06)' : 'rgba(0, 0, 0, 0.06)'}`,
   },
   subCondition: {
     marginLeft: theme.spacing(4),
     marginTop: theme.spacing(2),
     padding: theme.spacing(2),
-    borderLeft: '3px solid #667eea',
-    backgroundColor: theme.palette.type === 'dark' ? 'rgba(255, 255, 255, 0.02)' : 'rgba(255, 255, 255, 0.5)',
-    borderRadius: '0 8px 8px 0'
+    borderRadius: '12px',
+    backgroundColor: theme.palette.type === 'dark' 
+      ? 'rgba(255, 255, 255, 0.03)' 
+      : 'rgba(255, 255, 255, 0.6)',
+    border: `1px solid ${theme.palette.type === 'dark' ? 'rgba(255, 255, 255, 0.08)' : 'rgba(0, 0, 0, 0.08)'}`,
   },
   addButton: {
-    background: 'linear-gradient(135deg, #667eea 0%, #764ba2 100%)',
-    color: 'white',
-    borderRadius: '8px',
-    padding: theme.spacing(1, 2),
+    borderRadius: '12px',
+    textTransform: 'none',
+    fontWeight: 600,
+    padding: '10px 20px',
+    fontSize: '14px',
+    letterSpacing: '-0.01em',
+    transition: 'all 0.2s cubic-bezier(0.4, 0, 0.2, 1)',
     '&:hover': {
-      background: 'linear-gradient(135deg, #5a67d8 0%, #6b46c1 100%)',
       transform: 'translateY(-1px)',
-      boxShadow: '0 4px 12px rgba(103, 126, 234, 0.3)'
+      boxShadow: '0 4px 12px rgba(0, 0, 0, 0.15)',
     }
   },
   deleteButton: {
+    width: '32px',
+    height: '32px',
+    borderRadius: '8px',
     color: '#ef4444',
+    backgroundColor: 'rgba(239, 68, 68, 0.1)',
+    transition: 'all 0.2s ease',
+    padding: '6px',
+    minWidth: 'auto',
     '&:hover': {
-      backgroundColor: 'rgba(239, 68, 68, 0.1)',
-      transform: 'scale(1.1)'
-    }
-  }
+      backgroundColor: 'rgba(239, 68, 68, 0.15)',
+      transform: 'scale(1.05)',
+    },
+    '& svg': {
+      width: '16px',
+      height: '16px',
+    },
+  },
+  modernSelect: {
+    '& .MuiOutlinedInput-root': {
+      borderRadius: '12px',
+      backgroundColor: theme.palette.type === 'dark' 
+        ? 'rgba(255, 255, 255, 0.05)' 
+        : '#ffffff',
+      transition: 'all 0.2s ease',
+      '&:hover': {
+        backgroundColor: theme.palette.type === 'dark' 
+          ? 'rgba(255, 255, 255, 0.08)' 
+          : '#f8fafc',
+      },
+      '&.Mui-focused': {
+        backgroundColor: theme.palette.type === 'dark' 
+          ? 'rgba(255, 255, 255, 0.08)' 
+          : '#ffffff',
+        boxShadow: `0 0 0 3px ${theme.palette.primary.main}15`,
+      },
+      '& fieldset': {
+        borderColor: theme.palette.type === 'dark' 
+          ? 'rgba(255, 255, 255, 0.1)' 
+          : 'rgba(0, 0, 0, 0.12)',
+      },
+      '&:hover fieldset': {
+        borderColor: theme.palette.type === 'dark' 
+          ? 'rgba(255, 255, 255, 0.2)' 
+          : 'rgba(0, 0, 0, 0.2)',
+      },
+      '&.Mui-focused fieldset': {
+        borderColor: theme.palette.primary.main,
+        borderWidth: '2px',
+      },
+    },
+  },
+  modernButton: {
+    borderRadius: '12px',
+    textTransform: 'none',
+    fontWeight: 600,
+    padding: '10px 20px',
+    fontSize: '14px',
+    letterSpacing: '-0.01em',
+    transition: 'all 0.2s cubic-bezier(0.4, 0, 0.2, 1)',
+    boxShadow: 'none',
+    '&:hover': {
+      transform: 'translateY(-1px)',
+      boxShadow: '0 4px 12px rgba(0, 0, 0, 0.15)',
+    },
+  },
 }));
 
 const initialCondition = {
@@ -134,6 +213,10 @@ export default function FlowBuilderAddIfNodeModal({
   const theme = useTheme();
   const [activeModal, setActiveModal] = useState(false);
   const [conditions, setConditions] = useState([{ ...initialCondition }]);
+
+  // Obter cor da categoria do node (if está na categoria Lógica - laranja)
+  const nodeCategoryColor = getNodeColorByCategory('if');
+  const darkMode = theme.palette.type === 'dark';
 
   useEffect(() => {
     if (open === 'edit' && data?.data) {
@@ -239,10 +322,10 @@ export default function FlowBuilderAddIfNodeModal({
       <Select
         value={condition.operator}
         onChange={(e) => onChange('operator', e.target.value)}
+        className={classes.modernSelect}
         style={{ 
           width: "200px",
-          borderRadius: '8px',
-          backgroundColor: theme.palette.type === 'dark' ? 'rgba(255, 255, 255, 0.05)' : '#fff',
+          color: darkMode ? 'rgba(255, 255, 255, 0.9)' : '#1e293b',
         }}
       >
         <MenuItem value="equals_to">Igual a</MenuItem>
@@ -271,32 +354,78 @@ export default function FlowBuilderAddIfNodeModal({
         open={Boolean(activeModal)} 
         onClose={handleClose} 
         fullWidth 
-        maxWidth="md"
+        maxWidth="sm"
         PaperProps={{
           style: {
-            borderRadius: '16px',
+            borderRadius: '24px',
             overflow: 'hidden',
-            boxShadow: '0 8px 24px rgba(0, 0, 0, 0.15)',
+            boxShadow: darkMode 
+              ? '0 20px 60px rgba(0, 0, 0, 0.5)' 
+              : '0 20px 60px rgba(0, 0, 0, 0.15)',
+            background: darkMode 
+              ? 'linear-gradient(180deg, #1e1e1e 0%, #2c2c2c 100%)' 
+              : 'linear-gradient(180deg, #ffffff 0%, #f8fafc 100%)',
+            border: `1px solid ${darkMode ? 'rgba(255, 255, 255, 0.1)' : 'rgba(0, 0, 0, 0.08)'}`,
           },
         }}
       >
-        <DialogTitle className={classes.dialogTitle}>
-          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
-            <Typography variant="h6">
-              Adicionar Condições
+        <DialogTitle 
+          style={{
+            background: darkMode 
+              ? `linear-gradient(135deg, ${nodeCategoryColor}20 0%, ${nodeCategoryColor}10 100%)` 
+              : `linear-gradient(135deg, ${nodeCategoryColor}15 0%, ${nodeCategoryColor}08 100%)`,
+            borderBottom: `2px solid ${nodeCategoryColor}40`,
+            padding: '20px 28px',
+            margin: 0,
+            position: 'relative',
+            overflow: 'hidden',
+            backdropFilter: 'blur(20px)',
+          }}
+        >
+          {/* Efeito de brilho sutil */}
+          <div style={{
+            position: 'absolute',
+            top: 0,
+            left: 0,
+            right: 0,
+            height: '3px',
+            background: `linear-gradient(90deg, transparent 0%, ${nodeCategoryColor} 50%, transparent 100%)`,
+            opacity: 0.6,
+          }} />
+          
+          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', position: 'relative', zIndex: 1 }}>
+            <Typography 
+              variant="h6" 
+              style={{ 
+                fontWeight: 700,
+                fontSize: '20px',
+                letterSpacing: '-0.02em',
+                color: darkMode ? 'rgba(255, 255, 255, 0.95)' : '#1e293b',
+                display: 'flex',
+                alignItems: 'center',
+                gap: '12px',
+              }}
+            >
+              <FiCode style={{ fontSize: '24px', color: nodeCategoryColor }} />
+              {open === 'create' ? 'Adicionar Condições' : 'Editar Condições'}
             </Typography>
             <IconButton
               onClick={handleClose}
               size="small"
               style={{ 
-                color: 'rgba(255, 255, 255, 0.8)',
+                color: darkMode ? 'rgba(255, 255, 255, 0.7)' : '#64748b',
                 padding: '8px',
-                '&:hover': {
-                  backgroundColor: 'rgba(255, 255, 255, 0.1)'
-                }
+                borderRadius: '10px',
+                transition: 'all 0.2s ease',
+              }}
+              onMouseEnter={(e) => {
+                e.currentTarget.style.backgroundColor = darkMode ? 'rgba(255, 255, 255, 0.1)' : 'rgba(0, 0, 0, 0.06)';
+              }}
+              onMouseLeave={(e) => {
+                e.currentTarget.style.backgroundColor = 'transparent';
               }}
             >
-              <CloseIcon fontSize="small" />
+              <FiX style={{ fontSize: '20px' }} />
             </IconButton>
           </div>
         </DialogTitle>
@@ -308,6 +437,7 @@ export default function FlowBuilderAddIfNodeModal({
                 <Stack spacing={2}>
                   <div className={classes.conditionHeader}>
                     <Typography variant="subtitle2">
+                      <FiGitBranch style={{ fontSize: '16px', color: nodeCategoryColor }} />
                       Condição {index + 1}
                     </Typography>
                     {conditions.length > 1 && (
@@ -316,7 +446,7 @@ export default function FlowBuilderAddIfNodeModal({
                         size="small"
                         className={classes.deleteButton}
                       >
-                        <DeleteIcon fontSize="small" />
+                        <FiTrash2 />
                       </IconButton>
                     )}
                   </div>
@@ -333,32 +463,32 @@ export default function FlowBuilderAddIfNodeModal({
                           display: 'flex', 
                           alignItems: 'center', 
                           gap: '8px',
-                          backgroundColor: theme.palette.type === 'dark' ? 'rgba(0, 128, 255, 0.1)' : 'rgba(0, 128, 255, 0.05)',
-                          padding: '6px 10px',
-                          borderRadius: '6px',
+                          backgroundColor: darkMode 
+                            ? `${nodeCategoryColor}15` 
+                            : `${nodeCategoryColor}08`,
+                          padding: '8px 12px',
+                          borderRadius: '10px',
+                          border: `1px solid ${nodeCategoryColor}30`,
                         }}>
                           <Select
                             value="and"
                             onChange={(e) => changeSubConditionType(index, subIndex, 'and', e.target.value)}
+                            className={classes.modernSelect}
                             style={{ 
                               width: '100px',
-                              borderRadius: '6px',
-                              backgroundColor: theme.palette.type === 'dark' ? 'rgba(255, 255, 255, 0.1)' : '#fff',
+                              color: darkMode ? 'rgba(255, 255, 255, 0.9)' : '#1e293b',
                               fontSize: '0.875rem'
                             }}
                           >
-                            <MenuItem value="and">AND</MenuItem>
-                            <MenuItem value="or">OR</MenuItem>
+                            <MenuItem value="and" style={{ fontSize: '14px' }}>AND</MenuItem>
+                            <MenuItem value="or" style={{ fontSize: '14px' }}>OR</MenuItem>
                           </Select>
                           <IconButton
                             size="small"
                             onClick={() => removeSubCondition(index, subIndex, 'and')}
-                            style={{
-                              color: theme.palette.type === 'dark' ? '#ff5252' : '#d32f2f',
-                              backgroundColor: theme.palette.type === 'dark' ? 'rgba(255, 82, 82, 0.08)' : 'rgba(211, 47, 47, 0.04)',
-                            }}
+                            className={classes.deleteButton}
                           >
-                            <DeleteIcon fontSize="small" />
+                            <FiTrash2 />
                           </IconButton>
                         </div>
                         {renderConditionInputs(
@@ -377,32 +507,32 @@ export default function FlowBuilderAddIfNodeModal({
                           display: 'flex', 
                           alignItems: 'center', 
                           gap: '8px',
-                          backgroundColor: theme.palette.type === 'dark' ? 'rgba(255, 128, 0, 0.1)' : 'rgba(255, 128, 0, 0.05)',
-                          padding: '6px 10px',
-                          borderRadius: '6px',
+                          backgroundColor: darkMode 
+                            ? `${nodeCategoryColor}15` 
+                            : `${nodeCategoryColor}08`,
+                          padding: '8px 12px',
+                          borderRadius: '10px',
+                          border: `1px solid ${nodeCategoryColor}30`,
                         }}>
                           <Select
                             value="or"
                             onChange={(e) => changeSubConditionType(index, subIndex, 'or', e.target.value)}
+                            className={classes.modernSelect}
                             style={{ 
                               width: '100px',
-                              borderRadius: '6px',
-                              backgroundColor: theme.palette.type === 'dark' ? 'rgba(255, 255, 255, 0.1)' : '#fff',
+                              color: darkMode ? 'rgba(255, 255, 255, 0.9)' : '#1e293b',
                               fontSize: '0.875rem'
                             }}
                           >
-                            <MenuItem value="and">AND</MenuItem>
-                            <MenuItem value="or">OR</MenuItem>
+                            <MenuItem value="and" style={{ fontSize: '14px' }}>AND</MenuItem>
+                            <MenuItem value="or" style={{ fontSize: '14px' }}>OR</MenuItem>
                           </Select>
                           <IconButton
                             size="small"
                             onClick={() => removeSubCondition(index, subIndex, 'or')}
-                            style={{
-                              color: theme.palette.type === 'dark' ? '#ff5252' : '#d32f2f',
-                              backgroundColor: theme.palette.type === 'dark' ? 'rgba(255, 82, 82, 0.08)' : 'rgba(211, 47, 47, 0.04)',
-                            }}
+                            className={classes.deleteButton}
                           >
-                            <DeleteIcon fontSize="small" />
+                            <FiTrash2 />
                           </IconButton>
                         </div>
                         {renderConditionInputs(
@@ -417,11 +547,32 @@ export default function FlowBuilderAddIfNodeModal({
                   <div style={{ display: 'flex', justifyContent: 'center', marginTop: '8px' }}>
                     <Button
                       size="small"
-                      startIcon={<AddIcon />}
+                      startIcon={<FiPlus style={{ fontSize: '16px' }} />}
                       onClick={() => addSubCondition(index)}
                       variant="outlined"
                       className={classes.addButton}
-                      style={{ fontSize: '0.875rem' }}
+                      style={{ 
+                        fontSize: '13px',
+                        backgroundColor: darkMode 
+                          ? 'rgba(255, 255, 255, 0.06)' 
+                          : 'rgba(241, 245, 249, 0.8)',
+                        color: darkMode ? 'rgba(255, 255, 255, 0.8)' : '#64748b',
+                        border: `1px solid ${darkMode ? 'rgba(255, 255, 255, 0.1)' : 'rgba(0, 0, 0, 0.08)'}`,
+                      }}
+                      onMouseEnter={(e) => {
+                        e.currentTarget.style.backgroundColor = darkMode 
+                          ? 'rgba(255, 255, 255, 0.1)' 
+                          : 'rgba(241, 245, 249, 1)';
+                        e.currentTarget.style.borderColor = nodeCategoryColor;
+                        e.currentTarget.style.color = nodeCategoryColor;
+                      }}
+                      onMouseLeave={(e) => {
+                        e.currentTarget.style.backgroundColor = darkMode 
+                          ? 'rgba(255, 255, 255, 0.06)' 
+                          : 'rgba(241, 245, 249, 0.8)';
+                        e.currentTarget.style.borderColor = darkMode ? 'rgba(255, 255, 255, 0.1)' : 'rgba(0, 0, 0, 0.08)';
+                        e.currentTarget.style.color = darkMode ? 'rgba(255, 255, 255, 0.8)' : '#64748b';
+                      }}
                     >
                       Adicionar Subcondição
                     </Button>
@@ -431,15 +582,34 @@ export default function FlowBuilderAddIfNodeModal({
             ))}
 
             <Button
-              variant="contained"
-              startIcon={<AddIcon />}
+              variant="outlined"
+              startIcon={<FiPlus style={{ fontSize: '18px' }} />}
               onClick={addCondition}
               fullWidth
               className={classes.addButton}
               style={{ 
-                fontSize: '1rem',
+                fontSize: '14px',
                 fontWeight: 600,
-                textTransform: 'none'
+                textTransform: 'none',
+                backgroundColor: darkMode 
+                  ? 'rgba(255, 255, 255, 0.06)' 
+                  : 'rgba(241, 245, 249, 0.8)',
+                color: darkMode ? 'rgba(255, 255, 255, 0.8)' : '#64748b',
+                border: `1px solid ${darkMode ? 'rgba(255, 255, 255, 0.1)' : 'rgba(0, 0, 0, 0.08)'}`,
+              }}
+              onMouseEnter={(e) => {
+                e.currentTarget.style.backgroundColor = darkMode 
+                  ? 'rgba(255, 255, 255, 0.1)' 
+                  : 'rgba(241, 245, 249, 1)';
+                e.currentTarget.style.borderColor = nodeCategoryColor;
+                e.currentTarget.style.color = nodeCategoryColor;
+              }}
+              onMouseLeave={(e) => {
+                e.currentTarget.style.backgroundColor = darkMode 
+                  ? 'rgba(255, 255, 255, 0.06)' 
+                  : 'rgba(241, 245, 249, 0.8)';
+                e.currentTarget.style.borderColor = darkMode ? 'rgba(255, 255, 255, 0.1)' : 'rgba(0, 0, 0, 0.08)';
+                e.currentTarget.style.color = darkMode ? 'rgba(255, 255, 255, 0.8)' : '#64748b';
               }}
             >
               Adicionar Nova Condição
@@ -448,23 +618,33 @@ export default function FlowBuilderAddIfNodeModal({
         </DialogContent>
         <DialogActions
           style={{
-            padding: '16px 24px',
-            borderTop: `1px solid ${theme.palette.type === 'dark' ? 'rgba(255, 255, 255, 0.1)' : 'rgba(0, 0, 0, 0.1)'}`,
-            backgroundColor: theme.palette.type === 'dark' ? '#2c2c2c' : '#f5f5f5',
+            padding: '20px 28px',
+            borderTop: `1px solid ${darkMode ? 'rgba(255, 255, 255, 0.08)' : 'rgba(0, 0, 0, 0.06)'}`,
+            flexShrink: 0,
+            background: darkMode 
+              ? 'linear-gradient(135deg, rgba(255, 255, 255, 0.05) 0%, rgba(255, 255, 255, 0.02) 100%)' 
+              : 'linear-gradient(135deg, rgba(248, 250, 252, 0.8) 0%, rgba(241, 245, 249, 0.6) 100%)',
             justifyContent: 'flex-end',
             gap: '12px',
+            backdropFilter: 'blur(20px)',
           }}
         >
           <Button
             onClick={handleClose}
             variant="outlined"
+            className={classes.modernButton}
             style={{
-              borderRadius: '8px',
-              textTransform: 'none',
-              padding: '8px 16px',
-              color: theme.palette.type === 'dark' ? '#ff5252' : '#d32f2f',
-              borderColor: theme.palette.type === 'dark' ? 'rgba(255, 82, 82, 0.5)' : 'rgba(211, 47, 47, 0.5)',
-              backgroundColor: theme.palette.type === 'dark' ? 'rgba(255, 82, 82, 0.08)' : 'rgba(211, 47, 47, 0.04)',
+              color: '#ef4444',
+              borderColor: 'rgba(239, 68, 68, 0.3)',
+              backgroundColor: 'rgba(239, 68, 68, 0.05)',
+            }}
+            onMouseEnter={(e) => {
+              e.currentTarget.style.transform = 'translateY(-1px)';
+              e.currentTarget.style.boxShadow = '0 4px 12px rgba(0, 0, 0, 0.15)';
+            }}
+            onMouseLeave={(e) => {
+              e.currentTarget.style.transform = 'translateY(0)';
+              e.currentTarget.style.boxShadow = 'none';
             }}
           >
             Cancelar
@@ -472,14 +652,21 @@ export default function FlowBuilderAddIfNodeModal({
           <Button
             variant="contained"
             onClick={handleSave}
+            className={classes.modernButton}
             style={{
-              borderRadius: '8px',
-              textTransform: 'none',
-              padding: '8px 24px',
-              boxShadow: theme.palette.type === 'dark' ? '0 2px 8px rgba(0, 0, 0, 0.3)' : '0 2px 8px rgba(0, 0, 0, 0.1)',
-              backgroundColor: theme.palette.primary.main,
-              color: theme.palette.primary.contrastText,
+              background: `linear-gradient(135deg, ${theme.palette.primary.main} 0%, ${theme.palette.primary.dark} 100%)`,
+              color: '#fff',
+              boxShadow: `0 4px 12px ${theme.palette.primary.main}30`,
             }}
+            onMouseEnter={(e) => {
+              e.currentTarget.style.transform = 'translateY(-1px)';
+              e.currentTarget.style.boxShadow = `0 6px 20px ${theme.palette.primary.main}40`;
+            }}
+            onMouseLeave={(e) => {
+              e.currentTarget.style.transform = 'translateY(0)';
+              e.currentTarget.style.boxShadow = `0 4px 12px ${theme.palette.primary.main}30`;
+            }}
+            startIcon={<FiCheck />}
           >
             {open === 'create' ? 'Salvar' : 'Editar'}
           </Button>

@@ -131,6 +131,10 @@ export default function FlowBuilderIntervalModal({
     skipHolidays: false,
     message: '',
     showMessage: false,
+    enableMaxExecutions: false,
+    maxExecutions: 10,
+    counterVariableName: 'interval_count',
+    counterInitialValue: 0,
     ...data
   });
 
@@ -154,6 +158,10 @@ export default function FlowBuilderIntervalModal({
         skipHolidays: nodeData.skipHolidays || false,
         message: nodeData.message || '',
         showMessage: nodeData.showMessage || false,
+        enableMaxExecutions: nodeData.enableMaxExecutions || false,
+        maxExecutions: nodeData.maxExecutions || 10,
+        counterVariableName: nodeData.counterVariableName || 'interval_count',
+        counterInitialValue: nodeData.counterInitialValue || 0,
         ...nodeData
       });
     }
@@ -549,6 +557,83 @@ export default function FlowBuilderIntervalModal({
           )}
         </Box>
 
+        <Divider />
+
+        {/* Limite de Execuções */}
+        <Box className={classes.section}>
+          <Typography className={classes.sectionTitle}>
+            Limite de Execuções (Contador)
+          </Typography>
+
+          <Box className={classes.infoBox}>
+            <Box display="flex" alignItems="center" gap={1} mb={1}>
+              <Info color="primary" fontSize="small" />
+              <Typography variant="body2" style={{ fontWeight: 500 }}>
+                Evite loops infinitos limitando o número de execuções
+              </Typography>
+            </Box>
+            <Typography variant="body2" color="textSecondary">
+              Útil para casos como polling de status de pagamento. Quando o limite for atingido, o fluxo seguirá pelo handle "max_reached".
+            </Typography>
+          </Box>
+
+          <FormControlLabel
+            control={
+              <Switch
+                checked={nodeData.enableMaxExecutions}
+                onChange={(e) => setNodeData(prev => ({ ...prev, enableMaxExecutions: e.target.checked }))}
+                color="primary"
+              />
+            }
+            label="Ativar limite de execuções"
+          />
+
+          {nodeData.enableMaxExecutions && (
+            <Grid container spacing={2} style={{ marginTop: 8 }}>
+              <Grid item xs={6}>
+                <TextField
+                  label="Máximo de Execuções"
+                  type="number"
+                  value={nodeData.maxExecutions}
+                  onChange={(e) => setNodeData(prev => ({ ...prev, maxExecutions: parseInt(e.target.value) || 1 }))}
+                  fullWidth
+                  variant="outlined"
+                  size="small"
+                  inputProps={{ min: 1 }}
+                  helperText="Número máximo de vezes que este intervalo pode ser executado"
+                />
+              </Grid>
+              <Grid item xs={6}>
+                <TextField
+                  label="Nome da Variável do Contador"
+                  value={nodeData.counterVariableName}
+                  onChange={(e) => setNodeData(prev => ({ ...prev, counterVariableName: e.target.value }))}
+                  fullWidth
+                  variant="outlined"
+                  size="small"
+                  placeholder="Ex: polling_count"
+                  helperText="Variável que armazenará o contador"
+                />
+              </Grid>
+              <Grid item xs={6}>
+                <TextField
+                  label="Valor Inicial do Contador"
+                  type="number"
+                  value={nodeData.counterInitialValue}
+                  onChange={(e) => setNodeData(prev => ({ ...prev, counterInitialValue: parseInt(e.target.value) || 0 }))}
+                  fullWidth
+                  variant="outlined"
+                  size="small"
+                  inputProps={{ min: 0 }}
+                  helperText="Valor inicial quando o contador for criado"
+                />
+              </Grid>
+            </Grid>
+          )}
+        </Box>
+
+        <Divider />
+
         {/* Preview */}
         <Box className={classes.section}>
           <Typography className={classes.sectionTitle}>
@@ -568,9 +653,26 @@ export default function FlowBuilderIntervalModal({
             </Box>
             
             {nodeData.showMessage && nodeData.message && (
-              <Typography variant="body2" color="textSecondary">
+              <Typography variant="body2" color="textSecondary" style={{ marginTop: 8 }}>
                 Mensagem: "{nodeData.message}"
               </Typography>
+            )}
+
+            {nodeData.enableMaxExecutions && (
+              <Box mt={2} pt={2} style={{ borderTop: '1px solid #e0e0e0' }}>
+                <Typography variant="body2" color="textSecondary" style={{ marginBottom: 4 }}>
+                  <strong>Limite ativado:</strong>
+                </Typography>
+                <Typography variant="body2" color="textSecondary">
+                  • Máximo: {nodeData.maxExecutions} execuções
+                </Typography>
+                <Typography variant="body2" color="textSecondary">
+                  • Variável: {nodeData.counterVariableName || 'não definida'}
+                </Typography>
+                <Typography variant="body2" color="textSecondary">
+                  • Valor inicial: {nodeData.counterInitialValue || 0}
+                </Typography>
+              </Box>
             )}
           </Box>
         </Box>

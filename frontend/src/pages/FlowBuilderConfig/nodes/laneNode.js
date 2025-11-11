@@ -1,6 +1,6 @@
 import React, { memo, useState, useEffect } from 'react';
 import { Handle, Position } from 'reactflow';
-import { makeStyles } from '@material-ui/core/styles';
+import { makeStyles, useTheme } from '@material-ui/core/styles';
 import { 
   Card, 
   CardContent, 
@@ -15,35 +15,40 @@ import {
   Delete as DeleteIcon,
   SwapHoriz
 } from '@material-ui/icons';
+import { getNodeColorByCategory } from '../types';
 import api from '../../../services/api';
 import { toast } from 'react-toastify';
+
+const nodeColor = getNodeColorByCategory('lane');
 
 const useStyles = makeStyles((theme) => ({
   nodeCard: {
     minWidth: 200,
     maxWidth: 250,
-    border: '2px solid #e0e0e0',
+    border: `2px solid ${nodeColor}`,
     borderRadius: 8,
-    boxShadow: '0 2px 8px rgba(0, 0, 0, 0.1)',
+    boxShadow: `0 2px 8px ${nodeColor}26`,
     transition: 'all 0.2s ease',
     position: 'relative',
-    background: '#fff',
+    background: theme.palette.type === 'dark' ? '#1e1e1e' : '#fff',
+    overflow: 'visible',
     '&:hover': {
-      boxShadow: '0 4px 16px rgba(0, 0, 0, 0.15)',
+      boxShadow: `0 4px 16px ${nodeColor}40`,
     },
     '&.selected': {
-      borderColor: theme.palette.primary.main,
-      boxShadow: `0 0 0 2px ${theme.palette.primary.main}40`,
+      borderColor: nodeColor,
+      boxShadow: `0 0 0 2px ${nodeColor}50`,
     }
   },
   nodeHeader: {
-    background: theme.palette.primary.main,
+    background: nodeColor,
     color: '#fff',
     padding: '8px 12px',
     borderRadius: '6px 6px 0 0',
   },
   nodeContent: {
     padding: '12px',
+    color: theme.palette.type === 'dark' ? 'rgba(255, 255, 255, 0.9)' : 'inherit',
   },
   nodeTitle: {
     fontWeight: 600,
@@ -85,13 +90,14 @@ const useStyles = makeStyles((theme) => ({
   handle: {
     width: 10,
     height: 10,
-    border: '2px solid #fff',
-    backgroundColor: theme.palette.primary.main,
+    border: `2px solid ${theme.palette.type === 'dark' ? '#1e1e1e' : '#fff'}`,
+    backgroundColor: nodeColor,
   }
 }));
 
 const LaneNode = ({ data, selected, id }) => {
   const classes = useStyles();
+  const theme = useTheme();
   const [laneInfo, setLaneInfo] = useState(null);
 
   useEffect(() => {
@@ -131,7 +137,13 @@ const LaneNode = ({ data, selected, id }) => {
       <Handle
         type="target"
         position={Position.Top}
-        className={classes.handle}
+        style={{
+          width: 10,
+          height: 10,
+          backgroundColor: theme.palette.type === 'dark' ? '#fff' : '#000',
+          border: `3px solid ${nodeColor}`,
+          top: -12
+        }}
       />
       
       {!(data?.onUpdateLabel || data?.onDelete || data?.onDuplicate) && (
@@ -166,7 +178,12 @@ const LaneNode = ({ data, selected, id }) => {
 
       <div className={classes.nodeContent}>
         <div className={classes.laneInfo}>
-          <Typography variant="body2" color="textSecondary">
+          <Typography 
+            variant="body2" 
+            style={{ 
+              color: theme.palette.type === 'dark' ? 'rgba(255, 255, 255, 0.7)' : 'inherit' 
+            }}
+          >
             Método: {data?.method || 'move'}
           </Typography>
           
@@ -176,7 +193,9 @@ const LaneNode = ({ data, selected, id }) => {
               size="small"
               className={classes.laneChip}
               style={{ 
-                backgroundColor: laneInfo.color + '20',
+                backgroundColor: theme.palette.type === 'dark' 
+                  ? laneInfo.color + '30' 
+                  : laneInfo.color + '20',
                 color: laneInfo.color,
                 border: `1px solid ${laneInfo.color}40`
               }}
@@ -184,7 +203,12 @@ const LaneNode = ({ data, selected, id }) => {
           )}
           
           {!laneInfo && data?.laneId && (
-            <Typography variant="caption" color="textSecondary">
+            <Typography 
+              variant="caption" 
+              style={{ 
+                color: theme.palette.type === 'dark' ? 'rgba(255, 255, 255, 0.6)' : 'inherit' 
+              }}
+            >
               Carregando...
             </Typography>
           )}
@@ -194,7 +218,13 @@ const LaneNode = ({ data, selected, id }) => {
       <Handle
         type="source"
         position={Position.Bottom}
-        className={classes.handle}
+        style={{
+          width: 10,
+          height: 10,
+          backgroundColor: theme.palette.type === 'dark' ? '#fff' : '#000',
+          border: `3px solid ${nodeColor}`,
+          bottom: -12
+        }}
       />
     </Card>
   );

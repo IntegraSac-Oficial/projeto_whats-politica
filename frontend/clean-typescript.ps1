@@ -44,3 +44,10 @@ Write-Host "Limpeza concluída!"
 
 
 
+
+
+
+
+
+
+

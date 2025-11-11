@@ -10,24 +10,78 @@ import {
   AccessTime,
   PlaylistPlay 
 } from '@mui/icons-material';
-import { makeStyles } from '@material-ui/core/styles';
+import { makeStyles, useTheme } from '@material-ui/core/styles';
+import { getNodeColorByCategory } from '../types';
+
+const nodeColor = getNodeColorByCategory('singleBlock');
+
+// Função para escapar caracteres especiais de regex
+const escapeRegex = (str) => {
+  return str.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+};
+
+// Função para corrigir encoding corrompido
+const fixEncoding = (text) => {
+  if (!text || typeof text !== 'string') return text;
+  
+  // Mapeamento de caracteres corrompidos comuns para caracteres corretos
+  const encodingMap = {
+    'CÃ³pia': 'Cópia',
+    'InformaÃ§Ãµes': 'Informações',
+    'ConexÃµes': 'Conexões',
+    'NÃ³s': 'Nós',
+    'OpÃ§Ã£o': 'Opção',
+    'OpÃ§Ãµes': 'Opções',
+    'NavegaÃ§Ã£o': 'Navegação',
+    'SeleÃ§Ã£o': 'Seleção',
+    'EdiÃ§Ã£o': 'Edição',
+    'VisualizaÃ§Ã£o': 'Visualização',
+    'InÃ­cio': 'Início',
+    'NÃ£o': 'Não',
+    'possÃ­vel': 'possível',
+    'nÃ³': 'nó',
+    'nÃ³s': 'nós',
+    'conexÃµes': 'conexões',
+    'saÃ­da': 'saída',
+    'disponÃ­vel': 'disponível',
+    'disponÃ­veis': 'disponíveis',
+    'invÃ¡lido': 'inválido',
+    'invÃ¡lida': 'inválida',
+    'opÃ§Ã£o': 'opção',
+    'opÃ§Ãµes': 'opções',
+    'nÃ£o': 'não',
+    'JÃ¡': 'Já',
+    'â€¢': '•',
+  };
+  
+  let fixed = text;
+  
+  // Substituir caracteres corrompidos (escapando caracteres especiais de regex)
+  Object.keys(encodingMap).forEach(corrupted => {
+    const correct = encodingMap[corrupted];
+    const escaped = escapeRegex(corrupted);
+    fixed = fixed.replace(new RegExp(escaped, 'g'), correct);
+  });
+  
+  return fixed;
+};
 
 const useStyles = makeStyles((theme) => ({
   nodeContainer: {
     minWidth: 200,
     minHeight: 80,
-    border: '2px solid #FF9800',
+    border: `2px solid ${nodeColor}`,
     borderRadius: 12,
-    backgroundColor: '#ffffff',
-    boxShadow: '0 4px 12px rgba(255, 152, 0, 0.15)',
+    backgroundColor: theme.palette.type === 'dark' ? '#1e1e1e' : '#ffffff',
+    boxShadow: `0 4px 12px ${nodeColor}26`,
     transition: 'all 0.2s ease',
     '&:hover': {
-      boxShadow: '0 6px 20px rgba(255, 152, 0, 0.25)',
+      boxShadow: `0 6px 20px ${nodeColor}40`,
       transform: 'translateY(-2px)'
     },
     '&.selected': {
-      borderColor: '#E65100',
-      boxShadow: '0 0 0 3px rgba(255, 152, 0, 0.3)'
+      borderColor: nodeColor,
+      boxShadow: `0 0 0 3px ${nodeColor}50`
     }
   },
   nodeHeader: {
@@ -35,7 +89,7 @@ const useStyles = makeStyles((theme) => ({
     alignItems: 'center',
     justifyContent: 'space-between',
     padding: theme.spacing(1, 1.5),
-    backgroundColor: '#FF9800',
+    backgroundColor: nodeColor,
     borderRadius: '10px 10px 0 0',
     color: 'white'
   },
@@ -61,18 +115,20 @@ const useStyles = makeStyles((theme) => ({
     justifyContent: 'center',
     cursor: 'pointer',
     '&:hover': {
-      backgroundColor: '#f9f9f9'
+      backgroundColor: theme.palette.type === 'dark' 
+        ? 'rgba(255, 255, 255, 0.05)' 
+        : '#f9f9f9'
     }
   },
   nodeLabel: {
     fontSize: 12,
-    color: '#666',
+    color: theme.palette.type === 'dark' ? 'rgba(255, 255, 255, 0.7)' : '#666',
     marginBottom: theme.spacing(0.5),
     fontWeight: 500
   },
   nodeContent: {
     fontSize: 11,
-    color: '#888',
+    color: theme.palette.type === 'dark' ? 'rgba(255, 255, 255, 0.6)' : '#888',
     fontStyle: 'italic',
     lineHeight: 1.3,
     maxHeight: 30,
@@ -82,10 +138,11 @@ const useStyles = makeStyles((theme) => ({
   handle: {
     width: 12,
     height: 12,
-    backgroundColor: '#FF9800',
-    border: '2px solid white',
+    backgroundColor: nodeColor,
+    border: `2px solid ${theme.palette.type === 'dark' ? '#1e1e1e' : 'white'}`,
     '&:hover': {
-      backgroundColor: '#E65100'
+      backgroundColor: nodeColor,
+      opacity: 0.8
     }
   },
   handleSource: {
@@ -95,7 +152,7 @@ const useStyles = makeStyles((theme) => ({
     top: -6
   },
   emptyContent: {
-    color: '#bbb',
+    color: theme.palette.type === 'dark' ? 'rgba(255, 255, 255, 0.4)' : '#bbb',
     fontStyle: 'italic',
     fontSize: 11
   }
@@ -103,6 +160,7 @@ const useStyles = makeStyles((theme) => ({
 
 const SingleBlockNode = ({ data, selected, id }) => {
   const classes = useStyles();
+  const theme = useTheme();
 
   // Function to analyze block content and return display information
   const getBlockInfo = () => {
@@ -264,7 +322,7 @@ const SingleBlockNode = ({ data, selected, id }) => {
       {/* Corpo do node */}
       <Box className={classes.nodeBody}>
         <Typography className={classes.nodeLabel}>
-          {data?.label || 'Bloco de conteúdo'}
+          {fixEncoding(data?.label) || 'Bloco de conteúdo'}
         </Typography>
         
         {blockInfo.hasContent ? (
@@ -282,14 +340,28 @@ const SingleBlockNode = ({ data, selected, id }) => {
       <Handle
         type="target"
         position={Position.Top}
-        className={`${classes.handle} ${classes.handleTarget}`}
+        className={classes.handleTarget}
+        style={{
+          width: 10,
+          height: 10,
+          backgroundColor: theme.palette.type === 'dark' ? '#fff' : '#000',
+          border: `3px solid ${nodeColor}`,
+          top: -12
+        }}
       />
 
       {/* Handle de saída (bottom) */}
       <Handle
         type="source"
         position={Position.Bottom}
-        className={`${classes.handle} ${classes.handleSource}`}
+        className={classes.handleSource}
+        style={{
+          width: 10,
+          height: 10,
+          backgroundColor: theme.palette.type === 'dark' ? '#fff' : '#000',
+          border: `3px solid ${nodeColor}`,
+          bottom: -12
+        }}
       />
     </Paper>
   );

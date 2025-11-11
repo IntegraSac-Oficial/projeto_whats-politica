@@ -1,32 +1,35 @@
 import React from 'react';
 import { Handle, Position } from 'reactflow';
 import { Paper, Typography, Box, Chip } from '@material-ui/core';
-import { CalendarToday, Schedule, Person } from '@mui/icons-material';
-import { makeStyles } from '@material-ui/core/styles';
+import { CalendarToday, Schedule, Person, Payment } from '@mui/icons-material';
+import { makeStyles, useTheme } from '@material-ui/core/styles';
+import { getNodeColorByCategory } from '../types';
+
+const nodeColor = getNodeColorByCategory('agendamento');
 
 const useStyles = makeStyles((theme) => ({
   nodeContainer: {
     minWidth: 220,
     minHeight: 90,
-    border: '2px solid #4CAF50',
+    border: `2px solid ${nodeColor}`,
     borderRadius: 12,
-    backgroundColor: '#ffffff',
-    boxShadow: '0 4px 12px rgba(76, 175, 80, 0.15)',
+    backgroundColor: theme.palette.type === 'dark' ? '#1e1e1e' : '#ffffff',
+    boxShadow: `0 4px 12px ${nodeColor}26`,
     transition: 'all 0.2s ease',
     '&:hover': {
-      boxShadow: '0 6px 20px rgba(76, 175, 80, 0.25)',
+      boxShadow: `0 6px 20px ${nodeColor}40`,
       transform: 'translateY(-2px)'
     },
     '&.selected': {
-      borderColor: '#388E3C',
-      boxShadow: '0 0 0 3px rgba(76, 175, 80, 0.3)'
+      borderColor: nodeColor,
+      boxShadow: `0 0 0 3px ${nodeColor}50`
     }
   },
   nodeHeader: {
     display: 'flex',
     alignItems: 'center',
     padding: theme.spacing(1, 1.5),
-    backgroundColor: '#4CAF50',
+    backgroundColor: nodeColor,
     borderRadius: '10px 10px 0 0',
     color: 'white'
   },
@@ -45,7 +48,7 @@ const useStyles = makeStyles((theme) => ({
   },
   nodeLabel: {
     fontSize: 12,
-    color: '#666',
+    color: theme.palette.type === 'dark' ? 'rgba(255, 255, 255, 0.7)' : '#666',
     marginBottom: theme.spacing(0.5),
     fontWeight: 500
   },
@@ -59,8 +62,10 @@ const useStyles = makeStyles((theme) => ({
   },
   endpointText: {
     fontSize: 11,
-    color: '#333',
-    backgroundColor: '#E8F5E8',
+    color: theme.palette.type === 'dark' ? 'rgba(255, 255, 255, 0.9)' : '#333',
+    backgroundColor: theme.palette.type === 'dark' 
+      ? `${nodeColor}30` 
+      : `${nodeColor}15`,
     padding: theme.spacing(0.5, 1),
     borderRadius: 4,
     marginTop: theme.spacing(0.5),
@@ -69,14 +74,14 @@ const useStyles = makeStyles((theme) => ({
   },
   infoText: {
     fontSize: 11,
-    color: '#888',
+    color: theme.palette.type === 'dark' ? 'rgba(255, 255, 255, 0.6)' : '#888',
     lineHeight: 1.4,
     marginTop: theme.spacing(0.5),
     fontStyle: 'italic'
   },
   configInfo: {
     fontSize: 10,
-    color: '#4CAF50',
+    color: nodeColor,
     marginTop: theme.spacing(0.5),
     display: 'flex',
     alignItems: 'center',
@@ -85,10 +90,11 @@ const useStyles = makeStyles((theme) => ({
   handle: {
     width: 12,
     height: 12,
-    backgroundColor: '#4CAF50',
-    border: '2px solid white',
+    backgroundColor: nodeColor,
+    border: `2px solid ${theme.palette.type === 'dark' ? '#1e1e1e' : 'white'}`,
     '&:hover': {
-      backgroundColor: '#388E3C'
+      backgroundColor: nodeColor,
+      opacity: 0.8
     }
   },
   handleSource: {
@@ -101,6 +107,7 @@ const useStyles = makeStyles((theme) => ({
 
 const AgendamentoNode = ({ data, selected }) => {
   const classes = useStyles();
+  const theme = useTheme();
   
   const {
     label = 'Agendamento',
@@ -118,7 +125,14 @@ const AgendamentoNode = ({ data, selected }) => {
       'listar_dias_disponiveis': '#00ACC1',
       'listar_servicos': '#9C27B0',
       'listar_profissionais': '#607D8B',
-      'cancelar_agendamento': '#F44336'
+      'cancelar_agendamento': '#F44336',
+      'listar_clientes': '#9C27B0',
+      'obter_cliente': '#2196F3',
+      'criar_cliente': '#4CAF50',
+      'atualizar_cliente': '#FF9800',
+      'excluir_cliente': '#F44336',
+      'gerar_link_pagamento': '#FF5722',
+      'verificar_status_pagamento': '#9C27B0'
     };
     return colors[operation] || '#757575';
   };
@@ -131,7 +145,14 @@ const AgendamentoNode = ({ data, selected }) => {
       'listar_dias_disponiveis': 'Dias Disponíveis',
       'listar_servicos': 'Serviços',
       'listar_profissionais': 'Profissionais',
-      'cancelar_agendamento': 'Cancelar'
+      'cancelar_agendamento': 'Cancelar',
+      'listar_clientes': 'Listar Clientes',
+      'obter_cliente': 'Obter Cliente',
+      'criar_cliente': 'Criar Cliente',
+      'atualizar_cliente': 'Atualizar Cliente',
+      'excluir_cliente': 'Excluir Cliente',
+      'gerar_link_pagamento': 'Gerar Link Pagamento',
+      'verificar_status_pagamento': 'Status Pagamento'
     };
     return labels[operation] || 'Não configurado';
   };
@@ -148,7 +169,15 @@ const AgendamentoNode = ({ data, selected }) => {
         return <CalendarToday style={{ fontSize: 12 }} />;
       case 'listar_servicos':
       case 'listar_profissionais':
+      case 'listar_clientes':
+      case 'obter_cliente':
+      case 'criar_cliente':
+      case 'atualizar_cliente':
+      case 'excluir_cliente':
         return <Person style={{ fontSize: 12 }} />;
+      case 'gerar_link_pagamento':
+      case 'verificar_status_pagamento':
+        return <Payment style={{ fontSize: 12 }} />;
       default:
         return null;
     }
@@ -209,13 +238,27 @@ const AgendamentoNode = ({ data, selected }) => {
       <Handle
         type="target"
         position={Position.Top}
-        className={`${classes.handle} ${classes.handleTarget}`}
+        className={classes.handleTarget}
+        style={{
+          width: 10,
+          height: 10,
+          backgroundColor: theme.palette.type === 'dark' ? '#fff' : '#000',
+          border: `3px solid ${nodeColor}`,
+          top: -12
+        }}
       />
 
       <Handle
         type="source"
         position={Position.Bottom}
-        className={`${classes.handle} ${classes.handleSource}`}
+        className={classes.handleSource}
+        style={{
+          width: 10,
+          height: 10,
+          backgroundColor: theme.palette.type === 'dark' ? '#fff' : '#000',
+          border: `3px solid ${nodeColor}`,
+          bottom: -12
+        }}
       />
     </Paper>
   );

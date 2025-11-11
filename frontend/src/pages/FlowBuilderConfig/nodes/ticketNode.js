@@ -2,31 +2,34 @@ import React from 'react';
 import { Handle, Position } from 'reactflow';
 import { Paper, Typography, Box } from '@material-ui/core';
 import { ConfirmationNumber } from '@material-ui/icons';
-import { makeStyles } from '@material-ui/core/styles';
+import { makeStyles, useTheme } from '@material-ui/core/styles';
+import { getNodeColorByCategory } from '../types';
+
+const nodeColor = getNodeColorByCategory('ticket');
 
 const useStyles = makeStyles((theme) => ({
   nodeContainer: {
     minWidth: 200,
     minHeight: 80,
-    border: '2px solid #FF9800',
+    border: `2px solid ${nodeColor}`,
     borderRadius: 12,
-    backgroundColor: '#ffffff',
-    boxShadow: '0 4px 12px rgba(255, 152, 0, 0.15)',
+    backgroundColor: theme.palette.type === 'dark' ? '#1e1e1e' : '#ffffff',
+    boxShadow: `0 4px 12px ${nodeColor}26`,
     transition: 'all 0.2s ease',
     '&:hover': {
-      boxShadow: '0 6px 20px rgba(255, 152, 0, 0.25)',
+      boxShadow: `0 6px 20px ${nodeColor}40`,
       transform: 'translateY(-2px)'
     },
     '&.selected': {
-      borderColor: '#E65100',
-      boxShadow: '0 0 0 3px rgba(255, 152, 0, 0.3)'
+      borderColor: nodeColor,
+      boxShadow: `0 0 0 3px ${nodeColor}50`
     }
   },
   nodeHeader: {
     display: 'flex',
     alignItems: 'center',
     padding: theme.spacing(1, 1.5),
-    backgroundColor: '#FF9800',
+    backgroundColor: nodeColor,
     borderRadius: '10px 10px 0 0',
     color: 'white'
   },
@@ -42,7 +45,9 @@ const useStyles = makeStyles((theme) => ({
   nodeBody: {
     padding: theme.spacing(1.5),
     minHeight: 40,
-    backgroundColor: '#f5f5f5',
+    backgroundColor: theme.palette.type === 'dark' 
+      ? 'rgba(255, 255, 255, 0.05)' 
+      : '#f5f5f5',
     borderRadius: '0 0 10px 10px',
     border: `1px solid ${theme.palette.divider}`,
     textAlign: 'center'
@@ -61,10 +66,11 @@ const useStyles = makeStyles((theme) => ({
   handle: {
     width: 12,
     height: 12,
-    backgroundColor: '#FF9800',
-    border: '2px solid white',
+    backgroundColor: nodeColor,
+    border: `2px solid ${theme.palette.type === 'dark' ? '#1e1e1e' : 'white'}`,
     '&:hover': {
-      backgroundColor: '#E65100'
+      backgroundColor: nodeColor,
+      opacity: 0.8
     }
   },
   handleSource: {
@@ -77,6 +83,7 @@ const useStyles = makeStyles((theme) => ({
 
 const TicketNode = ({ data, selected }) => {
   const classes = useStyles();
+  const theme = useTheme();
 
   console.log('=== TICKET NODE RENDER DEBUG ===');
   console.log('Full data object:', data);
@@ -92,7 +99,14 @@ const TicketNode = ({ data, selected }) => {
       <Handle
         type="target"
         position={Position.Top}
-        className={`${classes.handle} ${classes.handleTarget}`}
+        className={classes.handleTarget}
+        style={{
+          width: 10,
+          height: 10,
+          backgroundColor: theme.palette.type === 'dark' ? '#fff' : '#000',
+          border: `3px solid ${nodeColor}`,
+          top: -12
+        }}
       />
       
       <Box className={classes.nodeHeader}>
@@ -125,7 +139,14 @@ const TicketNode = ({ data, selected }) => {
       <Handle
         type="source"
         position={Position.Bottom}
-        className={`${classes.handle} ${classes.handleSource}`}
+        className={classes.handleSource}
+        style={{
+          width: 10,
+          height: 10,
+          backgroundColor: theme.palette.type === 'dark' ? '#fff' : '#000',
+          border: `3px solid ${nodeColor}`,
+          bottom: -12
+        }}
       />
     </Paper>
   );

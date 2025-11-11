@@ -2,31 +2,34 @@ import React from 'react';
 import { Handle, Position } from 'reactflow';
 import { Paper, Typography, Box, Chip } from '@material-ui/core';
 import { Schedule } from '@mui/icons-material';
-import { makeStyles } from '@material-ui/core/styles';
+import { makeStyles, useTheme } from '@material-ui/core/styles';
+import { getNodeColorByCategory } from '../types';
+
+const nodeColor = getNodeColorByCategory('interval');
 
 const useStyles = makeStyles((theme) => ({
   nodeContainer: {
     minWidth: 200,
     minHeight: 80,
-    border: '2px solid #FF6347',
+    border: `2px solid ${nodeColor}`,
     borderRadius: 12,
-    backgroundColor: '#ffffff',
-    boxShadow: '0 4px 12px rgba(255, 99, 71, 0.15)',
+    backgroundColor: theme.palette.type === 'dark' ? '#1e1e1e' : '#ffffff',
+    boxShadow: `0 4px 12px ${nodeColor}26`,
     transition: 'all 0.2s ease',
     '&:hover': {
-      boxShadow: '0 6px 20px rgba(255, 99, 71, 0.25)',
+      boxShadow: `0 6px 20px ${nodeColor}40`,
       transform: 'translateY(-2px)'
     },
     '&.selected': {
-      borderColor: '#D32F2F',
-      boxShadow: '0 0 0 3px rgba(255, 99, 71, 0.3)'
+      borderColor: nodeColor,
+      boxShadow: `0 0 0 3px ${nodeColor}50`
     }
   },
   nodeHeader: {
     display: 'flex',
     alignItems: 'center',
     padding: theme.spacing(1, 1.5),
-    backgroundColor: '#FF6347',
+    backgroundColor: nodeColor,
     borderRadius: '10px 10px 0 0',
     color: 'white'
   },
@@ -45,15 +48,15 @@ const useStyles = makeStyles((theme) => ({
   },
   nodeLabel: {
     fontSize: 12,
-    color: '#666',
+    color: theme.palette.type === 'dark' ? 'rgba(255, 255, 255, 0.7)' : '#666',
     marginBottom: theme.spacing(0.5),
     fontWeight: 500
   },
   durationBox: {
     fontSize: 16,
     fontWeight: 'bold',
-    color: '#D32F2F',
-    backgroundColor: '#FFEBEE',
+    color: nodeColor,
+    backgroundColor: `${nodeColor}15`,
     padding: theme.spacing(1),
     borderRadius: 6,
     textAlign: 'center',
@@ -62,8 +65,8 @@ const useStyles = makeStyles((theme) => ({
   unitChip: {
     fontSize: 10,
     height: 20,
-    backgroundColor: '#FFEBEE',
-    color: '#D32F2F',
+    backgroundColor: `${nodeColor}15`,
+    color: nodeColor,
     marginBottom: theme.spacing(0.5),
     '& .MuiChip-label': {
       padding: '0 6px'
@@ -71,17 +74,18 @@ const useStyles = makeStyles((theme) => ({
   },
   infoText: {
     fontSize: 11,
-    color: '#888',
+    color: theme.palette.type === 'dark' ? 'rgba(255, 255, 255, 0.6)' : '#888',
     lineHeight: 1.4,
     marginTop: theme.spacing(0.5)
   },
   handle: {
     width: 12,
     height: 12,
-    backgroundColor: '#FF6347',
-    border: '2px solid white',
+    backgroundColor: nodeColor,
+    border: `2px solid ${theme.palette.type === 'dark' ? '#1e1e1e' : 'white'}`,
     '&:hover': {
-      backgroundColor: '#D32F2F'
+      backgroundColor: nodeColor,
+      opacity: 0.8
     }
   },
   handleSource: {
@@ -94,6 +98,8 @@ const useStyles = makeStyles((theme) => ({
 
 const IntervalNode = ({ data, selected }) => {
   const classes = useStyles();
+  const theme = useTheme();
+  const darkMode = theme.palette.type === 'dark';
   
   // Extrair dados do nó, considerando a estrutura correta
   const nodeData = data.data || data;
@@ -108,6 +114,9 @@ const IntervalNode = ({ data, selected }) => {
     businessHoursStart = '09:00',
     businessHoursEnd = '18:00',
     variableName = '',
+    enableMaxExecutions = false,
+    maxExecutions = 10,
+    counterVariableName = 'interval_count',
     // Fallback para compatibilidade com dados antigos
     duration = fixedTime,
     unit = timeUnit
@@ -173,20 +182,77 @@ const IntervalNode = ({ data, selected }) => {
         <Box className={classes.durationBox}>
           ⏱️ {formatDuration()}
         </Box>
+
+        {enableMaxExecutions && (
+          <Box mt={1} pt={1} style={{ 
+            borderTop: darkMode 
+              ? '1px solid rgba(255, 255, 255, 0.1)' 
+              : '1px solid #e0e0e0' 
+          }}>
+            <Typography variant="caption" style={{ 
+              color: darkMode ? 'rgba(255, 255, 255, 0.7)' : '#666', 
+              fontSize: 10 
+            }}>
+              🔢 Limite: {maxExecutions} execuções
+            </Typography>
+            <Typography variant="caption" style={{ 
+              color: darkMode ? 'rgba(255, 255, 255, 0.6)' : '#888', 
+              fontSize: 9, 
+              display: 'block', 
+              marginTop: 2 
+            }}>
+              Var: {counterVariableName}
+            </Typography>
+          </Box>
+        )}
       </Box>
 
       {/* Handles */}
       <Handle
         type="target"
         position={Position.Top}
-        className={`${classes.handle} ${classes.handleTarget}`}
+        className={classes.handleTarget}
+        style={{
+          width: 10,
+          height: 10,
+          backgroundColor: theme.palette.type === 'dark' ? '#fff' : '#000',
+          border: `3px solid ${nodeColor}`,
+          top: -12
+        }}
       />
 
+      {/* Handle padrão - continua normalmente */}
       <Handle
         type="source"
         position={Position.Bottom}
-        className={`${classes.handle} ${classes.handleSource}`}
+        id="default"
+        className={classes.handleSource}
+        style={{
+          width: 10,
+          height: 10,
+          backgroundColor: theme.palette.type === 'dark' ? '#fff' : '#000',
+          border: `3px solid ${nodeColor}`,
+          bottom: enableMaxExecutions ? -20 : -12
+        }}
       />
+
+      {/* Handle max_reached - quando limite é atingido */}
+      {enableMaxExecutions && (
+        <Handle
+          type="source"
+          position={Position.Right}
+          id="max_reached"
+          className={classes.handleSource}
+          style={{
+            width: 10,
+            height: 10,
+            backgroundColor: theme.palette.type === 'dark' ? '#fff' : '#000',
+            border: `3px solid ${nodeColor}`,
+            right: -12,
+            top: '50%'
+          }}
+        />
+      )}
     </Paper>
   );
 };

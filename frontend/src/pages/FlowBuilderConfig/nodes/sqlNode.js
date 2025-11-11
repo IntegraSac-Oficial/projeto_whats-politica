@@ -2,31 +2,34 @@ import React, { memo } from 'react';
 import { Handle, Position } from 'reactflow';
 import { Paper, Typography, Box, Chip, IconButton } from '@material-ui/core';
 import { Storage, FileCopy, Delete } from '@material-ui/icons';
-import { makeStyles } from '@material-ui/core/styles';
+import { makeStyles, useTheme } from '@material-ui/core/styles';
+import { getNodeColorByCategory } from '../types';
+
+const nodeColor = getNodeColorByCategory('sql');
 
 const useStyles = makeStyles((theme) => ({
   nodeContainer: {
     minWidth: 200,
     minHeight: 80,
-    border: '2px solid #4CAF50',
+    border: `2px solid ${nodeColor}`,
     borderRadius: 12,
-    backgroundColor: '#ffffff',
-    boxShadow: '0 4px 12px rgba(76, 175, 80, 0.15)',
+    backgroundColor: theme.palette.type === 'dark' ? '#1e1e1e' : '#ffffff',
+    boxShadow: `0 4px 12px ${nodeColor}26`,
     transition: 'all 0.2s ease',
     '&:hover': {
-      boxShadow: '0 6px 20px rgba(76, 175, 80, 0.25)',
+      boxShadow: `0 6px 20px ${nodeColor}40`,
       transform: 'translateY(-2px)'
     },
     '&.selected': {
-      borderColor: '#388E3C',
-      boxShadow: '0 0 0 3px rgba(76, 175, 80, 0.3)'
+      borderColor: nodeColor,
+      boxShadow: `0 0 0 3px ${nodeColor}50`
     }
   },
   nodeHeader: {
     display: 'flex',
     alignItems: 'center',
     padding: theme.spacing(1, 1.5),
-    backgroundColor: '#4CAF50',
+    backgroundColor: nodeColor,
     borderRadius: '10px 10px 0 0',
     color: 'white'
   },
@@ -56,7 +59,7 @@ const useStyles = makeStyles((theme) => ({
   },
   nodeLabel: {
     fontSize: 12,
-    color: '#666',
+    color: theme.palette.type === 'dark' ? 'rgba(255, 255, 255, 0.7)' : '#666',
     marginBottom: theme.spacing(0.5),
     fontWeight: 500
   },
@@ -64,7 +67,7 @@ const useStyles = makeStyles((theme) => ({
     fontSize: 10,
     height: 20,
     marginBottom: theme.spacing(0.5),
-    backgroundColor: '#4CAF50',
+    backgroundColor: nodeColor,
     color: 'white',
     '& .MuiChip-label': {
       padding: '0 6px'
@@ -72,8 +75,8 @@ const useStyles = makeStyles((theme) => ({
   },
   queryText: {
     fontSize: 11,
-    color: '#333',
-    backgroundColor: '#E8F5E8',
+    color: theme.palette.type === 'dark' ? 'rgba(255, 255, 255, 0.9)' : '#333',
+    backgroundColor: `${nodeColor}15`,
     padding: theme.spacing(0.5, 1),
     borderRadius: 4,
     marginTop: theme.spacing(0.5),
@@ -82,7 +85,7 @@ const useStyles = makeStyles((theme) => ({
   },
   infoText: {
     fontSize: 11,
-    color: '#888',
+    color: theme.palette.type === 'dark' ? 'rgba(255, 255, 255, 0.6)' : '#888',
     lineHeight: 1.4,
     marginTop: theme.spacing(0.5),
     fontStyle: 'italic'
@@ -90,10 +93,11 @@ const useStyles = makeStyles((theme) => ({
   handle: {
     width: 12,
     height: 12,
-    backgroundColor: '#4CAF50',
-    border: '2px solid white',
+    backgroundColor: nodeColor,
+    border: `2px solid ${theme.palette.type === 'dark' ? '#1e1e1e' : 'white'}`,
     '&:hover': {
-      backgroundColor: '#388E3C'
+      backgroundColor: nodeColor,
+      opacity: 0.8
     }
   },
   handleSource: {
@@ -106,6 +110,7 @@ const useStyles = makeStyles((theme) => ({
 
 const SqlNode = ({ data, selected, id }) => {
   const classes = useStyles();
+  const theme = useTheme();
 
   const truncateQuery = (query, maxLength = 50) => {
     if (!query) return 'Nenhuma query definida';
@@ -131,7 +136,14 @@ const SqlNode = ({ data, selected, id }) => {
       <Handle
         type="target"
         position={Position.Top}
-        className={`${classes.handle} ${classes.handleTarget}`}
+        className={classes.handleTarget}
+        style={{
+          width: 10,
+          height: 10,
+          backgroundColor: theme.palette.type === 'dark' ? '#fff' : '#000',
+          border: `3px solid ${nodeColor}`,
+          top: -12
+        }}
       />
       
       <div className={classes.nodeHeader}>
@@ -183,7 +195,14 @@ const SqlNode = ({ data, selected, id }) => {
       <Handle
         type="source"
         position={Position.Bottom}
-        className={`${classes.handle} ${classes.handleSource}`}
+        className={classes.handleSource}
+        style={{
+          width: 10,
+          height: 10,
+          backgroundColor: theme.palette.type === 'dark' ? '#fff' : '#000',
+          border: `3px solid ${nodeColor}`,
+          bottom: -12
+        }}
       />
     </div>
   );

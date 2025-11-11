@@ -1,4 +1,4 @@
-import { MenuItem, Paper, Select, Typography } from '@material-ui/core';
+import { MenuItem, Paper, Select, Typography, Box, FormControl, InputLabel } from '@material-ui/core';
 import Button from '@material-ui/core/Button';
 import { green } from '@material-ui/core/colors';
 import Dialog from '@material-ui/core/Dialog';
@@ -7,7 +7,13 @@ import DialogContent from '@material-ui/core/DialogContent';
 import DialogTitle from '@material-ui/core/DialogTitle';
 import IconButton from '@material-ui/core/IconButton';
 import { makeStyles, useTheme } from '@material-ui/core/styles';
-import { Close } from '@material-ui/icons';
+import {
+  FiX,
+  FiLayers,
+  FiCheck,
+  FiList
+} from 'react-icons/fi';
+import { getNodeColorByCategory } from '../../pages/FlowBuilderConfig/types';
 
 import { Dispatch, SetStateAction, useEffect, useRef, useState } from 'react';
 import { toast } from 'react-toastify';
@@ -35,9 +41,79 @@ const useStyles = makeStyles(theme => ({
     marginLeft: -12,
   },
   sectionContainer: {
-    padding: '16px',
-    borderRadius: '12px',
+    backgroundColor: theme.palette.type === 'dark' 
+      ? 'rgba(255, 255, 255, 0.04)' 
+      : 'rgba(248, 250, 252, 0.8)',
+    padding: '20px',
+    borderRadius: '16px',
+    marginBottom: '20px',
+    border: `1px solid ${theme.palette.type === 'dark' ? 'rgba(255, 255, 255, 0.08)' : 'rgba(0, 0, 0, 0.06)'}`,
+    backdropFilter: 'blur(10px)',
+    transition: 'all 0.3s cubic-bezier(0.4, 0, 0.2, 1)',
+    '&:hover': {
+      borderColor: theme.palette.type === 'dark' ? 'rgba(255, 255, 255, 0.12)' : 'rgba(0, 0, 0, 0.1)',
+      boxShadow: theme.palette.type === 'dark' 
+        ? '0 4px 12px rgba(0, 0, 0, 0.2)' 
+        : '0 4px 12px rgba(0, 0, 0, 0.04)',
+    },
+  },
+  sectionTitle: {
+    fontSize: '14px',
+    fontWeight: 600,
+    color: theme.palette.type === 'dark' ? 'rgba(255, 255, 255, 0.9)' : '#1e293b',
     marginBottom: '16px',
+    display: 'flex',
+    alignItems: 'center',
+    gap: '8px',
+    letterSpacing: '-0.01em',
+  },
+  modernSelect: {
+    '& .MuiOutlinedInput-root': {
+      borderRadius: '12px',
+      backgroundColor: theme.palette.type === 'dark' 
+        ? 'rgba(255, 255, 255, 0.05)' 
+        : '#ffffff',
+      transition: 'all 0.2s ease',
+      '&:hover': {
+        backgroundColor: theme.palette.type === 'dark' 
+          ? 'rgba(255, 255, 255, 0.08)' 
+          : '#f8fafc',
+      },
+      '&.Mui-focused': {
+        backgroundColor: theme.palette.type === 'dark' 
+          ? 'rgba(255, 255, 255, 0.08)' 
+          : '#ffffff',
+        boxShadow: `0 0 0 3px ${theme.palette.primary.main}15`,
+      },
+      '& fieldset': {
+        borderColor: theme.palette.type === 'dark' 
+          ? 'rgba(255, 255, 255, 0.1)' 
+          : 'rgba(0, 0, 0, 0.12)',
+      },
+      '&:hover fieldset': {
+        borderColor: theme.palette.type === 'dark' 
+          ? 'rgba(255, 255, 255, 0.2)' 
+          : 'rgba(0, 0, 0, 0.2)',
+      },
+      '&.Mui-focused fieldset': {
+        borderColor: theme.palette.primary.main,
+        borderWidth: '2px',
+      },
+    },
+  },
+  modernButton: {
+    borderRadius: '12px',
+    textTransform: 'none',
+    fontWeight: 600,
+    padding: '10px 20px',
+    fontSize: '14px',
+    letterSpacing: '-0.01em',
+    transition: 'all 0.2s cubic-bezier(0.4, 0, 0.2, 1)',
+    boxShadow: 'none',
+    '&:hover': {
+      transform: 'translateY(-1px)',
+      boxShadow: '0 4px 12px rgba(0, 0, 0, 0.15)',
+    },
   },
 }));
 
@@ -53,18 +129,9 @@ export default function FlowBuilderAddLaneModal({
   const isMounted = useRef(true);
   const [activeModal, setActiveModal] = useState(false);
 
-  // Definindo cores baseadas no tema para evitar funções de callback nos estilos
+  // Obter cor da categoria do node (lane está na categoria Ações - vermelho)
+  const nodeCategoryColor = getNodeColorByCategory('lane');
   const darkMode = theme.palette.type === 'dark';
-  const headerBgColor = darkMode ? '#2c2c2c' : '#f5f5f5';
-  const contentBgColor = darkMode ? '#1e1e1e' : '#ffffff';
-  const borderColor = darkMode ? 'rgba(255, 255, 255, 0.1)' : 'rgba(0, 0, 0, 0.1)';
-  const sectionBgColor = darkMode ? 'rgba(255, 255, 255, 0.03)' : 'rgba(0, 0, 0, 0.02)';
-  const inputBgColor = darkMode ? 'rgba(255, 255, 255, 0.05)' : '#fff';
-  const primaryTextColor = darkMode ? 'rgba(255, 255, 255, 0.7)' : 'rgba(0, 0, 0, 0.6)';
-  const deleteButtonColor = darkMode ? '#ff5252' : '#d32f2f';
-  const deleteButtonBgColor = darkMode ? 'rgba(255, 82, 82, 0.08)' : 'rgba(211, 47, 47, 0.04)';
-  const deleteButtonBorderColor = darkMode ? 'rgba(255, 82, 82, 0.5)' : 'rgba(211, 47, 47, 0.5)';
-  const primaryButtonShadow = darkMode ? '0 2px 8px rgba(0, 0, 0, 0.3)' : '0 2px 8px rgba(0, 0, 0, 0.1)';
 
   const [selectedLaneId, setSelectedLaneId] = useState(null);
   const [method, setMethod] = useState('move');
@@ -127,62 +194,94 @@ export default function FlowBuilderAddLaneModal({
         open={activeModal}
         onClose={handleClose}
         fullWidth
-        maxWidth="md"
+        maxWidth="sm"
         PaperProps={{
           style: {
-            borderRadius: '16px',
+            borderRadius: '24px',
             overflow: 'hidden',
-            boxShadow: '0 8px 24px rgba(0, 0, 0, 0.15)',
+            boxShadow: darkMode 
+              ? '0 20px 60px rgba(0, 0, 0, 0.5)' 
+              : '0 20px 60px rgba(0, 0, 0, 0.15)',
+            background: darkMode 
+              ? 'linear-gradient(180deg, #1e1e1e 0%, #2c2c2c 100%)' 
+              : 'linear-gradient(180deg, #ffffff 0%, #f8fafc 100%)',
+            border: `1px solid ${darkMode ? 'rgba(255, 255, 255, 0.1)' : 'rgba(0, 0, 0, 0.08)'}`,
           },
         }}
       >
         <DialogTitle 
           style={{
-            backgroundColor: headerBgColor,
-            borderBottom: `1px solid ${borderColor}`,
-            padding: '16px 24px',
+            background: darkMode 
+              ? `linear-gradient(135deg, ${nodeCategoryColor}20 0%, ${nodeCategoryColor}10 100%)` 
+              : `linear-gradient(135deg, ${nodeCategoryColor}15 0%, ${nodeCategoryColor}08 100%)`,
+            borderBottom: `2px solid ${nodeCategoryColor}40`,
+            padding: '20px 28px',
             margin: 0,
+            position: 'relative',
+            overflow: 'hidden',
+            backdropFilter: 'blur(20px)',
           }}
         >
-          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
-            <Typography variant="h6" style={{ fontWeight: 600 }}>
+          {/* Efeito de brilho sutil */}
+          <div style={{
+            position: 'absolute',
+            top: 0,
+            left: 0,
+            right: 0,
+            height: '3px',
+            background: `linear-gradient(90deg, transparent 0%, ${nodeCategoryColor} 50%, transparent 100%)`,
+            opacity: 0.6,
+          }} />
+          
+          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', position: 'relative', zIndex: 1 }}>
+            <Typography 
+              variant="h6" 
+              style={{ 
+                fontWeight: 700,
+                fontSize: '20px',
+                letterSpacing: '-0.02em',
+                color: darkMode ? 'rgba(255, 255, 255, 0.95)' : '#1e293b',
+                display: 'flex',
+                alignItems: 'center',
+                gap: '12px',
+              }}
+            >
+              <FiLayers style={{ fontSize: '24px', color: nodeCategoryColor }} />
               {open === 'create' ? 'Adicionar Lane' : 'Editar Lane'}
             </Typography>
             <IconButton
               onClick={handleClose}
               size="small"
               style={{ 
-                color: primaryTextColor,
-                padding: '8px'
+                color: darkMode ? 'rgba(255, 255, 255, 0.7)' : '#64748b',
+                padding: '8px',
+                borderRadius: '10px',
+                transition: 'all 0.2s ease',
+              }}
+              onMouseEnter={(e) => {
+                e.currentTarget.style.backgroundColor = darkMode ? 'rgba(255, 255, 255, 0.1)' : 'rgba(0, 0, 0, 0.06)';
+              }}
+              onMouseLeave={(e) => {
+                e.currentTarget.style.backgroundColor = 'transparent';
               }}
             >
-              <Close fontSize="small" />
+              <FiX style={{ fontSize: '20px' }} />
             </IconButton>
           </div>
         </DialogTitle>
         <DialogContent
           dividers
           style={{
-            padding: '24px',
-            backgroundColor: contentBgColor,
+            padding: '28px',
+            backgroundColor: darkMode ? 'rgba(30, 30, 30, 0.5)' : 'rgba(255, 255, 255, 0.5)',
             maxHeight: '70vh',
-            overflowY: 'auto'
+            overflowY: 'auto',
+            backdropFilter: 'blur(20px)',
           }}
         >
-          <div style={{
-            backgroundColor: sectionBgColor,
-            padding: '16px',
-            borderRadius: '12px',
-            marginBottom: '16px',
-          }}>
-            <Typography 
-              variant="subtitle1" 
-              style={{ 
-                marginBottom: '12px',
-                fontWeight: 500,
-                color: primaryTextColor,
-              }}
-            >
+          <div className={classes.sectionContainer}>
+            <Typography className={classes.sectionTitle}>
+              <FiList style={{ fontSize: '18px', color: nodeCategoryColor }} />
               Selecionar Lane
             </Typography>
             
@@ -190,43 +289,63 @@ export default function FlowBuilderAddLaneModal({
               initialLaneId={data?.data?.laneId || null}
               selectedLaneId={selectedLaneId}
               setSelectedLaneId={setSelectedLaneId}
-              inputBgColor={inputBgColor}
+              darkMode={darkMode}
+              theme={theme}
+              nodeCategoryColor={nodeCategoryColor}
             />
           </div>
         </DialogContent>
         <DialogActions
           style={{
-            padding: '16px 24px',
-            borderTop: `1px solid ${borderColor}`,
-            backgroundColor: headerBgColor,
+            padding: '20px 28px',
+            borderTop: `1px solid ${darkMode ? 'rgba(255, 255, 255, 0.08)' : 'rgba(0, 0, 0, 0.06)'}`,
+            flexShrink: 0,
+            background: darkMode 
+              ? 'linear-gradient(135deg, rgba(255, 255, 255, 0.05) 0%, rgba(255, 255, 255, 0.02) 100%)' 
+              : 'linear-gradient(135deg, rgba(248, 250, 252, 0.8) 0%, rgba(241, 245, 249, 0.6) 100%)',
             justifyContent: 'flex-end',
             gap: '12px',
+            backdropFilter: 'blur(20px)',
           }}
         >
           <Button 
             onClick={handleClose} 
-            style={{
-              borderRadius: '8px',
-              textTransform: 'none',
-              padding: '8px 16px',
-              color: deleteButtonColor,
-              borderColor: deleteButtonBorderColor,
-              backgroundColor: deleteButtonBgColor,
-            }}
             variant="outlined"
+            className={classes.modernButton}
+            style={{
+              color: '#ef4444',
+              borderColor: 'rgba(239, 68, 68, 0.3)',
+              backgroundColor: 'rgba(239, 68, 68, 0.05)',
+            }}
+            onMouseEnter={(e) => {
+              e.currentTarget.style.transform = 'translateY(-1px)';
+              e.currentTarget.style.boxShadow = '0 4px 12px rgba(0, 0, 0, 0.15)';
+            }}
+            onMouseLeave={(e) => {
+              e.currentTarget.style.transform = 'translateY(0)';
+              e.currentTarget.style.boxShadow = 'none';
+            }}
           >
             Cancelar
           </Button>
           <Button
-            color="primary"
             variant="contained"
             onClick={handleSave}
+            className={classes.modernButton}
             style={{
-              borderRadius: '8px',
-              textTransform: 'none',
-              padding: '8px 24px',
-              boxShadow: primaryButtonShadow,
+              background: `linear-gradient(135deg, ${theme.palette.primary.main} 0%, ${theme.palette.primary.dark} 100%)`,
+              color: '#fff',
+              boxShadow: `0 4px 12px ${theme.palette.primary.main}30`,
             }}
+            onMouseEnter={(e) => {
+              e.currentTarget.style.transform = 'translateY(-1px)';
+              e.currentTarget.style.boxShadow = `0 6px 20px ${theme.palette.primary.main}40`;
+            }}
+            onMouseLeave={(e) => {
+              e.currentTarget.style.transform = 'translateY(0)';
+              e.currentTarget.style.boxShadow = `0 4px 12px ${theme.palette.primary.main}30`;
+            }}
+            startIcon={<FiCheck />}
           >
             {open === 'create' ? 'Salvar' : 'Editar'}
           </Button>
@@ -236,13 +355,53 @@ export default function FlowBuilderAddLaneModal({
   );
 }
 
+const useLaneContainerStyles = makeStyles(theme => ({
+  modernSelect: {
+    '& .MuiOutlinedInput-root': {
+      borderRadius: '12px',
+      backgroundColor: theme.palette.type === 'dark' 
+        ? 'rgba(255, 255, 255, 0.05)' 
+        : '#ffffff',
+      transition: 'all 0.2s ease',
+      '&:hover': {
+        backgroundColor: theme.palette.type === 'dark' 
+          ? 'rgba(255, 255, 255, 0.08)' 
+          : '#f8fafc',
+      },
+      '&.Mui-focused': {
+        backgroundColor: theme.palette.type === 'dark' 
+          ? 'rgba(255, 255, 255, 0.08)' 
+          : '#ffffff',
+        boxShadow: `0 0 0 3px ${theme.palette.primary.main}15`,
+      },
+      '& fieldset': {
+        borderColor: theme.palette.type === 'dark' 
+          ? 'rgba(255, 255, 255, 0.1)' 
+          : 'rgba(0, 0, 0, 0.12)',
+      },
+      '&:hover fieldset': {
+        borderColor: theme.palette.type === 'dark' 
+          ? 'rgba(255, 255, 255, 0.2)' 
+          : 'rgba(0, 0, 0, 0.2)',
+      },
+      '&.Mui-focused fieldset': {
+        borderColor: theme.palette.primary.main,
+        borderWidth: '2px',
+      },
+    },
+  },
+}));
+
 function LaneContainer({
   initialLaneId,
   selectedLaneId,
   setSelectedLaneId,
-  inputBgColor,
+  darkMode,
+  theme,
+  nodeCategoryColor,
 }) {
   const isMounted = useRef(true);
+  const laneClasses = useLaneContainerStyles();
 
   const [lanes, setLanes] = useState([]);
 
@@ -284,23 +443,38 @@ function LaneContainer({
   };
 
   return (
-    <div style={{ width: '100%' }}>
+    <FormControl fullWidth variant="outlined" className={laneClasses.modernSelect}>
       <Select
         variant="outlined"
-        value={selectedLaneId}
+        value={selectedLaneId || ''}
         onChange={e => setSelectedLaneId(e.target.value)}
-        placeholder="Escolha a Lane"
-        fullWidth
-        style={{ 
-          backgroundColor: inputBgColor,
-          borderRadius: '8px',
+        displayEmpty
+        style={{
+          color: darkMode ? 'rgba(255, 255, 255, 0.9)' : '#1e293b',
+        }}
+        renderValue={(value) => {
+          if (!value) {
+            return (
+              <Typography style={{ 
+                color: darkMode ? 'rgba(255, 255, 255, 0.5)' : '#94a3b8',
+                fontSize: '14px',
+              }}>
+                Selecione uma lane
+              </Typography>
+            );
+          }
+          if (value === 'default') {
+            return 'Em aberto (Padrão)';
+          }
+          const lane = lanes.find(l => l.id === value);
+          return lane ? lane.name : 'Selecione uma lane';
         }}
       >
-        <MenuItem value="default">Em aberto (Padrão)</MenuItem>
+        <MenuItem value="default" style={{ fontSize: '14px' }}>Em aberto (Padrão)</MenuItem>
         {lanes.map(lane => (
-          <MenuItem key={lane.id} value={lane.id}>{lane.name}</MenuItem>
+          <MenuItem key={lane.id} value={lane.id} style={{ fontSize: '14px' }}>{lane.name}</MenuItem>
         ))}
       </Select>
-    </div>
+    </FormControl>
   );
 }

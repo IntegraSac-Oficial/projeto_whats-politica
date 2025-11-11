@@ -13,11 +13,19 @@ import {
   Paper,
   useTheme,
   Typography,
-  IconButton
+  IconButton,
+  Box
 } from '@mui/material';
 import { Autocomplete, TextField } from '@mui/material';
-import CloseIcon from '@mui/icons-material/Close';
+import {
+  FiX,
+  FiTag,
+  FiCheck,
+  FiSettings,
+  FiHash
+} from 'react-icons/fi';
 import { toast } from 'react-toastify';
+import { getNodeColorByCategory } from '../../pages/FlowBuilderConfig/types';
 
 import api from '../../services/api';
 import toastError from '../../errors/toastError';
@@ -126,8 +134,10 @@ const TagsContainer = ({
     setSelectedTags(optionsChanged);
   };
 
+  const darkMode = theme.palette.mode === 'dark';
+
   return (
-    <div style={{ marginTop: theme.spacing(2) }}>
+    <Box sx={{ marginTop: 2 }}>
       <Autocomplete
         multiple
         freeSolo
@@ -151,6 +161,20 @@ const TagsContainer = ({
               variant="outlined"
               label={typeof option === 'string' ? option : option.name}
               {...getTagProps({ index })}
+              sx={{
+                borderRadius: '8px',
+                backgroundColor: darkMode 
+                  ? 'rgba(255, 255, 255, 0.08)' 
+                  : 'rgba(0, 0, 0, 0.04)',
+                borderColor: darkMode 
+                  ? 'rgba(255, 255, 255, 0.2)' 
+                  : 'rgba(0, 0, 0, 0.2)',
+                '&:hover': {
+                  backgroundColor: darkMode 
+                    ? 'rgba(255, 255, 255, 0.12)' 
+                    : 'rgba(0, 0, 0, 0.08)',
+                },
+              }}
             />
           ))
         }
@@ -160,15 +184,60 @@ const TagsContainer = ({
             variant="outlined"
             label="Tags"
             placeholder="Digite para buscar ou criar uma nova tag"
+            sx={{
+              '& .MuiOutlinedInput-root': {
+                borderRadius: '12px',
+                backgroundColor: darkMode 
+                  ? 'rgba(255, 255, 255, 0.05)' 
+                  : '#ffffff',
+                transition: 'all 0.2s ease',
+                '&:hover': {
+                  backgroundColor: darkMode 
+                    ? 'rgba(255, 255, 255, 0.08)' 
+                    : '#f8fafc',
+                },
+                '&.Mui-focused': {
+                  backgroundColor: darkMode 
+                    ? 'rgba(255, 255, 255, 0.08)' 
+                    : '#ffffff',
+                  boxShadow: `0 0 0 3px ${theme.palette.primary.main}15`,
+                },
+                '& fieldset': {
+                  borderColor: darkMode 
+                    ? 'rgba(255, 255, 255, 0.1)' 
+                    : 'rgba(0, 0, 0, 0.12)',
+                },
+                '&:hover fieldset': {
+                  borderColor: darkMode 
+                    ? 'rgba(255, 255, 255, 0.2)' 
+                    : 'rgba(0, 0, 0, 0.2)',
+                },
+                '&.Mui-focused fieldset': {
+                  borderColor: theme.palette.primary.main,
+                  borderWidth: '2px',
+                },
+              },
+            }}
           />
         )}
         PaperComponent={({ children }) => (
-          <Paper style={{ backgroundColor: theme.palette.background.paper }}>
+          <Paper 
+            sx={{ 
+              backgroundColor: darkMode 
+                ? 'rgba(30, 30, 30, 0.95)' 
+                : '#ffffff',
+              backdropFilter: 'blur(10px)',
+              borderRadius: '12px',
+              boxShadow: darkMode 
+                ? '0 8px 32px rgba(0, 0, 0, 0.4)' 
+                : '0 8px 32px rgba(0, 0, 0, 0.12)',
+            }}
+          >
             {children}
           </Paper>
         )}
       />
-    </div>
+    </Box>
   );
 };
 
@@ -184,6 +253,10 @@ const FlowBuilderAddTagModal = ({
   const [activeModal, setActiveModal] = useState(false);
   const [selectedTags, setSelectedTags] = useState([]);
   const [method, setMethod] = useState('add');
+
+  // Obter cor da categoria do node (tag está na categoria Ações - vermelho)
+  const nodeCategoryColor = getNodeColorByCategory('tag');
+  const darkMode = theme.palette.mode === 'dark';
 
   const handleSetSelectedTags = useCallback((tags) => {
     setSelectedTags(tags);
@@ -269,80 +342,282 @@ const FlowBuilderAddTagModal = ({
       maxWidth="sm"
       fullWidth
       PaperProps={{
-        style: {
-          borderRadius: '16px',
-          maxHeight: '90vh'
+        sx: {
+          borderRadius: '24px',
+          maxHeight: '90vh',
+          overflow: 'hidden',
+          boxShadow: darkMode 
+            ? '0 20px 60px rgba(0, 0, 0, 0.5)' 
+            : '0 20px 60px rgba(0, 0, 0, 0.15)',
+          background: darkMode 
+            ? 'linear-gradient(180deg, #1e1e1e 0%, #2c2c2c 100%)' 
+            : 'linear-gradient(180deg, #ffffff 0%, #f8fafc 100%)',
+          border: `1px solid ${darkMode ? 'rgba(255, 255, 255, 0.1)' : 'rgba(0, 0, 0, 0.08)'}`,
         }
       }}
     >
       <DialogTitle
-        style={{
-          backgroundColor: theme.palette.background.paper,
-          color: theme.palette.text.primary,
-          borderBottom: `1px solid ${theme.palette.divider}`,
-          padding: '16px 24px',
-          display: 'flex',
-          justifyContent: 'space-between',
-          alignItems: 'center'
+        sx={{
+          background: darkMode 
+            ? `linear-gradient(135deg, ${nodeCategoryColor}20 0%, ${nodeCategoryColor}10 100%)` 
+            : `linear-gradient(135deg, ${nodeCategoryColor}15 0%, ${nodeCategoryColor}08 100%)`,
+          borderBottom: `2px solid ${nodeCategoryColor}40`,
+          padding: '20px 28px',
+          margin: 0,
+          position: 'relative',
+          overflow: 'hidden',
+          backdropFilter: 'blur(20px)',
         }}
       >
-        <Typography variant="h6">{labels.title}</Typography>
-        <IconButton
-          aria-label="close"
-          onClick={handleClose}
-          size="small"
-        >
-          <CloseIcon />
-        </IconButton>
+        {/* Efeito de brilho sutil */}
+        <Box
+          sx={{
+            position: 'absolute',
+            top: 0,
+            left: 0,
+            right: 0,
+            height: '3px',
+            background: `linear-gradient(90deg, transparent 0%, ${nodeCategoryColor} 50%, transparent 100%)`,
+            opacity: 0.6,
+          }}
+        />
+        
+        <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', position: 'relative', zIndex: 1 }}>
+          <Typography 
+            variant="h6" 
+            sx={{ 
+              fontWeight: 700,
+              fontSize: '20px',
+              letterSpacing: '-0.02em',
+              color: darkMode ? 'rgba(255, 255, 255, 0.95)' : '#1e293b',
+              display: 'flex',
+              alignItems: 'center',
+              gap: '12px',
+            }}
+          >
+            <FiTag style={{ fontSize: '24px', color: nodeCategoryColor }} />
+            {labels.title}
+          </Typography>
+          <IconButton
+            aria-label="close"
+            onClick={handleClose}
+            size="small"
+            sx={{ 
+              color: darkMode ? 'rgba(255, 255, 255, 0.7)' : '#64748b',
+              padding: '8px',
+              borderRadius: '10px',
+              transition: 'all 0.2s ease',
+              '&:hover': {
+                backgroundColor: darkMode ? 'rgba(255, 255, 255, 0.1)' : 'rgba(0, 0, 0, 0.06)',
+              },
+            }}
+          >
+            <FiX style={{ fontSize: '20px' }} />
+          </IconButton>
+        </Box>
       </DialogTitle>
 
       <DialogContent
         dividers
-        style={{
-          backgroundColor: theme.palette.background.default,
-          padding: '24px'
+        sx={{
+          backgroundColor: darkMode ? 'rgba(30, 30, 30, 0.5)' : 'rgba(255, 255, 255, 0.5)',
+          padding: '28px',
+          backdropFilter: 'blur(20px)',
         }}
       >
-        <FormControl fullWidth style={{ marginBottom: theme.spacing(3) }}>
-          <InputLabel id="method-select-label">Ação</InputLabel>
-          <Select
-            labelId="method-select-label"
-            value={method}
-            label="Ação"
-            onChange={(e) => setMethod(e.target.value)}
-            style={{
-              minWidth: 120,
-              borderRadius: 8,
+        <Box
+          sx={{
+            backgroundColor: darkMode 
+              ? 'rgba(255, 255, 255, 0.04)' 
+              : 'rgba(248, 250, 252, 0.8)',
+            padding: '20px',
+            borderRadius: '16px',
+            marginBottom: '20px',
+            border: `1px solid ${darkMode ? 'rgba(255, 255, 255, 0.08)' : 'rgba(0, 0, 0, 0.06)'}`,
+            backdropFilter: 'blur(10px)',
+            transition: 'all 0.3s cubic-bezier(0.4, 0, 0.2, 1)',
+            '&:hover': {
+              borderColor: darkMode ? 'rgba(255, 255, 255, 0.12)' : 'rgba(0, 0, 0, 0.1)',
+              boxShadow: darkMode 
+                ? '0 4px 12px rgba(0, 0, 0, 0.2)' 
+                : '0 4px 12px rgba(0, 0, 0, 0.04)',
+            },
+          }}
+        >
+          <Typography
+            sx={{
+              fontSize: '14px',
+              fontWeight: 600,
+              color: darkMode ? 'rgba(255, 255, 255, 0.9)' : '#1e293b',
+              marginBottom: '16px',
+              display: 'flex',
+              alignItems: 'center',
+              gap: '8px',
+              letterSpacing: '-0.01em',
             }}
           >
-            <MenuItem value="add">Adicionar Tags</MenuItem>
-            <MenuItem value="remove">Remover Tags</MenuItem>
-          </Select>
-        </FormControl>
+            <FiSettings style={{ fontSize: '18px', color: nodeCategoryColor }} />
+            Ação
+          </Typography>
+          
+          <FormControl fullWidth>
+            <InputLabel 
+              id="method-select-label"
+              sx={{
+                color: darkMode ? 'rgba(255, 255, 255, 0.7)' : '#64748b',
+              }}
+            >
+              Ação
+            </InputLabel>
+            <Select
+              labelId="method-select-label"
+              value={method}
+              label="Ação"
+              onChange={(e) => setMethod(e.target.value)}
+              sx={{
+                borderRadius: '12px',
+                backgroundColor: darkMode 
+                  ? 'rgba(255, 255, 255, 0.05)' 
+                  : '#ffffff',
+                color: darkMode ? 'rgba(255, 255, 255, 0.9)' : '#1e293b',
+                transition: 'all 0.2s ease',
+                '&:hover': {
+                  backgroundColor: darkMode 
+                    ? 'rgba(255, 255, 255, 0.08)' 
+                    : '#f8fafc',
+                },
+                '&.Mui-focused': {
+                  backgroundColor: darkMode 
+                    ? 'rgba(255, 255, 255, 0.08)' 
+                    : '#ffffff',
+                  boxShadow: `0 0 0 3px ${theme.palette.primary.main}15`,
+                },
+                '& .MuiOutlinedInput-notchedOutline': {
+                  borderColor: darkMode 
+                    ? 'rgba(255, 255, 255, 0.1)' 
+                    : 'rgba(0, 0, 0, 0.12)',
+                },
+                '&:hover .MuiOutlinedInput-notchedOutline': {
+                  borderColor: darkMode 
+                    ? 'rgba(255, 255, 255, 0.2)' 
+                    : 'rgba(0, 0, 0, 0.2)',
+                },
+                '&.Mui-focused .MuiOutlinedInput-notchedOutline': {
+                  borderColor: theme.palette.primary.main,
+                  borderWidth: '2px',
+                },
+              }}
+            >
+              <MenuItem value="add" sx={{ fontSize: '14px' }}>Adicionar Tags</MenuItem>
+              <MenuItem value="remove" sx={{ fontSize: '14px' }}>Remover Tags</MenuItem>
+            </Select>
+          </FormControl>
+        </Box>
 
-        <TagsContainer
-          initialTagIds={initialTagIds}
-          selectedTags={selectedTags}
-          setSelectedTags={handleSetSelectedTags}
-          isOpen={isOpen}
-        />
+        <Box
+          sx={{
+            backgroundColor: darkMode 
+              ? 'rgba(255, 255, 255, 0.04)' 
+              : 'rgba(248, 250, 252, 0.8)',
+            padding: '20px',
+            borderRadius: '16px',
+            border: `1px solid ${darkMode ? 'rgba(255, 255, 255, 0.08)' : 'rgba(0, 0, 0, 0.06)'}`,
+            backdropFilter: 'blur(10px)',
+            transition: 'all 0.3s cubic-bezier(0.4, 0, 0.2, 1)',
+            '&:hover': {
+              borderColor: darkMode ? 'rgba(255, 255, 255, 0.12)' : 'rgba(0, 0, 0, 0.1)',
+              boxShadow: darkMode 
+                ? '0 4px 12px rgba(0, 0, 0, 0.2)' 
+                : '0 4px 12px rgba(0, 0, 0, 0.04)',
+            },
+          }}
+        >
+          <Typography
+            sx={{
+              fontSize: '14px',
+              fontWeight: 600,
+              color: darkMode ? 'rgba(255, 255, 255, 0.9)' : '#1e293b',
+              marginBottom: '16px',
+              display: 'flex',
+              alignItems: 'center',
+              gap: '8px',
+              letterSpacing: '-0.01em',
+            }}
+          >
+            <FiHash style={{ fontSize: '18px', color: nodeCategoryColor }} />
+            Tags
+          </Typography>
+
+          <TagsContainer
+            initialTagIds={initialTagIds}
+            selectedTags={selectedTags}
+            setSelectedTags={handleSetSelectedTags}
+            isOpen={isOpen}
+          />
+        </Box>
       </DialogContent>
 
       <DialogActions
-        style={{
-          padding: '16px 24px',
-          borderTop: `1px solid ${theme.palette.divider}`,
-          backgroundColor: theme.palette.background.paper
+        sx={{
+          padding: '20px 28px',
+          borderTop: `1px solid ${darkMode ? 'rgba(255, 255, 255, 0.08)' : 'rgba(0, 0, 0, 0.06)'}`,
+          flexShrink: 0,
+          background: darkMode 
+            ? 'linear-gradient(135deg, rgba(255, 255, 255, 0.05) 0%, rgba(255, 255, 255, 0.02) 100%)' 
+            : 'linear-gradient(135deg, rgba(248, 250, 252, 0.8) 0%, rgba(241, 245, 249, 0.6) 100%)',
+          justifyContent: 'flex-end',
+          gap: '12px',
+          backdropFilter: 'blur(20px)',
         }}
       >
-        <Button onClick={handleClose} color="primary">
+        <Button 
+          onClick={handleClose} 
+          variant="outlined"
+          sx={{
+            borderRadius: '12px',
+            textTransform: 'none',
+            fontWeight: 600,
+            padding: '10px 20px',
+            fontSize: '14px',
+            letterSpacing: '-0.01em',
+            color: '#ef4444',
+            borderColor: 'rgba(239, 68, 68, 0.3)',
+            backgroundColor: 'rgba(239, 68, 68, 0.05)',
+            transition: 'all 0.2s cubic-bezier(0.4, 0, 0.2, 1)',
+            '&:hover': {
+              transform: 'translateY(-1px)',
+              boxShadow: '0 4px 12px rgba(0, 0, 0, 0.15)',
+              borderColor: 'rgba(239, 68, 68, 0.5)',
+              backgroundColor: 'rgba(239, 68, 68, 0.1)',
+            },
+          }}
+        >
           Cancelar
         </Button>
         <Button
           onClick={handleSave}
-          color="primary"
           variant="contained"
           disabled={selectedTags.length === 0}
+          startIcon={<FiCheck />}
+          sx={{
+            borderRadius: '12px',
+            textTransform: 'none',
+            fontWeight: 600,
+            padding: '10px 24px',
+            fontSize: '14px',
+            letterSpacing: '-0.01em',
+            background: `linear-gradient(135deg, ${theme.palette.primary.main} 0%, ${theme.palette.primary.dark} 100%)`,
+            color: '#fff',
+            boxShadow: `0 4px 12px ${theme.palette.primary.main}30`,
+            transition: 'all 0.2s cubic-bezier(0.4, 0, 0.2, 1)',
+            '&:hover': {
+              transform: 'translateY(-1px)',
+              boxShadow: `0 6px 20px ${theme.palette.primary.main}40`,
+            },
+            '&:disabled': {
+              opacity: 0.5,
+            },
+          }}
         >
           {labels.btn}
         </Button>

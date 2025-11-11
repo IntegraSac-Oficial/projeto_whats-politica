@@ -24,7 +24,7 @@ import {
   Help,
   Close
 } from '@material-ui/icons';
-import { makeStyles } from '@material-ui/core/styles';
+import { makeStyles, useTheme } from '@material-ui/core/styles';
 import { useParams, useHistory } from 'react-router-dom';
 import { toast } from 'react-toastify';
 import api from '../../services/api';
@@ -82,16 +82,87 @@ import CustomAnimatedEdge, { customEdgeTypes } from '../../components/CustomAnim
 
 // Hooks
 
+// Função para escapar caracteres especiais de regex
+const escapeRegex = (str) => {
+  return str.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+};
+
+// Função para corrigir encoding corrompido
+const fixEncoding = (text) => {
+  if (!text || typeof text !== 'string') return text;
+  
+  // Mapeamento de caracteres corrompidos comuns para caracteres corretos
+  const encodingMap = {
+    'CÃ³pia': 'Cópia',
+    'InformaÃ§Ãµes': 'Informações',
+    'ConexÃµes': 'Conexões',
+    'NÃ³s': 'Nós',
+    'OpÃ§Ã£o': 'Opção',
+    'OpÃ§Ãµes': 'Opções',
+    'NavegaÃ§Ã£o': 'Navegação',
+    'SeleÃ§Ã£o': 'Seleção',
+    'EdiÃ§Ã£o': 'Edição',
+    'VisualizaÃ§Ã£o': 'Visualização',
+    'InÃ­cio': 'Início',
+    'NÃ£o': 'Não',
+    'possÃ­vel': 'possível',
+    'nÃ³': 'nó',
+    'nÃ³s': 'nós',
+    'conexÃµes': 'conexões',
+    'saÃ­da': 'saída',
+    'disponÃ­vel': 'disponível',
+    'disponÃ­veis': 'disponíveis',
+    'invÃ¡lido': 'inválido',
+    'invÃ¡lida': 'inválida',
+    'opÃ§Ã£o': 'opção',
+    'opÃ§Ãµes': 'opções',
+    'nÃ£o': 'não',
+    'JÃ¡': 'Já',
+    'â€¢': '•',
+  };
+  
+  let fixed = text;
+  
+  // Substituir caracteres corrompidos (escapando caracteres especiais de regex)
+  Object.keys(encodingMap).forEach(corrupted => {
+    const correct = encodingMap[corrupted];
+    const escaped = escapeRegex(corrupted);
+    fixed = fixed.replace(new RegExp(escaped, 'g'), correct);
+  });
+  
+  return fixed;
+};
+
+// Função para corrigir encoding em nodes
+const fixNodeEncoding = (node) => {
+  if (!node) return node;
+  
+  const fixedNode = { ...node };
+  
+  // Corrigir label
+  if (fixedNode.data?.label) {
+    fixedNode.data = {
+      ...fixedNode.data,
+      label: fixEncoding(fixedNode.data.label)
+    };
+  }
+  
+  return fixedNode;
+};
+
 const useStyles = makeStyles((theme) => ({
   root: {
     height: '100vh',
     display: 'flex',
     flexDirection: 'column',
-    backgroundColor: '#f5f5f5'
+    backgroundColor: theme.palette.type === 'dark' ? '#121212' : '#f5f5f5'
   },
   appBar: {
     zIndex: theme.zIndex.drawer + 1,
-    backgroundColor: '#1976d2'
+    backgroundColor: theme.palette.type === 'dark' ? '#1e1e1e' : '#1976d2',
+    borderBottom: theme.palette.type === 'dark' 
+      ? '1px solid rgba(255, 255, 255, 0.1)' 
+      : 'none',
   },
   toolbar: {
     display: 'flex',
@@ -101,7 +172,7 @@ const useStyles = makeStyles((theme) => ({
   },
   title: {
     flexGrow: 1,
-    color: 'white',
+    color: theme.palette.type === 'dark' ? 'rgba(255, 255, 255, 0.9)' : 'white',
     fontWeight: 'bold'
   },
   flowContainer: {
@@ -109,40 +180,58 @@ const useStyles = makeStyles((theme) => ({
     position: 'relative'
   },
   reactFlow: {
-    backgroundColor: '#fafafa'
+    backgroundColor: theme.palette.type === 'dark' ? '#1e1e1e' : '#fafafa'
   },
   sidebar: {
     position: 'absolute',
     top: 10,
     left: 10,
     zIndex: 1000,
-    backgroundColor: 'white',
-    borderRadius: 8,
-    boxShadow: theme.shadows[3],
+    backgroundColor: theme.palette.type === 'dark' 
+      ? 'rgba(30, 30, 30, 0.95)' 
+      : 'rgba(255, 255, 255, 0.95)',
+    borderRadius: 12,
+    boxShadow: theme.palette.type === 'dark' 
+      ? '0 8px 32px rgba(0, 0, 0, 0.4)' 
+      : theme.shadows[3],
     padding: theme.spacing(1),
     maxWidth: 250,
     maxHeight: 'calc(100vh - 120px)',
-    overflowY: 'auto'
+    overflowY: 'auto',
+    border: theme.palette.type === 'dark' 
+      ? '1px solid rgba(255, 255, 255, 0.1)' 
+      : '1px solid rgba(0, 0, 0, 0.08)',
+    backdropFilter: 'blur(10px)',
   },
   sidebarTitle: {
     fontSize: 14,
     fontWeight: 'bold',
     marginBottom: theme.spacing(1),
-    color: theme.palette.primary.main
+    color: theme.palette.type === 'dark' 
+      ? 'rgba(255, 255, 255, 0.9)' 
+      : theme.palette.primary.main
   },
   nodeItem: {
     display: 'flex',
     alignItems: 'center',
     padding: theme.spacing(1),
     margin: theme.spacing(0.5, 0),
-    backgroundColor: '#f8f9fa',
-    borderRadius: 6,
+    backgroundColor: theme.palette.type === 'dark' 
+      ? 'rgba(255, 255, 255, 0.05)' 
+      : '#f8f9fa',
+    borderRadius: 8,
     cursor: 'grab',
-    border: '1px solid #e0e0e0',
+    border: theme.palette.type === 'dark' 
+      ? '1px solid rgba(255, 255, 255, 0.1)' 
+      : '1px solid #e0e0e0',
     transition: 'all 0.2s ease',
     '&:hover': {
-      backgroundColor: '#e3f2fd',
-      borderColor: '#2196f3',
+      backgroundColor: theme.palette.type === 'dark' 
+        ? 'rgba(33, 150, 243, 0.15)' 
+        : '#e3f2fd',
+      borderColor: theme.palette.type === 'dark' 
+        ? 'rgba(33, 150, 243, 0.4)' 
+        : '#2196f3',
       transform: 'translateY(-1px)',
       boxShadow: theme.shadows[2]
     },
@@ -152,12 +241,17 @@ const useStyles = makeStyles((theme) => ({
   },
   nodeIcon: {
     marginRight: theme.spacing(1),
-    color: theme.palette.primary.main,
+    color: theme.palette.type === 'dark' 
+      ? '#90caf9' 
+      : theme.palette.primary.main,
     fontSize: 18
   },
   nodeName: {
     fontSize: 12,
-    fontWeight: 500
+    fontWeight: 500,
+    color: theme.palette.type === 'dark' 
+      ? 'rgba(255, 255, 255, 0.9)' 
+      : 'inherit'
   },
   actionButtons: {
     display: 'flex',
@@ -229,7 +323,7 @@ const addGlobalHandlers = (node, { setNodes, setEdges, debouncedAutoSave, edges,
         const nodeToDelete = nds.find(n => n.id === nodeId);
         if (!nodeToDelete) return nds;
         if (nodeToDelete.type === 'start') {
-          toast.warning('NÃ£o Ã© possÃ­vel deletar o nÃ³ de inÃ­cio');
+          toast.warning('Não é possível deletar o nó de início');
           return nds;
         }
         const newNodes = nds.filter(n => n.id !== nodeId);
@@ -244,11 +338,11 @@ const addGlobalHandlers = (node, { setNodes, setEdges, debouncedAutoSave, edges,
         const original = nds.find(n => n.id === nodeId);
         if (!original) return nds;
         if (original.type === 'start') {
-          toast.warning('Apenas um nÃ³ de inÃ­cio Ã© permitido');
+          toast.warning('Apenas um nó de início é permitido');
           return nds;
         }
         if (original.type === 'end') {
-          toast.warning('Apenas um nÃ³ de fim Ã© permitido');
+          toast.warning('Apenas um nó de fim é permitido');
           return nds;
         }
         const newNode = {
@@ -272,7 +366,7 @@ const initialNodes = [
     type: 'start',
     position: { x: 250, y: 50 },
     data: { 
-      label: 'InÃ­cio do Fluxo',
+      label: 'Início do Fluxo',
       config: {}
     }
   }
@@ -284,6 +378,8 @@ const initialEdges = [];
 // Componente principal do FlowBuilder
 const FlowBuilderConfigContent = () => {
   const classes = useStyles();
+  const theme = useTheme();
+  const darkMode = theme.palette.type === 'dark';
   const { flowId } = useParams();
   const history = useHistory();
   const reactFlowWrapper = useRef(null);
@@ -298,15 +394,15 @@ const FlowBuilderConfigContent = () => {
         return { message: 'Obrigado pelo contato!' };
       case 'menu':
         return { 
-          message: 'Escolha uma opÃ§Ã£o:',
+          message: 'Escolha uma opção:',
           options: [
-            { id: 1, text: 'OpÃ§Ã£o 1', value: 'opcao1' },
-            { id: 2, text: 'OpÃ§Ã£o 2', value: 'opcao2' }
+            { id: 1, text: 'Opção 1', value: 'opcao1' },
+            { id: 2, text: 'Opção 2', value: 'opcao2' }
           ]
         };
       case 'dynamicMenu':
         return {
-          message: 'Escolha uma opÃ§Ã£o:',
+          message: 'Escolha uma opção:',
           sourceVariable: '',
           displayTemplate: '{{item.name}}',
           valueTemplate: '{{item.id}}',
@@ -317,7 +413,7 @@ const FlowBuilderConfigContent = () => {
           sortBy: '',
           sortOrder: 'asc',
           maxOptions: 10,
-          emptyMessage: 'Nenhuma opÃ§Ã£o disponÃ­vel.'
+          emptyMessage: 'Nenhuma opção disponível.'
         };
       case 'singleBlock':
         return { message: 'Digite sua mensagem aqui...' };
@@ -391,7 +487,9 @@ const FlowBuilderConfigContent = () => {
           console.log('Loading edges from backend:', edges);
           console.log('Loading variables from backend:', backendData.variables);
           
-          setNodes((flowData.nodes || initialNodes).map(n => addGlobalHandlers(n, { setNodes, setEdges, debouncedAutoSave, edges, toast })));
+          // Corrigir encoding dos nodes antes de exibir
+          const fixedNodes = (flowData.nodes || initialNodes).map(n => fixNodeEncoding(n));
+          setNodes(fixedNodes.map(n => addGlobalHandlers(n, { setNodes, setEdges, debouncedAutoSave, edges, toast })));
           setEdges(edges);
           setFlowName(backendData.name || 'Novo Fluxo');
           setVariables(backendData.variables || {});
@@ -413,7 +511,9 @@ const FlowBuilderConfigContent = () => {
 
       if (flowData && flowData.nodes && flowData.nodes.length > 0) {
         console.log('Loading nodes from localStorage:', flowData.nodes);
-        setNodes((flowData.nodes).map(n => addGlobalHandlers(n, { setNodes, setEdges, debouncedAutoSave, edges, toast })));
+        // Corrigir encoding dos nodes antes de exibir
+        const fixedNodes = flowData.nodes.map(n => fixNodeEncoding(n));
+        setNodes(fixedNodes.map(n => addGlobalHandlers(n, { setNodes, setEdges, debouncedAutoSave, edges, toast })));
         setEdges(flowData.edges || []);
         setFlowName(flowData.name || 'Novo Fluxo');
         setVariables(flowData.variables || {});
@@ -533,7 +633,7 @@ const FlowBuilderConfigContent = () => {
       // Validar se o fluxo tem pelo menos um nÃ³ start
       const hasStart = nodes.some(node => node.type === 'start');
       if (!hasStart) {
-        toast.warning('O fluxo deve ter pelo menos um nÃ³ de inÃ­cio');
+        toast.warning('O fluxo deve ter pelo menos um nó de início');
         setIsSaving(false);
         return;
       }
@@ -560,7 +660,7 @@ const FlowBuilderConfigContent = () => {
     const selectedNodeIds = nodes.filter(node => node.selected).map(node => node.id);
     
     if (selectedNodeIds.length === 0) {
-      toast.warning('Selecione pelo menos um nÃ³ para deletar');
+      toast.warning('Selecione pelo menos um nó para deletar');
       return;
     }
 
@@ -579,13 +679,13 @@ const FlowBuilderConfigContent = () => {
       !selectedNodeIds.includes(edge.source) && !selectedNodeIds.includes(edge.target)
     ));
 
-    toast.success(`${selectedNodeIds.length} nÃ³(s) deletado(s) com sucesso!`);
+    toast.success(`${selectedNodeIds.length} nó(s) deletado(s) com sucesso!`);
   }, [nodes, setNodes, setEdges]);
 
   // FunÃ§Ã£o para deletar edge especÃ­fico
   const handleDeleteEdge = useCallback((edgeId) => {
     setEdges(eds => eds.filter(edge => edge.id !== edgeId));
-    toast.success('ConexÃ£o deletada com sucesso!');
+    toast.success('Conexão deletada com sucesso!');
   }, [setEdges]);
 
   // FunÃ§Ã£o para copiar nÃ³s selecionados
@@ -593,18 +693,18 @@ const FlowBuilderConfigContent = () => {
     const selectedNodes = nodes.filter(node => node.selected);
     
     if (selectedNodes.length === 0) {
-      toast.warning('Selecione pelo menos um nÃ³ para copiar');
+      toast.warning('Selecione pelo menos um nó para copiar');
       return;
     }
 
     setCopiedNodes(selectedNodes);
-    toast.success(`${selectedNodes.length} nÃ³(s) copiado(s)!`);
+    toast.success(`${selectedNodes.length} nó(s) copiado(s)!`);
   }, [nodes]);
 
   // FunÃ§Ã£o para colar nÃ³s copiados
   const pasteNodes = useCallback(() => {
     if (copiedNodes.length === 0) {
-      toast.warning('Nenhum nÃ³ foi copiado');
+      toast.warning('Nenhum nó foi copiado');
       return;
     }
 
@@ -615,7 +715,7 @@ const FlowBuilderConfigContent = () => {
       if (node.type === 'start') {
         const hasStart = nodes.some(n => n.type === 'start');
         if (hasStart) {
-          toast.warning('SÃ³ pode existir um nÃ³ de inÃ­cio');
+          toast.warning('Só pode existir um nó de início');
           return null;
         }
       }
@@ -623,7 +723,7 @@ const FlowBuilderConfigContent = () => {
       if (node.type === 'end') {
         const hasEnd = nodes.some(n => n.type === 'end');
         if (hasEnd) {
-          toast.warning('SÃ³ pode existir um nÃ³ de fim');
+          toast.warning('Só pode existir um nó de fim');
           return null;
         }
       }
@@ -638,7 +738,7 @@ const FlowBuilderConfigContent = () => {
         selected: false,
         data: {
           ...node.data,
-          label: `${getNodeLabel(node.type)} (CÃ³pia)`
+          label: `${getNodeLabel(node.type)} (Cópia)`
         }
       };
     }).filter(Boolean); // Remove nÃ³s null
@@ -648,7 +748,7 @@ const FlowBuilderConfigContent = () => {
   const appended = [...nds, ...newNodes];
   return appended.map(n => addGlobalHandlers(n, { setNodes, setEdges, debouncedAutoSave, edges, toast }));
 });
-      toast.success(`${newNodes.length} nÃ³(s) colado(s)!`);
+      toast.success(`${newNodes.length} nó(s) colado(s)!`);
     }
   }, [copiedNodes, nodes, setNodes]);
 
@@ -694,7 +794,7 @@ const FlowBuilderConfigContent = () => {
   // FunÃ§Ã£o para selecionar todos os nÃ³s
   const selectAllNodes = useCallback(() => {
     setNodes(nds => nds.map(node => ({ ...node, selected: true })));
-    toast.info(`${nodes.length} nÃ³(s) selecionado(s)`);
+    toast.info(`${nodes.length} nó(s) selecionado(s)`);
   }, [setNodes, nodes.length]);
 
   // FunÃ§Ã£o para deselecionar todos os nÃ³s
@@ -780,12 +880,12 @@ const FlowBuilderConfigContent = () => {
         case 'z':
           event.preventDefault();
           // TODO: Implementar undo
-          toast.info('Undo ainda nÃ£o implementado');
+          toast.info('Undo ainda não implementado');
           break;
         case 'y':
           event.preventDefault();
           // TODO: Implementar redo
-          toast.info('Redo ainda nÃ£o implementado');
+          toast.info('Redo ainda não implementado');
           break;
         default:
           break;
@@ -809,24 +909,24 @@ const FlowBuilderConfigContent = () => {
 
       // ValidaÃ§Ãµes de conexÃ£o
       if (!sourceNode || !targetNode) {
-        toast.error('Erro: NÃ³s nÃ£o encontrados');
+        toast.error('Erro: Nós não encontrados');
         return;
       }
 
       // NÃ£o permitir conexÃ£o de um nÃ³ com ele mesmo
       if (params.source === params.target) {
-        toast.warning('NÃ£o Ã© possÃ­vel conectar um nÃ³ com ele mesmo');
+        toast.warning('Não é possível conectar um nó com ele mesmo');
         return;
       }
 
       // Validar tipos de conexÃ£o
       if (sourceNode.type === 'end') {
-        toast.warning('NÃ³s de fim nÃ£o podem ter conexÃµes de saÃ­da');
+        toast.warning('Nós de fim não podem ter conexões de saída');
         return;
       }
 
       if (targetNode.type === 'start') {
-        toast.warning('NÃ³s de inÃ­cio nÃ£o podem ter conexÃµes de entrada');
+        toast.warning('Nós de início não podem ter conexões de entrada');
         return;
       }
 
@@ -836,7 +936,7 @@ const FlowBuilderConfigContent = () => {
       );
 
       if (existingConnection) {
-        toast.warning('JÃ¡ existe uma conexÃ£o entre estes nÃ³s');
+        toast.warning('Já existe uma conexão entre estes nós');
         return;
       }
 
@@ -846,7 +946,7 @@ const FlowBuilderConfigContent = () => {
         const menuOptions = sourceNode.data.arrayOption || [];
         
         if (!menuOptions.find(option => option.number === optionNumber)) {
-          toast.warning('OpÃ§Ã£o de menu invÃ¡lida');
+          toast.warning('Opção de menu inválida');
           return;
         }
       }
@@ -864,7 +964,7 @@ const FlowBuilderConfigContent = () => {
       };
 
       setEdges((eds) => addEdge(newEdge, eds));
-      toast.success('ConexÃ£o criada com sucesso!');
+      toast.success('Conexão criada com sucesso!');
     },
     [setEdges, nodes, edges]
   );
@@ -872,12 +972,18 @@ const FlowBuilderConfigContent = () => {
   // FunÃ§Ã£o para adicionar novo node via drag & drop
   const onDrop = useCallback(
     (event) => {
-      console.log('onDrop called with event:', event);
+      console.log('=== onDrop called ===');
+      console.log('onDrop event:', event);
+      console.log('onDrop event.dataTransfer:', event.dataTransfer);
       event.preventDefault();
       setIsDragOver(false);
 
       const type = event.dataTransfer.getData('application/reactflow');
-      console.log('onDrop - type:', type);
+      console.log('onDrop - type from dataTransfer:', type);
+      
+      // Tentar também outros formatos
+      const typeAlt = event.dataTransfer.getData('text/plain');
+      console.log('onDrop - type from text/plain:', typeAlt);
 
       if (typeof type === 'undefined' || !type) {
         console.log('onDrop - no type found, returning');
@@ -902,7 +1008,7 @@ const FlowBuilderConfigContent = () => {
       if (type === 'start') {
         const hasStart = nodes.some(node => node.type === 'start');
         if (hasStart) {
-          toast.warning('Apenas um nÃ³ de inÃ­cio Ã© permitido por fluxo');
+          toast.warning('Apenas um nó de início é permitido por fluxo');
           return;
         }
       }
@@ -910,7 +1016,7 @@ const FlowBuilderConfigContent = () => {
       if (type === 'end') {
         const hasEnd = nodes.some(node => node.type === 'end');
         if (hasEnd) {
-          toast.warning('Apenas um nÃ³ de fim Ã© permitido por fluxo');
+          toast.warning('Apenas um nó de fim é permitido por fluxo');
           return;
         }
       }
@@ -941,13 +1047,14 @@ const newNodes = newNodesRaw.map(n => addGlobalHandlers(n, { setNodes, setEdges,
         return newNodes;
       });
       
-      toast.success(`NÃ³ ${getNodeLabel(type)} adicionado com sucesso!`);
+      toast.success(`Nó ${getNodeLabel(type)} adicionado com sucesso!`);
     },
     [project, setNodes, nodes, reactFlowInstance, debouncedAutoSave, edges]
   );
 
   // FunÃ§Ã£o para permitir drop com feedback visual
   const onDragOver = useCallback((event) => {
+    console.log('onDragOver called');
     event.preventDefault();
     event.dataTransfer.dropEffect = 'move';
     setIsDragOver(true);
@@ -1009,7 +1116,7 @@ const newNodes = newNodesRaw.map(n => addGlobalHandlers(n, { setNodes, setEdges,
           
           toast.success('Fluxo importado com sucesso!');
         } else {
-          toast.error('Arquivo de fluxo invÃ¡lido');
+          toast.error('Arquivo de fluxo inválido');
         }
       } catch (error) {
         console.error('Erro ao importar fluxo:', error);
@@ -1027,8 +1134,9 @@ const newNodes = newNodesRaw.map(n => addGlobalHandlers(n, { setNodes, setEdges,
     // TODO: Implementar execuÃ§Ã£o de teste
   };
 
-  // FunÃ§Ã£o para lidar com clique em node
-  const onNodeClick = useCallback((event, node) => {
+  // FunÃ§Ã£o para lidar com duplo clique em node
+  const onNodeDoubleClick = useCallback((event, node) => {
+    event.stopPropagation();
     setSelectedNode(node);
     setSelectedNodeType(node.type);
     setModalOpen(true);
@@ -1178,7 +1286,7 @@ const newNodes = newNodesRaw.map(n => addGlobalHandlers(n, { setNodes, setEdges,
     const node = nodes.find(n => n.id === nodeId);
     if (node) {
       reactFlowInstance.setCenter(node.position.x, node.position.y, { zoom: 1.2, duration: 800 });
-      toast.success(`Focalizando no nÃ³: ${node.data.label}`);
+      toast.success(`Focalizando no nó: ${node.data.label}`);
     }
   }, [reactFlowInstance, nodes]);
 
@@ -1286,8 +1394,16 @@ const newNodes = newNodesRaw.map(n => addGlobalHandlers(n, { setNodes, setEdges,
           style={{ 
             width: '100%', 
             height: '100%',
-            border: isDragOver ? '2px dashed #2196f3' : '2px solid transparent',
-            backgroundColor: isDragOver ? 'rgba(33, 150, 243, 0.05)' : '#fafafa',
+            border: isDragOver 
+              ? `2px dashed ${darkMode ? '#90caf9' : '#2196f3'}` 
+              : '2px solid transparent',
+            backgroundColor: isDragOver 
+              ? darkMode 
+                ? 'rgba(144, 202, 249, 0.1)' 
+                : 'rgba(33, 150, 243, 0.05)' 
+              : darkMode 
+                ? '#1e1e1e' 
+                : '#fafafa',
             transition: 'all 0.2s ease'
           }}
         >
@@ -1301,7 +1417,7 @@ const newNodes = newNodesRaw.map(n => addGlobalHandlers(n, { setNodes, setEdges,
             onDrop={onDrop}
             onDragOver={onDragOver}
             onDragLeave={onDragLeave}
-            onNodeClick={onNodeClick}
+            onNodeDoubleClick={onNodeDoubleClick}
             nodeTypes={nodeTypes}
             edgeTypes={edgeTypes}
             fitView
@@ -1321,31 +1437,81 @@ const newNodes = newNodesRaw.map(n => addGlobalHandlers(n, { setNodes, setEdges,
             selectNodesOnDrag={false}
             multiSelectionKeyCode="Control"
           >
-            <Controls />
+            <Controls 
+              style={{
+                backgroundColor: darkMode 
+                  ? 'rgba(30, 30, 30, 0.9)' 
+                  : 'rgba(255, 255, 255, 0.9)',
+                border: darkMode 
+                  ? '1px solid rgba(255, 255, 255, 0.1)' 
+                  : '1px solid rgba(0, 0, 0, 0.08)',
+                borderRadius: '8px',
+                backdropFilter: 'blur(10px)',
+              }}
+            />
             <MiniMap 
               nodeColor={(node) => NodeColors[node.type?.toUpperCase()] || NodeColors.DEFAULT}
               nodeStrokeWidth={3}
               zoomable
               pannable
+              style={{
+                backgroundColor: darkMode 
+                  ? 'rgba(30, 30, 30, 0.9)' 
+                  : 'rgba(255, 255, 255, 0.9)',
+                border: darkMode 
+                  ? '1px solid rgba(255, 255, 255, 0.1)' 
+                  : '1px solid rgba(0, 0, 0, 0.08)',
+                borderRadius: '8px',
+                backdropFilter: 'blur(10px)',
+              }}
             />
-            <Background variant="dots" gap={20} size={1} />
+            <Background 
+              variant="dots" 
+              gap={20} 
+              size={1} 
+              color={darkMode ? '#424242' : '#e0e0e0'}
+            />
             
             {/* Panel com informaÃ§Ãµes e controles */}
             <Panel position="top-right">
-              <Paper style={{ padding: 12, backgroundColor: 'rgba(255,255,255,0.95)', minWidth: 200 }}>
-                <Typography variant="subtitle2" style={{ fontWeight: 600, marginBottom: 8 }}>
-                  InformaÃ§Ãµes do Fluxo
+              <Paper style={{ 
+                padding: 12, 
+                backgroundColor: darkMode 
+                  ? 'rgba(30, 30, 30, 0.95)' 
+                  : 'rgba(255, 255, 255, 0.95)', 
+                minWidth: 200,
+                border: darkMode 
+                  ? '1px solid rgba(255, 255, 255, 0.1)' 
+                  : '1px solid rgba(0, 0, 0, 0.08)',
+                borderRadius: '12px',
+                backdropFilter: 'blur(10px)',
+              }}>
+                <Typography variant="subtitle2" style={{ 
+                  fontWeight: 600, 
+                  marginBottom: 8,
+                  color: darkMode ? 'rgba(255, 255, 255, 0.9)' : 'inherit',
+                }}>
+                  Informações do Fluxo
                 </Typography>
-                <Typography variant="caption" display="block">
-                  NÃ³s: {nodes.length}
+                <Typography variant="caption" display="block" style={{
+                  color: darkMode ? 'rgba(255, 255, 255, 0.7)' : 'inherit',
+                }}>
+                  Nós: {nodes.length}
                 </Typography>
-                <Typography variant="caption" display="block">
-                  ConexÃµes: {edges.length}
+                <Typography variant="caption" display="block" style={{
+                  color: darkMode ? 'rgba(255, 255, 255, 0.7)' : 'inherit',
+                }}>
+                  Conexões: {edges.length}
                 </Typography>
-                <Typography variant="caption" display="block">
+                <Typography variant="caption" display="block" style={{
+                  color: darkMode ? 'rgba(255, 255, 255, 0.7)' : 'inherit',
+                }}>
                   Selecionados: {nodes.filter(n => n.selected).length}
                 </Typography>
-                <Typography variant="caption" display="block" style={{ marginBottom: 8 }}>
+                <Typography variant="caption" display="block" style={{ 
+                  marginBottom: 8,
+                  color: darkMode ? 'rgba(255, 255, 255, 0.7)' : 'inherit',
+                }}>
                   Zoom: {reactFlowInstance ? Math.round(reactFlowInstance.getZoom() * 100) : 100}%
                 </Typography>
                 
@@ -1389,25 +1555,25 @@ const newNodes = newNodesRaw.map(n => addGlobalHandlers(n, { setNodes, setEdges,
                   </div>
                   
                   <div style={{ display: 'grid', gap: 8, fontSize: '12px' }}>
-                    <div><strong>NavegaÃ§Ã£o:</strong></div>
-                    <div>â€¢ <code>F</code> - Ajustar visualizaÃ§Ã£o</div>
-                    <div>â€¢ <code>0</code> - Reset zoom (100%)</div>
-                    <div>â€¢ <code>+/=</code> - Zoom in</div>
-                    <div>â€¢ <code>-</code> - Zoom out</div>
+                    <div><strong>Navegação:</strong></div>
+                    <div>• <code>F</code> - Ajustar visualização</div>
+                    <div>• <code>0</code> - Reset zoom (100%)</div>
+                    <div>• <code>+/=</code> - Zoom in</div>
+                    <div>• <code>-</code> - Zoom out</div>
                     
-                    <div style={{ marginTop: 8 }}><strong>SeleÃ§Ã£o:</strong></div>
-                    <div>â€¢ <code>Ctrl+A</code> - Selecionar todos</div>
-                    <div>â€¢ <code>Esc</code> - Deselecionar</div>
+                    <div style={{ marginTop: 8 }}><strong>Seleção:</strong></div>
+                    <div>• <code>Ctrl+A</code> - Selecionar todos</div>
+                    <div>• <code>Esc</code> - Deselecionar</div>
                     
-                    <div style={{ marginTop: 8 }}><strong>EdiÃ§Ã£o:</strong></div>
-                    <div>â€¢ <code>Ctrl+C</code> - Copiar</div>
-                    <div>â€¢ <code>Ctrl+V</code> - Colar</div>
-                    <div>â€¢ <code>Ctrl+D</code> - Duplicar</div>
-                    <div>â€¢ <code>Delete</code> - Excluir</div>
+                    <div style={{ marginTop: 8 }}><strong>Edição:</strong></div>
+                    <div>• <code>Ctrl+C</code> - Copiar</div>
+                    <div>• <code>Ctrl+V</code> - Colar</div>
+                    <div>• <code>Ctrl+D</code> - Duplicar</div>
+                    <div>• <code>Delete</code> - Excluir</div>
                     
                     <div style={{ marginTop: 8 }}><strong>Geral:</strong></div>
-                    <div>â€¢ <code>Ctrl+S</code> - Salvar fluxo</div>
-                    <div>â€¢ <code>H</code> - Mostrar/ocultar ajuda</div>
+                    <div>• <code>Ctrl+S</code> - Salvar fluxo</div>
+                    <div>• <code>H</code> - Mostrar/ocultar ajuda</div>
                   </div>
                 </Paper>
               </Panel>
@@ -1419,19 +1585,6 @@ const newNodes = newNodesRaw.map(n => addGlobalHandlers(n, { setNodes, setEdges,
         <FlowBuilderNodesAddPanel
           open={isAddPanelOpen}
           setOpen={setIsAddPanelOpen}
-          clickActions={(nodeType) => {
-            // Simular um evento de drop para adicionar o node
-            const mockEvent = {
-              preventDefault: () => {},
-              dataTransfer: {
-                getData: () => nodeType
-              },
-              clientX: 400, // PosiÃ§Ã£o central
-              clientY: 300
-            };
-            onDrop(mockEvent);
-            setIsAddPanelOpen(false); // Fechar o painel apÃ³s adicionar
-          }}
           actions={[
             // Bubble nodes
             { type: 'start', onDragStart: null },
@@ -1454,9 +1607,6 @@ const newNodes = newNodesRaw.map(n => addGlobalHandlers(n, { setNodes, setEdges,
             // Integration nodes
             { type: 'sql', onDragStart: null },
             { type: 'http', onDragStart: null },
-            { type: 'mcpClient', onDragStart: null },
-            { type: 'iaAgent', onDragStart: null },
-            { type: 'asaas', onDragStart: null },
             // Media nodes
             { type: 'audio', onDragStart: null },
             { type: 'video', onDragStart: null },

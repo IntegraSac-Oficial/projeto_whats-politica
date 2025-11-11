@@ -2,30 +2,33 @@ import React from 'react';
 import { Handle, Position } from 'reactflow';
 import { Typography, Box, Chip } from '@material-ui/core';
 import { Menu } from '@mui/icons-material';
-import { makeStyles } from '@material-ui/core/styles';
+import { makeStyles, useTheme } from '@material-ui/core/styles';
+import { getNodeColorByCategory } from '../types';
+
+const nodeColor = getNodeColorByCategory('menu');
 
 const useStyles = makeStyles((theme) => ({
   nodeContainer: {
     minWidth: 200,
-    border: '2px solid #2196F3',
+    border: `2px solid ${nodeColor}`,
     borderRadius: 12,
-    backgroundColor: '#ffffff',
-    boxShadow: '0 4px 12px rgba(33, 150, 243, 0.15)',
+    backgroundColor: theme.palette.type === 'dark' ? '#1e1e1e' : '#ffffff',
+    boxShadow: `0 4px 12px ${nodeColor}26`,
     transition: 'all 0.2s ease',
     '&:hover': {
-      boxShadow: '0 6px 20px rgba(33, 150, 243, 0.25)',
+      boxShadow: `0 6px 20px ${nodeColor}40`,
       transform: 'translateY(-2px)'
     },
     '&.selected': {
-      borderColor: '#1565C0',
-      boxShadow: '0 0 0 3px rgba(33, 150, 243, 0.3)'
+      borderColor: nodeColor,
+      boxShadow: `0 0 0 3px ${nodeColor}50`
     }
   },
   nodeHeader: {
     display: 'flex',
     alignItems: 'center',
     padding: theme.spacing(1, 1.5),
-    backgroundColor: '#2196F3',
+    backgroundColor: nodeColor,
     borderRadius: '10px 10px 0 0',
     color: 'white'
   },
@@ -44,7 +47,7 @@ const useStyles = makeStyles((theme) => ({
   },
   nodeLabel: {
     fontSize: 12,
-    color: '#666',
+    color: theme.palette.type === 'dark' ? 'rgba(255, 255, 255, 0.7)' : '#666',
     marginBottom: theme.spacing(1),
     fontWeight: 500
   },
@@ -56,8 +59,8 @@ const useStyles = makeStyles((theme) => ({
     paddingRight: 20 // espaço para os handles
   },
   optionChip: {
-    backgroundColor: '#E3F2FD',
-    color: '#1565C0',
+    backgroundColor: `${nodeColor}15`,
+    color: nodeColor,
     width: '100%',
     justifyContent: 'flex-start',
     height: 28,
@@ -69,10 +72,11 @@ const useStyles = makeStyles((theme) => ({
   handle: {
     width: 12,
     height: 12,
-    backgroundColor: '#2196F3',
+    backgroundColor: nodeColor,
     border: '2px solid white',
     '&:hover': {
-      backgroundColor: '#1565C0'
+      backgroundColor: nodeColor,
+      opacity: 0.8
     }
   },
   handleSource: {
@@ -85,6 +89,7 @@ const useStyles = makeStyles((theme) => ({
 
 const MenuNode = ({ data, selected }) => {
   const classes = useStyles();
+  const theme = useTheme();
 
   // Opções do menu usando arrayOption (formato correto)
   const arrayOption = data?.arrayOption || [
@@ -144,7 +149,14 @@ const MenuNode = ({ data, selected }) => {
       <Handle
         type="target"
         position={Position.Top}
-        className={`${classes.handle} ${classes.handleTarget}`}
+        className={classes.handleTarget}
+        style={{
+          width: 10,
+          height: 10,
+          backgroundColor: theme.palette.type === 'dark' ? '#fff' : '#000',
+          border: `3px solid ${nodeColor}`,
+          top: -12
+        }}
       />
 
       {/* Handles de saída (right) - um para cada opção */}
@@ -156,10 +168,14 @@ const MenuNode = ({ data, selected }) => {
             type="source"
             position={Position.Right}
             id={`a${option.number}`}
-            className={`${classes.handle} ${classes.handleSource}`}
+            className={classes.handleSource}
             style={{ 
+              width: 10,
+              height: 10,
+              backgroundColor: theme.palette.type === 'dark' ? '#fff' : '#000',
+              border: `3px solid ${nodeColor}`,
               top: `${handleTop}px`,
-              right: -6
+              right: -12
             }}
           />
         );

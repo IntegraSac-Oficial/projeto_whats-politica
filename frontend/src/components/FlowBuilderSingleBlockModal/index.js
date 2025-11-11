@@ -9,20 +9,246 @@ import {
   CircularProgress,
   Menu,
   MenuItem,
-  useTheme
+  useTheme,
+  Typography,
+  IconButton,
+  Tooltip
 } from '@mui/material';
 import {
-  ChatBubbleOutline,
-  Mic,
-  VideocamOutlined,
-  ImageOutlined,
-  InsertDriveFileOutlined,
-  AccessTime
-} from '@mui/icons-material';
+  FiX,
+  FiMessageSquare,
+  FiMic,
+  FiVideo,
+  FiImage,
+  FiFile,
+  FiClock,
+  FiTrash2,
+  FiMoreVertical,
+  FiCheck,
+  FiPlus
+} from 'react-icons/fi';
 import { DragDropContext, Droppable, Draggable } from 'react-beautiful-dnd';
 import { toast } from 'react-toastify';
+import { makeStyles } from '@material-ui/core/styles';
+import { getNodeColorByCategory } from '../../pages/FlowBuilderConfig/types';
 
 import api from '../../services/api';
+
+const useStyles = makeStyles((theme) => ({
+  elementCard: {
+    marginBottom: '16px',
+    padding: '20px',
+    borderRadius: '16px',
+    backgroundColor: theme.palette.type === 'dark' 
+      ? 'rgba(255, 255, 255, 0.04)' 
+      : '#ffffff',
+    border: `1px solid ${theme.palette.type === 'dark' ? 'rgba(255, 255, 255, 0.08)' : 'rgba(0, 0, 0, 0.08)'}`,
+    transition: 'all 0.2s cubic-bezier(0.4, 0, 0.2, 1)',
+    position: 'relative',
+    '&:hover': {
+      borderColor: theme.palette.type === 'dark' 
+        ? 'rgba(255, 255, 255, 0.15)' 
+        : 'rgba(0, 0, 0, 0.12)',
+      boxShadow: theme.palette.type === 'dark' 
+        ? '0 4px 12px rgba(0, 0, 0, 0.3)' 
+        : '0 4px 12px rgba(0, 0, 0, 0.08)',
+    },
+  },
+  elementHeader: {
+    display: 'flex',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    marginBottom: '12px',
+  },
+  elementTitle: {
+    fontSize: '14px',
+    fontWeight: 600,
+    color: theme.palette.type === 'dark' ? 'rgba(255, 255, 255, 0.9)' : '#1e293b',
+    letterSpacing: '-0.01em',
+  },
+  deleteButton: {
+    width: '32px',
+    height: '32px',
+    borderRadius: '8px',
+    color: '#ef4444',
+    backgroundColor: 'rgba(239, 68, 68, 0.1)',
+    transition: 'all 0.2s ease',
+    padding: '6px',
+    minWidth: 'auto',
+    '&:hover': {
+      backgroundColor: 'rgba(239, 68, 68, 0.15)',
+      transform: 'scale(1.05)',
+    },
+    '& svg': {
+      width: '16px',
+      height: '16px',
+    },
+  },
+  modernTextarea: {
+    width: '100%',
+    minHeight: '100px',
+    padding: '12px',
+    border: `1px solid ${theme.palette.type === 'dark' ? 'rgba(255, 255, 255, 0.1)' : 'rgba(0, 0, 0, 0.12)'}`,
+    borderRadius: '12px',
+    resize: 'vertical',
+    fontFamily: 'inherit',
+    fontSize: '14px',
+    backgroundColor: theme.palette.type === 'dark' 
+      ? 'rgba(255, 255, 255, 0.05)' 
+      : '#f8fafc',
+    color: theme.palette.type === 'dark' ? 'rgba(255, 255, 255, 0.9)' : '#1e293b',
+    transition: 'all 0.2s ease',
+    '&:focus': {
+      outline: 'none',
+      borderColor: theme.palette.primary.main,
+      boxShadow: `0 0 0 3px ${theme.palette.primary.main}15`,
+      backgroundColor: theme.palette.type === 'dark' 
+        ? 'rgba(255, 255, 255, 0.08)' 
+        : '#ffffff',
+    },
+    '&::placeholder': {
+      color: theme.palette.type === 'dark' ? 'rgba(255, 255, 255, 0.4)' : '#94a3b8',
+    },
+  },
+  modernInput: {
+    width: '100%',
+    padding: '12px',
+    border: `1px solid ${theme.palette.type === 'dark' ? 'rgba(255, 255, 255, 0.1)' : 'rgba(0, 0, 0, 0.12)'}`,
+    borderRadius: '12px',
+    fontFamily: 'inherit',
+    fontSize: '14px',
+    backgroundColor: theme.palette.type === 'dark' 
+      ? 'rgba(255, 255, 255, 0.05)' 
+      : '#f8fafc',
+    color: theme.palette.type === 'dark' ? 'rgba(255, 255, 255, 0.9)' : '#1e293b',
+    transition: 'all 0.2s ease',
+    '&:focus': {
+      outline: 'none',
+      borderColor: theme.palette.primary.main,
+      boxShadow: `0 0 0 3px ${theme.palette.primary.main}15`,
+      backgroundColor: theme.palette.type === 'dark' 
+        ? 'rgba(255, 255, 255, 0.08)' 
+        : '#ffffff',
+    },
+    '&::placeholder': {
+      color: theme.palette.type === 'dark' ? 'rgba(255, 255, 255, 0.4)' : '#94a3b8',
+    },
+  },
+  modernFileInput: {
+    width: '100%',
+    padding: '12px',
+    border: `2px dashed ${theme.palette.type === 'dark' ? 'rgba(255, 255, 255, 0.2)' : 'rgba(0, 0, 0, 0.2)'}`,
+    borderRadius: '12px',
+    backgroundColor: theme.palette.type === 'dark' 
+      ? 'rgba(255, 255, 255, 0.03)' 
+      : 'rgba(241, 245, 249, 0.6)',
+    cursor: 'pointer',
+    transition: 'all 0.2s ease',
+    '&:hover': {
+      borderColor: theme.palette.primary.main,
+      backgroundColor: theme.palette.type === 'dark' 
+        ? 'rgba(255, 255, 255, 0.05)' 
+        : 'rgba(241, 245, 249, 0.8)',
+    },
+  },
+  fileInfo: {
+    marginTop: '12px',
+    padding: '12px',
+    backgroundColor: theme.palette.type === 'dark' 
+      ? 'rgba(255, 255, 255, 0.05)' 
+      : 'rgba(241, 245, 249, 0.6)',
+    borderRadius: '10px',
+    fontSize: '13px',
+    color: theme.palette.type === 'dark' ? 'rgba(255, 255, 255, 0.7)' : '#64748b',
+    border: `1px solid ${theme.palette.type === 'dark' ? 'rgba(255, 255, 255, 0.06)' : 'rgba(0, 0, 0, 0.06)'}`,
+  },
+  addButton: {
+    borderRadius: '10px',
+    textTransform: 'none',
+    fontWeight: 500,
+    padding: '8px 16px',
+    fontSize: '13px',
+    letterSpacing: '-0.01em',
+    marginRight: '8px',
+    marginBottom: '8px',
+    backgroundColor: theme.palette.type === 'dark' 
+      ? 'rgba(255, 255, 255, 0.06)' 
+      : 'rgba(241, 245, 249, 0.8)',
+    color: theme.palette.type === 'dark' ? 'rgba(255, 255, 255, 0.8)' : '#64748b',
+    border: `1px solid ${theme.palette.type === 'dark' ? 'rgba(255, 255, 255, 0.1)' : 'rgba(0, 0, 0, 0.08)'}`,
+    transition: 'all 0.2s cubic-bezier(0.4, 0, 0.2, 1)',
+    backdropFilter: 'blur(10px)',
+    '&:hover': {
+      backgroundColor: theme.palette.type === 'dark' 
+        ? 'rgba(255, 255, 255, 0.1)' 
+        : 'rgba(241, 245, 249, 1)',
+      borderColor: theme.palette.type === 'dark' 
+        ? 'rgba(255, 255, 255, 0.15)' 
+        : 'rgba(0, 0, 0, 0.12)',
+      transform: 'translateY(-1px)',
+      boxShadow: theme.palette.type === 'dark' 
+        ? '0 2px 8px rgba(0, 0, 0, 0.2)' 
+        : '0 2px 8px rgba(0, 0, 0, 0.08)',
+      color: theme.palette.type === 'dark' ? 'rgba(255, 255, 255, 0.95)' : '#1e293b',
+    },
+    '& svg': {
+      marginRight: '6px',
+      fontSize: '16px',
+    },
+  },
+  variableButton: {
+    marginTop: '12px',
+    borderRadius: '10px',
+    textTransform: 'none',
+    fontWeight: 500,
+    fontSize: '13px',
+    padding: '8px 16px',
+    color: theme.palette.primary.main,
+    borderColor: theme.palette.primary.main,
+    backgroundColor: theme.palette.type === 'dark' 
+      ? 'rgba(25, 118, 210, 0.1)' 
+      : 'rgba(25, 118, 210, 0.05)',
+    transition: 'all 0.2s ease',
+    '&:hover': {
+      backgroundColor: theme.palette.type === 'dark' 
+        ? 'rgba(25, 118, 210, 0.15)' 
+        : 'rgba(25, 118, 210, 0.1)',
+      transform: 'translateY(-1px)',
+    },
+  },
+  dragHandle: {
+    position: 'absolute',
+    left: '8px',
+    top: '50%',
+    transform: 'translateY(-50%)',
+    width: '24px',
+    height: '24px',
+    borderRadius: '6px',
+    cursor: 'grab',
+    display: 'flex',
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: theme.palette.type === 'dark' 
+      ? 'rgba(255, 255, 255, 0.1)' 
+      : 'rgba(0, 0, 0, 0.05)',
+    color: theme.palette.type === 'dark' ? 'rgba(255, 255, 255, 0.7)' : '#64748b',
+    fontSize: '14px',
+    zIndex: 1000,
+    transition: 'all 0.2s ease',
+    border: `1px solid ${theme.palette.type === 'dark' ? 'rgba(255, 255, 255, 0.1)' : 'rgba(0, 0, 0, 0.08)'}`,
+    '&:hover': {
+      backgroundColor: theme.palette.type === 'dark' 
+        ? 'rgba(255, 255, 255, 0.15)' 
+        : 'rgba(0, 0, 0, 0.08)',
+      transform: 'translateY(-50%) scale(1.1)',
+      borderColor: theme.palette.primary.main,
+      color: theme.palette.primary.main,
+    },
+    '&:active': {
+      cursor: 'grabbing',
+    },
+  },
+}));
 
 const FlowBuilderSingleBlockModal = ({
   open,
@@ -33,7 +259,12 @@ const FlowBuilderSingleBlockModal = ({
   variables = {}
 }) => {
   const theme = useTheme();
+  const classes = useStyles();
   const user = { id: 1 }; // Mock temporário
+  
+  // Obter cor da categoria do node (singleBlock está na categoria Balões)
+  const nodeCategoryColor = getNodeColorByCategory('singleBlock');
+  const darkMode = theme.palette.type === 'dark';
   
   // States
   const [activeModal, setActiveModal] = useState(false);
@@ -222,29 +453,22 @@ const FlowBuilderSingleBlockModal = ({
 
   // Layout functions for different element types
   const messageLayout = (number) => (
-    <Box key={`message${number}`} sx={{ mb: 2, p: 2, pl: 3, border: 1, borderColor: 'divider', borderRadius: 1 }}>
-      <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', mb: 1 }}>
-        <span>Mensagem {number}</span>
-        <Button
-          size="small"
-          color="error"
+    <Box key={`message${number}`} className={classes.elementCard}>
+      <Box className={classes.elementHeader}>
+        <Typography className={classes.elementTitle}>
+          Mensagem {number}
+        </Typography>
+        <IconButton
+          className={classes.deleteButton}
           onClick={() => deleteElementsTypeOne(`message${number}`)}
+          size="small"
         >
-          Remover
-        </Button>
+          <FiTrash2 />
+        </IconButton>
       </Box>
       <textarea
         placeholder="Digite sua mensagem..."
-        style={{
-          width: '100%',
-          minHeight: '80px',
-          padding: '8px',
-          border: `1px solid ${theme.palette.divider}`,
-          borderRadius: '4px',
-          resize: 'vertical',
-          fontFamily: 'inherit',
-          fontSize: '14px'
-        }}
+        className={classes.modernTextarea}
         value={elementsData[`message${number}`]?.content || ''}
         onChange={(e) => {
           const id = `message${number}`;
@@ -255,42 +479,39 @@ const FlowBuilderSingleBlockModal = ({
         }}
       />
       <Button
+        className={classes.variableButton}
+        variant="outlined"
         size="small"
         onClick={(e) => handleVariableClick(e, number)}
-        sx={{ mt: 1 }}
       >
+        <FiPlus style={{ marginRight: '6px', fontSize: '14px' }} />
         Inserir Variável
       </Button>
     </Box>
   );
 
   const intervalLayout = (number) => (
-    <Box key={`interval${number}`} sx={{ mb: 2, p: 2, pl: 3, border: 1, borderColor: 'divider', borderRadius: 1 }}>
-      <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', mb: 1 }}>
-        <span>Intervalo {number}</span>
-        <Button
-          size="small"
-          color="error"
+    <Box key={`interval${number}`} className={classes.elementCard}>
+      <Box className={classes.elementHeader}>
+        <Typography className={classes.elementTitle}>
+          Intervalo {number}
+        </Typography>
+        <IconButton
+          className={classes.deleteButton}
           onClick={() => deleteElementsTypeOne(`interval${number}`)}
+          size="small"
         >
-          Remover
-        </Button>
+          <FiTrash2 />
+        </IconButton>
       </Box>
       <input
         type="number"
         placeholder="Tempo em segundos"
         min="1"
-        style={{
-          width: '100%',
-          padding: '8px',
-          border: `1px solid ${theme.palette.divider}`,
-          borderRadius: '4px',
-          fontFamily: 'inherit',
-          fontSize: '14px'
-        }}
+        className={classes.modernInput}
         value={elementsData[`interval${number}`]?.seconds ?? ''}
         onChange={(e) => {
-          e.stopPropagation(); // Evita interferência do drag and drop
+          e.stopPropagation();
           const id = `interval${number}`;
           const val = e.target.value;
           setElementsData(prev => ({
@@ -298,7 +519,7 @@ const FlowBuilderSingleBlockModal = ({
             [id]: { ...(prev[id] || { type: 'interval' }), seconds: val ? Number(val) : '' }
           }));
         }}
-        onMouseDown={(e) => e.stopPropagation()} // Evita que o drag seja iniciado
+        onMouseDown={(e) => e.stopPropagation()}
         onFocus={(e) => e.stopPropagation()}
         onKeyDown={(e) => e.stopPropagation()}
       />
@@ -306,21 +527,23 @@ const FlowBuilderSingleBlockModal = ({
   );
 
   const audioLayout = (number) => (
-    <Box key={`audio${number}`} sx={{ mb: 2, p: 2, pl: 3, border: 1, borderColor: 'divider', borderRadius: 1 }}>
-      <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', mb: 1 }}>
-        <span>Áudio {number}</span>
-        <Button
-          size="small"
-          color="error"
+    <Box key={`audio${number}`} className={classes.elementCard}>
+      <Box className={classes.elementHeader}>
+        <Typography className={classes.elementTitle}>
+          Áudio {number}
+        </Typography>
+        <IconButton
+          className={classes.deleteButton}
           onClick={() => deleteElementsTypeOne(`audio${number}`)}
+          size="small"
         >
-          Remover
-        </Button>
+          <FiTrash2 />
+        </IconButton>
       </Box>
       <input
         type="file"
         accept="audio/*"
-        style={{ width: '100%' }}
+        className={classes.modernFileInput}
         onChange={(e) => {
           const file = e.target.files[0];
           if (file) {
@@ -329,29 +552,31 @@ const FlowBuilderSingleBlockModal = ({
         }}
       />
       {elementsData[`audio${number}`]?.fileName && (
-        <Box sx={{ mt: 1, p: 1, bgcolor: 'grey.100', borderRadius: 1 }}>
-          <small>Arquivo: {elementsData[`audio${number}`].fileName}</small>
+        <Box className={classes.fileInfo}>
+          <strong>Arquivo:</strong> {elementsData[`audio${number}`].fileName}
         </Box>
       )}
     </Box>
   );
 
   const videoLayout = (number) => (
-    <Box key={`video${number}`} sx={{ mb: 2, p: 2, pl: 3, border: 1, borderColor: 'divider', borderRadius: 1 }}>
-      <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', mb: 1 }}>
-        <span>Vídeo {number}</span>
-        <Button
-          size="small"
-          color="error"
+    <Box key={`video${number}`} className={classes.elementCard}>
+      <Box className={classes.elementHeader}>
+        <Typography className={classes.elementTitle}>
+          Vídeo {number}
+        </Typography>
+        <IconButton
+          className={classes.deleteButton}
           onClick={() => deleteElementsTypeOne(`video${number}`)}
+          size="small"
         >
-          Remover
-        </Button>
+          <FiTrash2 />
+        </IconButton>
       </Box>
       <input
         type="file"
         accept="video/*"
-        style={{ width: '100%' }}
+        className={classes.modernFileInput}
         onChange={(e) => {
           const file = e.target.files[0];
           if (file) {
@@ -360,29 +585,31 @@ const FlowBuilderSingleBlockModal = ({
         }}
       />
       {elementsData[`video${number}`]?.fileName && (
-        <Box sx={{ mt: 1, p: 1, bgcolor: 'grey.100', borderRadius: 1 }}>
-          <small>Arquivo: {elementsData[`video${number}`].fileName}</small>
+        <Box className={classes.fileInfo}>
+          <strong>Arquivo:</strong> {elementsData[`video${number}`].fileName}
         </Box>
       )}
     </Box>
   );
 
   const imgLayout = (number) => (
-    <Box key={`img${number}`} sx={{ mb: 2, p: 2, border: 1, borderColor: 'divider', borderRadius: 1 }}>
-      <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', mb: 1 }}>
-        <span>Imagem {number}</span>
-        <Button
-          size="small"
-          color="error"
+    <Box key={`img${number}`} className={classes.elementCard}>
+      <Box className={classes.elementHeader}>
+        <Typography className={classes.elementTitle}>
+          Imagem {number}
+        </Typography>
+        <IconButton
+          className={classes.deleteButton}
           onClick={() => deleteElementsTypeOne(`img${number}`)}
+          size="small"
         >
-          Remover
-        </Button>
+          <FiTrash2 />
+        </IconButton>
       </Box>
       <input
         type="file"
         accept="image/*"
-        style={{ width: '100%' }}
+        className={classes.modernFileInput}
         onChange={(e) => {
           const file = e.target.files[0];
           if (file) {
@@ -391,28 +618,30 @@ const FlowBuilderSingleBlockModal = ({
         }}
       />
       {elementsData[`img${number}`]?.fileName && (
-        <Box sx={{ mt: 1, p: 1, bgcolor: 'grey.100', borderRadius: 1 }}>
-          <small>Arquivo: {elementsData[`img${number}`].fileName}</small>
+        <Box className={classes.fileInfo}>
+          <strong>Arquivo:</strong> {elementsData[`img${number}`].fileName}
         </Box>
       )}
     </Box>
   );
 
   const fileLayout = (number) => (
-    <Box key={`file${number}`} sx={{ mb: 2, p: 2, border: 1, borderColor: 'divider', borderRadius: 1 }}>
-      <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', mb: 1 }}>
-        <span>Arquivo {number}</span>
-        <Button
-          size="small"
-          color="error"
+    <Box key={`file${number}`} className={classes.elementCard}>
+      <Box className={classes.elementHeader}>
+        <Typography className={classes.elementTitle}>
+          Arquivo {number}
+        </Typography>
+        <IconButton
+          className={classes.deleteButton}
           onClick={() => deleteElementsTypeOne(`file${number}`)}
+          size="small"
         >
-          Remover
-        </Button>
+          <FiTrash2 />
+        </IconButton>
       </Box>
       <input
         type="file"
-        style={{ width: '100%' }}
+        className={classes.modernFileInput}
         onChange={(e) => {
           const file = e.target.files[0];
           if (file) {
@@ -421,8 +650,8 @@ const FlowBuilderSingleBlockModal = ({
         }}
       />
       {elementsData[`file${number}`]?.fileName && (
-        <Box sx={{ mt: 1, p: 1, bgcolor: 'grey.100', borderRadius: 1 }}>
-          <small>Arquivo: {elementsData[`file${number}`].fileName}</small>
+        <Box className={classes.fileInfo}>
+          <strong>Arquivo:</strong> {elementsData[`file${number}`].fileName}
         </Box>
       )}
     </Box>
@@ -610,45 +839,105 @@ const FlowBuilderSingleBlockModal = ({
       open={activeModal} 
       onClose={handleClose} 
       aria-labelledby="form-dialog-title" 
-      maxWidth="md" 
+      maxWidth="sm" 
       fullWidth 
       PaperProps={{ 
         style: { 
-          borderRadius: '16px', 
+          borderRadius: '24px', 
           maxHeight: '90vh', 
           display: 'flex', 
-          flexDirection: 'column' 
+          flexDirection: 'column',
+          overflow: 'hidden',
+          boxShadow: darkMode 
+            ? '0 20px 60px rgba(0, 0, 0, 0.5)' 
+            : '0 20px 60px rgba(0, 0, 0, 0.15)',
+          background: darkMode 
+            ? 'linear-gradient(180deg, #1e1e1e 0%, #2c2c2c 100%)' 
+            : 'linear-gradient(180deg, #ffffff 0%, #f8fafc 100%)',
+          border: `1px solid ${darkMode ? 'rgba(255, 255, 255, 0.1)' : 'rgba(0, 0, 0, 0.08)'}`,
         } 
       }}
     >
       <DialogTitle 
         style={{ 
-          backgroundColor: theme.palette.background.paper, 
-          color: theme.palette.text.primary, 
-          borderBottom: `1px solid ${theme.palette.divider}`, 
-          padding: '16px 24px', 
-          flexShrink: 0 
+          background: darkMode 
+            ? `linear-gradient(135deg, ${nodeCategoryColor}20 0%, ${nodeCategoryColor}10 100%)` 
+            : `linear-gradient(135deg, ${nodeCategoryColor}15 0%, ${nodeCategoryColor}08 100%)`,
+          borderBottom: `2px solid ${nodeCategoryColor}40`,
+          padding: '20px 28px', 
+          flexShrink: 0,
+          position: 'relative',
+          overflow: 'hidden',
+          backdropFilter: 'blur(20px)',
         }}
       >
-        {labels.title}
+        {/* Efeito de brilho sutil */}
+        <div style={{
+          position: 'absolute',
+          top: 0,
+          left: 0,
+          right: 0,
+          height: '3px',
+          background: `linear-gradient(90deg, transparent 0%, ${nodeCategoryColor} 50%, transparent 100%)`,
+          opacity: 0.6,
+        }} />
+        
+        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', position: 'relative', zIndex: 1 }}>
+          <Typography 
+            variant="h6" 
+            style={{ 
+              fontWeight: 700,
+              fontSize: '20px',
+              letterSpacing: '-0.02em',
+              color: darkMode ? 'rgba(255, 255, 255, 0.95)' : '#1e293b',
+              display: 'flex',
+              alignItems: 'center',
+              gap: '12px',
+            }}
+          >
+            <FiMessageSquare style={{ fontSize: '24px', color: nodeCategoryColor }} />
+            {labels.title}
+          </Typography>
+          <IconButton
+            onClick={handleClose}
+            size="small"
+            style={{ 
+              color: darkMode ? 'rgba(255, 255, 255, 0.7)' : '#64748b',
+              padding: '8px',
+              borderRadius: '10px',
+              transition: 'all 0.2s ease',
+            }}
+            onMouseEnter={(e) => {
+              e.currentTarget.style.backgroundColor = darkMode ? 'rgba(255, 255, 255, 0.1)' : 'rgba(0, 0, 0, 0.06)';
+            }}
+            onMouseLeave={(e) => {
+              e.currentTarget.style.backgroundColor = 'transparent';
+            }}
+          >
+            <FiX style={{ fontSize: '20px' }} />
+          </IconButton>
+        </div>
       </DialogTitle>
       
       <DialogContent 
         dividers 
         style={{ 
           flexGrow: 1, 
-          backgroundColor: theme.palette.background.default 
+          backgroundColor: darkMode ? 'rgba(30, 30, 30, 0.5)' : 'rgba(255, 255, 255, 0.5)',
+          padding: '28px',
+          backdropFilter: 'blur(20px)',
+          overflowY: 'auto',
+          overflowX: 'hidden',
+          position: 'relative',
         }}
       >
-        <Box sx={{ p: 2 }}>
+        <Box sx={{ p: 0 }}>
           {/* Add Element Buttons */}
-          <Box sx={{ display: 'flex', flexWrap: 'wrap', mb: 2 }}>
+          <Box sx={{ display: 'flex', flexWrap: 'wrap', mb: 3, gap: '8px' }}>
             <Button 
-              style={{ marginRight: theme.spacing(1), marginBottom: theme.spacing(1) }} 
-              variant="contained" 
-              color="primary" 
-              startIcon={<ChatBubbleOutline />} 
-              size="small" 
+              className={classes.addButton}
+              variant="outlined"
+              startIcon={<FiMessageSquare />} 
               onClick={() => {
                 const n = numberMessagesLast.current;
                 setElements(o => [...o, messageLayout(n)]);
@@ -662,11 +951,9 @@ const FlowBuilderSingleBlockModal = ({
             </Button>
             
             <Button 
-              style={{ marginRight: theme.spacing(1), marginBottom: theme.spacing(1) }} 
-              variant="contained" 
-              color="primary" 
-              startIcon={<Mic />} 
-              size="small" 
+              className={classes.addButton}
+              variant="outlined"
+              startIcon={<FiMic />} 
               onClick={() => {
                 const n = numberAudioLast.current;
                 setElements(o => [...o, audioLayout(n)]);
@@ -679,11 +966,9 @@ const FlowBuilderSingleBlockModal = ({
             </Button>
             
             <Button 
-              style={{ marginRight: theme.spacing(1), marginBottom: theme.spacing(1) }} 
-              variant="contained" 
-              color="primary" 
-              startIcon={<VideocamOutlined />} 
-              size="small" 
+              className={classes.addButton}
+              variant="outlined"
+              startIcon={<FiVideo />} 
               onClick={() => {
                 const n = numberVideoLast.current;
                 setElements(o => [...o, videoLayout(n)]);
@@ -696,11 +981,9 @@ const FlowBuilderSingleBlockModal = ({
             </Button>
             
             <Button 
-              style={{ marginRight: theme.spacing(1), marginBottom: theme.spacing(1) }} 
-              variant="contained" 
-              color="primary" 
-              startIcon={<ImageOutlined />} 
-              size="small" 
+              className={classes.addButton}
+              variant="outlined"
+              startIcon={<FiImage />} 
               onClick={() => {
                 const n = numberImgLast.current;
                 setElements(o => [...o, imgLayout(n)]);
@@ -713,11 +996,9 @@ const FlowBuilderSingleBlockModal = ({
             </Button>
             
             <Button 
-              style={{ marginRight: theme.spacing(1), marginBottom: theme.spacing(1) }} 
-              variant="contained" 
-              color="primary" 
-              startIcon={<InsertDriveFileOutlined />} 
-              size="small" 
+              className={classes.addButton}
+              variant="outlined"
+              startIcon={<FiFile />} 
               onClick={() => {
                 const n = numberFileLast.current;
                 setElements(o => [...o, fileLayout(n)]);
@@ -730,11 +1011,9 @@ const FlowBuilderSingleBlockModal = ({
             </Button>
             
             <Button 
-              style={{ marginBottom: theme.spacing(1) }} 
-              variant="contained" 
-              color="primary" 
-              startIcon={<AccessTime />} 
-              size="small" 
+              className={classes.addButton}
+              variant="outlined"
+              startIcon={<FiClock />} 
               onClick={() => {
                 const n = numberIntervalLast.current;
                 setElements(o => [...o, intervalLayout(n)]);
@@ -752,7 +1031,14 @@ const FlowBuilderSingleBlockModal = ({
           <DragDropContext onDragEnd={onDragEnd}>
             <Droppable droppableId="droppable-elements">
               {(provided) => (
-                <div {...provided.droppableProps} ref={provided.innerRef}>
+                <div 
+                  {...provided.droppableProps} 
+                  ref={provided.innerRef}
+                  style={{
+                    position: 'relative',
+                    minHeight: '100px',
+                  }}
+                >
                   {elementsSeq.map((elementId, index) => {
                     // Criar elemento dinamicamente baseado no ID
                     let element;
@@ -778,43 +1064,44 @@ const FlowBuilderSingleBlockModal = ({
                     
                     return element ? (
                       <Draggable key={elementId} draggableId={elementId} index={index}>
-                        {(provided, snapshot) => (
-                          <div 
-                            ref={provided.innerRef} 
-                            style={{ 
-                              ...provided.draggableProps.style,
-                              position: 'relative',
-                              backgroundColor: snapshot.isDragging ? theme.palette.action.hover : 'transparent'
-                            }}
-                          >
-                            {/* Drag Handle - área específica para arrastar */}
-                            <div
+                        {(provided, snapshot) => {
+                          const draggingStyle = snapshot.isDragging ? {
+                            opacity: 1,
+                            zIndex: 9999,
+                            boxShadow: '0 12px 32px rgba(0, 0, 0, 0.25)',
+                          } : {};
+                          
+                          return (
+                            <div 
+                              ref={provided.innerRef} 
                               {...provided.draggableProps}
-                              {...provided.dragHandleProps}
-                              style={{
-                                position: 'absolute',
-                                left: '-10px',
-                                top: '50%',
-                                transform: 'translateY(-50%)',
-                                width: '20px',
-                                height: '20px',
-                                backgroundColor: theme.palette.primary.main,
-                                borderRadius: '4px',
-                                cursor: 'grab',
-                                display: 'flex',
-                                alignItems: 'center',
-                                justifyContent: 'center',
-                                color: 'white',
-                                fontSize: '12px',
-                                zIndex: 1000
+                              style={{ 
+                                ...provided.draggableProps.style,
+                                position: 'relative',
+                                ...draggingStyle,
                               }}
-                              title="Arrastar para reordenar"
                             >
-                              ⋮⋮
+                              {/* Drag Handle - área específica para arrastar */}
+                              <div
+                                {...provided.dragHandleProps}
+                                className={classes.dragHandle}
+                                style={{
+                                  zIndex: snapshot.isDragging ? 10000 : 1000,
+                                }}
+                                title="Arrastar para reordenar"
+                              >
+                                <FiMoreVertical style={{ fontSize: '16px' }} />
+                              </div>
+                              {React.cloneElement(element, { 
+                                key: elementId,
+                                style: {
+                                  ...element.props?.style,
+                                  pointerEvents: snapshot.isDragging ? 'none' : 'auto',
+                                }
+                              })}
                             </div>
-                            {React.cloneElement(element, { key: elementId })}
-                          </div>
-                        )}
+                          );
+                        }}
                       </Draggable>
                     ) : null;
                   })}
@@ -859,20 +1146,70 @@ const FlowBuilderSingleBlockModal = ({
       
       <DialogActions 
         style={{ 
-          padding: '16px', 
-          borderTop: `1px solid ${theme.palette.divider}`, 
-          flexShrink: 0 
+          padding: '20px 28px', 
+          borderTop: `1px solid ${darkMode ? 'rgba(255, 255, 255, 0.08)' : 'rgba(0, 0, 0, 0.06)'}`, 
+          flexShrink: 0,
+          background: darkMode 
+            ? 'linear-gradient(135deg, rgba(255, 255, 255, 0.05) 0%, rgba(255, 255, 255, 0.02) 100%)' 
+            : 'linear-gradient(135deg, rgba(248, 250, 252, 0.8) 0%, rgba(241, 245, 249, 0.6) 100%)',
+          justifyContent: 'flex-end',
+          gap: '12px',
+          backdropFilter: 'blur(20px)',
         }}
       >
-        <Button onClick={handleClose} color="primary">
+        <Button 
+          onClick={handleClose} 
+          variant="outlined"
+          style={{
+            borderRadius: '12px',
+            textTransform: 'none',
+            fontWeight: 600,
+            padding: '10px 20px',
+            fontSize: '14px',
+            letterSpacing: '-0.01em',
+            color: '#ef4444',
+            borderColor: 'rgba(239, 68, 68, 0.3)',
+            backgroundColor: 'rgba(239, 68, 68, 0.05)',
+            transition: 'all 0.2s cubic-bezier(0.4, 0, 0.2, 1)',
+          }}
+          onMouseEnter={(e) => {
+            e.currentTarget.style.transform = 'translateY(-1px)';
+            e.currentTarget.style.boxShadow = '0 4px 12px rgba(0, 0, 0, 0.15)';
+          }}
+          onMouseLeave={(e) => {
+            e.currentTarget.style.transform = 'translateY(0)';
+            e.currentTarget.style.boxShadow = 'none';
+          }}
+        >
           Cancelar
         </Button>
         <Button 
           onClick={handleSaveNode} 
-          color="primary" 
           variant="contained" 
           disabled={loading || elementsSeq.length === 0} 
-          startIcon={loading ? <CircularProgress size={20} color="inherit" /> : null}
+          startIcon={loading ? <CircularProgress size={18} color="inherit" /> : <FiCheck />}
+          style={{
+            borderRadius: '12px',
+            textTransform: 'none',
+            fontWeight: 600,
+            padding: '10px 24px',
+            fontSize: '14px',
+            letterSpacing: '-0.01em',
+            background: `linear-gradient(135deg, ${theme.palette.primary.main} 0%, ${theme.palette.primary.dark} 100%)`,
+            color: '#fff',
+            boxShadow: `0 4px 12px ${theme.palette.primary.main}30`,
+            transition: 'all 0.2s cubic-bezier(0.4, 0, 0.2, 1)',
+          }}
+          onMouseEnter={(e) => {
+            if (!loading && elementsSeq.length > 0) {
+              e.currentTarget.style.transform = 'translateY(-1px)';
+              e.currentTarget.style.boxShadow = `0 6px 20px ${theme.palette.primary.main}40`;
+            }
+          }}
+          onMouseLeave={(e) => {
+            e.currentTarget.style.transform = 'translateY(0)';
+            e.currentTarget.style.boxShadow = `0 4px 12px ${theme.palette.primary.main}30`;
+          }}
         >
           {labels.btn}
         </Button>

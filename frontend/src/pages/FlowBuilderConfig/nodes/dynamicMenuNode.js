@@ -2,30 +2,33 @@ import React from 'react';
 import { Handle, Position } from 'reactflow';
 import { Typography, Box, Chip } from '@material-ui/core';
 import { DynamicFeed } from '@mui/icons-material';
-import { makeStyles } from '@material-ui/core/styles';
+import { makeStyles, useTheme } from '@material-ui/core/styles';
+import { getNodeColorByCategory } from '../types';
+
+const nodeColor = getNodeColorByCategory('dynamicMenu');
 
 const useStyles = makeStyles((theme) => ({
   nodeContainer: {
     minWidth: 200,
-    border: '2px solid #00BCD4',
+    border: `2px solid ${nodeColor}`,
     borderRadius: 12,
-    backgroundColor: '#ffffff',
-    boxShadow: '0 4px 12px rgba(0, 188, 212, 0.15)',
+    backgroundColor: theme.palette.type === 'dark' ? '#1e1e1e' : '#ffffff',
+    boxShadow: `0 4px 12px ${nodeColor}26`,
     transition: 'all 0.2s ease',
     '&:hover': {
-      boxShadow: '0 6px 20px rgba(0, 188, 212, 0.25)',
+      boxShadow: `0 6px 20px ${nodeColor}40`,
       transform: 'translateY(-2px)'
     },
     '&.selected': {
-      borderColor: '#00ACC1',
-      boxShadow: '0 0 0 3px rgba(0, 188, 212, 0.3)'
+      borderColor: nodeColor,
+      boxShadow: `0 0 0 3px ${nodeColor}50`
     }
   },
   nodeHeader: {
     display: 'flex',
     alignItems: 'center',
     padding: theme.spacing(1, 1.5),
-    backgroundColor: '#00BCD4',
+    backgroundColor: nodeColor,
     borderRadius: '10px 10px 0 0',
     color: 'white'
   },
@@ -44,7 +47,7 @@ const useStyles = makeStyles((theme) => ({
   },
   nodeLabel: {
     fontSize: 12,
-    color: '#666',
+    color: theme.palette.type === 'dark' ? 'rgba(255, 255, 255, 0.7)' : '#666',
     marginBottom: theme.spacing(1),
     fontWeight: 500
   },
@@ -56,8 +59,8 @@ const useStyles = makeStyles((theme) => ({
     paddingRight: 20 // espaço para os handles
   },
   configItem: {
-    backgroundColor: '#E0F7FA',
-    color: '#00695C',
+    backgroundColor: `${nodeColor}15`,
+    color: nodeColor,
     width: '100%',
     justifyContent: 'flex-start',
     height: 28,
@@ -67,20 +70,25 @@ const useStyles = makeStyles((theme) => ({
     }
   },
   sourceVariable: {
-    backgroundColor: '#FFF3E0',
-    color: '#E65100',
+    backgroundColor: theme.palette.type === 'dark' 
+      ? 'rgba(255, 152, 0, 0.2)' 
+      : '#FFF3E0',
+    color: theme.palette.type === 'dark' ? '#FFB74D' : '#E65100',
   },
   template: {
-    backgroundColor: '#F3E5F5',
-    color: '#4A148C',
+    backgroundColor: theme.palette.type === 'dark' 
+      ? 'rgba(156, 39, 176, 0.2)' 
+      : '#F3E5F5',
+    color: theme.palette.type === 'dark' ? '#CE93D8' : '#4A148C',
   },
   handle: {
     width: 12,
     height: 12,
-    backgroundColor: '#00BCD4',
-    border: '2px solid white',
+    backgroundColor: nodeColor,
+    border: `2px solid ${theme.palette.type === 'dark' ? '#1e1e1e' : 'white'}`,
     '&:hover': {
-      backgroundColor: '#00ACC1'
+      backgroundColor: nodeColor,
+      opacity: 0.8
     }
   },
   handleSource: {
@@ -93,6 +101,7 @@ const useStyles = makeStyles((theme) => ({
 
 const DynamicMenuNode = ({ data, selected }) => {
   const classes = useStyles();
+  const theme = useTheme();
 
   // Configurações do menu dinâmico
   const sourceVariable = data?.sourceVariable || 'dados_origem';
@@ -157,7 +166,14 @@ const DynamicMenuNode = ({ data, selected }) => {
       <Handle
         type="target"
         position={Position.Top}
-        className={`${classes.handle} ${classes.handleTarget}`}
+        className={classes.handleTarget}
+        style={{
+          width: 10,
+          height: 10,
+          backgroundColor: theme.palette.type === 'dark' ? '#fff' : '#000',
+          border: `3px solid ${nodeColor}`,
+          top: -12
+        }}
       />
 
       {/* Handle de saída padrão (right) - para opções válidas */}
@@ -165,10 +181,14 @@ const DynamicMenuNode = ({ data, selected }) => {
         type="source"
         position={Position.Right}
         id="valid"
-        className={`${classes.handle} ${classes.handleSource}`}
+        className={classes.handleSource}
         style={{ 
+          width: 10,
+          height: 10,
+          backgroundColor: theme.palette.type === 'dark' ? '#fff' : '#000',
+          border: `3px solid ${nodeColor}`,
           top: '50%',
-          right: -6
+          right: -12
         }}
       />
 
@@ -177,10 +197,14 @@ const DynamicMenuNode = ({ data, selected }) => {
         type="source"
         position={Position.Right}
         id="error"
-        className={`${classes.handle} ${classes.handleSource}`}
+        className={classes.handleSource}
         style={{ 
+          width: 10,
+          height: 10,
+          backgroundColor: theme.palette.type === 'dark' ? '#fff' : '#000',
+          border: `3px solid ${nodeColor}`,
           bottom: 20,
-          right: -6
+          right: -12
         }}
       />
     </div>

@@ -50,20 +50,55 @@ export const NodeHandlePositions = {
   RIGHT: "right"
 };
 
-// Cores padrão para diferentes tipos de nodes
+// Cores por categoria (recomendado - melhor UX)
+export const CategoryColors = {
+  BUBBLE: "#10B981",      // Verde - Balões (start, singleBlock, input, menu, dynamicMenu)
+  ACTION: "#EF4444",      // Vermelho - Ações (ticket, tag, lane, end)
+  LOGIC: "#F59E0B",       // Laranja - Lógica (if, randomizer, interval, setVariable, classifier)
+  INTEGRATION: "#06B6D4", // Ciano - Integrações (sql, http, mcpClient, iaAgent, asaas, agendamento)
+  ADVANCED: "#6366F1",    // Índigo - Avançados (carteira, schedule)
+  DEFAULT: "#757575"       // Cinza - Padrão
+};
+
+// Função helper para obter cor baseada na categoria do node
+export const getNodeColorByCategory = (nodeType) => {
+  // Balões
+  if (['start', 'singleBlock', 'input', 'menu', 'dynamicMenu'].includes(nodeType)) {
+    return CategoryColors.BUBBLE;
+  }
+  // Ações
+  if (['ticket', 'tag', 'lane', 'end'].includes(nodeType)) {
+    return CategoryColors.ACTION;
+  }
+  // Lógica
+  if (['if', 'randomizer', 'interval', 'setVariable', 'classifier'].includes(nodeType)) {
+    return CategoryColors.LOGIC;
+  }
+  // Integrações
+  if (['sql', 'http', 'mcpClient', 'iaAgent', 'asaas', 'agendamento', 'callFlow'].includes(nodeType)) {
+    return CategoryColors.INTEGRATION;
+  }
+  // Avançados
+  if (['carteira', 'schedule'].includes(nodeType)) {
+    return CategoryColors.ADVANCED;
+  }
+  return CategoryColors.DEFAULT;
+};
+
+// Cores padrão para diferentes tipos de nodes (mantido para compatibilidade)
 export const NodeColors = {
-  START: "#4CAF50",
-  END: "#F44336", 
-  MENU: "#2196F3",
-  DYNAMIC_MENU: "#00BCD4",
-  SINGLE_BLOCK: "#FF9800",
-  HTTP: "#9C27B0",
-  IA_AGENT: "#E91E63",
-  CLASSIFIER: "#3F51B5",
-  LANE: "#009688",
-  IF: "#795548",
-  INPUT: "#607D8B",
-  DEFAULT: "#757575"
+  START: CategoryColors.BUBBLE,
+  END: CategoryColors.ACTION, 
+  MENU: CategoryColors.BUBBLE,
+  DYNAMIC_MENU: CategoryColors.BUBBLE,
+  SINGLE_BLOCK: CategoryColors.BUBBLE,
+  HTTP: CategoryColors.INTEGRATION,
+  IA_AGENT: CategoryColors.INTEGRATION,
+  CLASSIFIER: CategoryColors.LOGIC,
+  LANE: CategoryColors.ACTION,
+  IF: CategoryColors.LOGIC,
+  INPUT: CategoryColors.BUBBLE,
+  DEFAULT: CategoryColors.DEFAULT
 };
 
 // Configurações padrão para nodes

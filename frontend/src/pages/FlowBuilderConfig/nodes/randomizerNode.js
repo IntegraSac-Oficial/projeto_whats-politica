@@ -2,30 +2,33 @@ import React from 'react';
 import { Handle, Position } from 'reactflow';
 import { Typography, Box, Chip } from '@material-ui/core';
 import { CallSplit } from '@mui/icons-material';
-import { makeStyles } from '@material-ui/core/styles';
+import { makeStyles, useTheme } from '@material-ui/core/styles';
+import { getNodeColorByCategory } from '../types';
+
+const nodeColor = getNodeColorByCategory('randomizer');
 
 const useStyles = makeStyles((theme) => ({
   nodeContainer: {
     minWidth: 200,
-    border: '2px solid #4CAF50',
+    border: `2px solid ${nodeColor}`,
     borderRadius: 12,
-    backgroundColor: '#ffffff',
-    boxShadow: '0 4px 12px rgba(76, 175, 80, 0.15)',
+    backgroundColor: theme.palette.type === 'dark' ? '#1e1e1e' : '#ffffff',
+    boxShadow: `0 4px 12px ${nodeColor}26`,
     transition: 'all 0.2s ease',
     '&:hover': {
-      boxShadow: '0 6px 20px rgba(76, 175, 80, 0.25)',
+      boxShadow: `0 6px 20px ${nodeColor}40`,
       transform: 'translateY(-2px)'
     },
     '&.selected': {
-      borderColor: '#388E3C',
-      boxShadow: '0 0 0 3px rgba(76, 175, 80, 0.3)'
+      borderColor: nodeColor,
+      boxShadow: `0 0 0 3px ${nodeColor}50`
     }
   },
   nodeHeader: {
     display: 'flex',
     alignItems: 'center',
     padding: theme.spacing(1, 1.5),
-    backgroundColor: '#4CAF50',
+    backgroundColor: nodeColor,
     borderRadius: '10px 10px 0 0',
     color: 'white'
   },
@@ -44,7 +47,7 @@ const useStyles = makeStyles((theme) => ({
   },
   nodeLabel: {
     fontSize: 12,
-    color: '#666',
+    color: theme.palette.type === 'dark' ? 'rgba(255, 255, 255, 0.7)' : '#666',
     marginBottom: theme.spacing(1),
     fontWeight: 500
   },
@@ -56,8 +59,8 @@ const useStyles = makeStyles((theme) => ({
     paddingRight: 20 // espaço para os handles
   },
   percentageChip: {
-    backgroundColor: '#E8F5E8',
-    color: '#2E7D32',
+    backgroundColor: `${nodeColor}15`,
+    color: nodeColor,
     width: '100%',
     justifyContent: 'flex-start',
     height: 28,
@@ -69,10 +72,11 @@ const useStyles = makeStyles((theme) => ({
   handle: {
     width: 12,
     height: 12,
-    backgroundColor: '#4CAF50',
-    border: '2px solid white',
+    backgroundColor: nodeColor,
+    border: `2px solid ${theme.palette.type === 'dark' ? '#1e1e1e' : 'white'}`,
     '&:hover': {
-      backgroundColor: '#388E3C'
+      backgroundColor: nodeColor,
+      opacity: 0.8
     }
   },
   handleSource: {
@@ -85,6 +89,7 @@ const useStyles = makeStyles((theme) => ({
 
 const RandomizerNode = ({ data, selected }) => {
   const classes = useStyles();
+  const theme = useTheme();
 
   const percentages = data?.percentages || [50, 50];
 
@@ -136,7 +141,14 @@ const RandomizerNode = ({ data, selected }) => {
       <Handle
         type="target"
         position={Position.Top}
-        className={`${classes.handle} ${classes.handleTarget}`}
+        className={classes.handleTarget}
+        style={{
+          width: 10,
+          height: 10,
+          backgroundColor: theme.palette.type === 'dark' ? '#fff' : '#000',
+          border: `3px solid ${nodeColor}`,
+          top: -12
+        }}
       />
 
       {/* Handles de saída (right) - um para cada divisão */}
@@ -148,10 +160,14 @@ const RandomizerNode = ({ data, selected }) => {
             type="source"
             position={Position.Right}
             id={`a${index + 1}`}
-            className={`${classes.handle} ${classes.handleSource}`}
+            className={classes.handleSource}
             style={{ 
+              width: 10,
+              height: 10,
+              backgroundColor: theme.palette.type === 'dark' ? '#fff' : '#000',
+              border: `3px solid ${nodeColor}`,
               top: `${handleTop}px`,
-              right: -6
+              right: -12
             }}
           />
         );

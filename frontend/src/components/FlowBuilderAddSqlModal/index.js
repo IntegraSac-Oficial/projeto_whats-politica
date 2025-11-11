@@ -16,11 +16,21 @@ import {
   Tab,
   Paper,
   Chip,
+  IconButton,
 } from '@material-ui/core';
 import { makeStyles, useTheme } from '@material-ui/core/styles';
-import PlayArrowIcon from '@material-ui/icons/PlayArrow';
-import StorageIcon from '@material-ui/icons/Storage';
+import {
+  FiX,
+  FiCheck,
+  FiDatabase,
+  FiPlay,
+  FiSettings,
+  FiCode,
+  FiHash,
+  FiFileText
+} from 'react-icons/fi';
 import { toast } from 'react-toastify';
+import { getNodeColorByCategory } from '../../pages/FlowBuilderConfig/types';
 import CodeEditor from '../CodeEditor';
 import FlowBuilderJSONReturnVariableSetter from '../FlowBuilderJSONReturnVariableSetter';
 import VariableInput from '../VariableInput';
@@ -30,16 +40,18 @@ import InteractiveJsonViewer from '../InteractiveJsonViewer';
 const useStyles = makeStyles((theme) => ({
   dialog: {
     '& .MuiDialog-paper': {
-      maxWidth: '95vw',
-      width: '900px',
-      maxHeight: '95vh',
-      borderRadius: '16px',
-      boxShadow: '0 24px 48px rgba(0, 0, 0, 0.15)',
+      borderRadius: '24px',
+      overflow: 'hidden',
+      boxShadow: theme.palette.type === 'dark' 
+        ? '0 20px 60px rgba(0, 0, 0, 0.5)' 
+        : '0 20px 60px rgba(0, 0, 0, 0.15)',
+      background: theme.palette.type === 'dark' 
+        ? 'linear-gradient(180deg, #1e1e1e 0%, #2c2c2c 100%)' 
+        : 'linear-gradient(180deg, #ffffff 0%, #f8fafc 100%)',
+      border: `1px solid ${theme.palette.type === 'dark' ? 'rgba(255, 255, 255, 0.1)' : 'rgba(0, 0, 0, 0.08)'}`,
     },
   },
   dialogTitle: {
-    backgroundColor: theme.palette.type === 'dark' ? '#1a1a1a' : '#f8fafc',
-    borderBottom: `1px solid ${theme.palette.type === 'dark' ? 'rgba(255, 255, 255, 0.08)' : 'rgba(0, 0, 0, 0.08)'}`,
     padding: theme.spacing(3),
     '& .MuiTypography-h6': {
       fontWeight: 600,
@@ -48,66 +60,138 @@ const useStyles = makeStyles((theme) => ({
     }
   },
   dialogContent: {
-    padding: theme.spacing(3),
-    backgroundColor: theme.palette.type === 'dark' ? '#0f0f0f' : '#ffffff',
+    padding: '28px',
+    backgroundColor: theme.palette.type === 'dark' ? 'rgba(30, 30, 30, 0.5)' : 'rgba(255, 255, 255, 0.5)',
+    backdropFilter: 'blur(20px)',
   },
   connectionContainer: {
     display: 'flex',
     gap: theme.spacing(2),
     marginBottom: theme.spacing(3),
-    padding: theme.spacing(2),
-    backgroundColor: theme.palette.type === 'dark' ? 'rgba(255, 255, 255, 0.02)' : '#f8fafc',
-    borderRadius: '12px',
-    border: `1px solid ${theme.palette.type === 'dark' ? 'rgba(255, 255, 255, 0.08)' : '#e2e8f0'}`,
+    padding: '20px',
+    backgroundColor: theme.palette.type === 'dark' 
+      ? 'rgba(255, 255, 255, 0.04)' 
+      : 'rgba(248, 250, 252, 0.8)',
+    borderRadius: '16px',
+    border: `1px solid ${theme.palette.type === 'dark' ? 'rgba(255, 255, 255, 0.08)' : 'rgba(0, 0, 0, 0.06)'}`,
+    backdropFilter: 'blur(10px)',
+    transition: 'all 0.3s cubic-bezier(0.4, 0, 0.2, 1)',
+    '&:hover': {
+      borderColor: theme.palette.type === 'dark' ? 'rgba(255, 255, 255, 0.12)' : 'rgba(0, 0, 0, 0.1)',
+      boxShadow: theme.palette.type === 'dark' 
+        ? '0 4px 12px rgba(0, 0, 0, 0.2)' 
+        : '0 4px 12px rgba(0, 0, 0, 0.04)',
+    },
   },
   databaseSelect: {
     minWidth: 150,
     '& .MuiOutlinedInput-root': {
-      borderRadius: '8px',
+      borderRadius: '12px',
       backgroundColor: theme.palette.type === 'dark' ? 'rgba(255, 255, 255, 0.05)' : '#ffffff',
+      transition: 'all 0.2s ease',
+      '&:hover': {
+        backgroundColor: theme.palette.type === 'dark' 
+          ? 'rgba(255, 255, 255, 0.08)' 
+          : '#f8fafc',
+      },
+      '&.Mui-focused': {
+        backgroundColor: theme.palette.type === 'dark' 
+          ? 'rgba(255, 255, 255, 0.08)' 
+          : '#ffffff',
+        boxShadow: `0 0 0 3px ${theme.palette.primary.main}15`,
+      },
+      '& fieldset': {
+        borderColor: theme.palette.type === 'dark' 
+          ? 'rgba(255, 255, 255, 0.1)' 
+          : 'rgba(0, 0, 0, 0.12)',
+      },
+      '&:hover fieldset': {
+        borderColor: theme.palette.type === 'dark' 
+          ? 'rgba(255, 255, 255, 0.2)' 
+          : 'rgba(0, 0, 0, 0.2)',
+      },
+      '&.Mui-focused fieldset': {
+        borderColor: theme.palette.primary.main,
+        borderWidth: '2px',
+      },
     }
   },
   connectionField: {
     flex: 1,
     '& .MuiOutlinedInput-root': {
-      borderRadius: '8px',
+      borderRadius: '12px',
       backgroundColor: theme.palette.type === 'dark' ? 'rgba(255, 255, 255, 0.05)' : '#ffffff',
+      transition: 'all 0.2s ease',
+      '&:hover': {
+        backgroundColor: theme.palette.type === 'dark' 
+          ? 'rgba(255, 255, 255, 0.08)' 
+          : '#f8fafc',
+      },
+      '&.Mui-focused': {
+        backgroundColor: theme.palette.type === 'dark' 
+          ? 'rgba(255, 255, 255, 0.08)' 
+          : '#ffffff',
+        boxShadow: `0 0 0 3px ${theme.palette.primary.main}15`,
+      },
+      '& fieldset': {
+        borderColor: theme.palette.type === 'dark' 
+          ? 'rgba(255, 255, 255, 0.1)' 
+          : 'rgba(0, 0, 0, 0.12)',
+      },
+      '&:hover fieldset': {
+        borderColor: theme.palette.type === 'dark' 
+          ? 'rgba(255, 255, 255, 0.2)' 
+          : 'rgba(0, 0, 0, 0.2)',
+      },
+      '&.Mui-focused fieldset': {
+        borderColor: theme.palette.primary.main,
+        borderWidth: '2px',
+      },
     }
   },
   testButton: {
-    borderRadius: '8px',
+    borderRadius: '12px',
     textTransform: 'none',
     fontWeight: 600,
-    padding: theme.spacing(1, 2),
+    padding: theme.spacing(1.25, 2.5),
+    fontSize: '14px',
+    letterSpacing: '-0.01em',
     backgroundColor: '#10b981',
     color: 'white',
+    transition: 'all 0.2s cubic-bezier(0.4, 0, 0.2, 1)',
     '&:hover': {
       backgroundColor: '#059669',
       transform: 'translateY(-1px)',
-      boxShadow: '0 4px 12px rgba(16, 185, 129, 0.3)',
+      boxShadow: '0 4px 12px rgba(16, 185, 129, 0.4)',
     },
     '&:disabled': {
       backgroundColor: '#9ca3af',
       color: 'white',
+      opacity: 0.6,
     }
   },
   tabs: {
     marginBottom: theme.spacing(3),
     '& .MuiTabs-root': {
-      borderBottom: `1px solid ${theme.palette.type === 'dark' ? 'rgba(255, 255, 255, 0.08)' : '#e2e8f0'}`,
+      borderBottom: `1px solid ${theme.palette.type === 'dark' ? 'rgba(255, 255, 255, 0.08)' : 'rgba(0, 0, 0, 0.06)'}`,
     },
     '& .MuiTab-root': {
       textTransform: 'none',
       fontWeight: 500,
-      fontSize: '0.95rem',
+      fontSize: '14px',
       minHeight: 48,
+      letterSpacing: '-0.01em',
+      transition: 'all 0.2s ease',
+      color: theme.palette.type === 'dark' ? 'rgba(255, 255, 255, 0.7)' : '#64748b',
       '&.Mui-selected': {
-        color: '#10b981',
         fontWeight: 600,
+        color: theme.palette.type === 'dark' ? 'rgba(255, 255, 255, 0.95)' : '#1e293b',
+      },
+      '&:hover': {
+        color: theme.palette.type === 'dark' ? 'rgba(255, 255, 255, 0.9)' : '#1e293b',
       }
     },
     '& .MuiTabs-indicator': {
-      backgroundColor: '#10b981',
       height: 3,
       borderRadius: '2px 2px 0 0',
     }
@@ -116,20 +200,33 @@ const useStyles = makeStyles((theme) => ({
     padding: theme.spacing(2, 0),
   },
   queryContainer: {
-    backgroundColor: theme.palette.type === 'dark' ? 'rgba(255, 255, 255, 0.03)' : '#f8fafc',
-    padding: theme.spacing(2),
-    borderRadius: '12px',
-    border: `1px solid ${theme.palette.type === 'dark' ? 'rgba(255, 255, 255, 0.08)' : '#e2e8f0'}`,
+    backgroundColor: theme.palette.type === 'dark' 
+      ? 'rgba(255, 255, 255, 0.04)' 
+      : 'rgba(248, 250, 252, 0.8)',
+    padding: '20px',
+    borderRadius: '16px',
+    border: `1px solid ${theme.palette.type === 'dark' ? 'rgba(255, 255, 255, 0.08)' : 'rgba(0, 0, 0, 0.06)'}`,
     marginBottom: theme.spacing(2),
+    backdropFilter: 'blur(10px)',
+    transition: 'all 0.3s cubic-bezier(0.4, 0, 0.2, 1)',
+    '&:hover': {
+      borderColor: theme.palette.type === 'dark' ? 'rgba(255, 255, 255, 0.12)' : 'rgba(0, 0, 0, 0.1)',
+      boxShadow: theme.palette.type === 'dark' 
+        ? '0 4px 12px rgba(0, 0, 0, 0.2)' 
+        : '0 4px 12px rgba(0, 0, 0, 0.04)',
+    },
   },
   testResult: {
     marginTop: theme.spacing(2),
-    padding: theme.spacing(2),
-    backgroundColor: theme.palette.type === 'dark' ? 'rgba(255, 255, 255, 0.05)' : '#f8fafc',
-    borderRadius: '12px',
-    border: `1px solid ${theme.palette.type === 'dark' ? 'rgba(255, 255, 255, 0.08)' : '#e2e8f0'}`,
+    padding: '20px',
+    backgroundColor: theme.palette.type === 'dark' 
+      ? 'rgba(255, 255, 255, 0.04)' 
+      : 'rgba(248, 250, 252, 0.8)',
+    borderRadius: '16px',
+    border: `1px solid ${theme.palette.type === 'dark' ? 'rgba(255, 255, 255, 0.08)' : 'rgba(0, 0, 0, 0.06)'}`,
     maxHeight: '300px',
     overflow: 'auto',
+    backdropFilter: 'blur(10px)',
   },
   queryTypeChip: {
     marginBottom: theme.spacing(1),
@@ -143,8 +240,34 @@ const useStyles = makeStyles((theme) => ({
   timeoutField: {
     minWidth: 120,
     '& .MuiOutlinedInput-root': {
-      borderRadius: '8px',
+      borderRadius: '12px',
       backgroundColor: theme.palette.type === 'dark' ? 'rgba(255, 255, 255, 0.05)' : '#ffffff',
+      transition: 'all 0.2s ease',
+      '&:hover': {
+        backgroundColor: theme.palette.type === 'dark' 
+          ? 'rgba(255, 255, 255, 0.08)' 
+          : '#f8fafc',
+      },
+      '&.Mui-focused': {
+        backgroundColor: theme.palette.type === 'dark' 
+          ? 'rgba(255, 255, 255, 0.08)' 
+          : '#ffffff',
+        boxShadow: `0 0 0 3px ${theme.palette.primary.main}15`,
+      },
+      '& fieldset': {
+        borderColor: theme.palette.type === 'dark' 
+          ? 'rgba(255, 255, 255, 0.1)' 
+          : 'rgba(0, 0, 0, 0.12)',
+      },
+      '&:hover fieldset': {
+        borderColor: theme.palette.type === 'dark' 
+          ? 'rgba(255, 255, 255, 0.2)' 
+          : 'rgba(0, 0, 0, 0.2)',
+      },
+      '&.Mui-focused fieldset': {
+        borderColor: theme.palette.primary.main,
+        borderWidth: '2px',
+      },
     }
   },
   dbConfigContainer: {
@@ -152,23 +275,109 @@ const useStyles = makeStyles((theme) => ({
     gridTemplateColumns: '1fr 1fr',
     gap: theme.spacing(2),
     marginBottom: theme.spacing(3),
-    padding: theme.spacing(2),
-    backgroundColor: theme.palette.type === 'dark' ? 'rgba(255, 255, 255, 0.02)' : '#f8fafc',
-    borderRadius: '12px',
-    border: `1px solid ${theme.palette.type === 'dark' ? 'rgba(255, 255, 255, 0.08)' : '#e2e8f0'}`,
+    padding: '20px',
+    backgroundColor: theme.palette.type === 'dark' 
+      ? 'rgba(255, 255, 255, 0.04)' 
+      : 'rgba(248, 250, 252, 0.8)',
+    borderRadius: '16px',
+    border: `1px solid ${theme.palette.type === 'dark' ? 'rgba(255, 255, 255, 0.08)' : 'rgba(0, 0, 0, 0.06)'}`,
+    backdropFilter: 'blur(10px)',
+    transition: 'all 0.3s cubic-bezier(0.4, 0, 0.2, 1)',
+    '&:hover': {
+      borderColor: theme.palette.type === 'dark' ? 'rgba(255, 255, 255, 0.12)' : 'rgba(0, 0, 0, 0.1)',
+      boxShadow: theme.palette.type === 'dark' 
+        ? '0 4px 12px rgba(0, 0, 0, 0.2)' 
+        : '0 4px 12px rgba(0, 0, 0, 0.04)',
+    },
   },
   dbConfigField: {
     '& .MuiOutlinedInput-root': {
-      borderRadius: '8px',
+      borderRadius: '12px',
       backgroundColor: theme.palette.type === 'dark' ? 'rgba(255, 255, 255, 0.05)' : '#ffffff',
+      transition: 'all 0.2s ease',
+      '&:hover': {
+        backgroundColor: theme.palette.type === 'dark' 
+          ? 'rgba(255, 255, 255, 0.08)' 
+          : '#f8fafc',
+      },
+      '&.Mui-focused': {
+        backgroundColor: theme.palette.type === 'dark' 
+          ? 'rgba(255, 255, 255, 0.08)' 
+          : '#ffffff',
+        boxShadow: `0 0 0 3px ${theme.palette.primary.main}15`,
+      },
+      '& fieldset': {
+        borderColor: theme.palette.type === 'dark' 
+          ? 'rgba(255, 255, 255, 0.1)' 
+          : 'rgba(0, 0, 0, 0.12)',
+      },
+      '&:hover fieldset': {
+        borderColor: theme.palette.type === 'dark' 
+          ? 'rgba(255, 255, 255, 0.2)' 
+          : 'rgba(0, 0, 0, 0.2)',
+      },
+      '&.Mui-focused fieldset': {
+        borderColor: theme.palette.primary.main,
+        borderWidth: '2px',
+      },
     }
   },
   dbConfigFieldFull: {
     gridColumn: '1 / -1',
     '& .MuiOutlinedInput-root': {
-      borderRadius: '8px',
+      borderRadius: '12px',
       backgroundColor: theme.palette.type === 'dark' ? 'rgba(255, 255, 255, 0.05)' : '#ffffff',
+      transition: 'all 0.2s ease',
+      '&:hover': {
+        backgroundColor: theme.palette.type === 'dark' 
+          ? 'rgba(255, 255, 255, 0.08)' 
+          : '#f8fafc',
+      },
+      '&.Mui-focused': {
+        backgroundColor: theme.palette.type === 'dark' 
+          ? 'rgba(255, 255, 255, 0.08)' 
+          : '#ffffff',
+        boxShadow: `0 0 0 3px ${theme.palette.primary.main}15`,
+      },
+      '& fieldset': {
+        borderColor: theme.palette.type === 'dark' 
+          ? 'rgba(255, 255, 255, 0.1)' 
+          : 'rgba(0, 0, 0, 0.12)',
+      },
+      '&:hover fieldset': {
+        borderColor: theme.palette.type === 'dark' 
+          ? 'rgba(255, 255, 255, 0.2)' 
+          : 'rgba(0, 0, 0, 0.2)',
+      },
+      '&.Mui-focused fieldset': {
+        borderColor: theme.palette.primary.main,
+        borderWidth: '2px',
+      },
     }
+  },
+  modernButton: {
+    borderRadius: '12px',
+    textTransform: 'none',
+    fontWeight: 600,
+    padding: '10px 20px',
+    fontSize: '14px',
+    letterSpacing: '-0.01em',
+    transition: 'all 0.2s cubic-bezier(0.4, 0, 0.2, 1)',
+    boxShadow: 'none',
+    '&:hover': {
+      transform: 'translateY(-1px)',
+      boxShadow: '0 4px 12px rgba(0, 0, 0, 0.15)',
+    },
+  },
+  sectionTitle: {
+    fontSize: '14px',
+    fontWeight: 600,
+    color: theme.palette.type === 'dark' ? 'rgba(255, 255, 255, 0.9)' : '#1e293b',
+    marginBottom: '16px',
+    display: 'flex',
+    alignItems: 'center',
+    gap: '8px',
+    letterSpacing: '-0.01em',
   },
 }));
 
@@ -204,6 +413,10 @@ export default function FlowBuilderAddSqlModal({
   const classes = useStyles();
   const theme = useTheme();
   const isMounted = useRef(true);
+
+  // Obter cor da categoria do node (SQL está na categoria Integrações - ciano)
+  const nodeCategoryColor = getNodeColorByCategory('sql');
+  const darkMode = theme.palette.type === 'dark';
   
   const [activeModal, setActiveModal] = useState(false);
   const [name, setName] = useState('Consulta SQL');
@@ -424,11 +637,81 @@ export default function FlowBuilderAddSqlModal({
     <Dialog
       open={activeModal}
       onClose={handleClose}
-      className={classes.dialog}
-      maxWidth={false}
+      maxWidth="sm"
+      fullWidth
+      PaperProps={{
+        style: {
+          borderRadius: '24px',
+          overflow: 'hidden',
+          boxShadow: darkMode 
+            ? '0 20px 60px rgba(0, 0, 0, 0.5)' 
+            : '0 20px 60px rgba(0, 0, 0, 0.15)',
+          background: darkMode 
+            ? 'linear-gradient(180deg, #1e1e1e 0%, #2c2c2c 100%)' 
+            : 'linear-gradient(180deg, #ffffff 0%, #f8fafc 100%)',
+          border: `1px solid ${darkMode ? 'rgba(255, 255, 255, 0.1)' : 'rgba(0, 0, 0, 0.08)'}`,
+        },
+      }}
     >
-      <DialogTitle className={classes.dialogTitle}>
-        {open === 'edit' ? 'Editar Consulta SQL' : 'Adicionar Consulta SQL'}
+      <DialogTitle
+        style={{
+          background: darkMode 
+            ? `linear-gradient(135deg, ${nodeCategoryColor}20 0%, ${nodeCategoryColor}10 100%)` 
+            : `linear-gradient(135deg, ${nodeCategoryColor}15 0%, ${nodeCategoryColor}08 100%)`,
+          borderBottom: `2px solid ${nodeCategoryColor}40`,
+          padding: '20px 28px',
+          margin: 0,
+          position: 'relative',
+          overflow: 'hidden',
+          backdropFilter: 'blur(20px)',
+        }}
+      >
+        {/* Efeito de brilho sutil */}
+        <div style={{
+          position: 'absolute',
+          top: 0,
+          left: 0,
+          right: 0,
+          height: '3px',
+          background: `linear-gradient(90deg, transparent 0%, ${nodeCategoryColor} 50%, transparent 100%)`,
+          opacity: 0.6,
+        }} />
+        
+        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', position: 'relative', zIndex: 1 }}>
+          <Typography 
+            variant="h6" 
+            style={{ 
+              fontWeight: 700,
+              fontSize: '20px',
+              letterSpacing: '-0.02em',
+              color: darkMode ? 'rgba(255, 255, 255, 0.95)' : '#1e293b',
+              display: 'flex',
+              alignItems: 'center',
+              gap: '12px',
+            }}
+          >
+            <FiDatabase style={{ fontSize: '24px', color: nodeCategoryColor }} />
+            {open === 'edit' ? 'Editar Consulta SQL' : 'Adicionar Consulta SQL'}
+          </Typography>
+          <IconButton
+            onClick={handleClose}
+            size="small"
+            style={{ 
+              color: darkMode ? 'rgba(255, 255, 255, 0.7)' : '#64748b',
+              padding: '8px',
+              borderRadius: '10px',
+              transition: 'all 0.2s ease',
+            }}
+            onMouseEnter={(e) => {
+              e.currentTarget.style.backgroundColor = darkMode ? 'rgba(255, 255, 255, 0.1)' : 'rgba(0, 0, 0, 0.06)';
+            }}
+            onMouseLeave={(e) => {
+              e.currentTarget.style.backgroundColor = 'transparent';
+            }}
+          >
+            <FiX style={{ fontSize: '20px' }} />
+          </IconButton>
+        </div>
       </DialogTitle>
 
       <DialogContent className={classes.dialogContent}>
@@ -460,7 +743,7 @@ export default function FlowBuilderAddSqlModal({
 
           <Button
             variant="contained"
-            startIcon={<PlayArrowIcon />}
+            startIcon={<FiPlay style={{ fontSize: '18px' }} />}
             onClick={handleTest}
             disabled={testing || !query.trim() || !dbConfig.host.trim() || !dbConfig.databaseName.trim()}
             className={classes.testButton}
@@ -473,10 +756,36 @@ export default function FlowBuilderAddSqlModal({
           <Tabs
             value={tabValue}
             onChange={(e, newValue) => setTabValue(newValue)}
+            TabIndicatorProps={{
+              style: {
+                backgroundColor: nodeCategoryColor,
+              }
+            }}
           >
-            <Tab label="Configuração" />
-            <Tab label="Variáveis" />
-            <Tab label="Teste" />
+            <Tab 
+              label={
+                <Box display="flex" alignItems="center" gap={1}>
+                  <FiSettings style={{ fontSize: '16px' }} />
+                  Configuração
+                </Box>
+              } 
+            />
+            <Tab 
+              label={
+                <Box display="flex" alignItems="center" gap={1}>
+                  <FiHash style={{ fontSize: '16px' }} />
+                  Variáveis
+                </Box>
+              } 
+            />
+            <Tab 
+              label={
+                <Box display="flex" alignItems="center" gap={1}>
+                  <FiFileText style={{ fontSize: '16px' }} />
+                  Teste
+                </Box>
+              } 
+            />
           </Tabs>
         </Box>
 
@@ -489,10 +798,16 @@ export default function FlowBuilderAddSqlModal({
               onChange={(e) => setName(e.target.value)}
               variant="outlined"
               size="small"
+              className={classes.modernInput}
             />
           </Box>
 
-          <Typography variant="subtitle1" style={{ fontWeight: 600, marginBottom: 16 }}>
+          <Typography 
+            variant="subtitle1" 
+            className={classes.sectionTitle}
+            style={{ marginBottom: 16 }}
+          >
+            <FiDatabase style={{ fontSize: '18px', color: nodeCategoryColor }} />
             Configuração do Banco de Dados
           </Typography>
 
@@ -580,7 +895,12 @@ export default function FlowBuilderAddSqlModal({
 
           <Box className={classes.queryContainer}>
             <Box display="flex" justifyContent="space-between" alignItems="center" mb={2}>
-              <Typography variant="subtitle1" style={{ fontWeight: 600 }}>
+              <Typography 
+                variant="subtitle1" 
+                className={classes.sectionTitle}
+                style={{ marginBottom: 0 }}
+              >
+                <FiCode style={{ fontSize: '18px', color: nodeCategoryColor }} />
                 Consulta SQL
               </Typography>
               {query && (
@@ -589,6 +909,10 @@ export default function FlowBuilderAddSqlModal({
                   color={getQueryTypeColor(queryType)}
                   size="small"
                   className={classes.queryTypeChip}
+                  style={{
+                    fontWeight: 600,
+                    borderRadius: '8px',
+                  }}
                 />
               )}
             </Box>
@@ -648,10 +972,10 @@ export default function FlowBuilderAddSqlModal({
           <Box mt={2}>
             <Button
               variant="contained"
-              color="primary"
               onClick={handleTest}
               disabled={testing || !query.trim()}
-              startIcon={<PlayArrowIcon />}
+              startIcon={<FiPlay style={{ fontSize: '18px' }} />}
+              className={classes.testButton}
             >
               {testing ? 'Executando...' : 'Testar Consulta'}
             </Button>
@@ -684,15 +1008,60 @@ export default function FlowBuilderAddSqlModal({
         </TabPanel>
       </DialogContent>
 
-      <DialogActions>
-        <Button onClick={handleClose} color="secondary">
+      <DialogActions
+        style={{
+          padding: '20px 28px',
+          borderTop: `1px solid ${darkMode ? 'rgba(255, 255, 255, 0.08)' : 'rgba(0, 0, 0, 0.06)'}`,
+          flexShrink: 0,
+          background: darkMode 
+            ? 'linear-gradient(135deg, rgba(255, 255, 255, 0.05) 0%, rgba(255, 255, 255, 0.02) 100%)' 
+            : 'linear-gradient(135deg, rgba(248, 250, 252, 0.8) 0%, rgba(241, 245, 249, 0.6) 100%)',
+          justifyContent: 'flex-end',
+          gap: '12px',
+          backdropFilter: 'blur(20px)',
+        }}
+      >
+        <Button 
+          onClick={handleClose} 
+          variant="outlined"
+          className={classes.modernButton}
+          style={{
+            color: '#ef4444',
+            borderColor: 'rgba(239, 68, 68, 0.3)',
+            backgroundColor: 'rgba(239, 68, 68, 0.05)',
+          }}
+          onMouseEnter={(e) => {
+            e.currentTarget.style.transform = 'translateY(-1px)';
+            e.currentTarget.style.boxShadow = '0 4px 12px rgba(0, 0, 0, 0.15)';
+          }}
+          onMouseLeave={(e) => {
+            e.currentTarget.style.transform = 'translateY(0)';
+            e.currentTarget.style.boxShadow = 'none';
+          }}
+        >
           Cancelar
         </Button>
         <Button
           onClick={handleSave}
-          color="primary"
           variant="contained"
+          className={classes.modernButton}
           disabled={!query.trim() || !database}
+          style={{
+            background: `linear-gradient(135deg, ${theme.palette.primary.main} 0%, ${theme.palette.primary.dark} 100%)`,
+            color: '#fff',
+            boxShadow: `0 4px 12px ${theme.palette.primary.main}30`,
+          }}
+          onMouseEnter={(e) => {
+            if (!e.currentTarget.disabled) {
+              e.currentTarget.style.transform = 'translateY(-1px)';
+              e.currentTarget.style.boxShadow = `0 6px 20px ${theme.palette.primary.main}40`;
+            }
+          }}
+          onMouseLeave={(e) => {
+            e.currentTarget.style.transform = 'translateY(0)';
+            e.currentTarget.style.boxShadow = `0 4px 12px ${theme.palette.primary.main}30`;
+          }}
+          startIcon={<FiCheck />}
         >
           {open === 'edit' ? 'Atualizar' : 'Adicionar'}
         </Button>

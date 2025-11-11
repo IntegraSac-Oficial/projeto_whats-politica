@@ -1240,6 +1240,67 @@ class ExecuteFlowBuilderService {
    * Execute INTERVAL node (delay)
    */
   private async executeIntervalNode(node: IIntervalNode): Promise<void> {
+    // Verificar e gerenciar limite de execuções (contador)
+    if (node.data.enableMaxExecutions) {
+      const counterVarName = node.data.counterVariableName || 'interval_count';
+      const maxExecutions = node.data.maxExecutions || 10;
+      const initialValue = node.data.counterInitialValue || 0;
+      
+      // Obter contador das variáveis
+      let currentCount = this.context.variables[counterVarName];
+      
+      logger.info(`[INTERVAL] Estado inicial - Variável ${counterVarName}: "${currentCount}" (tipo: ${typeof currentCount})`);
+      
+      // Verificar se a variável existe e tem valor válido
+      let hasValidCounter = false;
+      if (currentCount !== undefined && currentCount !== null && currentCount !== '') {
+        const parsedCount = parseInt(String(currentCount), 10);
+        if (!isNaN(parsedCount)) {
+          // Se o valor é válido mas já atingiu ou ultrapassou o limite, resetar
+          // Isso pode acontecer se a variável foi persistida de uma execução anterior
+          if (parsedCount >= maxExecutions) {
+            logger.warn(`[INTERVAL] Contador ${counterVarName} já atingiu o limite (${parsedCount}/${maxExecutions}). Resetando para valor inicial ${initialValue}.`);
+            currentCount = initialValue;
+            this.context.variables[counterVarName] = String(initialValue);
+            hasValidCounter = true;
+          } else {
+            currentCount = parsedCount;
+            hasValidCounter = true;
+          }
+        }
+      }
+      
+      // Se não tem contador válido, inicializar
+      if (!hasValidCounter) {
+        currentCount = initialValue;
+        this.context.variables[counterVarName] = String(initialValue);
+        logger.info(`[INTERVAL] Contador ${counterVarName} inicializado com valor ${initialValue}`);
+      }
+      
+      logger.info(`[INTERVAL] Contador ${counterVarName} ANTES do incremento: ${currentCount}/${maxExecutions}`);
+      
+      // Incrementar contador
+      currentCount = currentCount + 1;
+      this.context.variables[counterVarName] = String(currentCount);
+      
+      logger.info(`[INTERVAL] Contador ${counterVarName} DEPOIS do incremento: ${currentCount}/${maxExecutions}`);
+      
+      // Verificar se atingiu o limite máximo após incrementar
+      if (currentCount >= maxExecutions) {
+        logger.warn(`[INTERVAL] Limite de execuções atingido (${currentCount}/${maxExecutions}). Seguindo pelo handle max_reached.`);
+        
+        // Salvar variáveis atualizadas
+        await this.saveVariablesToFlowBuilder();
+        
+        // Seguir pelo handle "max_reached" em vez do padrão
+        await this.continueToNextNode(node.id, 'max_reached');
+        return;
+      }
+      
+      // Salvar variáveis atualizadas antes de continuar
+      await this.saveVariablesToFlowBuilder();
+    }
+    
     let seconds = 0;
     
     // Verificar se é a estrutura antiga (compatibilidade)
@@ -1275,7 +1336,10 @@ class ExecuteFlowBuilderService {
     logger.info(`Waiting ${seconds} seconds (${node.data.intervalType || 'legacy'} interval)...`);
     await this.delay(seconds * 1000);
     
-    await this.continueToNextNode(node.id);
+    // Se limite estiver habilitado, usar handle "default" para continuar normalmente
+    // Se não estiver habilitado, usar handle padrão (sem especificar)
+    const handle = node.data.enableMaxExecutions ? 'default' : undefined;
+    await this.continueToNextNode(node.id, handle);
   }
 
   /**

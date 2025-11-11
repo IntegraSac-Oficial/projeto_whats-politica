@@ -3,30 +3,33 @@ import { Handle, Position } from 'reactflow';
 import { Paper, Typography, Box, Chip } from '@material-ui/core';
 import { CallMerge } from '@mui/icons-material';
 import { makeStyles } from '@material-ui/core/styles';
+import { getNodeColorByCategory } from '../types';
+
+const nodeColor = getNodeColorByCategory('callFlow');
 
 const useStyles = makeStyles((theme) => ({
   nodeContainer: {
     minWidth: 200,
     minHeight: 80,
-    border: '2px solid #7B1FA2',
+    border: `2px solid ${nodeColor}`,
     borderRadius: 12,
-    backgroundColor: '#ffffff',
-    boxShadow: '0 4px 12px rgba(123, 31, 162, 0.15)',
+    backgroundColor: theme.palette.type === 'dark' ? '#1e1e1e' : '#ffffff',
+    boxShadow: `0 4px 12px ${nodeColor}26`,
     transition: 'all 0.2s ease',
     '&:hover': {
-      boxShadow: '0 6px 20px rgba(123, 31, 162, 0.25)',
+      boxShadow: `0 6px 20px ${nodeColor}40`,
       transform: 'translateY(-2px)'
     },
     '&.selected': {
-      borderColor: '#6A1B9A',
-      boxShadow: '0 0 0 3px rgba(123, 31, 162, 0.3)'
+      borderColor: nodeColor,
+      boxShadow: `0 0 0 3px ${nodeColor}50`
     }
   },
   nodeHeader: {
     display: 'flex',
     alignItems: 'center',
     padding: theme.spacing(1, 1.5),
-    backgroundColor: '#7B1FA2',
+    backgroundColor: nodeColor,
     borderRadius: '10px 10px 0 0',
     color: 'white'
   },
@@ -45,15 +48,15 @@ const useStyles = makeStyles((theme) => ({
   },
   nodeLabel: {
     fontSize: 12,
-    color: '#666',
+    color: theme.palette.type === 'dark' ? 'rgba(255, 255, 255, 0.7)' : '#666',
     marginBottom: theme.spacing(0.5),
     fontWeight: 500
   },
   flowNameBox: {
     fontSize: 12,
     fontWeight: 500,
-    color: '#7B1FA2',
-    backgroundColor: '#F3E5F5',
+    color: nodeColor,
+    backgroundColor: `${nodeColor}15`,
     padding: theme.spacing(0.5, 1),
     borderRadius: 4,
     marginTop: theme.spacing(0.5)
@@ -61,8 +64,8 @@ const useStyles = makeStyles((theme) => ({
   modeChip: {
     fontSize: 10,
     height: 20,
-    backgroundColor: '#F3E5F5',
-    color: '#6A1B9A',
+    backgroundColor: `${nodeColor}15`,
+    color: nodeColor,
     marginBottom: theme.spacing(0.5),
     '& .MuiChip-label': {
       padding: '0 6px'
@@ -70,7 +73,7 @@ const useStyles = makeStyles((theme) => ({
   },
   infoText: {
     fontSize: 11,
-    color: '#888',
+    color: theme.palette.type === 'dark' ? 'rgba(255, 255, 255, 0.6)' : '#888',
     lineHeight: 1.4,
     marginTop: theme.spacing(0.5),
     fontStyle: 'italic'
@@ -78,10 +81,11 @@ const useStyles = makeStyles((theme) => ({
   handle: {
     width: 12,
     height: 12,
-    backgroundColor: '#7B1FA2',
-    border: '2px solid white',
+    backgroundColor: nodeColor,
+    border: `2px solid ${theme.palette.type === 'dark' ? '#1e1e1e' : 'white'}`,
     '&:hover': {
-      backgroundColor: '#6A1B9A'
+      backgroundColor: nodeColor,
+      opacity: 0.8
     }
   },
   handleSource: {

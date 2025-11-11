@@ -2,26 +2,29 @@ import React from 'react';
 import { Handle, Position } from 'reactflow';
 import { Paper, Typography, Box } from '@material-ui/core';
 import { Input } from '@mui/icons-material';
-import { makeStyles } from '@material-ui/core/styles';
+import { makeStyles, useTheme } from '@material-ui/core/styles';
+import { getNodeColorByCategory } from '../types';
+
+const nodeColor = getNodeColorByCategory('input');
 
 const useStyles = makeStyles((theme) => ({
   nodeContainer: {
     minWidth: 200,
     minHeight: 80,
-    border: '2px solid #667eea',
+    border: `2px solid ${nodeColor}`,
     borderRadius: 12,
-    backgroundColor: '#ffffff',
-    boxShadow: '0 4px 12px rgba(102, 126, 234, 0.15)',
+    backgroundColor: theme.palette.type === 'dark' ? '#1e1e1e' : '#ffffff',
+    boxShadow: `0 4px 12px ${nodeColor}26`,
     transition: 'all 0.2s ease',
     position: 'relative',
     overflow: 'hidden',
     '&:hover': {
-      boxShadow: '0 6px 20px rgba(102, 126, 234, 0.25)',
+      boxShadow: `0 6px 20px ${nodeColor}40`,
       transform: 'translateY(-2px)'
     },
     '&.selected': {
-      borderColor: '#4c63d2',
-      boxShadow: '0 0 0 3px rgba(102, 126, 234, 0.3)'
+      borderColor: nodeColor,
+      boxShadow: `0 0 0 3px ${nodeColor}50`
     },
     // Garantir que os estilos do ReactFlow não interfiram
     '&.react-flow__node': {
@@ -36,7 +39,7 @@ const useStyles = makeStyles((theme) => ({
     alignItems: 'center',
     justifyContent: 'space-between',
     padding: theme.spacing(1, 1.5),
-    backgroundColor: '#667eea',
+    backgroundColor: nodeColor,
     borderRadius: '10px 10px 0 0',
     color: 'white'
   },
@@ -62,18 +65,20 @@ const useStyles = makeStyles((theme) => ({
     justifyContent: 'center',
     cursor: 'pointer',
     '&:hover': {
-      backgroundColor: '#f9f9f9'
+      backgroundColor: theme.palette.type === 'dark' 
+        ? 'rgba(255, 255, 255, 0.05)' 
+        : '#f9f9f9'
     }
   },
   nodeLabel: {
     fontSize: 12,
-    color: '#666',
+    color: theme.palette.type === 'dark' ? 'rgba(255, 255, 255, 0.7)' : '#666',
     marginBottom: theme.spacing(0.5),
     fontWeight: 500
   },
   nodeContent: {
     fontSize: 11,
-    color: '#888',
+    color: theme.palette.type === 'dark' ? 'rgba(255, 255, 255, 0.6)' : '#888',
     fontStyle: 'italic',
     lineHeight: 1.3,
     maxHeight: 30,
@@ -83,10 +88,11 @@ const useStyles = makeStyles((theme) => ({
   handle: {
     width: 12,
     height: 12,
-    backgroundColor: '#667eea',
-    border: '2px solid white',
+    backgroundColor: nodeColor,
+    border: `2px solid ${theme.palette.type === 'dark' ? '#1e1e1e' : 'white'}`,
     '&:hover': {
-      backgroundColor: '#4c63d2'
+      backgroundColor: nodeColor,
+      opacity: 0.8
     }
   },
   handleSource: {
@@ -96,13 +102,13 @@ const useStyles = makeStyles((theme) => ({
     top: -6
   },
   emptyContent: {
-    color: '#bbb',
+    color: theme.palette.type === 'dark' ? 'rgba(255, 255, 255, 0.4)' : '#bbb',
     fontStyle: 'italic',
     fontSize: 11
   },
   variableInfo: {
     fontSize: 10,
-    color: '#999',
+    color: theme.palette.type === 'dark' ? 'rgba(255, 255, 255, 0.5)' : '#999',
     marginTop: theme.spacing(0.5),
     fontWeight: 500
   }
@@ -110,6 +116,7 @@ const useStyles = makeStyles((theme) => ({
 
 const InputNode = ({ data, selected, id }) => {
   const classes = useStyles();
+  const theme = useTheme();
 
   // Function to get display information
   const getInputInfo = () => {
@@ -185,14 +192,28 @@ const InputNode = ({ data, selected, id }) => {
       <Handle
         type="target"
         position={Position.Top}
-        className={`${classes.handle} ${classes.handleTarget}`}
+        className={classes.handleTarget}
+        style={{
+          width: 10,
+          height: 10,
+          backgroundColor: theme.palette.type === 'dark' ? '#fff' : '#000',
+          border: `3px solid ${nodeColor}`,
+          top: -12
+        }}
       />
 
       {/* Handle de saída (bottom) */}
       <Handle
         type="source"
         position={Position.Bottom}
-        className={`${classes.handle} ${classes.handleSource}`}
+        className={classes.handleSource}
+        style={{
+          width: 10,
+          height: 10,
+          backgroundColor: theme.palette.type === 'dark' ? '#fff' : '#000',
+          border: `3px solid ${nodeColor}`,
+          bottom: -12
+        }}
       />
     </Paper>
   );

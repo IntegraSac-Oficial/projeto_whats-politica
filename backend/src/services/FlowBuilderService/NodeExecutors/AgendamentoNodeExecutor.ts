@@ -208,6 +208,41 @@ export class AgendamentoNodeExecutor {
         method: 'DELETE' as const,
         endpoint: '/appointments/{id}',
         parameters: ['appointment_id']
+      },
+      'listar_clientes': {
+        method: 'GET' as const,
+        endpoint: '/customers',
+        parameters: ['page', 'limit', 'search', 'status', 'disabled', 'order_by', 'order_dir']
+      },
+      'obter_cliente': {
+        method: 'GET' as const,
+        endpoint: '/customers/{id}',
+        parameters: ['customer_id']
+      },
+      'criar_cliente': {
+        method: 'POST' as const,
+        endpoint: '/customers',
+        parameters: ['name', 'email', 'phone', 'gender', 'time_zone', 'details', 'password', 'status', 'disabled']
+      },
+      'atualizar_cliente': {
+        method: 'PUT' as const,
+        endpoint: '/customers/{id}',
+        parameters: ['customer_id', 'name', 'email', 'phone', 'gender', 'time_zone', 'details', 'status', 'disabled', 'password']
+      },
+      'excluir_cliente': {
+        method: 'DELETE' as const,
+        endpoint: '/customers/{id}',
+        parameters: ['customer_id']
+      },
+      'gerar_link_pagamento': {
+        method: 'POST' as const,
+        endpoint: '/appointments/{id}/payment-link',
+        parameters: ['appointment_id']
+      },
+      'verificar_status_pagamento': {
+        method: 'GET' as const,
+        endpoint: '/appointments/{id}/payment-status',
+        parameters: ['appointment_id']
       }
     };
 
@@ -221,11 +256,26 @@ export class AgendamentoNodeExecutor {
     let processedEndpoint = endpoint;
 
     // Replace generic path parameters like {professional_id}, {customer_id}, {id}, etc.
-    // Try direct replacement from provided parameters; include special case mapping for {id} -> appointment_id.
+    // Try direct replacement from provided parameters; include special case mapping for {id} based on endpoint.
     processedEndpoint = processedEndpoint.replace(/\{([^}]+)\}/g, (_match, p1) => {
       const key = String(p1);
-      const specialMap: Record<string, string> = { id: 'appointment_id' };
-      const sourceKey = specialMap[key] || key;
+      
+      // Determine the correct ID parameter based on endpoint context
+      let sourceKey = key;
+      if (key === 'id') {
+        // Map {id} to appropriate ID parameter based on endpoint
+        if (endpoint.includes('/customers/')) {
+          sourceKey = 'customer_id';
+        } else if (endpoint.includes('/appointments/')) {
+          sourceKey = 'appointment_id';
+        } else if (endpoint.includes('/professionals/')) {
+          sourceKey = 'professional_id';
+        } else {
+          // Default fallback
+          sourceKey = 'appointment_id';
+        }
+      }
+      
       const value = parameters?.[sourceKey];
       return value !== undefined && value !== null ? String(value) : `{${key}}`;
     });
