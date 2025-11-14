@@ -369,12 +369,27 @@ const WhatsAppModal = ({ open, onClose, whatsAppId }) => {
         setSelectedQueueIds(whatsQueueIds);
         setSchedules(data.schedules);
         
-        // Set FlowBuilder IDs
+        // Set FlowBuilder IDs - garantir que sejam números
+        console.log('📥 [WhatsAppModal] Carregando dados do WhatsApp:', {
+          flowIdWelcome: data.flowIdWelcome,
+          flowIdNotPhrase: data.flowIdNotPhrase,
+          flowIdWelcomeType: typeof data.flowIdWelcome,
+          flowIdNotPhraseType: typeof data.flowIdNotPhrase
+        });
+        
         if (data.flowIdWelcome) {
-          setFlowIdWelcome(data.flowIdWelcome);
+          const flowId = Number(data.flowIdWelcome);
+          console.log('📥 [WhatsAppModal] Definindo flowIdWelcome:', flowId);
+          setFlowIdWelcome(flowId);
+        } else {
+          setFlowIdWelcome(null);
         }
         if (data.flowIdNotPhrase) {
-          setFlowIdNotPhrase(data.flowIdNotPhrase);
+          const flowId = Number(data.flowIdNotPhrase);
+          console.log('📥 [WhatsAppModal] Definindo flowIdNotPhrase:', flowId);
+          setFlowIdNotPhrase(flowId);
+        } else {
+          setFlowIdNotPhrase(null);
         }
         
         if (!isNil(data?.importOldMessages)) {
@@ -418,7 +433,10 @@ const WhatsAppModal = ({ open, onClose, whatsAppId }) => {
     (async () => {
       try {
         const { data } = await api.get("/flowbuilder");
-        setFlows(data.flows || []);
+        const flowsList = data.flows || [];
+        console.log('📋 [WhatsAppModal] Fluxos carregados:', flowsList);
+        console.log('📋 [WhatsAppModal] Total de fluxos:', flowsList.length);
+        setFlows(flowsList);
       } catch (err) {
         toastError(err);
       }
@@ -569,11 +587,20 @@ const WhatsAppModal = ({ open, onClose, whatsAppId }) => {
       token: autoToken ? autoToken : null,
       schedules,
       promptId: selectedPrompt ? selectedPrompt : null,
-      flowIdWelcome: flowIdWelcome ? flowIdWelcome : null,
-      flowIdNotPhrase: flowIdNotPhrase ? flowIdNotPhrase : null,
+      flowIdWelcome: flowIdWelcome !== null && flowIdWelcome !== undefined ? Number(flowIdWelcome) : null,
+      flowIdNotPhrase: flowIdNotPhrase !== null && flowIdNotPhrase !== undefined ? Number(flowIdNotPhrase) : null,
     };
     delete whatsappData["queues"];
     delete whatsappData["session"];
+
+    console.log('💾 [WhatsAppModal] Salvando dados do WhatsApp:', {
+      flowIdWelcome: whatsappData.flowIdWelcome,
+      flowIdNotPhrase: whatsappData.flowIdNotPhrase,
+      flowIdWelcomeType: typeof whatsappData.flowIdWelcome,
+      flowIdNotPhraseType: typeof whatsappData.flowIdNotPhrase,
+      flowIdWelcomeOriginal: flowIdWelcome,
+      flowIdNotPhraseOriginal: flowIdNotPhrase
+    });
 
     try {
       if (whatsAppId) {
@@ -1613,14 +1640,29 @@ const WhatsAppModal = ({ open, onClose, whatsAppId }) => {
                 <FormControl variant="outlined" margin="dense" className={classes.formControl} fullWidth>
                   <InputLabel>Fluxo de Boas-Vindas</InputLabel>
                   <Select
-                    value={flowIdWelcome || ""}
-                    onChange={(e) => setFlowIdWelcome(e.target.value || null)}
+                    value={flowIdWelcome !== null && flowIdWelcome !== undefined ? String(flowIdWelcome) : ""}
+                    onChange={(e) => {
+                      const value = e.target.value;
+                      console.log('🔵 [WhatsAppModal] Fluxo de Boas-Vindas selecionado:', value);
+                      console.log('🔵 [WhatsAppModal] Fluxo encontrado:', flows.find(f => String(f.id) === value));
+                      const selectedFlow = flows.find(f => String(f.id) === value);
+                      if (value === "") {
+                        setFlowIdWelcome(null);
+                      } else if (selectedFlow) {
+                        const flowId = Number(selectedFlow.id);
+                        console.log('🔵 [WhatsAppModal] Definindo flowIdWelcome como:', flowId);
+                        setFlowIdWelcome(flowId);
+                      } else {
+                        console.warn('🔵 [WhatsAppModal] Fluxo não encontrado para value:', value);
+                        setFlowIdWelcome(value ? parseInt(value, 10) : null);
+                      }
+                    }}
                     label="Fluxo de Boas-Vindas"
                   >
                     <MenuItem value="">Desabilitado</MenuItem>
                     {flows.map((flow) => (
-                      <MenuItem key={flow.id} value={flow.id}>
-                        {flow.name}
+                      <MenuItem key={flow.id} value={String(flow.id)}>
+                        {flow.name} {flow.active !== undefined && (flow.active ? '(Ativo)' : '(Desativado)')}
                       </MenuItem>
                     ))}
                   </Select>
@@ -1637,14 +1679,29 @@ const WhatsAppModal = ({ open, onClose, whatsAppId }) => {
                 <FormControl variant="outlined" margin="dense" className={classes.formControl} fullWidth>
                   <InputLabel>Fluxo de Não Entendimento</InputLabel>
                   <Select
-                    value={flowIdNotPhrase || ""}
-                    onChange={(e) => setFlowIdNotPhrase(e.target.value || null)}
+                    value={flowIdNotPhrase !== null && flowIdNotPhrase !== undefined ? String(flowIdNotPhrase) : ""}
+                    onChange={(e) => {
+                      const value = e.target.value;
+                      console.log('🟢 [WhatsAppModal] Fluxo de Não Entendimento selecionado:', value);
+                      console.log('🟢 [WhatsAppModal] Fluxo encontrado:', flows.find(f => String(f.id) === value));
+                      const selectedFlow = flows.find(f => String(f.id) === value);
+                      if (value === "") {
+                        setFlowIdNotPhrase(null);
+                      } else if (selectedFlow) {
+                        const flowId = Number(selectedFlow.id);
+                        console.log('🟢 [WhatsAppModal] Definindo flowIdNotPhrase como:', flowId);
+                        setFlowIdNotPhrase(flowId);
+                      } else {
+                        console.warn('🟢 [WhatsAppModal] Fluxo não encontrado para value:', value);
+                        setFlowIdNotPhrase(value ? parseInt(value, 10) : null);
+                      }
+                    }}
                     label="Fluxo de Não Entendimento"
                   >
                     <MenuItem value="">Desabilitado</MenuItem>
                     {flows.map((flow) => (
-                      <MenuItem key={flow.id} value={flow.id}>
-                        {flow.name}
+                      <MenuItem key={flow.id} value={String(flow.id)}>
+                        {flow.name} {flow.active !== undefined && (flow.active ? '(Ativo)' : '(Desativado)')}
                       </MenuItem>
                     ))}
                   </Select>

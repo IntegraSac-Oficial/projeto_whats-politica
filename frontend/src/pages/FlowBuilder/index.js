@@ -27,6 +27,8 @@ import {
   MenuItem,
   Stack,
   Typography,
+  Switch,
+  FormControlLabel,
 } from '@mui/material';
 
 import { useTranslation } from 'react-i18next';
@@ -383,6 +385,34 @@ export default function FlowBuilder() {
     }
   };
 
+  const handleToggleFlowStatus = async (flow) => {
+    if (!flow) {
+      console.error('Cannot toggle flow status without flow data.');
+      return;
+    }
+
+    try {
+      await api.put(`/flowbuilder/${flow.id}`, {
+        name: flow.name,
+        active: !flow.active
+      });
+      
+      dispatch({ 
+        type: 'UPDATE_FLOWS', 
+        payload: { ...flow, active: !flow.active } 
+      });
+      
+      toast.success(
+        flow.active 
+          ? 'Fluxo desativado com sucesso' 
+          : 'Fluxo ativado com sucesso'
+      );
+      setDeletingFlow(null);
+    } catch (err) {
+      toastError(err);
+    }
+  };
+
   const loadMore = () => {
     setPageNumber(prevState => prevState + 1);
   };
@@ -519,19 +549,36 @@ export default function FlowBuilder() {
               onClick={() => history.push(`/flowbuilder/${flow.id}`)}
               style={{ cursor: 'pointer' }}
             >
-              <Grid container alignItems="center">
-                <Grid item xs={4}>
+              <Grid container alignItems="center" spacing={2}>
+                <Grid item xs={12} sm={5}>
                   <div className={classes.flowName}>
                     <IoAppsOutline size={20} className={classes.actionIcon} />
                     <span>{flow.name}</span>
                   </div>
                 </Grid>
-                <Grid item xs={4}>
-                  <Typography className={classes.flowStatus}>
-                    {flow.active ? 'Ativo' : 'Desativado'}
-                  </Typography>
+                <Grid item xs={12} sm={4}>
+                  <FormControlLabel
+                    control={
+                      <Switch
+                        checked={flow.active || false}
+                        onChange={(e) => {
+                          e.stopPropagation();
+                          handleToggleFlowStatus(flow);
+                        }}
+                        color="primary"
+                        size="small"
+                      />
+                    }
+                    label={
+                      <Typography className={classes.flowStatus} variant="body2">
+                        {flow.active ? 'Ativo' : 'Desativado'}
+                      </Typography>
+                    }
+                    onClick={(e) => e.stopPropagation()}
+                    style={{ margin: 0 }}
+                  />
                 </Grid>
-                <Grid item xs={4}>
+                <Grid item xs={12} sm={3} style={{ display: 'flex', justifyContent: 'flex-end' }}>
                   <Button
                     className={classes.menuButton}
                     onClick={e => {
@@ -574,6 +621,17 @@ export default function FlowBuilder() {
               }}
             >
               Editar fluxo
+            </MenuItem>
+            <MenuItem
+              className={classes.menuItem}
+              onClick={() => {
+                handleClose();
+                if (deletingFlow) {
+                  handleToggleFlowStatus(deletingFlow);
+                }
+              }}
+            >
+              {deletingFlow?.active ? 'Desativar fluxo' : 'Ativar fluxo'}
             </MenuItem>
             <MenuItem
               className={classes.menuItem}

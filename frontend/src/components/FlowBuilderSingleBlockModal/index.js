@@ -9,11 +9,11 @@ import {
   CircularProgress,
   Menu,
   MenuItem,
-  useTheme,
   Typography,
   IconButton,
   Tooltip
-} from '@mui/material';
+} from '@material-ui/core';
+import { makeStyles, useTheme } from '@material-ui/core/styles';
 import {
   FiX,
   FiMessageSquare,
@@ -29,7 +29,6 @@ import {
 } from 'react-icons/fi';
 import { DragDropContext, Droppable, Draggable } from 'react-beautiful-dnd';
 import { toast } from 'react-toastify';
-import { makeStyles } from '@material-ui/core/styles';
 import { getNodeColorByCategory } from '../../pages/FlowBuilderConfig/types';
 
 import api from '../../services/api';
@@ -247,6 +246,15 @@ const useStyles = makeStyles((theme) => ({
     '&:active': {
       cursor: 'grabbing',
     },
+  },
+  dialogContent: {
+    padding: '28px',
+    backgroundColor: theme.palette.type === 'dark' ? 'rgba(30, 30, 30, 0.5)' : 'rgba(255, 255, 255, 0.5)',
+    backdropFilter: 'blur(20px)',
+    flexGrow: 1,
+    overflowY: 'auto',
+    overflowX: 'hidden',
+    position: 'relative',
   },
 }));
 
@@ -919,21 +927,10 @@ const FlowBuilderSingleBlockModal = ({
         </div>
       </DialogTitle>
       
-      <DialogContent 
-        dividers 
-        style={{ 
-          flexGrow: 1, 
-          backgroundColor: darkMode ? 'rgba(30, 30, 30, 0.5)' : 'rgba(255, 255, 255, 0.5)',
-          padding: '28px',
-          backdropFilter: 'blur(20px)',
-          overflowY: 'auto',
-          overflowX: 'hidden',
-          position: 'relative',
-        }}
-      >
-        <Box sx={{ p: 0 }}>
+      <DialogContent className={classes.dialogContent}>
+        <Box style={{ padding: 0 }}>
           {/* Add Element Buttons */}
-          <Box sx={{ display: 'flex', flexWrap: 'wrap', mb: 3, gap: '8px' }}>
+          <Box style={{ display: 'flex', flexWrap: 'wrap', marginBottom: '24px', gap: '8px' }}>
             <Button 
               className={classes.addButton}
               variant="outlined"

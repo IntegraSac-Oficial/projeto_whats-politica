@@ -1,6 +1,8 @@
 import logger from "../utils/logger";
 import Ticket from "../models/Ticket";
 import Contact from "../models/Contact";
+import Whatsapp from "../models/Whatsapp";
+import FlowBuilder from "../models/FlowBuilder";
 import GetActiveFlowService from "../services/FlowBuilderService/GetActiveFlowService";
 import ExecuteFlowBuilderService from "../services/FlowBuilderService/ExecuteFlowBuilderService";
 
@@ -9,6 +11,8 @@ interface HandleFlowRequest {
   contact: Contact;
   message?: string;
   companyId: number;
+  whatsappId?: number;
+  isFirstMessage?: boolean;
 }
 
 /**
@@ -19,7 +23,9 @@ export const handleFlowExecution = async ({
   ticket,
   contact,
   message,
-  companyId
+  companyId,
+  whatsappId,
+  isFirstMessage = false
 }: HandleFlowRequest): Promise<boolean> => {
   try {
     // First, try to resume any paused execution
@@ -40,25 +46,60 @@ export const handleFlowExecution = async ({
       return false;
     }
 
-    // Get active flow for this company/queue
-    const activeFlow = await GetActiveFlowService({
-      companyId,
-      queueId: ticket.queueId,
-      ticket,
-      message
-    });
+    let flowToExecute: FlowBuilder | null = null;
+    let shouldUseFallback = true; // Flag to control if we should use GetActiveFlowService
 
-    if (!activeFlow) {
+    // Priority 1: Check if connection has a configured flow
+    if (whatsappId) {
+      const whatsapp = await Whatsapp.findByPk(whatsappId);
+      
+      if (whatsapp) {
+        // If it's the first message, use welcome flow
+        if (isFirstMessage && whatsapp.flowIdWelcome) {
+          const welcomeFlow = await FlowBuilder.findByPk(whatsapp.flowIdWelcome);
+          if (welcomeFlow && welcomeFlow.active) {
+            flowToExecute = welcomeFlow;
+            shouldUseFallback = false; // Don't use fallback when we have a configured flow
+            logger.info(`Using welcome flow ${welcomeFlow.id} (${welcomeFlow.name}) from connection ${whatsappId}`);
+          } else if (welcomeFlow && !welcomeFlow.active) {
+            // Flow is configured but inactive - don't execute any flow
+            logger.info(`Welcome flow ${welcomeFlow.id} (${welcomeFlow.name}) is configured but inactive - not executing any flow`);
+            shouldUseFallback = false; // Don't use fallback when flow is explicitly configured but inactive
+            return false;
+          } else {
+            // Flow ID configured but flow doesn't exist
+            logger.warn(`Welcome flow ID ${whatsapp.flowIdWelcome} configured but flow not found`);
+            shouldUseFallback = false; // Don't use fallback when flow ID is invalid
+            return false;
+          }
+        } else if (isFirstMessage && !whatsapp.flowIdWelcome) {
+          // First message but no welcome flow configured - allow fallback
+          shouldUseFallback = true;
+        }
+      }
+    }
+
+    // Priority 2: If no connection flow configured, try to get active flow by triggers
+    if (!flowToExecute && shouldUseFallback) {
+      flowToExecute = await GetActiveFlowService({
+        companyId,
+        queueId: ticket.queueId,
+        ticket,
+        message
+      });
+    }
+
+    if (!flowToExecute) {
       logger.info(`No active flow found for company ${companyId}`);
       return false;
     }
 
     // Execute flow
-    logger.info(`Executing flow ${activeFlow.id} for ticket ${ticket.id}`);
+    logger.info(`Executing flow ${flowToExecute.id} (${flowToExecute.name}) for ticket ${ticket.id}`);
     
     const executor = new ExecuteFlowBuilderService();
     await executor.execute({
-      flowId: activeFlow.id,
+      flowId: flowToExecute.id,
       ticketId: ticket.id,
       contactId: contact.id,
       message,
@@ -135,8 +176,58 @@ export const resumeFlowExecution = async ({
   }
 };
 
+/**
+ * Helper to execute "not understood" flow when system doesn't understand message
+ * This should be called when chatbot doesn't find a response
+ */
+export const handleNotUnderstoodFlow = async ({
+  ticket,
+  contact,
+  message,
+  companyId,
+  whatsappId
+}: HandleFlowRequest): Promise<boolean> => {
+  try {
+    if (!whatsappId) {
+      return false;
+    }
+
+    const whatsapp = await Whatsapp.findByPk(whatsappId);
+    
+    if (!whatsapp || !whatsapp.flowIdNotPhrase) {
+      logger.info(`No "not understood" flow configured for connection ${whatsappId}`);
+      return false;
+    }
+
+    const notPhraseFlow = await FlowBuilder.findByPk(whatsapp.flowIdNotPhrase);
+    
+    if (!notPhraseFlow || !notPhraseFlow.active) {
+      logger.info(`"Not understood" flow ${whatsapp.flowIdNotPhrase} not found or inactive`);
+      return false;
+    }
+
+    logger.info(`Executing "not understood" flow ${notPhraseFlow.id} (${notPhraseFlow.name}) for ticket ${ticket.id}`);
+    
+    const executor = new ExecuteFlowBuilderService();
+    await executor.execute({
+      flowId: notPhraseFlow.id,
+      ticketId: ticket.id,
+      contactId: contact.id,
+      message,
+      companyId
+    });
+
+    return true;
+
+  } catch (error) {
+    logger.error(`Error in handleNotUnderstoodFlow: ${error}`);
+    return false;
+  }
+};
+
 export default {
   handleFlowExecution,
-  resumeFlowExecution
+  resumeFlowExecution,
+  handleNotUnderstoodFlow
 };
 

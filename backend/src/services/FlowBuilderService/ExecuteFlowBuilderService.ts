@@ -52,6 +52,35 @@ interface FlowContext {
   companyId: number;
 }
 
+// Test session storage (in-memory)
+interface TestSession {
+  flowId: number;
+  companyId: number;
+  context: FlowContext;
+  nodes: TNodes[];
+  connections: IConnections[];
+  flowBuilder: FlowBuilder;
+  pausedState: {
+    currentNodeId: string;
+    variableName: string;
+    waitingForInput: boolean;
+  } | null;
+  messages: Array<{ type: string; content: string; timestamp: number }>;
+  nodesExecuted: string[];
+  actions: Array<{ 
+    type: string; 
+    nodeId: string; 
+    nodeType: string;
+    description: string; 
+    details?: Record<string, any>;
+    timestamp: number 
+  }>;
+  executionStartTime: number;
+  nodesExecutedCount: number;
+}
+
+const testSessions = new Map<string, TestSession>();
+
 class ExecuteFlowBuilderService {
   private flowBuilder: FlowBuilder | null = null;
   private nodes: TNodes[] = [];
@@ -64,6 +93,24 @@ class ExecuteFlowBuilderService {
   private executionStartTime: number = 0;
   private nodesExecutedCount: number = 0;
   private isResumedMenuExecution: boolean = false;
+  
+  // Test mode
+  private isTestMode: boolean = false;
+  private testMessages: Array<{ type: string; content: string; timestamp: number }> = [];
+  private testNodesExecuted: string[] = [];
+  private testActions: Array<{ 
+    type: string; 
+    nodeId: string; 
+    nodeType: string;
+    description: string; 
+    details?: Record<string, any>;
+    timestamp: number 
+  }> = [];
+  private testPausedState: {
+    currentNodeId: string;
+    variableName: string;
+    waitingForInput: boolean;
+  } | null = null;
 
   constructor() {
     this.context = {} as FlowContext;
@@ -303,6 +350,11 @@ class ExecuteFlowBuilderService {
   private async executeNode(node: TNodes): Promise<void> {
     logger.info(`Executing node ${node.id} of type ${node.type}`);
     
+    // Track node execution in test mode
+    if (this.isTestMode) {
+      this.testNodesExecuted.push(node.id);
+    }
+    
     // Check execution limits
     const elapsedTime = Date.now() - this.executionStartTime;
     if (elapsedTime > this.EXECUTION_TIMEOUT) {
@@ -479,15 +531,39 @@ class ExecuteFlowBuilderService {
       logger.info(`[DEBUG MENU] Processing menu choice: ${userChoice}`);
       
       // Find the selected option - suporte para identificadores variáveis
-      const selectedOption = node.data.arrayOption?.find(option => {
-        // Primeiro tenta com o novo campo 'identifier'
-        if (option.identifier) {
-          return option.identifier === userChoice;
-        }
-        // Fallback para compatibilidade com dados antigos usando 'number'
+      // Normalize user choice for comparison
+      const normalizedUserChoice = this.normalizeIdentifier(userChoice);
+      logger.info(`[DEBUG MENU] Processing menu choice: "${userChoice}" (normalized: "${normalizedUserChoice}")`);
+      logger.info(`[DEBUG MENU] Available options:`, node.data.arrayOption?.map((opt, idx) => ({
+        index: idx,
+        identifier: opt.identifier,
+        number: opt.number,
+        value: opt.value,
+        normalizedIdentifier: opt.identifier ? this.normalizeIdentifier(opt.identifier) : null
+      })));
+      
+      const selectedOption = node.data.arrayOption?.find((option, index) => {
+        // Primeiro verifica o number diretamente (mais confiável)
         if (option.number !== undefined) {
-          return option.number.toString() === userChoice;
+          const numberMatch = option.number.toString() === normalizedUserChoice || option.number.toString() === userChoice.trim();
+          if (numberMatch) {
+            logger.info(`[DEBUG MENU] ✅ Match found by number: Option ${index} (number=${option.number})`);
+            return true;
+          }
         }
+        
+        // Depois tenta com o identifier (pode ser emoji)
+        if (option.identifier) {
+          const normalizedIdentifier = this.normalizeIdentifier(option.identifier);
+          const directMatch = option.identifier === userChoice || option.identifier.toLowerCase() === userChoice.toLowerCase();
+          const normalizedMatch = normalizedIdentifier === normalizedUserChoice;
+          
+          if (directMatch || normalizedMatch) {
+            logger.info(`[DEBUG MENU] ✅ Match found by identifier: Option ${index} (identifier="${option.identifier}", normalized="${normalizedIdentifier}")`);
+            return true;
+          }
+        }
+        
         return false;
       });
       
@@ -500,17 +576,29 @@ class ExecuteFlowBuilderService {
         logger.info(`[DEBUG MENU] 📊 User choice type: ${typeof userChoice}, value: ${userChoice}`);
         
         // Valid option selected - continue to the corresponding output
-        // Para compatibilidade, usa number se identifier não existir
-        const handleValue = selectedOption.identifier || selectedOption.number?.toString() || '1';
+        // IMPORTANTE: O handle deve sempre usar o number normalizado, não o identifier (que pode ser emoji)
+        // O handle na conexão é sempre baseado no number (ex: a1, a2, a3)
+        let handleValue: string;
+        if (selectedOption.number !== undefined) {
+          // Usa o number diretamente (mais confiável)
+          handleValue = selectedOption.number.toString();
+        } else if (selectedOption.identifier) {
+          // Se não tem number, normaliza o identifier (remove emojis)
+          handleValue = this.normalizeIdentifier(selectedOption.identifier);
+        } else {
+          handleValue = '1'; // Fallback
+        }
+        
         const handle = `a${handleValue}`;
-        logger.info(`[DEBUG MENU] 🎯 Generated handle: "${handle}" (type: ${typeof handle})`);
+        logger.info(`[DEBUG MENU] 🎯 Generated handle: "${handle}" (from number=${selectedOption.number}, identifier="${selectedOption.identifier}")`);
         
         // Log all available options for comparison
         logger.info(`[DEBUG MENU] 📋 All available options:`);
         node.data.arrayOption?.forEach((opt, index) => {
           const optIdentifier = opt.identifier || opt.number?.toString() || 'unknown';
-          const optHandle = `a${optIdentifier}`;
-          logger.info(`[DEBUG MENU]   Option ${index}: identifier=${optIdentifier}, text="${opt.value}", handle="${optHandle}"`);
+          const optHandleValue = opt.number?.toString() || (opt.identifier ? this.normalizeIdentifier(opt.identifier) : '?');
+          const optHandle = `a${optHandleValue}`;
+          logger.info(`[DEBUG MENU]   Option ${index}: identifier="${opt.identifier}", number=${opt.number}, text="${opt.value}", handle="${optHandle}"`);
         });
         
         // Reset the flag
@@ -891,6 +979,39 @@ class ExecuteFlowBuilderService {
   }
 
   /**
+   * Normalize identifier for comparison (removes emojis, converts to number)
+   */
+  private normalizeIdentifier(identifier: string): string {
+    // Map emojis to numbers
+    const emojiToNumber: Record<string, string> = {
+      '1️⃣': '1',
+      '2️⃣': '2',
+      '3️⃣': '3',
+      '4️⃣': '4',
+      '5️⃣': '5',
+      '6️⃣': '6',
+      '7️⃣': '7',
+      '8️⃣': '8',
+      '9️⃣': '9',
+      '🔟': '10'
+    };
+    
+    // If it's an emoji, convert to number
+    if (emojiToNumber[identifier]) {
+      return emojiToNumber[identifier];
+    }
+    
+    // Remove emoji characters and extract number
+    const numberMatch = identifier.match(/\d+/);
+    if (numberMatch) {
+      return numberMatch[0];
+    }
+    
+    // Return as-is if no number found
+    return identifier.trim();
+  }
+
+  /**
    * Replace variables in a string using object properties
    */
   private replaceVariablesInObject(template: string, obj: any): string {
@@ -1230,6 +1351,17 @@ class ExecuteFlowBuilderService {
     
     logger.info(`Variable ${variableName} set to: ${value}`);
     
+    if (this.isTestMode) {
+      this.testActions.push({
+        type: "setVariable",
+        nodeId: node.id,
+        nodeType: "setVariable",
+        description: `📝 Variável definida: ${variableName} = "${value}"`,
+        details: { variableName, value },
+        timestamp: Date.now()
+      });
+    }
+    
     // Save modified variables back to FlowBuilder
     await this.saveVariablesToFlowBuilder();
     
@@ -1374,6 +1506,17 @@ class ExecuteFlowBuilderService {
    * Helper: Send message via WhatsApp
    */
   private async sendMessage(text: string): Promise<void> {
+    // In test mode, just capture the message instead of sending
+    if (this.isTestMode) {
+      this.testMessages.push({
+        type: "message",
+        content: text,
+        timestamp: Date.now()
+      });
+      logger.info(`[TEST] Message would be sent: ${text}`);
+      return;
+    }
+
     try {
       await SendWhatsAppMessage({
         body: text,
@@ -1662,6 +1805,8 @@ class ExecuteFlowBuilderService {
       if (method === "add") {
         logger.info(`[DEBUG] Adding ${tagIds.length} tags to contact ${this.context.contact.id}`);
         
+        const tagNames: string[] = [];
+        
         // Add tags to contact
         for (const tagId of tagIds) {
           logger.info(`[DEBUG] Processing tagId: ${tagId}`);
@@ -1677,38 +1822,111 @@ class ExecuteFlowBuilderService {
           
           if (!tag) {
             logger.warn(`[DEBUG] Tag ${tagId} not found or is not a service tag (kanban: 0)`);
+            if (this.isTestMode) {
+              tagNames.push(`Tag ${tagId} (não encontrada)`);
+            }
             continue;
           }
           
+          tagNames.push(tag.name);
           logger.info(`[DEBUG] Tag found: ${JSON.stringify(tag)}`);
           
-          const [contactTag, created] = await ContactTag.findOrCreate({
-            where: {
-              contactId: this.context.contact.id,
-              tagId
-            }
-          });
-          
-          logger.info(`[DEBUG] ContactTag result - Created: ${created}, ContactTag: ${JSON.stringify(contactTag)}`);
+          if (!this.isTestMode) {
+            const [contactTag, created] = await ContactTag.findOrCreate({
+              where: {
+                contactId: this.context.contact.id,
+                tagId
+              }
+            });
+            
+            logger.info(`[DEBUG] ContactTag result - Created: ${created}, ContactTag: ${JSON.stringify(contactTag)}`);
+          }
         }
+        
+        if (this.isTestMode) {
+          this.testActions.push({
+            type: "tag",
+            nodeId: node.id,
+            nodeType: "tag",
+            description: method === "add" 
+              ? `🏷️ Tags adicionadas ao contato: ${tagNames.join(", ") || "Nenhuma tag encontrada"}`
+              : `🏷️ Tags removidas do contato: ${tagNames.join(", ") || "Nenhuma tag encontrada"}`,
+            details: {
+              method,
+              tagIds,
+              tagNames: tagNames.length > 0 ? tagNames : undefined
+            },
+            timestamp: Date.now()
+          });
+        }
+        
         logger.info(`Added ${tagIds.length} tags to contact ${this.context.contact.id}`);
       } else if (method === "remove") {
         logger.info(`[DEBUG] Removing ${tagIds.length} tags from contact ${this.context.contact.id}`);
         
-        // Remove tags from contact
-        const destroyResult = await ContactTag.destroy({
-          where: {
-            contactId: this.context.contact.id,
-            tagId: tagIds
-          }
-        });
+        const tagNames: string[] = [];
         
-        logger.info(`[DEBUG] Destroyed ${destroyResult} ContactTag records`);
+        // Get tag names for test mode
+        if (this.isTestMode) {
+          for (const tagId of tagIds) {
+            const tag = await Tag.findOne({
+              where: {
+                id: tagId,
+                companyId: this.context.companyId,
+                kanban: 0
+              }
+            });
+            if (tag) {
+              tagNames.push(tag.name);
+            } else {
+              tagNames.push(`Tag ${tagId} (não encontrada)`);
+            }
+          }
+        }
+        
+        if (!this.isTestMode) {
+          // Remove tags from contact
+          const destroyResult = await ContactTag.destroy({
+            where: {
+              contactId: this.context.contact.id,
+              tagId: tagIds
+            }
+          });
+          
+          logger.info(`[DEBUG] Destroyed ${destroyResult} ContactTag records`);
+        }
+        
+        if (this.isTestMode) {
+          this.testActions.push({
+            type: "tag",
+            nodeId: node.id,
+            nodeType: "tag",
+            description: `🏷️ Tags removidas do contato: ${tagNames.join(", ") || "Nenhuma tag encontrada"}`,
+            details: {
+              method,
+              tagIds,
+              tagNames: tagNames.length > 0 ? tagNames : undefined
+            },
+            timestamp: Date.now()
+          });
+        }
+        
         logger.info(`Removed ${tagIds.length} tags from contact ${this.context.contact.id}`);
       }
     } catch (error) {
       logger.error(`[DEBUG] Error executing TAG node: ${error}`);
       logger.error(`[DEBUG] Error stack: ${error.stack}`);
+      
+      if (this.isTestMode) {
+        this.testActions.push({
+          type: "tag",
+          nodeId: node.id,
+          nodeType: "tag",
+          description: `❌ Erro ao executar node de Tag: ${error.message || String(error)}`,
+          details: { error: error.message || String(error) },
+          timestamp: Date.now()
+        });
+      }
     }
     
     await this.continueToNextNode(node.id);
@@ -1726,13 +1944,13 @@ class ExecuteFlowBuilderService {
     logger.info(`[DEBUG] Full node: ${JSON.stringify(node)}`);
     
     try {
+      const Tag = (await import("../../models/Tag")).default;
+      const TicketTag = (await import("../../models/TicketTag")).default;
+      
       if (method === "move" && laneId !== "default") {
         logger.info(`[DEBUG] Attempting to move ticket ${this.context.ticket.id} to lane ${laneId}`);
         
         // Verificar se a lane (tag com kanban=1) existe
-        const Tag = (await import("../../models/Tag")).default;
-        const TicketTag = (await import("../../models/TicketTag")).default;
-        
         const targetLane = await Tag.findOne({
           where: {
             id: laneId,
@@ -1747,10 +1965,86 @@ class ExecuteFlowBuilderService {
             where: { companyId: this.context.companyId, kanban: 1 },
             attributes: ['id', 'name', 'color']
           }));
+          
+          if (this.isTestMode) {
+            this.testActions.push({
+              type: "lane",
+              nodeId: node.id,
+              nodeType: "lane",
+              description: `❌ Erro: Fila/Lane ${laneId} não encontrada`,
+              details: { method, laneId, error: "Lane not found" },
+              timestamp: Date.now()
+            });
+          }
         } else {
           logger.info(`[DEBUG] Target lane found: ${targetLane.name} (ID: ${targetLane.id})`);
           
-          // Remove existing lane tags (kanban=1) from ticket
+          if (this.isTestMode) {
+            this.testActions.push({
+              type: "lane",
+              nodeId: node.id,
+              nodeType: "lane",
+              description: `📋 Ticket movido para fila: ${targetLane.name}`,
+              details: { method, laneId, laneName: targetLane.name },
+              timestamp: Date.now()
+            });
+          } else {
+            // Remove existing lane tags (kanban=1) from ticket
+            const existingLaneTags = await TicketTag.findAll({
+              where: { ticketId: this.context.ticket.id },
+              include: [{
+                model: Tag,
+                as: 'tag',
+                where: { kanban: 1 }
+              }]
+            });
+            
+            if (existingLaneTags.length > 0) {
+              await TicketTag.destroy({
+                where: {
+                  ticketId: this.context.ticket.id,
+                  tagId: existingLaneTags.map(tt => tt.tagId)
+                }
+              });
+            logger.info(`[DEBUG] Removed ${existingLaneTags.length} existing lane tags from ticket`);
+          }
+          
+            // Add new lane tag
+            const [ticketTag, created] = await TicketTag.findOrCreate({
+              where: {
+                ticketId: this.context.ticket.id,
+                tagId: laneId as number
+              }
+            });
+            
+            logger.info(`[DEBUG] Lane tag ${created ? 'created' : 'already exists'}: ${JSON.stringify(ticketTag)}`);
+            logger.info(`Moved ticket ${this.context.ticket.id} to lane ${targetLane.name} (${laneId})`);
+            
+            // Emit socket event for ticket update
+            const io = getIO();
+            io.to(`company-${this.context.companyId}-ticket-${this.context.ticket.id}`)
+              .emit("ticket", {
+                action: "update",
+                ticket: this.context.ticket
+              });
+            
+            logger.info(`[DEBUG] Socket event emitted for ticket lane update`);
+          }
+        }
+      } else if (method === "move" && laneId === "default") {
+        logger.info(`[DEBUG] Moving ticket ${this.context.ticket.id} to default lane (removing all lane tags)`);
+        
+        if (this.isTestMode) {
+          this.testActions.push({
+            type: "lane",
+            nodeId: node.id,
+            nodeType: "lane",
+            description: `📋 Ticket movido para fila padrão (Em aberto)`,
+            details: { method, laneId: "default" },
+            timestamp: Date.now()
+          });
+        } else {
+          // Remove all lane tags (kanban=1) from ticket for default lane
           const existingLaneTags = await TicketTag.findAll({
             where: { ticketId: this.context.ticket.id },
             include: [{
@@ -1767,65 +2061,19 @@ class ExecuteFlowBuilderService {
                 tagId: existingLaneTags.map(tt => tt.tagId)
               }
             });
-            logger.info(`[DEBUG] Removed ${existingLaneTags.length} existing lane tags from ticket`);
+            logger.info(`[DEBUG] Removed ${existingLaneTags.length} lane tags for default lane`);
           }
           
-          // Add new lane tag
-          const [ticketTag, created] = await TicketTag.findOrCreate({
-            where: {
-              ticketId: this.context.ticket.id,
-              tagId: laneId as number
-            }
-          });
+          logger.info(`Moved ticket ${this.context.ticket.id} to default lane`);
           
-          logger.info(`[DEBUG] Lane tag ${created ? 'created' : 'already exists'}: ${JSON.stringify(ticketTag)}`);
-          logger.info(`Moved ticket ${this.context.ticket.id} to lane ${targetLane.name} (${laneId})`);
-          
-          // Emit socket event for ticket update
+          // Emit socket event
           const io = getIO();
           io.to(`company-${this.context.companyId}-ticket-${this.context.ticket.id}`)
             .emit("ticket", {
               action: "update",
               ticket: this.context.ticket
             });
-          
-          logger.info(`[DEBUG] Socket event emitted for ticket lane update`);
         }
-      } else if (method === "move" && laneId === "default") {
-        logger.info(`[DEBUG] Moving ticket ${this.context.ticket.id} to default lane (removing all lane tags)`);
-        
-        // Remove all lane tags (kanban=1) from ticket for default lane
-        const Tag = (await import("../../models/Tag")).default;
-        const TicketTag = (await import("../../models/TicketTag")).default;
-        
-        const existingLaneTags = await TicketTag.findAll({
-          where: { ticketId: this.context.ticket.id },
-          include: [{
-            model: Tag,
-            as: 'tag',
-            where: { kanban: 1 }
-          }]
-        });
-        
-        if (existingLaneTags.length > 0) {
-          await TicketTag.destroy({
-            where: {
-              ticketId: this.context.ticket.id,
-              tagId: existingLaneTags.map(tt => tt.tagId)
-            }
-          });
-          logger.info(`[DEBUG] Removed ${existingLaneTags.length} lane tags for default lane`);
-        }
-        
-        logger.info(`Moved ticket ${this.context.ticket.id} to default lane`);
-        
-        // Emit socket event
-        const io = getIO();
-        io.to(`company-${this.context.companyId}-ticket-${this.context.ticket.id}`)
-          .emit("ticket", {
-            action: "update",
-            ticket: this.context.ticket
-          });
       } else {
         logger.info(`[DEBUG] Lane node execution skipped - Method: ${method}, LaneId: ${laneId}`);
       }
@@ -1848,29 +2096,54 @@ class ExecuteFlowBuilderService {
     
     try {
       const updateData: any = {};
+      const actionDetails: string[] = [];
       
       if (queue) {
         updateData.queueId = queue.id;
+        actionDetails.push(`Fila: ${queue.name || queue.id}`);
       }
       
       if (user) {
         updateData.userId = user.id;
         updateData.status = "open"; // Assign ticket when user is set
+        actionDetails.push(`Usuário: ${user.name || user.id}`);
       }
       
-      await this.context.ticket.update(updateData);
-      
-      logger.info(`Updated ticket ${this.context.ticket.id}`);
-      
-      // Emit socket event
-      const io = getIO();
-      io.to(`company-${this.context.companyId}-ticket-${this.context.ticket.id}`)
-        .emit("ticket", {
-          action: "update",
-          ticket: this.context.ticket
+      if (this.isTestMode) {
+        this.testActions.push({
+          type: "ticket",
+          nodeId: node.id,
+          nodeType: "ticket",
+          description: `🎫 Ticket atualizado${actionDetails.length > 0 ? `: ${actionDetails.join(", ")}` : ""}`,
+          details: { queue, user, updateData },
+          timestamp: Date.now()
         });
+      } else {
+        await this.context.ticket.update(updateData);
+        
+        logger.info(`Updated ticket ${this.context.ticket.id}`);
+        
+        // Emit socket event
+        const io = getIO();
+        io.to(`company-${this.context.companyId}-ticket-${this.context.ticket.id}`)
+          .emit("ticket", {
+            action: "update",
+            ticket: this.context.ticket
+          });
+      }
     } catch (error) {
       logger.error(`Error executing TICKET node: ${error}`);
+      
+      if (this.isTestMode) {
+        this.testActions.push({
+          type: "ticket",
+          nodeId: node.id,
+          nodeType: "ticket",
+          description: `❌ Erro ao atualizar ticket: ${error.message || String(error)}`,
+          details: { error: error.message || String(error) },
+          timestamp: Date.now()
+        });
+      }
     }
     
     await this.continueToNextNode(node.id);
@@ -1966,6 +2239,17 @@ class ExecuteFlowBuilderService {
    * Pause execution and save state
    */
   private async pauseExecution(currentNodeId: string, variableName: string): Promise<void> {
+    // In test mode, store pause state in memory instead of database
+    if (this.isTestMode) {
+      this.testPausedState = {
+        currentNodeId,
+        variableName,
+        waitingForInput: true
+      };
+      logger.info(`[TEST] Flow execution paused at node ${currentNodeId}, waiting for variable: ${variableName}`);
+      return;
+    }
+
     try {
       const FlowExecution = (await import("../../models/FlowExecution")).default;
       
@@ -2155,6 +2439,268 @@ class ExecuteFlowBuilderService {
    */
   private delay(ms: number): Promise<void> {
     return new Promise(resolve => setTimeout(resolve, ms));
+  }
+
+  /**
+   * Initialize test execution (creates test context)
+   */
+  private initializeTestExecution({
+    flowId,
+    companyId,
+    message = "",
+    testVariables = {}
+  }: {
+    flowId: number | string;
+    companyId: number;
+    message?: string;
+    testVariables?: Record<string, any>;
+  }): void {
+    // Enable test mode
+    this.isTestMode = true;
+    this.testMessages = [];
+    this.testNodesExecuted = [];
+    this.testActions = [];
+    this.testPausedState = null;
+
+    // Create mock ticket and contact
+    const mockContact = {
+      id: 999999,
+      name: "Contato de Teste",
+      number: "5511999999999",
+      email: "teste@teste.com"
+    } as Contact;
+
+    const mockTicket = {
+      id: 999999,
+      status: "pending",
+      userId: null,
+      queueId: null,
+      whatsappId: null,
+      companyId
+    } as Ticket;
+
+    // Initialize context with test data
+    const flowVariables = (this.flowBuilder?.variables as Record<string, any>) || {};
+    const variables = {
+      ...flowVariables,
+      ...testVariables
+    };
+
+    this.context = {
+      ticket: mockTicket,
+      contact: mockContact,
+      flowId: +flowId,
+      companyId,
+      currentNodeId: null,
+      userInput: message,
+      variables: {
+        ...variables,
+        // System variables
+        firstName: mockContact.name?.split(" ")[0] || "Teste",
+        name: mockContact.name || "Contato de Teste",
+        number: mockContact.number || "5511999999999",
+        ticketId: mockTicket.id,
+        user: mockTicket.userId || "",
+        ms: Date.now(),
+        hour: new Date().getHours(),
+        date: new Date().toLocaleDateString("pt-BR"),
+        dataHora: new Date().toLocaleString("pt-BR"),
+        weekDay: new Date().getDay(),
+        queue: mockTicket.queueId || "",
+        connection: mockTicket.whatsappId || ""
+      }
+    };
+
+    // Initialize execution tracking
+    this.executionStartTime = Date.now();
+    this.nodesExecutedCount = 0;
+  }
+
+  /**
+   * Test flow execution without creating real tickets or sending messages
+   * Returns immediately if flow pauses (waiting for input)
+   */
+  async test({
+    flowId,
+    companyId,
+    message = "",
+    testVariables = {},
+    sessionId = null,
+    userInput = null
+  }: {
+    flowId: number | string;
+    companyId: number;
+    message?: string;
+    testVariables?: Record<string, any>;
+    sessionId?: string | null;
+    userInput?: string | null;
+  }): Promise<{
+    success: boolean;
+    messages: Array<{ type: string; content: string; timestamp: number }>;
+    variables: Record<string, any>;
+    nodesExecuted: string[];
+    error?: string;
+    executionTime: number;
+    waitingForInput?: boolean;
+    pausedAtNodeId?: string;
+    waitingForVariable?: string;
+    sessionId?: string;
+  }> {
+    const startTime = Date.now();
+    let testError: string | undefined;
+    const sessionIdToUse = sessionId || `test-${Date.now()}-${Math.random().toString(36).substr(2, 9)}`;
+
+    try {
+      // Load flow (allow inactive flows for testing)
+      this.flowBuilder = await FlowBuilder.findOne({
+        where: {
+          id: flowId,
+          companyId
+        }
+      });
+
+      if (!this.flowBuilder) {
+        throw new AppError("Flow not found", 404);
+      }
+
+      const flow = this.flowBuilder.flow as any;
+      this.nodes = flow?.nodes || [];
+      this.connections = flow?.connections || [];
+
+      // Check if resuming from existing session
+      let session = testSessions.get(sessionIdToUse);
+      
+      if (session && userInput) {
+        // Restore state from session
+        this.flowBuilder = session.flowBuilder;
+        this.nodes = session.nodes;
+        this.connections = session.connections;
+        this.context = { ...session.context };
+        this.testPausedState = session.pausedState ? { ...session.pausedState } : null;
+        this.testMessages = [...session.messages];
+        this.testNodesExecuted = [...session.nodesExecuted];
+        this.testActions = [...session.actions];
+        this.executionStartTime = session.executionStartTime;
+        this.nodesExecutedCount = session.nodesExecutedCount;
+        this.isTestMode = true;
+
+        // Set user input in context
+        this.context.userInput = userInput;
+        
+        // Set the variable we were waiting for
+        if (this.testPausedState && this.testPausedState.variableName) {
+          this.context.variables[this.testPausedState.variableName] = userInput;
+        }
+
+        // Find the node we paused at
+        const pausedNode = this.nodes.find(n => n.id === this.testPausedState!.currentNodeId);
+        if (pausedNode) {
+          logger.info(`[TEST] Resuming from paused node: ${pausedNode.id} (type: ${pausedNode.type})`);
+          logger.info(`[TEST] User input: "${userInput}"`);
+          logger.info(`[TEST] Waiting for variable: ${this.testPausedState.variableName}`);
+          
+          // Set flag for menu/input nodes to know this is a resumed execution
+          if (pausedNode.type === "menu" || pausedNode.type === "dynamicMenu") {
+            this.isResumedMenuExecution = true;
+            logger.info(`[TEST] Set isResumedMenuExecution = true for ${pausedNode.type} node`);
+          }
+          
+          // Continue execution from paused node
+          this.testPausedState = null;
+          await this.executeNode(pausedNode);
+        } else {
+          logger.error(`[TEST] Paused node not found: ${this.testPausedState!.currentNodeId}`);
+        }
+      } else {
+        // Initialize new test execution
+        this.initializeTestExecution({
+          flowId,
+          companyId,
+          message,
+          testVariables
+        });
+
+        // Get start node
+        const startNode = this.getStartNode();
+        if (!startNode) {
+          throw new AppError("Start node not found in flow", 400);
+        }
+
+        // Execute flow
+        await this.executeNode(startNode);
+      }
+
+      // Save session state
+      session = {
+        flowId: +flowId,
+        companyId,
+        context: { ...this.context },
+        nodes: [...this.nodes],
+        connections: [...this.connections],
+        flowBuilder: this.flowBuilder!,
+        pausedState: this.testPausedState ? { ...this.testPausedState } : null,
+        messages: [...this.testMessages],
+        nodesExecuted: [...this.testNodesExecuted],
+        actions: [...this.testActions],
+        executionStartTime: this.executionStartTime,
+        nodesExecutedCount: this.nodesExecutedCount
+      };
+      testSessions.set(sessionIdToUse, session);
+
+      // Check if execution paused (waiting for input)
+      if (this.testPausedState && this.testPausedState.waitingForInput) {
+        const executionTime = Date.now() - startTime;
+        return {
+          success: true,
+          messages: this.testMessages,
+          variables: this.context.variables,
+          nodesExecuted: this.testNodesExecuted,
+          actions: this.testActions,
+          executionTime,
+          waitingForInput: true,
+          pausedAtNodeId: this.testPausedState.currentNodeId,
+          waitingForVariable: this.testPausedState.variableName,
+          sessionId: sessionIdToUse
+        };
+      }
+
+      const executionTime = Date.now() - startTime;
+
+      return {
+        success: true,
+        messages: this.testMessages,
+        variables: this.context.variables,
+        nodesExecuted: this.testNodesExecuted,
+        actions: this.testActions,
+        executionTime,
+        waitingForInput: false,
+        sessionId: sessionIdToUse
+      };
+
+    } catch (error: any) {
+      testError = error.message || String(error);
+      logger.error(`[TEST] Error executing flow test: ${error}`);
+      
+      return {
+        success: false,
+        messages: this.testMessages,
+        variables: this.context?.variables || {},
+        nodesExecuted: this.testNodesExecuted,
+        error: testError,
+        executionTime: Date.now() - startTime,
+        waitingForInput: false
+      };
+    } finally {
+      // Don't disable test mode or clear session if we're waiting for input
+      if (!this.testPausedState || !this.testPausedState.waitingForInput) {
+        this.isTestMode = false;
+        this.testMessages = [];
+        this.testNodesExecuted = [];
+        this.testPausedState = null;
+        // Clear session when execution completes
+        testSessions.delete(sessionIdToUse);
+      }
+    }
   }
 }
 

@@ -44,5 +44,8 @@ flowBuilderRoutes.post("/flowbuilder/test/agendamento", isAuth, FlowBuilderContr
 // Execute flowbuilder
 flowBuilderRoutes.post("/flowbuilder/:id/execute", isAuth, FlowBuilderController.execute);
 
+// Test flowbuilder
+flowBuilderRoutes.post("/flowbuilder/:id/test", isAuth, FlowBuilderController.test);
+
 export default flowBuilderRoutes;
 

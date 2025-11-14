@@ -21,33 +21,21 @@ import {
   Chip
 } from '@material-ui/core';
 import {
-  Close,
-  Schedule,
-  Timer,
-  AccessTime,
-  Info
-} from '@mui/icons-material';
-import { makeStyles } from '@material-ui/core/styles';
+  FiX,
+  FiClock,
+  FiWatch,
+  FiCalendar,
+  FiInfo
+} from 'react-icons/fi';
+import { makeStyles, useTheme } from '@material-ui/core/styles';
+import { getNodeColorByCategory } from '../../pages/FlowBuilderConfig/types';
 import FlowBuilderVariablesButton from '../FlowBuilderVariablesButton';
 
 const useStyles = makeStyles((theme) => ({
-  dialogTitle: {
-    display: 'flex',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-    padding: theme.spacing(2, 3),
-    backgroundColor: '#f5f5f5',
-    borderBottom: '1px solid #e0e0e0'
-  },
-  titleContent: {
-    display: 'flex',
-    alignItems: 'center',
-    gap: theme.spacing(1)
-  },
   dialogContent: {
-    padding: theme.spacing(3),
-    minHeight: 400,
-    minWidth: 600
+    padding: '28px',
+    backgroundColor: theme.palette.type === 'dark' ? 'rgba(30, 30, 30, 0.5)' : 'rgba(255, 255, 255, 0.5)',
+    backdropFilter: 'blur(20px)',
   },
   section: {
     marginBottom: theme.spacing(3)
@@ -56,41 +44,66 @@ const useStyles = makeStyles((theme) => ({
     fontSize: 16,
     fontWeight: 600,
     marginBottom: theme.spacing(2),
-    color: '#333'
+    color: theme.palette.type === 'dark' ? 'rgba(255, 255, 255, 0.9)' : '#1e293b'
   },
   infoBox: {
     padding: theme.spacing(2),
-    backgroundColor: '#e3f2fd',
+    backgroundColor: theme.palette.type === 'dark' 
+      ? 'rgba(25, 118, 210, 0.15)' 
+      : '#e3f2fd',
     borderRadius: 8,
-    border: '1px solid #bbdefb',
+    border: `1px solid ${theme.palette.type === 'dark' ? 'rgba(25, 118, 210, 0.3)' : '#bbdefb'}`,
     marginBottom: theme.spacing(2)
   },
   previewBox: {
     padding: theme.spacing(2),
-    backgroundColor: '#f8f9fa',
+    backgroundColor: theme.palette.type === 'dark' 
+      ? 'rgba(255, 255, 255, 0.04)' 
+      : '#f8f9fa',
     borderRadius: 8,
-    border: '1px solid #e0e0e0'
+    border: `1px solid ${theme.palette.type === 'dark' ? 'rgba(255, 255, 255, 0.08)' : '#e0e0e0'}`
   },
   timeTypeCard: {
     padding: theme.spacing(2),
-    border: '2px solid #e0e0e0',
+    border: `2px solid ${theme.palette.type === 'dark' ? 'rgba(255, 255, 255, 0.1)' : '#e0e0e0'}`,
     borderRadius: 8,
     cursor: 'pointer',
     transition: 'all 0.2s',
+    backgroundColor: theme.palette.type === 'dark' 
+      ? 'rgba(255, 255, 255, 0.03)' 
+      : 'transparent',
     '&:hover': {
       borderColor: theme.palette.primary.main,
-      backgroundColor: '#f5f5f5'
+      backgroundColor: theme.palette.type === 'dark' 
+        ? 'rgba(255, 255, 255, 0.06)' 
+        : '#f5f5f5'
     },
     '&.selected': {
       borderColor: theme.palette.primary.main,
-      backgroundColor: theme.palette.primary.light + '20'
+      backgroundColor: theme.palette.type === 'dark' 
+        ? `${theme.palette.primary.main}20` 
+        : `${theme.palette.primary.light}20`
     }
   },
   timeInput: {
     display: 'flex',
     alignItems: 'center',
     gap: theme.spacing(1)
-  }
+  },
+  modernButton: {
+    borderRadius: '12px',
+    textTransform: 'none',
+    fontWeight: 600,
+    padding: '10px 20px',
+    fontSize: '14px',
+    letterSpacing: '-0.01em',
+    transition: 'all 0.2s cubic-bezier(0.4, 0, 0.2, 1)',
+    boxShadow: 'none',
+    '&:hover': {
+      transform: 'translateY(-1px)',
+      boxShadow: '0 4px 12px rgba(0, 0, 0, 0.15)',
+    },
+  },
 }));
 
 const TIME_TYPES = {
@@ -117,6 +130,11 @@ export default function FlowBuilderIntervalModal({
   setVariables
 }) {
   const classes = useStyles();
+  const theme = useTheme();
+  
+  // Obter cor da categoria do node (interval está na categoria Lógica - laranja)
+  const nodeCategoryColor = getNodeColorByCategory('interval');
+  const darkMode = theme.palette.type === 'dark';
   const [nodeData, setNodeData] = useState({
     name: '',
     intervalType: TIME_TYPES.FIXED,
@@ -243,25 +261,83 @@ export default function FlowBuilderIntervalModal({
     <Dialog 
       open={open === 'create' || open === 'edit'} 
       onClose={handleClose}
-      maxWidth="md"
+      maxWidth="sm"
       fullWidth
       PaperProps={{
         style: {
-          borderRadius: '12px',
-          overflow: 'hidden'
+          borderRadius: '24px',
+          overflow: 'hidden',
+          boxShadow: darkMode 
+            ? '0 20px 60px rgba(0, 0, 0, 0.5)' 
+            : '0 20px 60px rgba(0, 0, 0, 0.15)',
+          background: darkMode 
+            ? 'linear-gradient(180deg, #1e1e1e 0%, #2c2c2c 100%)' 
+            : 'linear-gradient(180deg, #ffffff 0%, #f8fafc 100%)',
+          border: `1px solid ${darkMode ? 'rgba(255, 255, 255, 0.1)' : 'rgba(0, 0, 0, 0.08)'}`,
         }
       }}
     >
-      <DialogTitle className={classes.dialogTitle}>
-        <div className={classes.titleContent}>
-          <Schedule color="primary" />
-          <Typography variant="h6" style={{ fontWeight: 600 }}>
+      <DialogTitle
+        style={{
+          background: darkMode 
+            ? `linear-gradient(135deg, ${nodeCategoryColor}20 0%, ${nodeCategoryColor}10 100%)` 
+            : `linear-gradient(135deg, ${nodeCategoryColor}15 0%, ${nodeCategoryColor}08 100%)`,
+          borderBottom: `2px solid ${nodeCategoryColor}40`,
+          padding: '20px 28px',
+          margin: 0,
+          position: 'relative',
+          overflow: 'hidden',
+          backdropFilter: 'blur(20px)',
+        }}
+      >
+        {/* Efeito de brilho sutil */}
+        <Box
+          style={{
+            position: 'absolute',
+            top: 0,
+            left: 0,
+            right: 0,
+            height: '3px',
+            background: `linear-gradient(90deg, transparent 0%, ${nodeCategoryColor} 50%, transparent 100%)`,
+            opacity: 0.6,
+          }}
+        />
+        
+        <Box style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', position: 'relative', zIndex: 1 }}>
+          <Typography 
+            variant="h6" 
+            style={{ 
+              fontWeight: 700,
+              fontSize: '20px',
+              letterSpacing: '-0.02em',
+              color: darkMode ? 'rgba(255, 255, 255, 0.95)' : '#1e293b',
+              display: 'flex',
+              alignItems: 'center',
+              gap: '12px',
+            }}
+          >
+            <FiClock style={{ fontSize: '24px', color: nodeCategoryColor }} />
             {data?.id ? 'Editar Intervalo' : 'Configurar Intervalo'}
           </Typography>
-        </div>
-        <IconButton onClick={handleClose} size="small">
-          <Close />
-        </IconButton>
+          <IconButton
+            onClick={handleClose}
+            size="small"
+            style={{ 
+              color: darkMode ? 'rgba(255, 255, 255, 0.7)' : '#64748b',
+              padding: '8px',
+              borderRadius: '10px',
+              transition: 'all 0.2s ease',
+            }}
+            onMouseEnter={(e) => {
+              e.currentTarget.style.backgroundColor = darkMode ? 'rgba(255, 255, 255, 0.1)' : 'rgba(0, 0, 0, 0.06)';
+            }}
+            onMouseLeave={(e) => {
+              e.currentTarget.style.backgroundColor = 'transparent';
+            }}
+          >
+            <FiX style={{ fontSize: '20px' }} />
+          </IconButton>
+        </Box>
       </DialogTitle>
 
       <DialogContent className={classes.dialogContent}>
@@ -285,7 +361,7 @@ export default function FlowBuilderIntervalModal({
           </Grid>
         </Box>
 
-        <Divider />
+        <Divider style={{ backgroundColor: darkMode ? 'rgba(255, 255, 255, 0.08)' : 'rgba(0, 0, 0, 0.06)' }} />
 
         {/* Tipo de Intervalo */}
         <Box className={classes.section}>
@@ -300,12 +376,12 @@ export default function FlowBuilderIntervalModal({
                 onClick={() => setNodeData(prev => ({ ...prev, intervalType: TIME_TYPES.FIXED }))}
               >
                 <Box display="flex" alignItems="center" gap={1} mb={1}>
-                  <Timer color="primary" />
-                  <Typography variant="subtitle2" fontWeight="bold">
+                  <FiWatch style={{ fontSize: '20px', color: nodeCategoryColor }} />
+                  <Typography variant="subtitle2" fontWeight="bold" style={{ color: darkMode ? 'rgba(255, 255, 255, 0.9)' : '#1e293b' }}>
                     Tempo Fixo
                   </Typography>
                 </Box>
-                <Typography variant="body2" color="textSecondary">
+                <Typography variant="body2" style={{ color: darkMode ? 'rgba(255, 255, 255, 0.7)' : '#64748b' }}>
                   Aguarda um tempo específico antes de continuar
                 </Typography>
               </Paper>
@@ -317,12 +393,12 @@ export default function FlowBuilderIntervalModal({
                 onClick={() => setNodeData(prev => ({ ...prev, intervalType: TIME_TYPES.RANDOM }))}
               >
                 <Box display="flex" alignItems="center" gap={1} mb={1}>
-                  <AccessTime color="primary" />
-                  <Typography variant="subtitle2" fontWeight="bold">
+                  <FiClock style={{ fontSize: '20px', color: nodeCategoryColor }} />
+                  <Typography variant="subtitle2" fontWeight="bold" style={{ color: darkMode ? 'rgba(255, 255, 255, 0.9)' : '#1e293b' }}>
                     Tempo Aleatório
                   </Typography>
                 </Box>
-                <Typography variant="body2" color="textSecondary">
+                <Typography variant="body2" style={{ color: darkMode ? 'rgba(255, 255, 255, 0.7)' : '#64748b' }}>
                   Aguarda um tempo aleatório dentro de um intervalo
                 </Typography>
               </Paper>
@@ -334,12 +410,12 @@ export default function FlowBuilderIntervalModal({
                 onClick={() => setNodeData(prev => ({ ...prev, intervalType: TIME_TYPES.BUSINESS_HOURS }))}
               >
                 <Box display="flex" alignItems="center" gap={1} mb={1}>
-                  <Schedule color="primary" />
-                  <Typography variant="subtitle2" fontWeight="bold">
+                  <FiCalendar style={{ fontSize: '20px', color: nodeCategoryColor }} />
+                  <Typography variant="subtitle2" fontWeight="bold" style={{ color: darkMode ? 'rgba(255, 255, 255, 0.9)' : '#1e293b' }}>
                     Horário Comercial
                   </Typography>
                 </Box>
-                <Typography variant="body2" color="textSecondary">
+                <Typography variant="body2" style={{ color: darkMode ? 'rgba(255, 255, 255, 0.7)' : '#64748b' }}>
                   Aguarda até estar dentro do horário comercial
                 </Typography>
               </Paper>
@@ -351,12 +427,12 @@ export default function FlowBuilderIntervalModal({
                 onClick={() => setNodeData(prev => ({ ...prev, intervalType: TIME_TYPES.VARIABLE }))}
               >
                 <Box display="flex" alignItems="center" gap={1} mb={1}>
-                  <Info color="primary" />
-                  <Typography variant="subtitle2" fontWeight="bold">
+                  <FiInfo style={{ fontSize: '20px', color: nodeCategoryColor }} />
+                  <Typography variant="subtitle2" fontWeight="bold" style={{ color: darkMode ? 'rgba(255, 255, 255, 0.9)' : '#1e293b' }}>
                     Baseado em Variável
                   </Typography>
                 </Box>
-                <Typography variant="body2" color="textSecondary">
+                <Typography variant="body2" style={{ color: darkMode ? 'rgba(255, 255, 255, 0.7)' : '#64748b' }}>
                   Tempo definido por uma variável do fluxo
                 </Typography>
               </Paper>
@@ -364,7 +440,7 @@ export default function FlowBuilderIntervalModal({
           </Grid>
         </Box>
 
-        <Divider />
+        <Divider style={{ backgroundColor: darkMode ? 'rgba(255, 255, 255, 0.08)' : 'rgba(0, 0, 0, 0.06)' }} />
 
         {/* Configurações Específicas */}
         <Box className={classes.section}>
@@ -525,7 +601,7 @@ export default function FlowBuilderIntervalModal({
           )}
         </Box>
 
-        <Divider />
+        <Divider style={{ backgroundColor: darkMode ? 'rgba(255, 255, 255, 0.08)' : 'rgba(0, 0, 0, 0.06)' }} />
 
         {/* Mensagem Opcional */}
         <Box className={classes.section}>
@@ -557,7 +633,7 @@ export default function FlowBuilderIntervalModal({
           )}
         </Box>
 
-        <Divider />
+        <Divider style={{ backgroundColor: darkMode ? 'rgba(255, 255, 255, 0.08)' : 'rgba(0, 0, 0, 0.06)' }} />
 
         {/* Limite de Execuções */}
         <Box className={classes.section}>
@@ -567,12 +643,12 @@ export default function FlowBuilderIntervalModal({
 
           <Box className={classes.infoBox}>
             <Box display="flex" alignItems="center" gap={1} mb={1}>
-              <Info color="primary" fontSize="small" />
-              <Typography variant="body2" style={{ fontWeight: 500 }}>
+              <FiInfo style={{ fontSize: '18px', color: nodeCategoryColor }} />
+              <Typography variant="body2" style={{ fontWeight: 500, color: darkMode ? 'rgba(255, 255, 255, 0.9)' : '#1e293b' }}>
                 Evite loops infinitos limitando o número de execuções
               </Typography>
             </Box>
-            <Typography variant="body2" color="textSecondary">
+            <Typography variant="body2" style={{ color: darkMode ? 'rgba(255, 255, 255, 0.7)' : '#64748b' }}>
               Útil para casos como polling de status de pagamento. Quando o limite for atingido, o fluxo seguirá pelo handle "max_reached".
             </Typography>
           </Box>
@@ -632,7 +708,7 @@ export default function FlowBuilderIntervalModal({
           )}
         </Box>
 
-        <Divider />
+        <Divider style={{ backgroundColor: darkMode ? 'rgba(255, 255, 255, 0.08)' : 'rgba(0, 0, 0, 0.06)' }} />
 
         {/* Preview */}
         <Box className={classes.section}>
@@ -678,15 +754,64 @@ export default function FlowBuilderIntervalModal({
         </Box>
       </DialogContent>
 
-      <DialogActions style={{ padding: '16px 24px' }}>
-        <Button onClick={handleClose} color="primary">
+      <DialogActions
+        style={{
+          padding: '20px 28px',
+          borderTop: `1px solid ${darkMode ? 'rgba(255, 255, 255, 0.08)' : 'rgba(0, 0, 0, 0.06)'}`,
+          flexShrink: 0,
+          background: darkMode 
+            ? 'linear-gradient(135deg, rgba(255, 255, 255, 0.05) 0%, rgba(255, 255, 255, 0.02) 100%)' 
+            : 'linear-gradient(135deg, rgba(248, 250, 252, 0.8) 0%, rgba(241, 245, 249, 0.6) 100%)',
+          justifyContent: 'flex-end',
+          gap: '12px',
+          backdropFilter: 'blur(20px)',
+        }}
+      >
+        <Button 
+          onClick={handleClose} 
+          variant="outlined"
+          className={classes.modernButton}
+          style={{
+            color: '#ef4444',
+            borderColor: 'rgba(239, 68, 68, 0.3)',
+            backgroundColor: 'rgba(239, 68, 68, 0.05)',
+          }}
+          onMouseEnter={(e) => {
+            e.currentTarget.style.transform = 'translateY(-1px)';
+            e.currentTarget.style.boxShadow = '0 4px 12px rgba(0, 0, 0, 0.15)';
+            e.currentTarget.style.borderColor = 'rgba(239, 68, 68, 0.5)';
+            e.currentTarget.style.backgroundColor = 'rgba(239, 68, 68, 0.1)';
+          }}
+          onMouseLeave={(e) => {
+            e.currentTarget.style.transform = 'translateY(0)';
+            e.currentTarget.style.boxShadow = 'none';
+            e.currentTarget.style.borderColor = 'rgba(239, 68, 68, 0.3)';
+            e.currentTarget.style.backgroundColor = 'rgba(239, 68, 68, 0.05)';
+          }}
+        >
           Cancelar
         </Button>
         <Button 
           onClick={handleSave} 
-          color="primary" 
           variant="contained"
           disabled={!nodeData.name}
+          className={classes.modernButton}
+          style={{
+            background: `linear-gradient(135deg, ${theme.palette.primary.main} 0%, ${theme.palette.primary.dark} 100%)`,
+            color: '#fff',
+            boxShadow: `0 4px 12px ${theme.palette.primary.main}30`,
+            opacity: !nodeData.name ? 0.5 : 1,
+          }}
+          onMouseEnter={(e) => {
+            if (nodeData.name) {
+              e.currentTarget.style.transform = 'translateY(-1px)';
+              e.currentTarget.style.boxShadow = `0 6px 20px ${theme.palette.primary.main}40`;
+            }
+          }}
+          onMouseLeave={(e) => {
+            e.currentTarget.style.transform = 'translateY(0)';
+            e.currentTarget.style.boxShadow = `0 4px 12px ${theme.palette.primary.main}30`;
+          }}
         >
           {data?.id ? 'Atualizar' : 'Salvar'}
         </Button>

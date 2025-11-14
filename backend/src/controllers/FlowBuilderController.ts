@@ -390,3 +390,37 @@ export const execute = async (req: Request, res: Response): Promise<Response> =>
   });
 };
 
+// Test a flowbuilder (without creating real tickets or sending messages)
+export const test = async (req: Request, res: Response): Promise<Response> => {
+  const { id: flowId } = req.params;
+  const { message, variables, sessionId, userInput } = req.body;
+  const { companyId } = req.user;
+
+  try {
+    const ExecuteFlowBuilderService = (await import("../services/FlowBuilderService/ExecuteFlowBuilderService")).default;
+    const executor = new ExecuteFlowBuilderService();
+
+    const result = await executor.test({
+      flowId,
+      companyId,
+      message: message || "",
+      testVariables: variables || {},
+      sessionId: sessionId || null,
+      userInput: userInput || null
+    });
+
+    return res.status(200).json(result);
+  } catch (error: any) {
+    logger.error(`Error testing flow ${flowId}: ${error}`);
+    return res.status(500).json({
+      success: false,
+      error: error.message || "Erro ao testar fluxo",
+      messages: [],
+      variables: {},
+      nodesExecuted: [],
+      executionTime: 0,
+      waitingForInput: false
+    });
+  }
+};
+

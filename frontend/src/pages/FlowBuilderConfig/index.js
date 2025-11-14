@@ -78,6 +78,7 @@ import FlowBuilderNodeModals from '../../components/FlowBuilderNodeModals';
 import FlowBuilderNodesAddPanel from '../../components/FlowBuilderNodesAddPanel';
 import FlowBuilderVariablesButton from '../../components/FlowBuilderVariablesButton';
 import FlowBuildImportFlowModal from '../../components/FlowBuildImportFlowModal';
+import FlowBuilderTestModal from '../../components/FlowBuilderTestModal';
 import CustomAnimatedEdge, { customEdgeTypes } from '../../components/CustomAnimatedEdge';
 
 // Hooks
@@ -454,6 +455,12 @@ const FlowBuilderConfigContent = () => {
   // Estado para gerenciamento de variÃ¡veis
   const [variables, setVariables] = useState({});
 
+  // Estado para lista de fluxos (para importação)
+  const [availableFlows, setAvailableFlows] = useState([]);
+
+  // Estado para modal de teste
+  const [testModalOpen, setTestModalOpen] = useState(false);
+
   // FunÃ§Ã£o para carregar fluxo
   const handleLoad = useCallback(async () => {
     try {
@@ -654,6 +661,24 @@ const FlowBuilderConfigContent = () => {
       handleLoad();
     }
   }, [flowId, reactFlowInstance, handleLoad]);
+
+  // Buscar lista de fluxos quando o modal de importação for aberto
+  useEffect(() => {
+    if (importModalOpen) {
+      const fetchFlows = async () => {
+        try {
+          const { data } = await api.get('/flowbuilder');
+          // Filtrar o fluxo atual da lista
+          const filteredFlows = (data.flows || []).filter(flow => flow.id !== parseInt(flowId));
+          setAvailableFlows(filteredFlows);
+        } catch (err) {
+          console.error('Erro ao buscar fluxos:', err);
+          toast.error('Erro ao carregar lista de fluxos');
+        }
+      };
+      fetchFlows();
+    }
+  }, [importModalOpen, flowId]);
 
   // FunÃ§Ã£o para deletar nÃ³s selecionados
   const deleteSelectedNodes = useCallback(() => {
@@ -1130,8 +1155,11 @@ const newNodes = newNodesRaw.map(n => addGlobalHandlers(n, { setNodes, setEdges,
 
   // FunÃ§Ã£o para executar fluxo (teste)
   const handleRun = () => {
-    toast.info('Executando fluxo em modo de teste...');
-    // TODO: Implementar execuÃ§Ã£o de teste
+    if (!flowId) {
+      toast.error('ID do fluxo não encontrado');
+      return;
+    }
+    setTestModalOpen(true);
   };
 
   // FunÃ§Ã£o para lidar com duplo clique em node
@@ -1648,11 +1676,182 @@ const newNodes = newNodesRaw.map(n => addGlobalHandlers(n, { setNodes, setEdges,
       <FlowBuildImportFlowModal
         open={importModalOpen}
         onClose={() => setImportModalOpen(false)}
-        onImport={(flowData) => {
-          // Implementar lÃ³gica de importaÃ§Ã£o
-          console.log('Importando fluxo:', flowData);
-          setImportModalOpen(false);
+        onImport={async (importConfig) => {
+          try {
+            const { mode, flowData, preserveIds, resolveConflicts } = importConfig;
+            
+            // flowData já vem processado do modal, então não precisa buscar novamente
+            let flowToImport = flowData;
+            
+            // Se por algum motivo flowData não tiver nodes, tentar buscar novamente
+            if (flowData && flowData.id && (!flowData.nodes || flowData.nodes.length === 0)) {
+              console.warn('FlowData sem nodes, buscando novamente...');
+              const response = await api.get(`/flowbuilder/flow/${flowData.id}`);
+              const fullFlowData = response.data; // response.data já é o objeto do fluxo
+              
+              flowToImport = {
+                id: fullFlowData.id,
+                name: fullFlowData.name,
+                nodes: fullFlowData.flow?.nodes || [],
+                edges: (fullFlowData.flow?.connections || []).map(conn => ({
+                  id: conn.id,
+                  source: conn.source,
+                  target: conn.target,
+                  sourceHandle: conn.sourceHandle,
+                  targetHandle: conn.targetHandle,
+                  type: 'custom',
+                  animated: true
+                })),
+                variables: fullFlowData.variables || {}
+              };
+            }
+
+            if (!flowToImport || !flowToImport.nodes) {
+              toast.error('Dados do fluxo inválidos');
+              return;
+            }
+
+            // Processar importação baseado no modo
+            if (mode === 'replace') {
+              // Substituir completamente
+              const fixedNodes = flowToImport.nodes.map(n => fixNodeEncoding(n));
+              setNodes(fixedNodes.map(n => addGlobalHandlers(n, { setNodes, setEdges, debouncedAutoSave, edges, toast })));
+              setEdges(flowToImport.edges || []);
+              setVariables(flowToImport.variables || {});
+              if (flowToImport.name) {
+                setFlowName(flowToImport.name);
+              }
+            } else if (mode === 'merge') {
+              // Mesclar com o fluxo atual
+              const existingNodeIds = new Set(nodes.map(n => n.id));
+              const existingEdgeIds = new Set(edges.map(e => e.id));
+              
+              // Adicionar novos nodes (renomear IDs se necessário)
+              const nodeIdMap = {}; // Mapear ID antigo -> ID novo
+              const nodesToAdd = [];
+              const nodesToUpdate = [];
+              
+              flowToImport.nodes.forEach(node => {
+                let newNodeId = node.id;
+                const originalId = node.id;
+                
+                if (existingNodeIds.has(newNodeId)) {
+                  if (resolveConflicts === 'skip') {
+                    return; // Pular este node
+                  } else if (resolveConflicts === 'overwrite') {
+                    // Sobrescrever node existente
+                    nodeIdMap[originalId] = newNodeId;
+                    nodesToUpdate.push({
+                      ...node,
+                      id: newNodeId,
+                      position: {
+                        x: node.position.x + 200,
+                        y: node.position.y + 200
+                      }
+                    });
+                  } else {
+                    // Auto ou rename: renomear
+                    newNodeId = `${node.id}_imported_${Date.now()}_${Math.random().toString(36).substr(2, 9)}`;
+                    nodeIdMap[originalId] = newNodeId;
+                    nodesToAdd.push({
+                      ...node,
+                      id: newNodeId,
+                      position: {
+                        x: node.position.x + 200,
+                        y: node.position.y + 200
+                      }
+                    });
+                  }
+                } else {
+                  // ID não existe, adicionar novo
+                  nodeIdMap[originalId] = newNodeId;
+                  nodesToAdd.push({
+                    ...node,
+                    id: newNodeId,
+                    position: {
+                      x: node.position.x + 200,
+                      y: node.position.y + 200
+                    }
+                  });
+                }
+              });
+
+              // Atualizar nodes existentes (overwrite)
+              const updatedNodes = nodes.map(existingNode => {
+                const nodeToUpdate = nodesToUpdate.find(n => n.id === existingNode.id);
+                if (nodeToUpdate) {
+                  const fixedNode = fixNodeEncoding({ ...existingNode, ...nodeToUpdate });
+                  return addGlobalHandlers(fixedNode, { setNodes, setEdges, debouncedAutoSave, edges, toast });
+                }
+                return existingNode;
+              });
+
+              // Adicionar novos nodes
+              const fixedNewNodes = nodesToAdd.map(n => fixNodeEncoding(n));
+              const allNodes = [
+                ...updatedNodes,
+                ...fixedNewNodes.map(n => addGlobalHandlers(n, { setNodes, setEdges, debouncedAutoSave, edges, toast }))
+              ];
+
+              // Processar edges
+              const newEdges = (flowToImport.edges || []).map(edge => {
+                const newSource = nodeIdMap[edge.source] || edge.source;
+                const newTarget = nodeIdMap[edge.target] || edge.target;
+                
+                if (existingEdgeIds.has(edge.id)) {
+                  if (resolveConflicts === 'skip') {
+                    return null;
+                  }
+                  return {
+                    ...edge,
+                    id: `edge-${newSource}-${newTarget}-${Date.now()}`,
+                    source: newSource,
+                    target: newTarget
+                  };
+                }
+                
+                return {
+                  ...edge,
+                  id: edge.id || `edge-${newSource}-${newTarget}-${Date.now()}`,
+                  source: newSource,
+                  target: newTarget
+                };
+              }).filter(Boolean);
+
+              setNodes(allNodes);
+              setEdges([...edges, ...newEdges]);
+              
+              // Mesclar variáveis
+              setVariables(prev => ({ ...prev, ...(flowToImport.variables || {}) }));
+            } else if (mode === 'copy') {
+              // Criar novo fluxo (não faz sentido no contexto atual, mas implementado)
+              toast.info('Modo "Criar Cópia" não aplicável no editor de fluxo');
+              return;
+            }
+
+            toast.success('Fluxo importado com sucesso!');
+            setImportModalOpen(false);
+          } catch (error) {
+            console.error('Erro ao importar fluxo:', error);
+            toast.error('Erro ao importar fluxo: ' + (error.message || 'Erro desconhecido'));
+          }
         }}
+        currentFlow={{
+          nodes,
+          edges,
+          variables,
+          name: flowName
+        }}
+        flows={availableFlows}
+      />
+
+      {/* Modal de Teste */}
+      <FlowBuilderTestModal
+        open={testModalOpen}
+        onClose={() => setTestModalOpen(false)}
+        flowId={flowId}
+        flowName={flowName}
+        variables={variables}
       />
     </div>
   );

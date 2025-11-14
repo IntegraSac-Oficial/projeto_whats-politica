@@ -13,7 +13,7 @@ const useStyles = makeStyles((theme) => ({
     minHeight: 80,
     border: `2px solid ${nodeColor}`,
     borderRadius: 12,
-    backgroundColor: '#ffffff',
+    backgroundColor: theme.palette.type === 'dark' ? '#1e1e1e' : '#ffffff',
     boxShadow: `0 4px 12px ${nodeColor}26`,
     transition: 'all 0.2s ease',
     '&:hover': {
