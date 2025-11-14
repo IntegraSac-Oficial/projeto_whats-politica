@@ -27,6 +27,7 @@ import api from "../../services/api";
 import toastError from "../../errors/toastError";
 import { TagsContainer } from "../TagsContainer";
 import StandardModal from "../ui/StandardModal";
+import UserSelector from "../UserSelector";
 
 const useStyles = makeStyles((theme) => ({
   root: {
@@ -317,6 +318,29 @@ const ContactModal = ({ open, onClose, contactId, initialValues, onSave }) => {
           setSelecteds={setSelecteds}
         />
       </div>
+
+      {contactId && (
+        <>
+          <Divider className={classes.divider} />
+          <Typography className={classes.sectionTitle} variant="subtitle1">
+            <PersonIcon fontSize="small" />
+            Carteira (Usuário Responsável)
+          </Typography>
+          <UserSelector
+            contactId={contactId}
+            initialWallets={contact?.wallets || []}
+            onChange={(userId) => {
+              // Atualizar o contato local se necessário
+              if (contact) {
+                setContact({
+                  ...contact,
+                  wallets: userId ? [{ id: userId }] : []
+                });
+              }
+            }}
+          />
+        </>
+      )}
 
       <Box className={classes.switchContainer}>
         <Switch

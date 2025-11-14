@@ -26,12 +26,14 @@ import {
   ITicketNode,
   IRandomizerNode,
   IFlowNode,
-  IAgendamentoNode
+  IAgendamentoNode,
+  ICarteiraNode
 } from "@shared/types/FlowbuilderNodes";
 import { SqlNodeExecutor } from "./NodeExecutors/SqlNodeExecutor";
 import { HttpNodeExecutor } from "./NodeExecutors/HttpNodeExecutor";
 import { IAAgentNodeExecutor } from "./NodeExecutors/IAAgentNodeExecutor";
 import { AgendamentoNodeExecutor } from "./NodeExecutors/AgendamentoNodeExecutor";
+import { CarteiraNodeExecutor } from "./NodeExecutors/CarteiraNodeExecutor";
 
 interface ExecuteRequest {
   flowId: number | string;
@@ -415,6 +417,9 @@ class ExecuteFlowBuilderService {
           break;
         case "agendamento":
           await this.executeAgendamentoNode(node as IAgendamentoNode);
+          break;
+        case "carteira":
+          await this.executeCarteiraNode(node as ICarteiraNode);
           break;
         case "iaAgent":
           await this.executeIAAgentNode(node as IIAAgentNode);
@@ -1771,6 +1776,31 @@ class ExecuteFlowBuilderService {
     }
     
     await this.continueToNextNode(node.id);
+  }
+
+  /**
+   * Execute CARTEIRA node
+   */
+  private async executeCarteiraNode(node: ICarteiraNode): Promise<void> {
+    logger.info(`[CARTEIRA] Executando nó carteira ${node.id}`);
+    
+    const result = await CarteiraNodeExecutor.execute(
+      node,
+      this.context.contact.id,
+      this.context.companyId,
+      this.connections,
+      this.nodes
+    );
+
+    if (result.success) {
+      const handle = result.nextNodeHandle || "fallback";
+      logger.info(`[CARTEIRA] Continuando para próximo nó com handle: ${handle}`);
+      await this.continueToNextNode(node.id, handle);
+    } else {
+      logger.error(`[CARTEIRA] Erro ao executar nó carteira: ${result.error}`);
+      // Em caso de erro, tentar usar fallback
+      await this.continueToNextNode(node.id, "fallback");
+    }
   }
 
   /**

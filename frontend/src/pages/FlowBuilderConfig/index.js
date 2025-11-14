@@ -71,6 +71,7 @@ import TicketNode from './nodes/ticketNode';
 import CallFlowNode from './nodes/callFlowNode';
 import ScheduleNode from './nodes/scheduleNode';
 import AgendamentoNode from './nodes/agendamentoNode';
+import CarteiraNode from './nodes/carteiraNode';
 import withNodeHeader from '../../components/FlowBuilderNodeHeader/withNodeHeader';
 
 // Components (will be created)
@@ -299,7 +300,8 @@ const nodeTypes = {
   ticket: withNodeHeader(TicketNode),
   callFlow: withNodeHeader(CallFlowNode),
   schedule: withNodeHeader(ScheduleNode),
-  agendamento: withNodeHeader(AgendamentoNode)
+  agendamento: withNodeHeader(AgendamentoNode),
+  carteira: withNodeHeader(CarteiraNode)
 };
 
 // Tipos de edges customizados
@@ -1297,7 +1299,8 @@ const newNodes = newNodesRaw.map(n => addGlobalHandlers(n, { setNodes, setEdges,
     iaAgent: handleNodeConfigSave,
     classifier: handleNodeConfigSave,
     asaas: handleNodeConfigSave,
-    agendamento: handleNodeConfigSave
+    agendamento: handleNodeConfigSave,
+    carteira: handleNodeConfigSave
   };
 
   // FunÃ§Ã£o para fechar modal

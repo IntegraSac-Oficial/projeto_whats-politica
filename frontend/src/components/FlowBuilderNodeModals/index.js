@@ -13,7 +13,7 @@ import FlowBuilderDynamicMenuModal from '../FlowBuilderDynamicMenuModal';
 import FlowBuilderRandomizerModal from '../FlowBuilderRandomizerModal';
 import FlowBuilderSetVariableNodeModal from '../FlowBuilderSetVariableNodeModal';
 import FlowBuilderSingleBlockModal from '../FlowBuilderSingleBlockModal';
-// import FlowBuilderAddCarteiraModal from '../FlowBuilderAddCarteiraModal';
+import FlowBuilderAddCarteiraModal from '../FlowBuilderAddCarteiraModal';
 import FlowBuilderAddScheduleModal from '../FlowBuilderAddScheduleModal';
 // import FlowBuilderStartNodeModal from '../FlowBuilderStartNodeModal';
 // import FlowBuilderActiveMessageModal from '../FlowBuilderActiveMessageModal';
@@ -260,18 +260,16 @@ export default function FlowBuilderNodeModals({
             setVariables={setVariables}
           />
         );
-      // case 'carteira':
-      //   return (
-      //     <FlowBuilderAddCarteiraModal
-      //       open={openType}
-      //       onSave={modalAdd.carteira}
-      //       data={dataNode}
-      //       onUpdate={updateNode}
-      //       close={onClose}
-      //       variables={variables}
-      //       setVariables={setVariables}
-      //     />
-      //   );
+      case 'carteira':
+        return (
+          <FlowBuilderAddCarteiraModal
+            open={openType}
+            onSave={modalAdd.carteira}
+            data={dataNode}
+            onUpdate={updateNode}
+            close={onClose}
+          />
+        );
       case 'schedule':
         return (
           <FlowBuilderAddScheduleModal

@@ -1,6 +1,6 @@
 import React, { useEffect, useState, useContext } from "react";
 
-import { makeStyles } from "@material-ui/core/styles";
+import { makeStyles, useTheme } from "@material-ui/core/styles";
 import Typography from "@material-ui/core/Typography";
 import IconButton from "@material-ui/core/IconButton";
 import Drawer from "@material-ui/core/Drawer";
@@ -13,6 +13,10 @@ import Tooltip from "@material-ui/core/Tooltip";
 import Chip from "@material-ui/core/Chip";
 import Badge from "@material-ui/core/Badge";
 import Fade from "@material-ui/core/Fade";
+import Menu from "@material-ui/core/Menu";
+import MenuItem from "@material-ui/core/MenuItem";
+import ListItemText from "@material-ui/core/ListItemText";
+import CircularProgress from "@material-ui/core/CircularProgress";
 import clsx from "clsx";
 
 import {
@@ -25,7 +29,7 @@ import {
   Phone,
   Mail,
   User,
-  BotMessageSquare,
+  Wallet,
   ClipboardList,
   Ban,
   CheckCircle,
@@ -192,7 +196,7 @@ const useStyles = makeStyles((theme) => ({
     borderRadius: "50%",
     border: `2px solid ${theme.palette.background.paper}`,
     backgroundColor: (props) =>
-      props.chatbotEnabled
+      props.hasResponsibleUser
         ? theme.palette.success.main
         : theme.palette.error.main,
   },
@@ -464,10 +468,6 @@ const ContactDrawer = ({
   loading,
   isPinned = false,
 }) => {
-  const [chatbotEnabled, setChatbotEnabled] = useState(
-    contact?.acceptAudioMessage
-  );
-
   const toast = useToast();
   const [modalOpen, setModalOpen] = useState(false);
   const [, setBlockingContact] = useState(contact?.active);
@@ -477,9 +477,16 @@ const ContactDrawer = ({
   const { user } = useContext(AuthContext);
   const [copiedInfoId, setCopiedInfoId] = useState(null);
   const [expandedInfoId, setExpandedInfoId] = useState(null);
+  
+  // Estados para carteira
+  const [walletMenuAnchor, setWalletMenuAnchor] = useState(null);
+  const [users, setUsers] = useState([]);
+  const [loadingUsers, setLoadingUsers] = useState(false);
+  const [responsibleUser, setResponsibleUser] = useState(null);
 
-  const styleProps = { chatbotEnabled };
+  const styleProps = { hasResponsibleUser: !!responsibleUser };
   const classes = useStyles(styleProps);
+  const theme = useTheme();
 
   useEffect(() => {
     async function fetchData() {
@@ -492,22 +499,73 @@ const ContactDrawer = ({
     fetchData();
   }, [get]);
 
+  // Buscar usuário responsável atual e lista de usuários
   useEffect(() => {
-    setChatbotEnabled(contact?.acceptAudioMessage);
-  }, [open, contact]);
+    const fetchWalletData = async () => {
+      if (!contact?.id) return;
 
-  const handleContactToggleAcceptAudio = async () => {
-    try {
-      const contactResponse = await api.put(
-        `/contacts/toggleAcceptAudio/${ticket.contact.id}`
-      );
-      setChatbotEnabled(contactResponse.data.acceptAudioMessage);
-
-      if (contactResponse.data.acceptAudioMessage) {
-        toast.success("Chatbot ativado com sucesso");
-      } else {
-        toast.success("Chatbot desativado com sucesso");
+      try {
+        // Buscar contato atualizado com wallets
+        const { data: contactData } = await api.get(`/contacts/${contact.id}`);
+        
+        // Se tiver wallets, buscar o primeiro usuário
+        if (contactData?.wallets && contactData.wallets.length > 0) {
+          const walletId = contactData.wallets[0].id;
+          
+          // Buscar lista de usuários
+          setLoadingUsers(true);
+          const { data: usersData } = await api.get('/users', {
+            params: { forCarteira: true }
+          });
+          
+          const userList = usersData.users || [];
+          setUsers(userList);
+          
+          // Encontrar o usuário responsável
+          const user = userList.find(u => u.id === walletId);
+          setResponsibleUser(user || null);
+        } else {
+          setResponsibleUser(null);
+          // Buscar lista de usuários mesmo sem wallet
+          setLoadingUsers(true);
+          const { data: usersData } = await api.get('/users', {
+            params: { forCarteira: true }
+          });
+          setUsers(usersData.users || []);
+        }
+      } catch (err) {
+        toastError(err);
+      } finally {
+        setLoadingUsers(false);
       }
+    };
+
+    if (open && contact?.id) {
+      fetchWalletData();
+    }
+  }, [open, contact?.id]);
+
+  const handleWalletMenuOpen = (event) => {
+    setWalletMenuAnchor(event.currentTarget);
+  };
+
+  const handleWalletMenuClose = () => {
+    setWalletMenuAnchor(null);
+  };
+
+  const handleSelectUser = async (selectedUser) => {
+    try {
+      await api.put(`/contact-wallet/${contact.id}`, {
+        wallets: selectedUser ? [selectedUser.id] : []
+      });
+
+      setResponsibleUser(selectedUser);
+      toast.success(
+        selectedUser
+          ? `Carteira atribuída a ${selectedUser.name}`
+          : "Carteira removida"
+      );
+      handleWalletMenuClose();
     } catch (err) {
       toastError(err);
     }
@@ -609,19 +667,13 @@ const ContactDrawer = ({
               <Fade in={true} timeout={500}>
                 <Paper className={classes.profileSection} elevation={0}>
                   <div className={classes.profileHeader}>
-                    <Tooltip
-                      title={
-                        chatbotEnabled
-                          ? "Desabilitar Chatbot para o contato"
-                          : "Habilitar Chatbot para o contato"
-                      }
-                    >
+                    <Tooltip title="Selecionar usuário responsável (carteira)">
                       <IconButton
                         className={classes.chatbotButton}
-                        onClick={handleContactToggleAcceptAudio}
+                        onClick={handleWalletMenuOpen}
                         size="small"
                       >
-                        <BotMessageSquare size={18} />
+                        <Wallet size={18} />
                       </IconButton>
                     </Tooltip>
                   </div>
@@ -655,11 +707,13 @@ const ContactDrawer = ({
                     </Typography>
 
                     <Chip
-                      icon={chatbotEnabled ? <CheckCircle size={18} /> : null}
+                      icon={responsibleUser ? <CheckCircle size={18} /> : null}
                       label={
-                        chatbotEnabled ? "Chatbot Ativo" : "Chatbot Inativo"
+                        responsibleUser
+                          ? `Carteira Ativa: ${responsibleUser.name}`
+                          : "Carteira Inativa"
                       }
-                      color={chatbotEnabled ? "primary" : "default"}
+                      color={responsibleUser ? "primary" : "default"}
                       size="small"
                       className={classes.statusChip}
                     />
@@ -882,11 +936,70 @@ const ContactDrawer = ({
         </div>
 
         {contact && (
-          <ContactModal
-            open={modalOpen}
-            onClose={() => setModalOpen(false)}
-            contactId={contact.id}
-          />
+          <>
+            <ContactModal
+              open={modalOpen}
+              onClose={() => setModalOpen(false)}
+              contactId={contact.id}
+            />
+            
+            {/* Menu de seleção de carteira */}
+            <Menu
+              anchorEl={walletMenuAnchor}
+              open={Boolean(walletMenuAnchor)}
+              onClose={handleWalletMenuClose}
+              PaperProps={{
+                style: {
+                  maxHeight: 300,
+                  width: 250,
+                },
+              }}
+            >
+              {loadingUsers ? (
+                <MenuItem disabled>
+                  <CircularProgress size={20} style={{ marginRight: 8 }} />
+                  <ListItemText primary="Carregando usuários..." />
+                </MenuItem>
+              ) : (
+                <>
+                  <MenuItem onClick={() => handleSelectUser(null)}>
+                    <ListItemText 
+                      primary="Remover carteira" 
+                      secondary="Nenhum usuário responsável"
+                    />
+                  </MenuItem>
+                  {users.length > 0 && (
+                    <>
+                      {users.map((user) => (
+                        <MenuItem
+                          key={user.id}
+                          onClick={() => handleSelectUser(user)}
+                          selected={responsibleUser?.id === user.id}
+                        >
+                          <ListItemText
+                            primary={user.name || `Usuário #${user.id}`}
+                            secondary={
+                              responsibleUser?.id === user.id
+                                ? "Responsável atual"
+                                : null
+                            }
+                          />
+                          {responsibleUser?.id === user.id && (
+                            <CheckCircle size={18} style={{ marginLeft: 8 }} />
+                          )}
+                        </MenuItem>
+                      ))}
+                    </>
+                  )}
+                  {users.length === 0 && !loadingUsers && (
+                    <MenuItem disabled>
+                      <ListItemText primary="Nenhum usuário disponível" />
+                    </MenuItem>
+                  )}
+                </>
+              )}
+            </Menu>
+          </>
         )}
       </Drawer>
     </>
