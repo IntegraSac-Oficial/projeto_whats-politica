@@ -376,7 +376,7 @@ const LOGIC_NODES = [
   'setVariable',
   'classifier',
 ];
-const INTEGRATION_NODES = ['sql', 'http', 'agendamento', 'callFlow'];
+const INTEGRATION_NODES = ['sql', 'http', 'agendamento', 'callFlow', 'iaAgent'];
 const ADVANCED_NODES = ['carteira', 'schedule'];
 
 export default function FlowBuilderNodesAddPanel({

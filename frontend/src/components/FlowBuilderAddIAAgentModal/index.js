@@ -14,6 +14,7 @@ import {
   InputAdornment,
   InputLabel,
   MenuItem,
+  Menu,
   Select,
   Switch,
   Tab,
@@ -27,23 +28,30 @@ import {
   Paper,
   Accordion,
   AccordionSummary,
-  AccordionDetails
+  AccordionDetails,
+  Popover,
+  List,
+  ListItem,
+  ListItemText
 } from '@material-ui/core';
 import { makeStyles, useTheme } from '@material-ui/core/styles';
-import { 
-  Close, 
-  Help, 
-  Add, 
-  Delete, 
-  Settings, 
-  Code, 
-  PlayArrow,
-  ExpandMore,
-  Memory
-} from '@material-ui/icons';
+import {
+  FiX,
+  FiHelpCircle,
+  FiPlus,
+  FiTrash2,
+  FiSettings,
+  FiCode,
+  FiPlay,
+  FiChevronDown,
+  FiCpu,
+  FiList
+} from 'react-icons/fi';
 import { toast } from 'react-toastify';
 import api from '../../services/api';
 import VariableInput from '../VariableInput';
+import { SYSTEM_VARIABLES_LIST } from '../../constants/systemVariables';
+import { getNodeColorByCategory } from '../../pages/FlowBuilderConfig/types';
 
 // Componente de TabPanel
 function TabPanel({ children, value, index, ...other }) {
@@ -61,6 +69,11 @@ function TabPanel({ children, value, index, ...other }) {
 }
 
 const useStyles = makeStyles((theme) => ({
+  dialogContent: {
+    padding: '28px',
+    backgroundColor: theme.palette.type === 'dark' ? 'rgba(30, 30, 30, 0.5)' : 'rgba(255, 255, 255, 0.5)',
+    backdropFilter: 'blur(20px)',
+  },
   formControl: {
     marginBottom: theme.spacing(2),
     minWidth: 120,
@@ -87,6 +100,7 @@ const useStyles = makeStyles((theme) => ({
     padding: theme.spacing(1),
     marginBottom: theme.spacing(1),
     backgroundColor: theme.palette.type === 'dark' ? 'rgba(255, 255, 255, 0.05)' : 'rgba(0, 0, 0, 0.02)',
+    border: `1px solid ${theme.palette.type === 'dark' ? 'rgba(255, 255, 255, 0.08)' : 'rgba(0, 0, 0, 0.06)'}`,
   },
   header: {
     display: 'flex',
@@ -95,31 +109,55 @@ const useStyles = makeStyles((theme) => ({
     marginBottom: theme.spacing(2),
   },
   testResponseContainer: {
-    border: `1px solid ${theme.palette.divider}`,
+    border: `1px solid ${theme.palette.type === 'dark' ? 'rgba(255, 255, 255, 0.08)' : '#e0e0e0'}`,
     borderRadius: theme.spacing(1),
-    backgroundColor: theme.palette.type === 'dark' ? theme.palette.grey[800] : theme.palette.grey[100],
+    backgroundColor: theme.palette.type === 'dark' 
+      ? 'rgba(255, 255, 255, 0.04)' 
+      : '#f8f9fa',
     maxHeight: 300,
     overflow: 'auto',
     whiteSpace: 'pre-wrap',
     padding: theme.spacing(2),
     fontFamily: 'monospace',
     fontSize: '0.875rem',
-  },
-  dialogTitle: {
-    backgroundColor: theme.palette.type === 'dark' ? '#2c2c2c' : '#f5f5f5',
-    borderBottom: `1px solid ${theme.palette.divider}`,
-  },
-  dialogContent: {
-    backgroundColor: theme.palette.type === 'dark' ? '#1e1e1e' : '#ffffff',
-    padding: 0,
+    color: theme.palette.type === 'dark' ? 'rgba(255, 255, 255, 0.9)' : '#1e293b',
   },
   tabsContainer: {
-    borderBottom: `1px solid ${theme.palette.divider}`,
+    borderBottom: `1px solid ${theme.palette.type === 'dark' ? 'rgba(255, 255, 255, 0.08)' : 'rgba(0, 0, 0, 0.06)'}`,
+    backgroundColor: theme.palette.type === 'dark' 
+      ? 'rgba(255, 255, 255, 0.02)' 
+      : 'rgba(248, 250, 252, 0.8)',
   },
   sectionPaper: {
     padding: theme.spacing(2),
     marginBottom: theme.spacing(2),
-    backgroundColor: theme.palette.type === 'dark' ? 'rgba(255, 255, 255, 0.03)' : 'rgba(0, 0, 0, 0.02)',
+    backgroundColor: theme.palette.type === 'dark' 
+      ? 'rgba(255, 255, 255, 0.04)' 
+      : 'rgba(248, 250, 252, 0.8)',
+    borderRadius: '12px',
+    border: `1px solid ${theme.palette.type === 'dark' ? 'rgba(255, 255, 255, 0.08)' : 'rgba(0, 0, 0, 0.06)'}`,
+  },
+  modernButton: {
+    borderRadius: '12px',
+    textTransform: 'none',
+    fontWeight: 600,
+    padding: '10px 20px',
+    fontSize: '14px',
+    letterSpacing: '-0.01em',
+    transition: 'all 0.2s cubic-bezier(0.4, 0, 0.2, 1)',
+    boxShadow: 'none',
+    '&:hover': {
+      transform: 'translateY(-1px)',
+      boxShadow: '0 4px 12px rgba(0, 0, 0, 0.15)',
+    },
+  },
+  accordion: {
+    backgroundColor: theme.palette.type === 'dark' 
+      ? 'rgba(255, 255, 255, 0.03)' 
+      : 'transparent',
+    '&:before': {
+      display: 'none'
+    }
   },
 }));
 
@@ -132,11 +170,46 @@ const DEFAULT_TOOLS = [
 ];
 
 const MODEL_OPTIONS = {
-  openai: ['gpt-3.5-turbo', 'gpt-4', 'gpt-4-turbo', 'gpt-4o', 'gpt-4o-mini'],
-  anthropic: ['claude-3-opus', 'claude-3-sonnet', 'claude-3-haiku'],
-  gemini: ['gemini-1.5-pro', 'gemini-1.5-flash-latest', 'gemini-2.0-flash', 'gemini-pro'],
-  groq: ['llama3-8b-8192', 'llama3-70b-8192', 'mixtral-8x7b-32768', 'gemma-7b-it'],
-  ollama: ['llama2', 'mistral', 'codellama'],
+  openai: [
+    'gpt-4o',           // Mais recente e poderoso
+    'gpt-4o-mini',      // Versão mais rápida e econômica
+    'gpt-4-turbo',      // Versão turbo do GPT-4
+    'gpt-4',            // GPT-4 padrão
+    'gpt-3.5-turbo'     // Versão econômica
+  ],
+  anthropic: [
+    'claude-3-5-sonnet-20241022',  // Mais recente (Claude 3.5 Sonnet)
+    'claude-3-5-haiku-20241022',   // Claude 3.5 Haiku (rápido)
+    'claude-3-opus-20240229',      // Claude 3 Opus
+    'claude-3-sonnet-20240229',    // Claude 3 Sonnet
+    'claude-3-haiku-20240307'      // Claude 3 Haiku
+  ],
+  gemini: [
+    'gemini-2.5-flash',      // Mais recente e equilibrado (1M tokens)
+    'gemini-2.5-pro',        // Modelo mais avançado para raciocínio complexo
+    'gemini-2.5-flash-lite', // Mais rápido e econômico
+    'gemini-2.0-flash',      // Versão 2.0 Flash
+    'gemini-1.5-pro',        // Versão 1.5 Pro (legado)
+    'gemini-1.5-flash'       // Versão 1.5 Flash (legado)
+  ],
+  groq: [
+    'llama-3.3-70b-versatile',  // Llama 3.3 70B (mais recente)
+    'llama-3.1-70b-versatile',  // Llama 3.1 70B
+    'llama-3.1-8b-instant',      // Llama 3.1 8B (rápido)
+    'llama3-70b-8192',           // Llama 3 70B
+    'llama3-8b-8192',            // Llama 3 8B
+    'mixtral-8x7b-32768',        // Mixtral 8x7B
+    'gemma-7b-it'                // Gemma 7B
+  ],
+  ollama: [
+    'llama3.2',      // Llama 3.2 (mais recente)
+    'llama3.1',      // Llama 3.1
+    'llama3',        // Llama 3
+    'mistral',       // Mistral
+    'codellama',     // CodeLlama
+    'phi3',          // Phi-3
+    'qwen2'          // Qwen 2
+  ],
   custom: ['custom-model'],
 };
 
@@ -151,22 +224,27 @@ export default function FlowBuilderAddIAAgentModal({
 }) {
   const classes = useStyles();
   const theme = useTheme();
+  
+  // Obter cor da categoria do node (iaAgent está na categoria Integrações - ciano)
+  const nodeCategoryColor = getNodeColorByCategory('iaAgent');
+  const darkMode = theme.palette.type === 'dark';
+  
   const [tabValue, setTabValue] = useState(0);
   const [testLoading, setTestLoading] = useState(false);
   const [testResponse, setTestResponse] = useState(null);
   const [testPrompt, setTestPrompt] = useState('Olá! Como você pode me ajudar?');
   
   // Estados do agente
-  const [nodeName, setNodeName] = useState('');
   const [model, setModel] = useState('openai');
-  const [modelName, setModelName] = useState('gpt-3.5-turbo');
+  const [modelName, setModelName] = useState('gpt-4o');
   const [enableMemory, setEnableMemory] = useState(false);
   const [memoryTurnLimit, setMemoryTurnLimit] = useState(10);
   const [memoryContextWindow, setMemoryContextWindow] = useState(4000);
   const [systemPrompt, setSystemPrompt] = useState('Você é um assistente útil e prestativo.');
   const [userPromptTemplate, setUserPromptTemplate] = useState('{{message}}');
   const [temperature, setTemperature] = useState(0.7);
-  const [maxTokens, setMaxTokens] = useState(1000);
+  const [maxTokens, setMaxTokens] = useState(2000);
+  const [displayResponse, setDisplayResponse] = useState(true);
   
   // API Keys
   const [openaiApiKey, setOpenaiApiKey] = useState('');
@@ -180,45 +258,81 @@ export default function FlowBuilderAddIAAgentModal({
   const [setters, setSetters] = useState([]);
   const [newVariableName, setNewVariableName] = useState('');
   const [newVariablePath, setNewVariablePath] = useState('');
+  
+  // Estado para o popover de variáveis no template
+  const [variablePopoverAnchor, setVariablePopoverAnchor] = useState(null);
+  const [userPromptInputRef, setUserPromptInputRef] = useState(null);
+  
+  // Estado para o menu de seleção de variável existente
+  const [variableSelectMenuAnchor, setVariableSelectMenuAnchor] = useState(null);
 
   useEffect(() => {
-    if (open === 'edit' && data) {
-      setNodeName(data.name || '');
-      setModel(data.data?.model || 'openai');
-      setModelName(data.data?.modelName || 'gpt-3.5-turbo');
-      setEnableMemory(data.data?.enableMemory || false);
-      setMemoryTurnLimit(data.data?.memoryTurnLimit || 10);
-      setMemoryContextWindow(data.data?.memoryContextWindow || 4000);
-      setSystemPrompt(data.data?.systemPrompt || 'Você é um assistente útil e prestativo.');
-      setUserPromptTemplate(data.data?.userPromptTemplate || '{{message}}');
-      setTemperature(data.data?.temperature || 0.7);
-      setMaxTokens(data.data?.maxTokens || 1000);
-      setOpenaiApiKey(data.data?.openaiApiKey || '');
-      setAnthropicApiKey(data.data?.anthropicApiKey || '');
-      setGeminiApiKey(data.data?.geminiApiKey || '');
-      setGroqApiKey(data.data?.groqApiKey || '');
-      setCustomEndpoint(data.data?.customEndpoint || '');
-      setTools(data.data?.tools || DEFAULT_TOOLS);
-      setSetters(data.data?.setters || []);
-    } else if (open === 'create') {
-      // Reset para valores padrão
-      setNodeName('');
-      setModel('openai');
-      setModelName('gpt-3.5-turbo');
-      setEnableMemory(false);
-      setMemoryTurnLimit(10);
-      setMemoryContextWindow(4000);
+    // Só carregar dados quando o modal estiver aberto
+    if (open === 'create' || open === 'edit') {
+      if (data) {
+        // Os dados podem estar em data.data (quando vem do node) ou diretamente em data
+        const nodeDataFromProps = data.data || data;
+        
+        // Só atualizar se realmente houver dados
+        if (nodeDataFromProps && (nodeDataFromProps.model || data.name)) {
+          setModel(nodeDataFromProps.model || 'openai');
+          setModelName(nodeDataFromProps.modelName || (nodeDataFromProps.model === 'openai' ? 'gpt-4o' : 
+                                                      nodeDataFromProps.model === 'gemini' ? 'gemini-2.5-flash' :
+                                                      nodeDataFromProps.model === 'anthropic' ? 'claude-3-5-sonnet-20241022' :
+                                                      nodeDataFromProps.model === 'groq' ? 'llama-3.3-70b-versatile' : 'gpt-4o'));
+          setEnableMemory(nodeDataFromProps.enableMemory || false);
+          setMemoryTurnLimit(nodeDataFromProps.memoryTurnLimit || 10);
+          setMemoryContextWindow(nodeDataFromProps.memoryContextWindow || 4000);
+          setSystemPrompt(nodeDataFromProps.systemPrompt || 'Você é um assistente útil e prestativo.');
+          setUserPromptTemplate(nodeDataFromProps.userPromptTemplate || '{{message}}');
+          setTemperature(nodeDataFromProps.temperature || 0.7);
+          setMaxTokens(nodeDataFromProps.maxTokens || 2000);
+          setDisplayResponse(nodeDataFromProps.displayResponse !== undefined ? nodeDataFromProps.displayResponse : true);
+          setOpenaiApiKey(nodeDataFromProps.openaiApiKey || '');
+          setAnthropicApiKey(nodeDataFromProps.anthropicApiKey || '');
+          setGeminiApiKey(nodeDataFromProps.geminiApiKey || '');
+          setGroqApiKey(nodeDataFromProps.groqApiKey || '');
+          setCustomEndpoint(nodeDataFromProps.customEndpoint || '');
+          setTools(Array.isArray(nodeDataFromProps.tools) ? nodeDataFromProps.tools : DEFAULT_TOOLS);
+          
+          // Garantir que setters seja sempre um array
+          let settersData = [];
+          if (nodeDataFromProps.setters) {
+            if (Array.isArray(nodeDataFromProps.setters)) {
+              settersData = nodeDataFromProps.setters;
+            } else if (typeof nodeDataFromProps.setters === 'object') {
+              // Converter objeto para array [{key, path}]
+              settersData = Object.entries(nodeDataFromProps.setters).map(([key, path]) => ({
+                key,
+                path: path || ''
+              }));
+            }
+          }
+          setSetters(settersData);
+        }
+      } else {
+        // Resetar quando não há dados (criação de novo node)
+        setModel('openai');
+        setModelName('gpt-4o');
+        setEnableMemory(false);
+        setMemoryTurnLimit(10);
+        setMemoryContextWindow(4000);
       setSystemPrompt('Você é um assistente útil e prestativo.');
       setUserPromptTemplate('{{message}}');
       setTemperature(0.7);
-      setMaxTokens(1000);
-      setOpenaiApiKey('');
-      setAnthropicApiKey('');
-      setGeminiApiKey('');
-      setGroqApiKey('');
-      setCustomEndpoint('');
-      setTools(DEFAULT_TOOLS);
-      setSetters([]);
+        setMaxTokens(2000);
+      setDisplayResponse(true);
+        setOpenaiApiKey('');
+        setAnthropicApiKey('');
+        setGeminiApiKey('');
+        setGroqApiKey('');
+        setCustomEndpoint('');
+        setTools(DEFAULT_TOOLS);
+        setSetters([]);
+        setNewVariableName('');
+        setNewVariablePath('');
+        setVariableSelectMenuAnchor(null);
+      }
     }
   }, [open, data]);
 
@@ -235,11 +349,6 @@ export default function FlowBuilderAddIAAgentModal({
   };
 
   const handleSave = () => {
-    if (!nodeName.trim()) {
-      toast.error('Nome do nó é obrigatório');
-      return;
-    }
-
     const agentData = {
       model,
       modelName,
@@ -257,19 +366,16 @@ export default function FlowBuilderAddIAAgentModal({
       customEndpoint,
       tools,
       setters,
+      displayResponse,
     };
 
     if (open === 'edit') {
       onUpdate({
         ...data,
-        name: nodeName,
         data: agentData,
       });
     } else {
-      onSave({
-        name: nodeName,
-        ...agentData,
-      });
+      onSave(agentData);
     }
 
     handleClose();
@@ -308,6 +414,42 @@ export default function FlowBuilderAddIAAgentModal({
     setSetters(updatedSetters);
   };
 
+  // Função para inserir variável no template do usuário
+  const handleInsertVariableInTemplate = (variableName) => {
+    const input = userPromptInputRef;
+    if (!input) {
+      // Se não houver referência, apenas adiciona ao final
+      setUserPromptTemplate(prev => prev + `{{${variableName}}}`);
+    } else {
+      const cursorPosition = input.selectionStart || 0;
+      const currentValue = userPromptTemplate || '';
+      const newValue = 
+        currentValue.substring(0, cursorPosition) +
+        `{{${variableName}}}` +
+        currentValue.substring(cursorPosition);
+      setUserPromptTemplate(newValue);
+      
+      // Reposiciona o cursor após a variável inserida
+      setTimeout(() => {
+        if (input) {
+          const newPosition = cursorPosition + variableName.length + 4; // 4 = "{{}}"
+          input.setSelectionRange(newPosition, newPosition);
+          input.focus();
+        }
+      }, 0);
+    }
+    setVariablePopoverAnchor(null);
+  };
+
+  // Obter todas as variáveis disponíveis (sistema + personalizadas)
+  const getAllAvailableVariables = () => {
+    const systemVars = SYSTEM_VARIABLES_LIST || [];
+    const customVars = variables && typeof variables === 'object' 
+      ? Object.keys(variables).filter(v => !SYSTEM_VARIABLES_LIST.includes(v))
+      : [];
+    return [...systemVars, ...customVars];
+  };
+
   const handleTestAgent = async () => {
     if (!testPrompt.trim()) {
       toast.error('Digite uma mensagem para testar');
@@ -322,7 +464,8 @@ export default function FlowBuilderAddIAAgentModal({
         model,
         modelName,
         systemPrompt,
-        userPrompt: testPrompt,
+        userPromptTemplate: userPromptTemplate || '{{message}}',
+        testMessage: testPrompt, // Mensagem de teste que será usada como variável
         temperature,
         maxTokens,
         apiKey: model === 'openai' ? openaiApiKey : 
@@ -362,37 +505,89 @@ export default function FlowBuilderAddIAAgentModal({
 
   return (
     <Dialog
-      open={!!open}
+      open={open === 'create' || open === 'edit'}
       onClose={handleClose}
-      maxWidth="lg"
+      maxWidth="sm"
       fullWidth
       aria-labelledby="ia-agent-modal-title"
+      PaperProps={{
+        style: {
+          borderRadius: '24px',
+          overflow: 'hidden',
+          boxShadow: darkMode 
+            ? '0 20px 60px rgba(0, 0, 0, 0.5)' 
+            : '0 20px 60px rgba(0, 0, 0, 0.15)',
+          background: darkMode 
+            ? 'linear-gradient(180deg, #1e1e1e 0%, #2c2c2c 100%)' 
+            : 'linear-gradient(180deg, #ffffff 0%, #f8fafc 100%)',
+          border: `1px solid ${darkMode ? 'rgba(255, 255, 255, 0.1)' : 'rgba(0, 0, 0, 0.08)'}`,
+        }
+      }}
     >
-      <DialogTitle className={classes.dialogTitle}>
-        <Box display="flex" alignItems="center" justifyContent="space-between">
-          <Box display="flex" alignItems="center">
-            <Settings style={{ marginRight: 8 }} />
+      <DialogTitle
+        style={{
+          background: darkMode 
+            ? `linear-gradient(135deg, ${nodeCategoryColor}20 0%, ${nodeCategoryColor}10 100%)` 
+            : `linear-gradient(135deg, ${nodeCategoryColor}15 0%, ${nodeCategoryColor}08 100%)`,
+          borderBottom: `2px solid ${nodeCategoryColor}40`,
+          padding: '20px 28px',
+          margin: 0,
+          position: 'relative',
+          overflow: 'hidden',
+          backdropFilter: 'blur(20px)',
+        }}
+      >
+        {/* Efeito de brilho sutil */}
+        <Box
+          style={{
+            position: 'absolute',
+            top: 0,
+            left: 0,
+            right: 0,
+            height: '3px',
+            background: `linear-gradient(90deg, transparent 0%, ${nodeCategoryColor} 50%, transparent 100%)`,
+            opacity: 0.6,
+          }}
+        />
+        
+        <Box style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', position: 'relative', zIndex: 1 }}>
+          <Typography 
+            variant="h6" 
+            style={{ 
+              fontWeight: 700,
+              fontSize: '20px',
+              letterSpacing: '-0.02em',
+              color: darkMode ? 'rgba(255, 255, 255, 0.95)' : '#1e293b',
+              display: 'flex',
+              alignItems: 'center',
+              gap: '12px',
+            }}
+          >
+            <FiCpu style={{ fontSize: '24px', color: nodeCategoryColor }} />
             {open === 'edit' ? 'Editar Agente IA' : 'Adicionar Agente IA'}
-          </Box>
-          <IconButton onClick={handleClose} size="small">
-            <Close />
+          </Typography>
+          <IconButton
+            onClick={handleClose}
+            size="small"
+            style={{ 
+              color: darkMode ? 'rgba(255, 255, 255, 0.7)' : '#64748b',
+              padding: '8px',
+              borderRadius: '10px',
+              transition: 'all 0.2s ease',
+            }}
+            onMouseEnter={(e) => {
+              e.currentTarget.style.backgroundColor = darkMode ? 'rgba(255, 255, 255, 0.1)' : 'rgba(0, 0, 0, 0.06)';
+            }}
+            onMouseLeave={(e) => {
+              e.currentTarget.style.backgroundColor = 'transparent';
+            }}
+          >
+            <FiX style={{ fontSize: '20px' }} />
           </IconButton>
         </Box>
       </DialogTitle>
 
-      <DialogContent className={classes.dialogContent}>
-        <Paper className={classes.sectionPaper}>
-          <TextField
-            label="Nome do Nó"
-            value={nodeName}
-            onChange={(e) => setNodeName(e.target.value)}
-            fullWidth
-            variant="outlined"
-            required
-            placeholder="Ex: Assistente de Vendas"
-          />
-        </Paper>
-
+      <DialogContent className={classes.dialogContent} style={{ padding: 0 }}>
         <div className={classes.tabsContainer}>
           <Tabs
             value={tabValue}
@@ -401,12 +596,37 @@ export default function FlowBuilderAddIAAgentModal({
             textColor="primary"
             variant="scrollable"
             scrollButtons="auto"
+            style={{
+              backgroundColor: darkMode 
+                ? 'rgba(255, 255, 255, 0.02)' 
+                : 'rgba(248, 250, 252, 0.8)',
+            }}
           >
-            <Tab label="Configuração" icon={<Settings />} />
-            <Tab label="Prompts" icon={<Code />} />
-            <Tab label="Ferramentas" icon={<Settings />} />
-            <Tab label="Variáveis" icon={<Memory />} />
-            <Tab label="Teste" icon={<PlayArrow />} />
+            <Tab 
+              label="Configuração" 
+              icon={<FiSettings style={{ fontSize: '18px' }} />}
+              style={{ color: darkMode ? 'rgba(255, 255, 255, 0.9)' : '#1e293b' }}
+            />
+            <Tab 
+              label="Prompts" 
+              icon={<FiCode style={{ fontSize: '18px' }} />}
+              style={{ color: darkMode ? 'rgba(255, 255, 255, 0.9)' : '#1e293b' }}
+            />
+            <Tab 
+              label="Ferramentas" 
+              icon={<FiSettings style={{ fontSize: '18px' }} />}
+              style={{ color: darkMode ? 'rgba(255, 255, 255, 0.9)' : '#1e293b' }}
+            />
+            <Tab 
+              label="Variáveis" 
+              icon={<FiCpu style={{ fontSize: '18px' }} />}
+              style={{ color: darkMode ? 'rgba(255, 255, 255, 0.9)' : '#1e293b' }}
+            />
+            <Tab 
+              label="Teste" 
+              icon={<FiPlay style={{ fontSize: '18px' }} />}
+              style={{ color: darkMode ? 'rgba(255, 255, 255, 0.9)' : '#1e293b' }}
+            />
           </Tabs>
         </div>
 
@@ -414,32 +634,34 @@ export default function FlowBuilderAddIAAgentModal({
           <Grid container spacing={3}>
             <Grid item xs={12} md={6}>
               <FormControl fullWidth variant="outlined" className={classes.formControl}>
-                <InputLabel>Provedor</InputLabel>
+                <InputLabel style={{ color: darkMode ? 'rgba(255, 255, 255, 0.7)' : '#64748b' }}>Provedor</InputLabel>
                 <Select
                   value={model}
                   onChange={handleModelChange}
                   label="Provedor"
+                  style={{ color: darkMode ? 'rgba(255, 255, 255, 0.9)' : '#1e293b' }}
                 >
-                  <MenuItem value="openai">OpenAI</MenuItem>
-                  <MenuItem value="anthropic">Anthropic</MenuItem>
-                  <MenuItem value="gemini">Google Gemini</MenuItem>
-                  <MenuItem value="groq">Groq</MenuItem>
-                  <MenuItem value="ollama">Ollama</MenuItem>
-                  <MenuItem value="custom">Personalizado</MenuItem>
+                  <MenuItem value="openai" style={{ color: darkMode ? 'rgba(255, 255, 255, 0.9)' : '#1e293b' }}>OpenAI</MenuItem>
+                  <MenuItem value="anthropic" style={{ color: darkMode ? 'rgba(255, 255, 255, 0.9)' : '#1e293b' }}>Anthropic</MenuItem>
+                  <MenuItem value="gemini" style={{ color: darkMode ? 'rgba(255, 255, 255, 0.9)' : '#1e293b' }}>Google Gemini</MenuItem>
+                  <MenuItem value="groq" style={{ color: darkMode ? 'rgba(255, 255, 255, 0.9)' : '#1e293b' }}>Groq</MenuItem>
+                  <MenuItem value="ollama" style={{ color: darkMode ? 'rgba(255, 255, 255, 0.9)' : '#1e293b' }}>Ollama</MenuItem>
+                  <MenuItem value="custom" style={{ color: darkMode ? 'rgba(255, 255, 255, 0.9)' : '#1e293b' }}>Personalizado</MenuItem>
                 </Select>
               </FormControl>
             </Grid>
 
             <Grid item xs={12} md={6}>
               <FormControl fullWidth variant="outlined" className={classes.formControl}>
-                <InputLabel>Modelo</InputLabel>
+                <InputLabel style={{ color: darkMode ? 'rgba(255, 255, 255, 0.7)' : '#64748b' }}>Modelo</InputLabel>
                 <Select
                   value={modelName}
                   onChange={(e) => setModelName(e.target.value)}
                   label="Modelo"
+                  style={{ color: darkMode ? 'rgba(255, 255, 255, 0.9)' : '#1e293b' }}
                 >
                   {MODEL_OPTIONS[model]?.map((modelOption) => (
-                    <MenuItem key={modelOption} value={modelOption}>
+                    <MenuItem key={modelOption} value={modelOption} style={{ color: darkMode ? 'rgba(255, 255, 255, 0.9)' : '#1e293b' }}>
                       {modelOption}
                     </MenuItem>
                   ))}
@@ -496,15 +718,32 @@ export default function FlowBuilderAddIAAgentModal({
                 onChange={(e) => setMaxTokens(parseInt(e.target.value))}
                 fullWidth
                 variant="outlined"
-                inputProps={{ min: 1, max: 8000 }}
+                inputProps={{ min: 100, max: 32000 }}
+                helperText="Valor recomendado: 2000-4000 tokens"
                 className={classes.formControl}
               />
             </Grid>
 
             <Grid item xs={12}>
-              <Accordion>
-                <AccordionSummary expandIcon={<ExpandMore />}>
-                  <Typography>Configurações de Memória</Typography>
+              <FormControlLabel
+                control={
+                  <Switch
+                    checked={displayResponse}
+                    onChange={(e) => setDisplayResponse(e.target.checked)}
+                    color="primary"
+                  />
+                }
+                label={<span style={{ color: darkMode ? 'rgba(255, 255, 255, 0.9)' : '#1e293b' }}>Exibir resposta</span>}
+              />
+              <Typography variant="body2" style={{ color: darkMode ? 'rgba(255, 255, 255, 0.7)' : '#64748b', marginTop: 8, marginBottom: 16 }}>
+                Se marcado, a resposta da IA será enviada como mensagem ao usuário. Se desmarcado, apenas salvará nas variáveis configuradas.
+              </Typography>
+            </Grid>
+
+            <Grid item xs={12}>
+              <Accordion className={classes.accordion}>
+                <AccordionSummary expandIcon={<FiChevronDown style={{ color: darkMode ? 'rgba(255, 255, 255, 0.7)' : '#64748b' }} />}>
+                  <Typography style={{ color: darkMode ? 'rgba(255, 255, 255, 0.9)' : '#1e293b' }}>Configurações de Memória</Typography>
                 </AccordionSummary>
                 <AccordionDetails>
                   <Grid container spacing={2}>
@@ -517,7 +756,7 @@ export default function FlowBuilderAddIAAgentModal({
                             color="primary"
                           />
                         }
-                        label="Habilitar Memória de Conversação"
+                        label={<span style={{ color: darkMode ? 'rgba(255, 255, 255, 0.9)' : '#1e293b' }}>Habilitar Memória de Conversação</span>}
                       />
                     </Grid>
                     {enableMemory && (
@@ -569,32 +808,139 @@ export default function FlowBuilderAddIAAgentModal({
               />
             </Grid>
             <Grid item xs={12}>
-              <TextField
-                label="Template do Prompt do Usuário"
-                value={userPromptTemplate}
-                onChange={(e) => setUserPromptTemplate(e.target.value)}
-                fullWidth
-                multiline
-                rows={3}
-                variant="outlined"
-                placeholder="{{message}} - Use {{variavel}} para inserir variáveis"
-                helperText="Use {{message}} para a mensagem do usuário e {{variavel}} para outras variáveis"
-                className={classes.formControl}
-              />
+              <Box style={{ position: 'relative' }}>
+                <TextField
+                  label="Template do Prompt do Usuário"
+                  value={userPromptTemplate}
+                  onChange={(e) => setUserPromptTemplate(e.target.value)}
+                  inputRef={(ref) => setUserPromptInputRef(ref)}
+                  fullWidth
+                  multiline
+                  rows={3}
+                  variant="outlined"
+                  placeholder="{{message}} - Use {{variavel}} para inserir variáveis"
+                  helperText="Use {{message}} para a mensagem do usuário e {{variavel}} para outras variáveis"
+                  className={classes.formControl}
+                  InputProps={{
+                    endAdornment: (
+                      <InputAdornment position="end">
+                        <Tooltip title="Inserir variável" arrow>
+                          <IconButton
+                            onClick={(e) => setVariablePopoverAnchor(e.currentTarget)}
+                            edge="end"
+                            size="small"
+                            style={{
+                              marginRight: -8,
+                              color: nodeCategoryColor
+                            }}
+                          >
+                            <FiCode />
+                          </IconButton>
+                        </Tooltip>
+                      </InputAdornment>
+                    )
+                  }}
+                />
+                
+                <Popover
+                  open={Boolean(variablePopoverAnchor)}
+                  anchorEl={variablePopoverAnchor}
+                  onClose={() => setVariablePopoverAnchor(null)}
+                  anchorOrigin={{
+                    vertical: 'bottom',
+                    horizontal: 'left',
+                  }}
+                  transformOrigin={{
+                    vertical: 'top',
+                    horizontal: 'left',
+                  }}
+                  PaperProps={{
+                    style: {
+                      backgroundColor: darkMode ? 'rgba(30, 30, 30, 0.95)' : '#ffffff',
+                      border: `1px solid ${darkMode ? 'rgba(255, 255, 255, 0.08)' : 'rgba(0, 0, 0, 0.06)'}`,
+                    }
+                  }}
+                >
+                  <List style={{ maxHeight: 300, overflow: 'auto', minWidth: 250 }}>
+                    <ListItem disabled>
+                      <ListItemText 
+                        primary="Variáveis do Sistema" 
+                        primaryTypographyProps={{ style: { fontWeight: 'bold', color: nodeCategoryColor } }}
+                      />
+                    </ListItem>
+                    {SYSTEM_VARIABLES_LIST.map((varName) => (
+                      <ListItem
+                        button
+                        key={varName}
+                        onClick={() => handleInsertVariableInTemplate(varName)}
+                        style={{
+                          color: darkMode ? 'rgba(255, 255, 255, 0.9)' : '#1e293b',
+                        }}
+                      >
+                        <ListItemText 
+                          primary={`{{${varName}}}`}
+                          secondary="Variável do sistema"
+                          primaryTypographyProps={{ style: { color: darkMode ? 'rgba(255, 255, 255, 0.9)' : '#1e293b' } }}
+                          secondaryTypographyProps={{ style: { color: darkMode ? 'rgba(255, 255, 255, 0.7)' : '#64748b' } }}
+                        />
+                      </ListItem>
+                    ))}
+                    
+                    {variables && Object.keys(variables).filter(v => !SYSTEM_VARIABLES_LIST.includes(v)).length > 0 && (
+                      <>
+                        <ListItem disabled>
+                          <ListItemText 
+                            primary="Variáveis Personalizadas" 
+                            primaryTypographyProps={{ style: { fontWeight: 'bold', color: nodeCategoryColor, marginTop: 8 } }}
+                          />
+                        </ListItem>
+                        {Object.keys(variables).filter(v => !SYSTEM_VARIABLES_LIST.includes(v)).map((varName) => (
+                          <ListItem
+                            button
+                            key={varName}
+                            onClick={() => handleInsertVariableInTemplate(varName)}
+                            style={{
+                              color: darkMode ? 'rgba(255, 255, 255, 0.9)' : '#1e293b',
+                            }}
+                          >
+                            <ListItemText 
+                              primary={`{{${varName}}}`}
+                              secondary="Variável personalizada"
+                              primaryTypographyProps={{ style: { color: darkMode ? 'rgba(255, 255, 255, 0.9)' : '#1e293b' } }}
+                              secondaryTypographyProps={{ style: { color: darkMode ? 'rgba(255, 255, 255, 0.7)' : '#64748b' } }}
+                            />
+                          </ListItem>
+                        ))}
+                      </>
+                    )}
+                    
+                    {getAllAvailableVariables().length === 0 && (
+                      <ListItem disabled>
+                        <ListItemText 
+                          primary="Nenhuma variável disponível"
+                          secondary="Crie variáveis no fluxo para usá-las aqui"
+                          primaryTypographyProps={{ style: { color: darkMode ? 'rgba(255, 255, 255, 0.7)' : '#64748b' } }}
+                          secondaryTypographyProps={{ style: { color: darkMode ? 'rgba(255, 255, 255, 0.5)' : '#94a3b8' } }}
+                        />
+                      </ListItem>
+                    )}
+                  </List>
+                </Popover>
+              </Box>
             </Grid>
           </Grid>
         </TabPanel>
 
         <TabPanel value={tabValue} index={2}>
-          <Typography variant="h6" gutterBottom>
+          <Typography variant="h6" gutterBottom style={{ color: darkMode ? 'rgba(255, 255, 255, 0.9)' : '#1e293b' }}>
             Ferramentas Disponíveis
           </Typography>
           {tools.map((tool, index) => (
             <Paper key={tool.name} className={classes.toolItem}>
               <Box display="flex" alignItems="center" justifyContent="space-between">
                 <Box>
-                  <Typography variant="subtitle1">{tool.name}</Typography>
-                  <Typography variant="body2" color="textSecondary">
+                  <Typography variant="subtitle1" style={{ color: darkMode ? 'rgba(255, 255, 255, 0.9)' : '#1e293b' }}>{tool.name}</Typography>
+                  <Typography variant="body2" style={{ color: darkMode ? 'rgba(255, 255, 255, 0.7)' : '#64748b' }}>
                     {tool.description}
                   </Typography>
                 </Box>
@@ -609,57 +955,233 @@ export default function FlowBuilderAddIAAgentModal({
         </TabPanel>
 
         <TabPanel value={tabValue} index={3}>
-          <Typography variant="h6" gutterBottom>
+          <Typography variant="h6" gutterBottom style={{ color: darkMode ? 'rgba(255, 255, 255, 0.9)' : '#1e293b' }}>
             Variáveis de Retorno
           </Typography>
           
-          <Grid container spacing={2} className={classes.mb2}>
-            <Grid item xs={5}>
-              <TextField
-                label="Nome da Variável"
-                value={newVariableName}
-                onChange={(e) => setNewVariableName(e.target.value)}
-                fullWidth
-                variant="outlined"
-                placeholder="resposta_ia"
-              />
+          <Typography variant="body2" style={{ marginBottom: 16, color: darkMode ? 'rgba(255, 255, 255, 0.7)' : '#64748b' }}>
+            Configure quais dados da resposta da IA serão salvos em variáveis para uso posterior no fluxo.
+          </Typography>
+
+          <Paper className={classes.sectionPaper} style={{ marginBottom: 16 }}>
+            <Grid container spacing={2}>
+              <Grid item xs={12} md={5}>
+                <TextField
+                  label="Nome da Variável"
+                  value={newVariableName}
+                  onChange={(e) => setNewVariableName(e.target.value)}
+                  fullWidth
+                  variant="outlined"
+                  placeholder="resposta_ia"
+                  helperText="Digite um novo nome ou escolha uma variável existente"
+                  className={classes.formControl}
+                  InputLabelProps={{
+                    style: { color: darkMode ? 'rgba(255, 255, 255, 0.7)' : '#64748b' }
+                  }}
+                  InputProps={{
+                    style: { 
+                      color: darkMode ? 'rgba(255, 255, 255, 0.9)' : '#1e293b',
+                      backgroundColor: darkMode ? 'rgba(255, 255, 255, 0.05)' : '#ffffff'
+                    },
+                    endAdornment: (
+                      <InputAdornment position="end">
+                        <Tooltip title="Escolher variável existente" arrow>
+                          <IconButton
+                            onClick={(e) => setVariableSelectMenuAnchor(e.currentTarget)}
+                            edge="end"
+                            size="small"
+                            style={{
+                              marginRight: -8,
+                              color: nodeCategoryColor
+                            }}
+                          >
+                            <FiList />
+                          </IconButton>
+                        </Tooltip>
+                      </InputAdornment>
+                    )
+                  }}
+                />
+                
+                <Menu
+                  anchorEl={variableSelectMenuAnchor}
+                  open={Boolean(variableSelectMenuAnchor)}
+                  onClose={() => setVariableSelectMenuAnchor(null)}
+                  PaperProps={{
+                    style: {
+                      maxHeight: 400,
+                      width: '300px',
+                      backgroundColor: darkMode ? 'rgba(30, 30, 30, 0.95)' : '#ffffff',
+                      border: `1px solid ${darkMode ? 'rgba(255, 255, 255, 0.08)' : 'rgba(0, 0, 0, 0.06)'}`,
+                    }
+                  }}
+                >
+                  <MenuItem 
+                    disabled
+                    style={{ 
+                      backgroundColor: darkMode ? 'rgba(255, 255, 255, 0.05)' : 'rgba(0, 0, 0, 0.03)',
+                      fontWeight: 'bold',
+                      color: nodeCategoryColor
+                    }}
+                  >
+                    Variáveis do Sistema
+                  </MenuItem>
+                  {SYSTEM_VARIABLES_LIST.map((varName) => (
+                    <MenuItem
+                      key={varName}
+                      onClick={() => {
+                        setNewVariableName(varName);
+                        setVariableSelectMenuAnchor(null);
+                      }}
+                      style={{ color: darkMode ? 'rgba(255, 255, 255, 0.9)' : '#1e293b' }}
+                    >
+                      <Box style={{ display: 'flex', justifyContent: 'space-between', width: '100%', alignItems: 'center' }}>
+                        <span>{varName}</span>
+                        <Typography variant="caption" style={{ color: darkMode ? 'rgba(255, 255, 255, 0.5)' : '#999', marginLeft: 8 }}>
+                          (Sistema)
+                        </Typography>
+                      </Box>
+                    </MenuItem>
+                  ))}
+                  
+                  {variables && Object.keys(variables).filter(v => !SYSTEM_VARIABLES_LIST.includes(v)).length > 0 && (
+                    <>
+                      <MenuItem 
+                        disabled
+                        style={{ 
+                          backgroundColor: darkMode ? 'rgba(255, 255, 255, 0.05)' : 'rgba(0, 0, 0, 0.03)',
+                          fontWeight: 'bold',
+                          color: nodeCategoryColor,
+                          marginTop: 8
+                        }}
+                      >
+                        Variáveis Personalizadas
+                      </MenuItem>
+                      {Object.keys(variables).filter(v => !SYSTEM_VARIABLES_LIST.includes(v)).map((varName) => (
+                        <MenuItem
+                          key={varName}
+                          onClick={() => {
+                            setNewVariableName(varName);
+                            setVariableSelectMenuAnchor(null);
+                          }}
+                          style={{ color: darkMode ? 'rgba(255, 255, 255, 0.9)' : '#1e293b' }}
+                        >
+                          <Box style={{ display: 'flex', justifyContent: 'space-between', width: '100%', alignItems: 'center' }}>
+                            <span>{varName}</span>
+                            <Typography variant="caption" style={{ color: darkMode ? '#4ade80' : '#4caf50', marginLeft: 8 }}>
+                              (Personalizada)
+                            </Typography>
+                          </Box>
+                        </MenuItem>
+                      ))}
+                    </>
+                  )}
+                  
+                  {(!SYSTEM_VARIABLES_LIST || SYSTEM_VARIABLES_LIST.length === 0) && 
+                   (!variables || Object.keys(variables).length === 0) && (
+                    <MenuItem disabled style={{ color: darkMode ? 'rgba(255, 255, 255, 0.5)' : '#999' }}>
+                      Nenhuma variável disponível
+                    </MenuItem>
+                  )}
+                </Menu>
+              </Grid>
+              
+              <Grid item xs={12} md={7}>
+                <TextField
+                  label="Caminho JSON"
+                  value={newVariablePath}
+                  onChange={(e) => setNewVariablePath(e.target.value)}
+                  fullWidth
+                  variant="outlined"
+                  placeholder="response ou response.content"
+                  helperText="Caminho para extrair o valor da resposta da IA"
+                  className={classes.formControl}
+                />
+                
+                <Box style={{ marginTop: 8, display: 'flex', flexWrap: 'wrap', gap: 8 }}>
+                  <Button
+                    size="small"
+                    variant="outlined"
+                    color="primary"
+                    onClick={() => setNewVariablePath('response')}
+                    style={{ textTransform: 'none' }}
+                  >
+                    Resposta Completa
+                  </Button>
+                  <Button
+                    size="small"
+                    variant="outlined"
+                    color="primary"
+                    onClick={() => setNewVariablePath('text')}
+                    style={{ textTransform: 'none' }}
+                  >
+                    Texto
+                  </Button>
+                  <Button
+                    size="small"
+                    variant="outlined"
+                    color="primary"
+                    onClick={() => setNewVariablePath('content')}
+                    style={{ textTransform: 'none' }}
+                  >
+                    Conteúdo
+                  </Button>
+                  <Button
+                    size="small"
+                    variant="contained"
+                    color="primary"
+                    onClick={() => {
+                      setNewVariableName('resposta_ia');
+                      setNewVariablePath('response');
+                    }}
+                    style={{ textTransform: 'none' }}
+                  >
+                    ✨ Usar Resposta da IA
+                  </Button>
+                </Box>
+              </Grid>
             </Grid>
-            <Grid item xs={5}>
-              <TextField
-                label="Caminho JSON"
-                value={newVariablePath}
-                onChange={(e) => setNewVariablePath(e.target.value)}
-                fullWidth
-                variant="outlined"
-                placeholder="response.content"
-              />
-            </Grid>
-            <Grid item xs={2}>
+            
+            <Box style={{ marginTop: 16, display: 'flex', justifyContent: 'flex-end' }}>
               <Button
                 onClick={handleAddVariable}
                 variant="contained"
                 color="primary"
-                startIcon={<Add />}
-                fullWidth
-                style={{ height: '56px' }}
+                startIcon={<FiPlus />}
+                disabled={!newVariableName.trim() || !newVariablePath.trim()}
+                className={classes.modernButton}
               >
-                Adicionar
+                Adicionar Variável
               </Button>
-            </Grid>
-          </Grid>
+            </Box>
+          </Paper>
 
           {setters.length > 0 && (
-            <div className={classes.chipContainer}>
-              {setters.map((setter, index) => (
-                <Chip
-                  key={index}
-                  label={`${setter.key}: ${setter.path}`}
-                  onDelete={() => handleRemoveVariable(index)}
-                  color="primary"
-                  className={classes.chip}
-                />
-              ))}
-            </div>
+            <Box>
+              <Typography variant="subtitle2" style={{ marginBottom: 8, fontWeight: 600 }}>
+                Variáveis Configuradas ({setters.length})
+              </Typography>
+              <div className={classes.chipContainer}>
+                {setters.map((setter, index) => (
+                  <Chip
+                    key={index}
+                    label={`${setter.key}: ${setter.path || '(vazio)'}`}
+                    onDelete={() => handleRemoveVariable(index)}
+                    color="primary"
+                    className={classes.chip}
+                    style={{ margin: 4 }}
+                  />
+                ))}
+              </div>
+            </Box>
+          )}
+
+          {setters.length === 0 && (
+            <Paper className={classes.sectionPaper}>
+              <Typography variant="body2" style={{ textAlign: 'center', padding: 16, color: darkMode ? 'rgba(255, 255, 255, 0.7)' : '#64748b' }}>
+                Nenhuma variável configurada. Use o botão "✨ Usar Resposta da IA" para configurar rapidamente ou adicione manualmente.
+              </Typography>
+            </Paper>
           )}
         </TabPanel>
 
@@ -683,16 +1205,17 @@ export default function FlowBuilderAddIAAgentModal({
                 onClick={handleTestAgent}
                 variant="contained"
                 color="primary"
-                startIcon={<PlayArrow />}
+                startIcon={<FiPlay />}
                 disabled={testLoading || !testPrompt.trim()}
                 fullWidth
+                className={classes.modernButton}
               >
                 {testLoading ? 'Testando...' : 'Testar Agente'}
               </Button>
             </Grid>
             {testResponse && (
               <Grid item xs={12}>
-                <Typography variant="h6" gutterBottom>
+                <Typography variant="h6" gutterBottom style={{ color: darkMode ? 'rgba(255, 255, 255, 0.9)' : '#1e293b' }}>
                   Resposta do Agente:
                 </Typography>
                 <div className={classes.testResponseContainer}>
@@ -704,15 +1227,61 @@ export default function FlowBuilderAddIAAgentModal({
         </TabPanel>
       </DialogContent>
 
-      <DialogActions style={{ padding: 16 }}>
-        <Button onClick={handleClose} color="default">
+      <DialogActions
+        style={{
+          padding: '20px 28px',
+          borderTop: `1px solid ${darkMode ? 'rgba(255, 255, 255, 0.08)' : 'rgba(0, 0, 0, 0.06)'}`,
+          flexShrink: 0,
+          background: darkMode 
+            ? 'linear-gradient(135deg, rgba(255, 255, 255, 0.05) 0%, rgba(255, 255, 255, 0.02) 100%)' 
+            : 'linear-gradient(135deg, rgba(248, 250, 252, 0.8) 0%, rgba(241, 245, 249, 0.6) 100%)',
+          justifyContent: 'flex-end',
+          gap: '12px',
+          backdropFilter: 'blur(20px)',
+        }}
+      >
+        <Button 
+          onClick={handleClose} 
+          variant="outlined"
+          className={classes.modernButton}
+          style={{
+            color: '#ef4444',
+            borderColor: 'rgba(239, 68, 68, 0.3)',
+            backgroundColor: 'rgba(239, 68, 68, 0.05)',
+          }}
+          onMouseEnter={(e) => {
+            e.currentTarget.style.transform = 'translateY(-1px)';
+            e.currentTarget.style.boxShadow = '0 4px 12px rgba(0, 0, 0, 0.15)';
+            e.currentTarget.style.borderColor = 'rgba(239, 68, 68, 0.5)';
+            e.currentTarget.style.backgroundColor = 'rgba(239, 68, 68, 0.1)';
+          }}
+          onMouseLeave={(e) => {
+            e.currentTarget.style.transform = 'translateY(0)';
+            e.currentTarget.style.boxShadow = 'none';
+            e.currentTarget.style.borderColor = 'rgba(239, 68, 68, 0.3)';
+            e.currentTarget.style.backgroundColor = 'rgba(239, 68, 68, 0.05)';
+          }}
+        >
           Cancelar
         </Button>
         <Button
           onClick={handleSave}
-          color="primary"
           variant="contained"
-          startIcon={<Settings />}
+          className={classes.modernButton}
+          style={{
+            background: `linear-gradient(135deg, ${theme.palette.primary.main} 0%, ${theme.palette.primary.dark} 100%)`,
+            color: '#fff',
+            boxShadow: `0 4px 12px ${theme.palette.primary.main}30`,
+          }}
+          onMouseEnter={(e) => {
+            e.currentTarget.style.transform = 'translateY(-1px)';
+            e.currentTarget.style.boxShadow = `0 6px 20px ${theme.palette.primary.main}40`;
+          }}
+          onMouseLeave={(e) => {
+            e.currentTarget.style.transform = 'translateY(0)';
+            e.currentTarget.style.boxShadow = `0 4px 12px ${theme.palette.primary.main}30`;
+          }}
+          startIcon={<FiSettings style={{ fontSize: '18px' }} />}
         >
           {open === 'edit' ? 'Atualizar' : 'Salvar'}
         </Button>

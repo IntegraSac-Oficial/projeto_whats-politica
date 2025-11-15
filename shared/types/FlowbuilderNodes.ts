@@ -378,6 +378,7 @@ export interface IIAAgentNodeData {
   userPromptTemplate?: string;
   temperature: number;
   maxTokens: number;
+  displayResponse?: boolean; // Se true, envia resposta como mensagem. Se false, apenas salva nas variáveis
   tools: Array<{
     name: string;
     enabled: boolean;

@@ -368,6 +368,72 @@ export const testAgendamento = async (req: Request, res: Response): Promise<Resp
   }
 };
 
+// Test IA Agent
+export const testIAAgent = async (req: Request, res: Response): Promise<Response> => {
+  const { 
+    model, 
+    modelName, 
+    systemPrompt, 
+    userPromptTemplate,
+    testMessage, // Mensagem de teste do usuário
+    temperature, 
+    maxTokens,
+    apiKey,
+    customEndpoint,
+    variables 
+  } = req.body;
+
+  try {
+    // Import IAAgentNodeExecutor
+    const { IAAgentNodeExecutor } = await import("../services/FlowBuilderService/NodeExecutors/IAAgentNodeExecutor");
+
+    // Create a mock IA Agent node with the test data
+    const mockNode = {
+      id: "test-node",
+      type: "iaAgent",
+      data: {
+        model: model || "openai",
+        modelName: modelName || "gpt-4o",
+        systemPrompt: systemPrompt || "Você é um assistente útil.",
+        userPromptTemplate: userPromptTemplate || "{{message}}",
+        temperature: temperature || 0.7,
+        maxTokens: maxTokens || 1000,
+        openaiApiKey: model === "openai" ? apiKey : "",
+        anthropicApiKey: model === "anthropic" ? apiKey : "",
+        geminiApiKey: model === "gemini" ? apiKey : "",
+        groqApiKey: model === "groq" ? apiKey : "",
+        customEndpoint: model === "custom" ? customEndpoint : "",
+        enableMemory: false,
+        tools: [],
+        setters: {}
+      }
+    };
+
+    // Criar variáveis de teste incluindo a mensagem do usuário
+    const testVariables = {
+      ...(variables || {}),
+      message: testMessage || "", // A mensagem de teste será substituída no template {{message}}
+      userInput: testMessage || "" // Compatibilidade com {{userInput}}
+    };
+
+    // Execute the IA Agent request
+    const result = await IAAgentNodeExecutor.execute(mockNode, testVariables, []);
+
+    return res.status(200).json({
+      success: result.success,
+      response: result.response,
+      error: result.error
+    });
+
+  } catch (error: any) {
+    logger.error(`Error testing IA Agent: ${error.message}`);
+    return res.status(500).json({
+      success: false,
+      error: error.message || "Erro interno do servidor"
+    });
+  }
+};
+
 // Execute a flowbuilder
 export const execute = async (req: Request, res: Response): Promise<Response> => {
   const { id: flowId } = req.params;

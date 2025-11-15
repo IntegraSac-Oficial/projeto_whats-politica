@@ -367,6 +367,7 @@ class ExecuteFlowBuilderService {
       variables: {
         ...variables,
         // System variables
+        message: message || "", // Add message to variables for template replacement
         firstName: contact.name?.split(" ")[0] || "",
         name: contact.name || "",
         number: contact.number || "",
@@ -2003,42 +2004,171 @@ class ExecuteFlowBuilderService {
 
   /**
    * Helper: Send message via WhatsApp
+   * Splits large messages into multiple messages (WhatsApp limit: 4096 characters)
    */
   private async sendMessage(text: string): Promise<void> {
+    if (!text || text.trim().length === 0) {
+      logger.warn("Attempted to send empty message");
+      return;
+    }
+
+    // WhatsApp message limit is 4096 characters
+    const MAX_MESSAGE_LENGTH = 4096;
+    
     // In test mode, just capture the message instead of sending
     if (this.isTestMode) {
-      this.testMessages.push({
-        type: "message",
-        content: text,
-        timestamp: Date.now()
-      });
-      logger.info(`[TEST] Message would be sent: ${text}`);
+      // Split message if needed for test mode too
+      if (text.length <= MAX_MESSAGE_LENGTH) {
+        this.testMessages.push({
+          type: "message",
+          content: text,
+          timestamp: Date.now()
+        });
+        logger.info(`[TEST] Message would be sent: ${text.substring(0, 100)}...`);
+      } else {
+        // Split into chunks for test mode
+        const chunks = this.splitMessage(text, MAX_MESSAGE_LENGTH);
+        chunks.forEach((chunk, index) => {
+          this.testMessages.push({
+            type: "message",
+            content: chunk,
+            timestamp: Date.now() + index
+          });
+        });
+        logger.info(`[TEST] Message would be sent in ${chunks.length} parts`);
+      }
       return;
     }
 
     try {
-      await SendWhatsAppMessage({
-        body: text,
-        ticket: this.context.ticket,
-        quotedMsg: undefined
-      });
-
-      // Emit socket event for real-time update
-      const io = getIO();
-      io.to(`company-${this.context.companyId}-ticket-${this.context.ticket.id}`)
-        .emit("appMessage", {
-          action: "create",
-          message: {
-            body: text,
-            ticketId: this.context.ticket.id,
-            fromMe: true
-          }
+      // If message is within limit, send as is
+      if (text.length <= MAX_MESSAGE_LENGTH) {
+        await SendWhatsAppMessage({
+          body: text,
+          ticket: this.context.ticket,
+          quotedMsg: undefined
         });
 
+        // Emit socket event for real-time update
+        const io = getIO();
+        io.to(`company-${this.context.companyId}-ticket-${this.context.ticket.id}`)
+          .emit("appMessage", {
+            action: "create",
+            message: {
+              body: text,
+              ticketId: this.context.ticket.id,
+              fromMe: true
+            }
+          });
+      } else {
+        // Split message into chunks
+        const chunks = this.splitMessage(text, MAX_MESSAGE_LENGTH);
+        logger.info(`Splitting message into ${chunks.length} parts (total length: ${text.length} chars)`);
+        
+        // Send each chunk with a small delay between them
+        for (let i = 0; i < chunks.length; i++) {
+          const chunk = chunks[i];
+          
+          // Add part indicator if message is split
+          const messageText = chunks.length > 1 
+            ? `${chunk}\n\n[Parte ${i + 1}/${chunks.length}]`
+            : chunk;
+          
+          // Ensure the message with indicator doesn't exceed limit
+          const finalText = messageText.length > MAX_MESSAGE_LENGTH
+            ? chunk // If adding indicator exceeds limit, send without it
+            : messageText;
+          
+          await SendWhatsAppMessage({
+            body: finalText,
+            ticket: this.context.ticket,
+            quotedMsg: undefined
+          });
+
+          // Emit socket event for each chunk
+          const io = getIO();
+          io.to(`company-${this.context.companyId}-ticket-${this.context.ticket.id}`)
+            .emit("appMessage", {
+              action: "create",
+              message: {
+                body: finalText,
+                ticketId: this.context.ticket.id,
+                fromMe: true
+              }
+            });
+
+          // Small delay between messages to avoid rate limiting
+          if (i < chunks.length - 1) {
+            await new Promise(resolve => setTimeout(resolve, 500));
+          }
+        }
+      }
     } catch (error) {
       logger.error(`Error sending message: ${error}`);
       throw error;
     }
+  }
+
+  /**
+   * Split message into chunks, trying to break at line breaks when possible
+   */
+  private splitMessage(text: string, maxLength: number): string[] {
+    if (text.length <= maxLength) {
+      return [text];
+    }
+
+    const chunks: string[] = [];
+    let currentIndex = 0;
+
+    while (currentIndex < text.length) {
+      const remaining = text.length - currentIndex;
+      
+      if (remaining <= maxLength) {
+        // Last chunk fits entirely
+        chunks.push(text.substring(currentIndex));
+        break;
+      }
+
+      // Try to find a good break point (newline, period, space)
+      let chunkEnd = currentIndex + maxLength;
+      const chunkStart = currentIndex;
+      
+      // Look for a newline within the last 20% of the chunk
+      const searchStart = Math.max(chunkStart, chunkEnd - Math.floor(maxLength * 0.2));
+      const lastNewline = text.lastIndexOf('\n', chunkEnd);
+      const lastDoubleNewline = text.lastIndexOf('\n\n', chunkEnd);
+      
+      if (lastDoubleNewline > searchStart) {
+        // Prefer breaking at paragraph break
+        chunkEnd = lastDoubleNewline + 2;
+      } else if (lastNewline > searchStart) {
+        // Break at single newline
+        chunkEnd = lastNewline + 1;
+      } else {
+        // Look for sentence end (period, exclamation, question mark)
+        const lastSentenceEnd = Math.max(
+          text.lastIndexOf('. ', chunkEnd),
+          text.lastIndexOf('! ', chunkEnd),
+          text.lastIndexOf('? ', chunkEnd)
+        );
+        
+        if (lastSentenceEnd > searchStart) {
+          chunkEnd = lastSentenceEnd + 2;
+        } else {
+          // Look for space
+          const lastSpace = text.lastIndexOf(' ', chunkEnd);
+          if (lastSpace > searchStart) {
+            chunkEnd = lastSpace + 1;
+          }
+          // If no good break point found, just cut at maxLength
+        }
+      }
+
+      chunks.push(text.substring(currentIndex, chunkEnd).trim());
+      currentIndex = chunkEnd;
+    }
+
+    return chunks;
   }
 
   /**
@@ -2656,16 +2786,118 @@ class ExecuteFlowBuilderService {
    * Execute IA Agent node
    */
   private async executeIAAgentNode(node: IIAAgentNode): Promise<void> {
-    const result = await IAAgentNodeExecutor.execute(node, this.context.variables);
-    
-    if (result.success && result.response) {
-      await this.sendMessage(result.response);
-      logger.info(`IA Agent responded`);
-    } else {
-      logger.error(`IA Agent failed: ${result.error}`);
+    try {
+      // Get node configuration for test display
+      const { model = '', modelName = '', enableMemory = false, systemPrompt = '' } = node.data || {};
+      const agentName = node.data?.name || 'Agente IA';
+      
+      if (this.isTestMode) {
+        this.testActions.push({
+          type: "iaAgent",
+          nodeId: node.id,
+          nodeType: "iaAgent",
+          description: `🤖 Executando ${agentName} (${model}/${modelName})${enableMemory ? ' com memória' : ''}`,
+          details: {
+            agentName,
+            model,
+            modelName,
+            enableMemory,
+            systemPromptPreview: systemPrompt ? (systemPrompt.length > 100 ? `${systemPrompt.substring(0, 100)}...` : systemPrompt) : undefined
+          },
+          timestamp: Date.now()
+        });
+      }
+      
+      const result = await IAAgentNodeExecutor.execute(node, this.context.variables);
+      
+      if (result.success && result.response) {
+        // Verificar se deve exibir a resposta como mensagem
+        // Se displayResponse for undefined, assume true (compatibilidade com nodes antigos)
+        const shouldDisplayResponse = node.data?.displayResponse !== false;
+        
+        if (shouldDisplayResponse) {
+          await this.sendMessage(result.response);
+          logger.info(`IA Agent responded successfully and message sent to user`);
+        } else {
+          logger.info(`IA Agent responded successfully, response saved to variables only (displayResponse=false)`);
+        }
+        
+        if (this.isTestMode) {
+          const responsePreview = result.response.length > 150 
+            ? `${result.response.substring(0, 150)}...` 
+            : result.response;
+          
+          this.testActions.push({
+            type: "iaAgent",
+            nodeId: node.id,
+            nodeType: "iaAgent",
+            description: `✅ ${agentName} respondeu: ${responsePreview}`,
+            details: {
+              agentName,
+              model,
+              modelName,
+              response: result.response,
+              responseLength: result.response.length,
+              success: true
+            },
+            timestamp: Date.now()
+          });
+        }
+      } else {
+        logger.error(`IA Agent failed: ${result.error}`);
+        
+        if (this.isTestMode) {
+          this.testActions.push({
+            type: "iaAgent",
+            nodeId: node.id,
+            nodeType: "iaAgent",
+            description: `❌ ${agentName} falhou: ${result.error || 'Erro desconhecido'}`,
+            details: {
+              agentName,
+              model,
+              modelName,
+              success: false,
+              error: result.error
+            },
+            timestamp: Date.now()
+          });
+        }
+        
+        // Send error message to user so they know what happened
+        const errorMessage = result.error || "Ocorreu um erro ao processar sua solicitação com o agente IA.";
+        await this.sendMessage(`Desculpe, ${errorMessage}`);
+      }
+      
+      // Always continue to next node (even on error) unless configured otherwise
+      await this.continueToNextNode(node.id);
+    } catch (error: any) {
+      logger.error(`Error executing IA Agent node ${node.id}: ${error.message}`);
+      
+      if (this.isTestMode) {
+        const { model = '', modelName = '' } = node.data || {};
+        const agentName = node.data?.name || 'Agente IA';
+        
+        this.testActions.push({
+          type: "iaAgent",
+          nodeId: node.id,
+          nodeType: "iaAgent",
+          description: `❌ Erro ao executar ${agentName}: ${error.message || String(error)}`,
+          details: {
+            agentName,
+            model,
+            modelName,
+            success: false,
+            error: error.message || String(error)
+          },
+          timestamp: Date.now()
+        });
+      }
+      
+      // Send error message to user
+      await this.sendMessage(`Desculpe, ocorreu um erro ao processar sua solicitação: ${error.message || "Erro desconhecido"}`);
+      // Continue execution even on error
+      await this.continueToNextNode(node.id);
     }
-    
-    await this.continueToNextNode(node.id);
   }
 
   /**
@@ -3552,6 +3784,8 @@ class ExecuteFlowBuilderService {
       this.initializeContext(ticket, contact, userInput, execution.flowBuilderId, execution.companyId);
       this.context.variables = execution.variables;
       this.context.userInput = userInput;
+      // Update message variable when userInput is set
+      this.context.variables.message = userInput || "";
       
       // Get the variable name we were waiting for
       const variableName = execution.variables.__awaiting_variable;
@@ -3902,6 +4136,8 @@ class ExecuteFlowBuilderService {
 
         // Set user input in context
         this.context.userInput = userInput;
+        // Update message variable when userInput is set
+        this.context.variables.message = userInput || "";
         
         // Check if we're resuming a sub-flow that was paused
         const subFlowSessionId = (this.context as any).subFlowSessionId;
@@ -4020,6 +4256,8 @@ class ExecuteFlowBuilderService {
           
           // Also set userInput in context for input nodes
           this.context.userInput = userInput;
+          // Update message variable when userInput is set
+          this.context.variables.message = userInput || "";
 
           // Find the node we paused at
           const pausedNode = this.nodes.find(n => n.id === this.testPausedState!.currentNodeId);

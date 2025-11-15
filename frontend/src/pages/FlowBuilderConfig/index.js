@@ -72,6 +72,7 @@ import CallFlowNode from './nodes/callFlowNode';
 import ScheduleNode from './nodes/scheduleNode';
 import AgendamentoNode from './nodes/agendamentoNode';
 import CarteiraNode from './nodes/carteiraNode';
+import IAAgentNode from './nodes/iaAgentNode';
 import withNodeHeader from '../../components/FlowBuilderNodeHeader/withNodeHeader';
 
 // Components (will be created)
@@ -301,7 +302,8 @@ const nodeTypes = {
   callFlow: withNodeHeader(CallFlowNode),
   schedule: withNodeHeader(ScheduleNode),
   agendamento: withNodeHeader(AgendamentoNode),
-  carteira: withNodeHeader(CarteiraNode)
+  carteira: withNodeHeader(CarteiraNode),
+  iaAgent: withNodeHeader(IAAgentNode)
 };
 
 // Tipos de edges customizados
