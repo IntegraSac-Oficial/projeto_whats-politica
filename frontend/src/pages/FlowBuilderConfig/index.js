@@ -1293,6 +1293,7 @@ const newNodes = newNodesRaw.map(n => addGlobalHandlers(n, { setNodes, setEdges,
     sql: handleNodeConfigSave,
     ticket: handleNodeConfigSave,
     callFlow: handleNodeConfigSave,
+    flow: handleNodeConfigSave, // Alias para compatibilidade
     tag: handleNodeConfigSave,
     lane: handleNodeConfigSave,
     schedule: handleNodeConfigSave,
@@ -1616,36 +1617,7 @@ const newNodes = newNodesRaw.map(n => addGlobalHandlers(n, { setNodes, setEdges,
         <FlowBuilderNodesAddPanel
           open={isAddPanelOpen}
           setOpen={setIsAddPanelOpen}
-          actions={[
-            // Bubble nodes
-            { type: 'start', onDragStart: null },
-            { type: 'singleBlock', onDragStart: null },
-            { type: 'flow', onDragStart: null },
-            // Action nodes
-            { type: 'ticket', onDragStart: null },
-            { type: 'tag', onDragStart: null },
-            { type: 'lane', onDragStart: null },
-            { type: 'end', onDragStart: null },
-            // Input nodes
-            { type: 'input', onDragStart: null },
-            { type: 'menu', onDragStart: null },
-            // Logic nodes
-            { type: 'if', onDragStart: null },
-            { type: 'randomizer', onDragStart: null },
-            { type: 'interval', onDragStart: null },
-            { type: 'setVariable', onDragStart: null },
-            { type: 'classifier', onDragStart: null },
-            // Integration nodes
-            { type: 'sql', onDragStart: null },
-            { type: 'http', onDragStart: null },
-            // Media nodes
-            { type: 'audio', onDragStart: null },
-            { type: 'video', onDragStart: null },
-            { type: 'img', onDragStart: null },
-            // Advanced nodes
-            { type: 'carteira', onDragStart: null },
-            { type: 'schedule', onDragStart: null }
-          ]}
+          actions={actions}
           iconColor={null}
         />
       </div>
@@ -1673,6 +1645,7 @@ const newNodes = newNodesRaw.map(n => addGlobalHandlers(n, { setNodes, setEdges,
         updateNode={handleNodeConfigSave}
         variables={variables}
         setVariables={setVariables}
+        currentFlowId={flowId}
       />
 
       {/* Modal de importaÃ§Ã£o de fluxos */}

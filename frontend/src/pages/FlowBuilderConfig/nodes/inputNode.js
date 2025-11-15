@@ -17,7 +17,7 @@ const useStyles = makeStyles((theme) => ({
     boxShadow: `0 4px 12px ${nodeColor}26`,
     transition: 'all 0.2s ease',
     position: 'relative',
-    overflow: 'hidden',
+    overflow: 'visible',
     '&:hover': {
       boxShadow: `0 6px 20px ${nodeColor}40`,
       transform: 'translateY(-2px)'
@@ -192,28 +192,38 @@ const InputNode = ({ data, selected, id }) => {
       <Handle
         type="target"
         position={Position.Top}
-        className={classes.handleTarget}
+        id="input-target"
         style={{
           width: 10,
           height: 10,
           backgroundColor: theme.palette.type === 'dark' ? '#fff' : '#000',
           border: `3px solid ${nodeColor}`,
-          top: -12
+          top: -12,
+          left: '50%',
+          transform: 'translateX(-50%)',
+          borderRadius: '50%',
+          cursor: 'crosshair'
         }}
+        isConnectable={true}
       />
 
       {/* Handle de saída (bottom) */}
       <Handle
         type="source"
         position={Position.Bottom}
-        className={classes.handleSource}
+        id="input-source"
         style={{
           width: 10,
           height: 10,
           backgroundColor: theme.palette.type === 'dark' ? '#fff' : '#000',
           border: `3px solid ${nodeColor}`,
-          bottom: -12
+          bottom: -12,
+          left: '50%',
+          transform: 'translateX(-50%)',
+          borderRadius: '50%',
+          cursor: 'crosshair'
         }}
+        isConnectable={true}
       />
     </Paper>
   );

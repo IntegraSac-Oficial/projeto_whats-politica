@@ -42,6 +42,7 @@ interface ExecuteRequest {
   message?: string;
   companyId: number;
   variables?: Record<string, any>;
+  callStackDepth?: number; // Optional: depth in call stack for sub-flows
 }
 
 interface FlowContext {
@@ -52,6 +53,13 @@ interface FlowContext {
   userInput?: string;
   flowId: number;
   companyId: number;
+}
+
+interface FlowCallStack {
+  flowId: number;
+  nodeId: string;
+  depth: number;
+  startTime: number;
 }
 
 // Test session storage (in-memory)
@@ -79,9 +87,90 @@ interface TestSession {
   }>;
   executionStartTime: number;
   nodesExecutedCount: number;
+  lastActivity: number; // Timestamp da última atividade
+  createdAt: number; // Timestamp de criação
 }
 
 const testSessions = new Map<string, TestSession>();
+
+// Configurações de limpeza de sessões
+const SESSION_TTL = 3600000; // 1 hora em milissegundos
+const SESSION_CLEANUP_INTERVAL = 300000; // Limpar a cada 5 minutos
+const SESSION_MAX_IDLE = 1800000; // 30 minutos de inatividade
+
+/**
+ * Limpa sessões de teste expiradas
+ */
+function cleanupExpiredSessions(): void {
+  const now = Date.now();
+  const sessionsToDelete: string[] = [];
+  
+  testSessions.forEach((session, sessionId) => {
+    const age = now - session.createdAt;
+    const idle = now - session.lastActivity;
+    
+    // Remove sessões muito antigas ou muito inativas
+    if (age > SESSION_TTL || idle > SESSION_MAX_IDLE) {
+      sessionsToDelete.push(sessionId);
+    }
+  });
+  
+  sessionsToDelete.forEach(sessionId => {
+    testSessions.delete(sessionId);
+    logger.info(`[TEST] Cleaned up expired session: ${sessionId}`);
+  });
+  
+  if (sessionsToDelete.length > 0) {
+    logger.info(`[TEST] Cleaned up ${sessionsToDelete.length} expired test sessions`);
+  }
+}
+
+// Iniciar limpeza periódica de sessões
+let cleanupInterval: NodeJS.Timeout | null = null;
+
+function startSessionCleanup(): void {
+  if (cleanupInterval) {
+    return; // Já está rodando
+  }
+  
+  cleanupInterval = setInterval(() => {
+    cleanupExpiredSessions();
+  }, SESSION_CLEANUP_INTERVAL);
+  
+  logger.info(`[TEST] Started periodic session cleanup (interval: ${SESSION_CLEANUP_INTERVAL}ms)`);
+}
+
+// Iniciar limpeza na primeira importação
+startSessionCleanup();
+
+/**
+ * Deep clone utility function
+ */
+function deepClone<T>(obj: T): T {
+  if (obj === null || typeof obj !== "object") {
+    return obj;
+  }
+  
+  if (obj instanceof Date) {
+    return new Date(obj.getTime()) as any;
+  }
+  
+  if (Array.isArray(obj)) {
+    return obj.map(item => deepClone(item)) as any;
+  }
+  
+  if (typeof obj === "object") {
+    const cloned = {} as T;
+    for (const key in obj) {
+      if (obj.hasOwnProperty(key)) {
+        cloned[key] = deepClone(obj[key]);
+      }
+    }
+    return cloned;
+  }
+  
+  return obj;
+}
 
 class ExecuteFlowBuilderService {
   private flowBuilder: FlowBuilder | null = null;
@@ -95,6 +184,11 @@ class ExecuteFlowBuilderService {
   private executionStartTime: number = 0;
   private nodesExecutedCount: number = 0;
   private isResumedMenuExecution: boolean = false;
+  private isResumedInputExecution: boolean = false;
+  
+  // Call stack for sub-flow tracking (prevent infinite loops)
+  private callStack: FlowCallStack[] = [];
+  private readonly MAX_CALL_DEPTH = 10;
   
   // Test mode
   private isTestMode: boolean = false;
@@ -127,7 +221,8 @@ class ExecuteFlowBuilderService {
     contactId,
     message,
     companyId,
-    variables
+    variables,
+    callStackDepth = 0
   }: ExecuteRequest): Promise<void> {
     try {
       // Load flow
@@ -147,6 +242,16 @@ class ExecuteFlowBuilderService {
       // Initialize execution tracking
       this.executionStartTime = Date.now();
       this.nodesExecutedCount = 0;
+      
+      // Initialize call stack if not already set (for sub-flows)
+      if (this.callStack.length === 0 && callStackDepth > 0) {
+        this.callStack = [{
+          flowId: +flowId,
+          nodeId: 'start',
+          depth: callStackDepth,
+          startTime: Date.now()
+        }];
+      }
 
       logger.info(`Starting flow execution: flowId=${flowId}, ticketId=${ticketId}`);
 
@@ -210,8 +315,20 @@ class ExecuteFlowBuilderService {
     const flow = this.flowBuilder.flow as any;
     this.nodes = flow?.nodes || [];
     this.connections = flow?.connections || [];
-
+    
     logger.info(`Flow ${flowId} loaded with ${this.nodes.length} nodes`);
+    
+    // Debug: Log callFlow nodes
+    const callFlowNodes = this.nodes.filter(n => n.type === 'callFlow' || n.type === 'flow');
+    if (callFlowNodes.length > 0) {
+      logger.info(`[CALL FLOW DEBUG] Found ${callFlowNodes.length} callFlow nodes in flow ${flowId}:`);
+      callFlowNodes.forEach(node => {
+        logger.info(`[CALL FLOW DEBUG] Node ${node.id}:`, JSON.stringify({
+          type: node.type,
+          data: node.data
+        }, null, 2));
+      });
+    }
   }
 
   /**
@@ -266,6 +383,76 @@ class ExecuteFlowBuilderService {
     };
     
     logger.info(`✅ [CONTEXT DEBUG] Final context variables: ${JSON.stringify(this.context.variables)}`);
+  }
+
+  /**
+   * Validate flow integrity before execution
+   */
+  private validateFlowIntegrity(): void {
+    const errors: string[] = [];
+    const warnings: string[] = [];
+
+    // Check if flow has nodes
+    if (!this.nodes || this.nodes.length === 0) {
+      errors.push("Flow não possui nodes");
+    }
+
+    // Check if flow has a start node
+    const startNode = this.nodes.find(node => node.type === "start");
+    if (!startNode) {
+      errors.push("Flow não possui um node de início (start)");
+    }
+
+    // Check for orphaned nodes (nodes without connections)
+    const nodeIds = new Set(this.nodes.map(n => n.id));
+    const connectedNodeIds = new Set<string>();
+    
+    this.connections.forEach(conn => {
+      connectedNodeIds.add(conn.source);
+      connectedNodeIds.add(conn.target);
+    });
+
+    // Start node should be connected
+    if (startNode && !connectedNodeIds.has(startNode.id)) {
+      warnings.push("Node de início não possui conexões");
+    }
+
+    // Check for broken connections (target node doesn't exist)
+    this.connections.forEach(conn => {
+      if (!nodeIds.has(conn.target)) {
+        errors.push(`Conexão aponta para node inexistente: ${conn.target}`);
+      }
+      if (!nodeIds.has(conn.source)) {
+        errors.push(`Conexão parte de node inexistente: ${conn.source}`);
+      }
+    });
+
+    // Check for duplicate node IDs
+    const nodeIdCounts = new Map<string, number>();
+    this.nodes.forEach(node => {
+      nodeIdCounts.set(node.id, (nodeIdCounts.get(node.id) || 0) + 1);
+    });
+    nodeIdCounts.forEach((count, nodeId) => {
+      if (count > 1) {
+        errors.push(`Node ID duplicado encontrado: ${nodeId}`);
+      }
+    });
+
+    // Log warnings
+    if (warnings.length > 0) {
+      warnings.forEach(warning => {
+        logger.warn(`[FLOW VALIDATION] ${warning}`);
+      });
+    }
+
+    // Throw error if critical issues found
+    if (errors.length > 0) {
+      const errorMessage = `Erros de integridade no flow:\n${errors.join('\n')}`;
+      logger.error(`[FLOW VALIDATION] ${errorMessage}`);
+      throw new AppError(errorMessage, 400);
+    }
+
+    logger.info(`[FLOW VALIDATION] Flow validado com sucesso. ${warnings.length} avisos encontrados.`);
   }
 
   /**
@@ -437,6 +624,7 @@ class ExecuteFlowBuilderService {
           await this.executeRandomizerNode(node as IRandomizerNode);
           break;
         case "flow":
+        case "callFlow":
           await this.executeCallFlowNode(node as IFlowNode);
           break;
         case "end":
@@ -449,9 +637,28 @@ class ExecuteFlowBuilderService {
           logger.error(`Cannot continue execution: Node type ${node.type} is not implemented`);
           throw new AppError(`Node type ${node.type} is not implemented`, 501);
       }
-    } catch (error) {
+    } catch (error: any) {
       logger.error(`Error executing node ${node.id}: ${error}`);
       logger.error(`Error details:`, error);
+      
+      // Categorize errors for better handling in test mode
+      if (this.isTestMode) {
+        // In test mode, add error action for visibility
+        this.testActions.push({
+          type: "error",
+          nodeId: node.id,
+          nodeType: node.type,
+          description: `❌ Erro ao executar node ${node.type}: ${error.message || String(error)}`,
+          details: { 
+            error: error.message || String(error),
+            nodeType: node.type,
+            nodeId: node.id,
+            stack: error.stack
+          },
+          timestamp: Date.now()
+        });
+      }
+      
       // Don't continue to next node on error - this was causing the fallback to first connection
       throw error;
     }
@@ -507,6 +714,22 @@ class ExecuteFlowBuilderService {
       } else if (element.type === "interval") {
         const seconds = parseInt(element.seconds || element.value || "0", 10);
         logger.info(`Waiting ${seconds} seconds`);
+        
+        if (this.isTestMode && seconds > 0) {
+          // Em modo de teste, adicionar ação informativa sobre o delay no singleBlock
+          this.testActions.push({
+            type: "interval",
+            nodeId: node.id,
+            nodeType: "singleBlock",
+            description: `⏱️ Intervalo no bloco: ${seconds} segundos (acelerado em modo de teste)`,
+            details: { 
+              originalSeconds: seconds,
+              accelerated: true
+            },
+            timestamp: Date.now()
+          });
+        }
+        
         await this.delay(seconds * 1000);
       } else if (element.type === "img" || element.type === "image" || element.type === "audio" || element.type === "video" || element.type === "file") {
         logger.info(`Sending media: ${element.type}`);
@@ -692,6 +915,22 @@ class ExecuteFlowBuilderService {
       const sourceData = this.context.variables[sourceVariable];
       if (!sourceData || !Array.isArray(sourceData)) {
         logger.error(`Source variable ${sourceVariable} is not available or not an array`);
+        
+        if (this.isTestMode) {
+          this.testActions.push({
+            type: "dynamicMenu",
+            nodeId: node.id,
+            nodeType: "dynamicMenu",
+            description: `❌ Menu Dinâmico: Variável ${sourceVariable} não encontrada ou não é um array`,
+            details: {
+              sourceVariable,
+              availableVariables: Object.keys(this.context.variables),
+              error: "Source variable not found or not an array"
+            },
+            timestamp: Date.now()
+          });
+        }
+        
         await this.sendMessage(emptyMessage);
         {
           const outgoing = this.connections.filter(conn => conn.source === node.id);
@@ -710,6 +949,22 @@ class ExecuteFlowBuilderService {
       let processedData = this.processDynamicMenuData(sourceData, filterCondition, sortBy, sortOrder, maxOptions);
       
       if (processedData.length === 0) {
+        if (this.isTestMode) {
+          this.testActions.push({
+            type: "dynamicMenu",
+            nodeId: node.id,
+            nodeType: "dynamicMenu",
+            description: `⚠️ Menu Dinâmico: Nenhum dado disponível após processamento`,
+            details: {
+              sourceVariable,
+              originalDataCount: sourceData?.length || 0,
+              processedDataCount: 0,
+              error: "No data after processing"
+            },
+            timestamp: Date.now()
+          });
+        }
+        
         await this.sendMessage(emptyMessage);
         {
           const outgoing = this.connections.filter(conn => conn.source === node.id);
@@ -780,8 +1035,44 @@ class ExecuteFlowBuilderService {
         
         logger.info(`Valid dynamic menu choice: ${userChoice} -> ${selectedOption.value}`);
         
+        // Capture variables before saving to detect changes
+        const variablesBefore = this.isTestMode ? { ...this.context.variables } : {};
+        
         // Save variables and continue to next node
         await this.saveVariablesToFlowBuilder();
+        
+        // Detect which variables were set
+        const variablesSet: Record<string, any> = {};
+        if (this.isTestMode) {
+          Object.keys(this.context.variables).forEach(varName => {
+            if (this.context.variables[varName] !== variablesBefore[varName]) {
+              variablesSet[varName] = this.context.variables[varName];
+            }
+          });
+        }
+        
+        if (this.isTestMode) {
+          const settersInfo = Object.keys(variablesSet).length > 0
+            ? `\n📝 Variáveis definidas: ${Object.entries(variablesSet).map(([k, v]) => `${k} = ${JSON.stringify(v)}`).join(', ')}`
+            : '';
+          
+          this.testActions.push({
+            type: "dynamicMenu",
+            nodeId: node.id,
+            nodeType: "dynamicMenu",
+            description: `✅ Menu Dinâmico: Opção selecionada "${selectedOption.display}" (${selectedOption.identifier})${settersInfo}`,
+            details: {
+              sourceVariable,
+              userChoice,
+              selectedIdentifier: selectedOption.identifier,
+              selectedDisplay: selectedOption.display,
+              selectedValue: selectedOption.value,
+              totalOptions: dynamicOptions.length,
+              variablesSet: Object.keys(variablesSet).length > 0 ? variablesSet : undefined
+            },
+            timestamp: Date.now()
+          });
+        }
         // Compatibilidade de handles: tenta 'valid', senão usa identificadores antigos
         {
           const outgoing = this.connections.filter(conn => conn.source === node.id);
@@ -807,6 +1098,26 @@ class ExecuteFlowBuilderService {
       } else {
         // Invalid choice - show error and re-send menu
         logger.info(`Invalid dynamic menu choice: ${userChoice}`);
+        
+        if (this.isTestMode) {
+          this.testActions.push({
+            type: "dynamicMenu",
+            nodeId: node.id,
+            nodeType: "dynamicMenu",
+            description: `❌ Menu Dinâmico: Opção inválida "${userChoice}". Opções disponíveis: ${dynamicOptions.map(opt => opt.identifier).join(', ')}`,
+            details: {
+              sourceVariable,
+              userChoice,
+              availableOptions: dynamicOptions.map(opt => ({
+                identifier: opt.identifier,
+                display: opt.display
+              })),
+              totalOptions: dynamicOptions.length,
+              error: "Invalid choice"
+            },
+            timestamp: Date.now()
+          });
+        }
         
         let errorMessage = customErrorMessage || "Opção inválida. Por favor, escolha uma das opções disponíveis.";
         
@@ -846,6 +1157,22 @@ class ExecuteFlowBuilderService {
       
       if (!sourceData || !Array.isArray(sourceData)) {
         logger.error(`Source variable ${sourceVariable} is not available or not an array. Available variables: ${Object.keys(this.context.variables).join(', ')}`);
+        
+        if (this.isTestMode) {
+          this.testActions.push({
+            type: "dynamicMenu",
+            nodeId: node.id,
+            nodeType: "dynamicMenu",
+            description: `❌ Menu Dinâmico: Variável ${sourceVariable} não encontrada ou não é um array`,
+            details: {
+              sourceVariable,
+              availableVariables: Object.keys(this.context.variables),
+              error: "Source variable not found or not an array"
+            },
+            timestamp: Date.now()
+          });
+        }
+        
         await this.sendMessage(emptyMessage);
         {
           const outgoing = this.connections.filter(conn => conn.source === node.id);
@@ -867,6 +1194,23 @@ class ExecuteFlowBuilderService {
       
       if (processedData.length === 0) {
         logger.info(`No data available after processing for dynamic menu ${node.id}`);
+        
+        if (this.isTestMode) {
+          this.testActions.push({
+            type: "dynamicMenu",
+            nodeId: node.id,
+            nodeType: "dynamicMenu",
+            description: `⚠️ Menu Dinâmico: Nenhum dado disponível após processamento`,
+            details: {
+              sourceVariable,
+              originalDataCount: sourceData?.length || 0,
+              processedDataCount: 0,
+              error: "No data after processing"
+            },
+            timestamp: Date.now()
+          });
+        }
+        
         await this.sendMessage(emptyMessage);
         {
           const outgoing = this.connections.filter(conn => conn.source === node.id);
@@ -885,6 +1229,28 @@ class ExecuteFlowBuilderService {
 
       // Generate dynamic options
       const dynamicOptions = this.generateDynamicMenuOptions(processedData, displayTemplate, valueTemplate, identifierType);
+      
+      if (this.isTestMode) {
+        this.testActions.push({
+          type: "dynamicMenu",
+          nodeId: node.id,
+          nodeType: "dynamicMenu",
+          description: `📋 Menu Dinâmico gerado: ${dynamicOptions.length} opção${dynamicOptions.length !== 1 ? 'ões' : ''} a partir de ${sourceVariable}`,
+          details: {
+            sourceVariable,
+            originalDataCount: sourceData?.length || 0,
+            processedDataCount: processedData.length,
+            optionsGenerated: dynamicOptions.length,
+            identifierType,
+            options: dynamicOptions.map(opt => ({
+              identifier: opt.identifier,
+              display: opt.display,
+              value: opt.value
+            }))
+          },
+          timestamp: Date.now()
+        });
+      }
       
       // Build menu text
       const processedMessage = this.replaceVariables(message);
@@ -1275,8 +1641,17 @@ class ExecuteFlowBuilderService {
   private async executeIfNode(node: IIfNode): Promise<void> {
     logger.info(`[DEBUG IF] Executing IF node ${node.id}`);
     logger.info(`[DEBUG IF] Node data:`, JSON.stringify(node.data, null, 2));
+    logger.info(`[DEBUG IF] Current variables:`, JSON.stringify(this.context.variables));
     
     let matchedConditionIndex = -1;
+    const evaluationDetails: Array<{
+      index: number;
+      variable: string;
+      variableValue: string;
+      operator: string;
+      compareValue: string;
+      result: boolean;
+    }> = [];
 
     try {
       // Evaluate all conditions
@@ -1287,29 +1662,68 @@ class ExecuteFlowBuilderService {
           const condition = node.data.conditions[i];
           logger.info(`[DEBUG IF] Evaluating condition ${i}:`, condition);
           
-          // Handle variable name - check if it already has {{}} or not
-          let variableName = condition.variable;
-          if (!variableName.startsWith('{{')) {
-            variableName = `{{${variableName}}}`;
+          // Get variable name (remove {{}} if present, then get from context directly)
+          let variableName = condition.variable || '';
+          // Remove {{}} if present
+          variableName = variableName.replace(/^\{\{|\}\}$/g, '').trim();
+          
+          // Get variable value directly from context (more reliable)
+          let variableValue = this.context.variables[variableName];
+          if (variableValue === undefined || variableValue === null) {
+            // Try with {{}} replacement as fallback
+            const variableNameWithBraces = `{{${variableName}}}`;
+            variableValue = this.replaceVariables(variableNameWithBraces);
+            // If still not replaced (still has {{}}), it means variable doesn't exist
+            if (variableValue === variableNameWithBraces) {
+              variableValue = '';
+            }
           }
           
-          const variableValue = this.replaceVariables(variableName);
-          const compareValue = this.replaceVariables(condition.value);
+          // Convert to string and trim
+          variableValue = String(variableValue || '').trim();
           
-          logger.info(`[DEBUG IF] Variable name: "${variableName}", Variable value: "${variableValue}", Compare value: "${compareValue}", Operator: "${condition.operator}"`);
+          // Get compare value (replace variables if needed)
+          let compareValue = condition.value || '';
+          // Check if compareValue has variables to replace
+          if (compareValue.includes('{{')) {
+            compareValue = this.replaceVariables(compareValue);
+          }
+          compareValue = compareValue.trim();
+          
+          logger.info(`[DEBUG IF] Condition ${i}: variable="${variableName}", variableValue="${variableValue}", operator="${condition.operator}", compareValue="${compareValue}"`);
           
           const result = this.evaluateCondition(variableValue, condition.operator, compareValue);
           logger.info(`[DEBUG IF] Condition ${i} result: ${result}`);
           
+          evaluationDetails.push({
+            index: i,
+            variable: variableName,
+            variableValue,
+            operator: condition.operator,
+            compareValue,
+            result
+          });
+          
           if (result) {
             matchedConditionIndex = i;
-            logger.info(`[DEBUG IF] Condition ${i} matched! Breaking evaluation.`);
+            logger.info(`[DEBUG IF] ✅ Condition ${i} matched! Breaking evaluation.`);
             break;
           }
         }
       }
     } catch (error) {
       logger.error(`[DEBUG IF] Error evaluating condition: ${error}`);
+      
+      if (this.isTestMode) {
+        this.testActions.push({
+          type: "if",
+          nodeId: node.id,
+          nodeType: "if",
+          description: `❌ Erro ao avaliar condições: ${error.message || String(error)}`,
+          details: { error: error.message || String(error) },
+          timestamp: Date.now()
+        });
+      }
     }
 
     // Determine the handle based on which condition matched
@@ -1325,14 +1739,77 @@ class ExecuteFlowBuilderService {
       logger.info(`[DEBUG IF] No conditions matched, using else handle: ${handle}`);
     }
 
+    // Add test action to show IF node evaluation
+    if (this.isTestMode) {
+      const matchedCondition = matchedConditionIndex >= 0 
+        ? evaluationDetails[matchedConditionIndex]
+        : null;
+      
+      let description = '';
+      if (matchedCondition) {
+        description = `🔀 Condição ${matchedConditionIndex + 1} verdadeira: {{${matchedCondition.variable}}} ${this.getOperatorSymbol(matchedCondition.operator)} "${matchedCondition.compareValue}" → Seguindo por "Condição ${matchedConditionIndex + 1}"`;
+      } else {
+        description = `🔀 Nenhuma condição verdadeira → Seguindo por "Senão"`;
+      }
+      
+      this.testActions.push({
+        type: "if",
+        nodeId: node.id,
+        nodeType: "if",
+        description,
+        details: {
+          matchedConditionIndex,
+          totalConditions: node.data.conditions?.length || 0,
+          evaluations: evaluationDetails,
+          selectedHandle: handle
+        },
+        timestamp: Date.now()
+      });
+    }
+
     logger.info(`[DEBUG IF] Continuing to next node with handle: ${handle}`);
     await this.continueToNextNode(node.id, handle);
+  }
+
+  /**
+   * Get operator symbol for display
+   */
+  private getOperatorSymbol(operator: string): string {
+    const operatorMap: Record<string, string> = {
+      'equals_to': '=',
+      'not_equals_to': '≠',
+      'contains': 'contém',
+      'greater_than': '>',
+      'less_than': '<',
+      'greater_than_or_equals': '≥',
+      'less_than_or_equals': '≤'
+    };
+    return operatorMap[operator] || operator;
   }
 
   /**
    * Execute INPUT node (wait for user input)
    */
   private async executeInputNode(node: IInputNode): Promise<void> {
+    // Check if this is a resumed execution (user provided input)
+    const isResumedExecution = this.isResumedInputExecution;
+    
+    logger.info(`[DEBUG INPUT] Executing input node ${node.id}, isResumedExecution: ${isResumedExecution}, userInput: ${this.context.userInput}`);
+    
+    if (isResumedExecution && this.context.userInput) {
+      // This is a resumed execution - user has provided input
+      // Variable was already set in the resume logic, just continue to next node
+      logger.info(`[DEBUG INPUT] Resuming input node - variable already set, continuing to next node`);
+      
+      // Reset the flag
+      this.isResumedInputExecution = false;
+      
+      // Continue to next node
+      await this.continueToNextNode(node.id);
+      return;
+    }
+    
+    // First time executing this input node - send message and pause
     const message = this.replaceVariables(node.data.userMessage || "");
     
     await this.sendMessage(message);
@@ -1471,6 +1948,23 @@ class ExecuteFlowBuilderService {
     }
     
     logger.info(`Waiting ${seconds} seconds (${node.data.intervalType || 'legacy'} interval)...`);
+    
+    if (this.isTestMode) {
+      // Em modo de teste, adicionar ação informativa sobre o delay
+      this.testActions.push({
+        type: "interval",
+        nodeId: node.id,
+        nodeType: "interval",
+        description: `⏱️ Intervalo: ${seconds} segundos (acelerado em modo de teste)`,
+        details: { 
+          originalSeconds: seconds,
+          intervalType: node.data.intervalType || 'legacy',
+          accelerated: true
+        },
+        timestamp: Date.now()
+      });
+    }
+    
     await this.delay(seconds * 1000);
     
     // Se limite estiver habilitado, usar handle "default" para continuar normalmente
@@ -1688,13 +2182,22 @@ class ExecuteFlowBuilderService {
    * Helper: Replace variables in text
    */
   private replaceVariables(text: string): string {
+    if (!text || typeof text !== 'string') {
+      return text || '';
+    }
+    
     let result = text;
 
     // Replace {{variableName}} with actual values
-    Object.keys(this.context.variables).forEach(key => {
+    // Sort keys by length (longest first) to avoid partial replacements
+    const sortedKeys = Object.keys(this.context.variables).sort((a, b) => b.length - a.length);
+    
+    sortedKeys.forEach(key => {
       const placeholder = `{{${key}}}`;
-      const value = String(this.context.variables[key] || "");
-      result = result.split(placeholder).join(value);
+      const value = String(this.context.variables[key] ?? "");
+      // Use regex for more reliable replacement
+      const regex = new RegExp(placeholder.replace(/[{}]/g, '\\$&'), 'g');
+      result = result.replace(regex, value);
     });
 
     return result;
@@ -1702,24 +2205,58 @@ class ExecuteFlowBuilderService {
 
   /**
    * Helper: Evaluate condition
+   * Normalizes values (trim, case-insensitive for equals) for better matching
    */
   private evaluateCondition(left: string, operator: string, right: string): boolean {
+    // Normalize values (trim whitespace)
+    const leftNormalized = String(left || '').trim();
+    const rightNormalized = String(right || '').trim();
+    
+    logger.info(`[EVAL CONDITION] Evaluating: "${leftNormalized}" ${operator} "${rightNormalized}"`);
+    
     switch (operator) {
       case "equals_to":
-        return left === right;
+        // Case-insensitive comparison for equals
+        return leftNormalized.toLowerCase() === rightNormalized.toLowerCase();
       case "not_equals_to":
-        return left !== right;
+        return leftNormalized.toLowerCase() !== rightNormalized.toLowerCase();
       case "contains":
-        return left.includes(right);
+        // Case-insensitive contains
+        return leftNormalized.toLowerCase().includes(rightNormalized.toLowerCase());
       case "greater_than":
-        return Number(left) > Number(right);
+        const leftNum = Number(leftNormalized);
+        const rightNum = Number(rightNormalized);
+        if (isNaN(leftNum) || isNaN(rightNum)) {
+          logger.warn(`[EVAL CONDITION] Cannot compare as numbers: "${leftNormalized}" > "${rightNormalized}"`);
+          return false;
+        }
+        return leftNum > rightNum;
       case "less_than":
-        return Number(left) < Number(right);
+        const leftNumLt = Number(leftNormalized);
+        const rightNumLt = Number(rightNormalized);
+        if (isNaN(leftNumLt) || isNaN(rightNumLt)) {
+          logger.warn(`[EVAL CONDITION] Cannot compare as numbers: "${leftNormalized}" < "${rightNormalized}"`);
+          return false;
+        }
+        return leftNumLt < rightNumLt;
       case "greater_than_or_equals":
-        return Number(left) >= Number(right);
+        const leftNumGte = Number(leftNormalized);
+        const rightNumGte = Number(rightNormalized);
+        if (isNaN(leftNumGte) || isNaN(rightNumGte)) {
+          logger.warn(`[EVAL CONDITION] Cannot compare as numbers: "${leftNormalized}" >= "${rightNormalized}"`);
+          return false;
+        }
+        return leftNumGte >= rightNumGte;
       case "less_than_or_equals":
-        return Number(left) <= Number(right);
+        const leftNumLte = Number(leftNormalized);
+        const rightNumLte = Number(rightNormalized);
+        if (isNaN(leftNumLte) || isNaN(rightNumLte)) {
+          logger.warn(`[EVAL CONDITION] Cannot compare as numbers: "${leftNormalized}" <= "${rightNormalized}"`);
+          return false;
+        }
+        return leftNumLte <= rightNumLte;
       default:
+        logger.warn(`[EVAL CONDITION] Unknown operator: ${operator}`);
         return false;
     }
   }
@@ -1728,54 +2265,366 @@ class ExecuteFlowBuilderService {
    * Execute SQL node
    */
   private async executeSqlNode(node: ISqlNode): Promise<void> {
-    const result = await SqlNodeExecutor.execute(node, this.context.variables);
-    
-    if (result.success) {
-      logger.info(`SQL query executed successfully. Rows: ${result.rowCount}`);
+    try {
+      // Capture variables before execution to detect changes
+      const variablesBefore = this.isTestMode ? { ...this.context.variables } : {};
       
-      // Save modified variables back to FlowBuilder
-      await this.saveVariablesToFlowBuilder();
-    } else {
-      logger.error(`SQL query failed: ${result.error}`);
+      // Get node configuration for test display
+      const { type, database, query = '', setters = {} } = node.data || {};
+      const dbType = type || database || 'SQL';
+      
+      // Replace variables in query for display (truncate if too long)
+      const displayQuery = this.isTestMode ? this.replaceVariables(query) : query;
+      const truncatedQuery = displayQuery.length > 100 
+        ? `${displayQuery.substring(0, 100)}...` 
+        : displayQuery;
+      
+      const result = await SqlNodeExecutor.execute(node, this.context.variables);
+      
+      // Capture variables after execution
+      const variablesAfter = this.isTestMode ? { ...this.context.variables } : {};
+      
+      // Detect which variables were set by setters
+      const variablesSet: Record<string, any> = {};
+      if (this.isTestMode && setters) {
+        Object.keys(setters).forEach(varName => {
+          if (variablesAfter[varName] !== variablesBefore[varName]) {
+            variablesSet[varName] = variablesAfter[varName];
+          }
+        });
+      }
+      
+      if (result.success) {
+        logger.info(`SQL query executed successfully. Rows: ${result.rowCount}`);
+        
+        if (this.isTestMode) {
+          const settersInfo = Object.keys(variablesSet).length > 0
+            ? `\n📝 Variáveis definidas: ${Object.entries(variablesSet).map(([k, v]) => `${k} = ${JSON.stringify(v)}`).join(', ')}`
+            : '';
+          
+          const rowInfo = result.rowCount !== undefined 
+            ? ` (${result.rowCount} linha${result.rowCount !== 1 ? 's' : ''})`
+            : '';
+          
+          this.testActions.push({
+            type: "sql",
+            nodeId: node.id,
+            nodeType: "sql",
+            description: `💾 SQL ${dbType}: ${truncatedQuery}${rowInfo}${settersInfo}`,
+            details: {
+              databaseType: dbType,
+              query: displayQuery,
+              rowCount: result.rowCount,
+              success: true,
+              variablesSet: Object.keys(variablesSet).length > 0 ? variablesSet : undefined,
+              dataPreview: result.data && Array.isArray(result.data) 
+                ? result.data.slice(0, 3) // Preview first 3 rows
+                : result.data
+            },
+            timestamp: Date.now()
+          });
+        }
+        
+        // Save modified variables back to FlowBuilder
+        await this.saveVariablesToFlowBuilder();
+      } else {
+        logger.error(`SQL query failed: ${result.error}`);
+        
+        if (this.isTestMode) {
+          this.testActions.push({
+            type: "sql",
+            nodeId: node.id,
+            nodeType: "sql",
+            description: `❌ SQL ${dbType}: ${truncatedQuery} → Erro: ${result.error || 'Falha na consulta'}`,
+            details: {
+              databaseType: dbType,
+              query: displayQuery,
+              success: false,
+              error: result.error
+            },
+            timestamp: Date.now()
+          });
+        }
+      }
+      
+      await this.continueToNextNode(node.id);
+    } catch (error: any) {
+      logger.error(`Error executing SQL node: ${error.message}`);
+      
+      if (this.isTestMode) {
+        const { type, database, query = '' } = node.data || {};
+        const dbType = type || database || 'SQL';
+        const displayQuery = this.replaceVariables(query);
+        const truncatedQuery = displayQuery.length > 100 
+          ? `${displayQuery.substring(0, 100)}...` 
+          : displayQuery;
+        
+        this.testActions.push({
+          type: "sql",
+          nodeId: node.id,
+          nodeType: "sql",
+          description: `❌ Erro ao executar SQL ${dbType}: ${truncatedQuery} → ${error.message || String(error)}`,
+          details: {
+            databaseType: dbType,
+            query: displayQuery,
+            success: false,
+            error: error.message || String(error)
+          },
+          timestamp: Date.now()
+        });
+      }
+      
+      throw error;
     }
-    
-    await this.continueToNextNode(node.id);
   }
 
   /**
    * Execute HTTP node
    */
   private async executeHttpNode(node: IHttpNode): Promise<void> {
-    const result = await HttpNodeExecutor.execute(node, this.context.variables);
-    
-    if (result.success) {
-      logger.info(`HTTP request successful. Status: ${result.status}`);
+    try {
+      // Capture variables before execution to detect changes
+      const variablesBefore = this.isTestMode ? { ...this.context.variables } : {};
       
-      // Save modified variables back to FlowBuilder
-      await this.saveVariablesToFlowBuilder();
-    } else {
-      logger.error(`HTTP request failed: ${result.error}`);
+      // Get node configuration for test display
+      const { method = 'GET', url = '', setters = {} } = node.data || {};
+      
+      // Replace variables in URL for display
+      const displayUrl = this.isTestMode ? this.replaceVariables(url) : url;
+      
+      const result = await HttpNodeExecutor.execute(node, this.context.variables);
+      
+      // Capture variables after execution
+      const variablesAfter = this.isTestMode ? { ...this.context.variables } : {};
+      
+      // Detect which variables were set by setters
+      const variablesSet: Record<string, any> = {};
+      if (this.isTestMode && setters) {
+        Object.keys(setters).forEach(varName => {
+          if (variablesAfter[varName] !== variablesBefore[varName]) {
+            variablesSet[varName] = variablesAfter[varName];
+          }
+        });
+      }
+      
+      if (result.success) {
+        logger.info(`HTTP request successful. Status: ${result.status}`);
+        
+        if (this.isTestMode) {
+          const settersInfo = Object.keys(variablesSet).length > 0
+            ? `\n📝 Variáveis definidas: ${Object.entries(variablesSet).map(([k, v]) => `${k} = ${JSON.stringify(v)}`).join(', ')}`
+            : '';
+          
+          this.testActions.push({
+            type: "http",
+            nodeId: node.id,
+            nodeType: "http",
+            description: `✅ HTTP ${method} ${displayUrl} → Status: ${result.status}${settersInfo}`,
+            details: {
+              method,
+              url: displayUrl,
+              status: result.status,
+              success: true,
+              variablesSet: Object.keys(variablesSet).length > 0 ? variablesSet : undefined,
+              responseData: result.data
+            },
+            timestamp: Date.now()
+          });
+        }
+        
+        // Save modified variables back to FlowBuilder
+        await this.saveVariablesToFlowBuilder();
+      } else {
+        logger.error(`HTTP request failed: ${result.error}`);
+        
+        if (this.isTestMode) {
+          this.testActions.push({
+            type: "http",
+            nodeId: node.id,
+            nodeType: "http",
+            description: `❌ HTTP ${method} ${displayUrl} → Erro: ${result.error || 'Falha na requisição'}${result.status ? ` (Status: ${result.status})` : ''}`,
+            details: {
+              method,
+              url: displayUrl,
+              status: result.status,
+              success: false,
+              error: result.error
+            },
+            timestamp: Date.now()
+          });
+        }
+      }
+      
+      await this.continueToNextNode(node.id);
+    } catch (error: any) {
+      logger.error(`Error executing HTTP node: ${error.message}`);
+      
+      if (this.isTestMode) {
+        const { method = 'GET', url = '' } = node.data || {};
+        const displayUrl = this.replaceVariables(url);
+        
+        this.testActions.push({
+          type: "http",
+          nodeId: node.id,
+          nodeType: "http",
+          description: `❌ Erro ao executar HTTP ${method} ${displayUrl}: ${error.message || String(error)}`,
+          details: {
+            method,
+            url: displayUrl,
+            success: false,
+            error: error.message || String(error)
+          },
+          timestamp: Date.now()
+        });
+      }
+      
+      throw error;
     }
-    
-    await this.continueToNextNode(node.id);
   }
 
   /**
    * Execute AGENDAMENTO node
    */
   private async executeAgendamentoNode(node: IAgendamentoNode): Promise<void> {
-    const result = await AgendamentoNodeExecutor.execute(node, this.context.variables);
-    
-    if (result.success) {
-      logger.info(`Agendamento request successful. Status: ${result.status}`);
+    try {
+      // Capture variables before execution to detect changes
+      const variablesBefore = this.isTestMode ? { ...this.context.variables } : {};
       
-      // Save modified variables back to FlowBuilder
-      await this.saveVariablesToFlowBuilder();
-    } else {
-      logger.error(`Agendamento request failed: ${result.error}`);
+      // Get node configuration for test display
+      const { operation = '', apiUrl = '', endpoint = '', setters = {} } = node.data || {};
+      
+      // Get operation label for display
+      const operationLabels: Record<string, string> = {
+        'listar_agendamentos': 'Listar Agendamentos',
+        'criar_agendamento': 'Criar Agendamento',
+        'verificar_disponibilidade': 'Verificar Disponibilidade',
+        'listar_dias_disponiveis': 'Listar Dias Disponíveis',
+        'listar_servicos': 'Listar Serviços',
+        'listar_profissionais': 'Listar Profissionais',
+        'cancelar_agendamento': 'Cancelar Agendamento',
+        'listar_clientes': 'Listar Clientes',
+        'obter_cliente': 'Obter Cliente',
+        'criar_cliente': 'Criar Cliente',
+        'atualizar_cliente': 'Atualizar Cliente',
+        'excluir_cliente': 'Excluir Cliente',
+        'gerar_link_pagamento': 'Gerar Link Pagamento',
+        'verificar_status_pagamento': 'Verificar Status Pagamento'
+      };
+      
+      const operationLabel = operationLabels[operation] || operation || 'Agendamento';
+      const displayEndpoint = endpoint || apiUrl || 'N/A';
+      const truncatedEndpoint = displayEndpoint.length > 50 
+        ? `${displayEndpoint.substring(0, 50)}...` 
+        : displayEndpoint;
+      
+      const result = await AgendamentoNodeExecutor.execute(node, this.context.variables);
+      
+      // Capture variables after execution
+      const variablesAfter = this.isTestMode ? { ...this.context.variables } : {};
+      
+      // Detect which variables were set by setters
+      const variablesSet: Record<string, any> = {};
+      if (this.isTestMode && setters) {
+        Object.keys(setters).forEach(varName => {
+          if (variablesAfter[varName] !== variablesBefore[varName]) {
+            variablesSet[varName] = variablesAfter[varName];
+          }
+        });
+      }
+      
+      if (result.success) {
+        logger.info(`Agendamento request successful. Status: ${result.status}`);
+        
+        if (this.isTestMode) {
+          const settersInfo = Object.keys(variablesSet).length > 0
+            ? `\n📝 Variáveis definidas: ${Object.entries(variablesSet).map(([k, v]) => `${k} = ${JSON.stringify(v)}`).join(', ')}`
+            : '';
+          
+          this.testActions.push({
+            type: "agendamento",
+            nodeId: node.id,
+            nodeType: "agendamento",
+            description: `📅 ${operationLabel} → Status: ${result.status}${settersInfo}`,
+            details: {
+              operation,
+              operationLabel,
+              endpoint: displayEndpoint,
+              status: result.status,
+              success: true,
+              variablesSet: Object.keys(variablesSet).length > 0 ? variablesSet : undefined,
+              responseData: result.data
+            },
+            timestamp: Date.now()
+          });
+        }
+        
+        // Save modified variables back to FlowBuilder
+        await this.saveVariablesToFlowBuilder();
+      } else {
+        logger.error(`Agendamento request failed: ${result.error}`);
+        
+        if (this.isTestMode) {
+          this.testActions.push({
+            type: "agendamento",
+            nodeId: node.id,
+            nodeType: "agendamento",
+            description: `❌ ${operationLabel} → Erro: ${result.error || 'Falha na requisição'}${result.status ? ` (Status: ${result.status})` : ''}`,
+            details: {
+              operation,
+              operationLabel,
+              endpoint: displayEndpoint,
+              status: result.status,
+              success: false,
+              error: result.error
+            },
+            timestamp: Date.now()
+          });
+        }
+      }
+      
+      await this.continueToNextNode(node.id);
+    } catch (error: any) {
+      logger.error(`Error executing Agendamento node: ${error.message}`);
+      
+      if (this.isTestMode) {
+        const { operation = '', endpoint = '', apiUrl = '' } = node.data || {};
+        const operationLabels: Record<string, string> = {
+          'listar_agendamentos': 'Listar Agendamentos',
+          'criar_agendamento': 'Criar Agendamento',
+          'verificar_disponibilidade': 'Verificar Disponibilidade',
+          'listar_dias_disponiveis': 'Listar Dias Disponíveis',
+          'listar_servicos': 'Listar Serviços',
+          'listar_profissionais': 'Listar Profissionais',
+          'cancelar_agendamento': 'Cancelar Agendamento',
+          'listar_clientes': 'Listar Clientes',
+          'obter_cliente': 'Obter Cliente',
+          'criar_cliente': 'Criar Cliente',
+          'atualizar_cliente': 'Atualizar Cliente',
+          'excluir_cliente': 'Excluir Cliente',
+          'gerar_link_pagamento': 'Gerar Link Pagamento',
+          'verificar_status_pagamento': 'Verificar Status Pagamento'
+        };
+        const operationLabel = operationLabels[operation] || operation || 'Agendamento';
+        const displayEndpoint = endpoint || apiUrl || 'N/A';
+        
+        this.testActions.push({
+          type: "agendamento",
+          nodeId: node.id,
+          nodeType: "agendamento",
+          description: `❌ Erro ao executar ${operationLabel}: ${error.message || String(error)}`,
+          details: {
+            operation,
+            operationLabel,
+            endpoint: displayEndpoint,
+            success: false,
+            error: error.message || String(error)
+          },
+          timestamp: Date.now()
+        });
+      }
+      
+      throw error;
     }
-    
-    await this.continueToNextNode(node.id);
   }
 
   /**
@@ -2190,13 +3039,33 @@ class ExecuteFlowBuilderService {
       
       if (!percentages || percentages.length === 0) {
         logger.warn(`Randomizer node ${node.id} has no percentages, using default path`);
+        
+        if (this.isTestMode) {
+          this.testActions.push({
+            type: "randomizer",
+            nodeId: node.id,
+            nodeType: "randomizer",
+            description: `🎲 Randomizador: Sem porcentagens configuradas, usando caminho padrão`,
+            details: { error: "No percentages configured" },
+            timestamp: Date.now()
+          });
+        }
+        
         await this.continueToNextNode(node.id);
         return;
       }
       
-      // Generate random number from 0 to 100
+      // Generate random number from 0 to 100 (exclusive of 100)
+      // Use Math.random() * 100 to get 0-99.999...
       const random = Math.random() * 100;
-      logger.info(`[RANDOMIZER] Generated random number: ${random.toFixed(2)}`);
+      logger.info(`[RANDOMIZER] Generated random number: ${random.toFixed(4)}`);
+      logger.info(`[RANDOMIZER] Percentages array:`, percentages);
+      
+      // Validate percentages sum to 100 (with tolerance)
+      const totalPercentage = percentages.reduce((sum, p) => sum + p, 0);
+      if (Math.abs(totalPercentage - 100) > 0.01) {
+        logger.warn(`[RANDOMIZER] Percentages sum to ${totalPercentage}%, not 100%. Normalizing...`);
+      }
       
       // Find which option to execute based on percentages
       let accumulated = 0;
@@ -2204,29 +3073,76 @@ class ExecuteFlowBuilderService {
       let selectedIndex = -1;
       
       for (let i = 0; i < percentages.length; i++) {
+        const previousAccumulated = accumulated;
         accumulated += percentages[i];
-        logger.info(`[RANDOMIZER] Index ${i}: percentage=${percentages[i]}%, accumulated=${accumulated.toFixed(2)}%`);
+        logger.info(`[RANDOMIZER] Index ${i}: percentage=${percentages[i]}%, range=[${previousAccumulated.toFixed(2)}, ${accumulated.toFixed(2)}], random=${random.toFixed(4)}, match=${random <= accumulated}`);
         
-        if (random <= accumulated) {
-          selectedHandle = `a${i + 1}`; // Frontend uses a1, a2, a3, etc.
-          selectedIndex = i;
-          break;
+        // Select this option if random falls within its range
+        // For first option: random should be <= first percentage
+        // For subsequent options: random should be > previous accumulated AND <= current accumulated
+        if (i === 0) {
+          // First option: 0 to percentages[0]
+          if (random <= accumulated) {
+            selectedHandle = `a${i + 1}`; // Frontend uses a1, a2, a3, etc.
+            selectedIndex = i;
+            logger.info(`[RANDOMIZER] ✅ Selected first option (index ${i}) because random ${random.toFixed(4)} <= ${accumulated.toFixed(2)}`);
+            break;
+          }
+        } else {
+          // Subsequent options: previous accumulated < random <= current accumulated
+          if (random > previousAccumulated && random <= accumulated) {
+            selectedHandle = `a${i + 1}`;
+            selectedIndex = i;
+            logger.info(`[RANDOMIZER] ✅ Selected option ${i + 1} (index ${i}) because ${previousAccumulated.toFixed(2)} < ${random.toFixed(4)} <= ${accumulated.toFixed(2)}`);
+            break;
+          }
         }
       }
       
-      // Fallback to first option if no match
+      // Fallback to last option if no match (shouldn't happen if percentages sum to 100)
       if (!selectedHandle) {
-        selectedHandle = 'a1';
-        selectedIndex = 0;
-        logger.warn(`[RANDOMIZER] No handle selected, using fallback: ${selectedHandle}`);
+        selectedHandle = `a${percentages.length}`;
+        selectedIndex = percentages.length - 1;
+        logger.warn(`[RANDOMIZER] No handle selected, using fallback: ${selectedHandle} (last option)`);
       }
       
       logger.info(`[RANDOMIZER] Node ${node.id} selected handle "${selectedHandle}" (index ${selectedIndex}) with random: ${random.toFixed(2)}%, accumulated: ${accumulated.toFixed(2)}%`);
+      
+      // Add test action to show randomizer execution
+      if (this.isTestMode) {
+        const percentageText = percentages.map((p, idx) => `Divisão ${idx + 1}: ${p}%`).join(', ');
+        this.testActions.push({
+          type: "randomizer",
+          nodeId: node.id,
+          nodeType: "randomizer",
+          description: `🎲 Randomizador: Número gerado ${random.toFixed(2)}% → Selecionado: Divisão ${selectedIndex + 1} (${percentages[selectedIndex]}%)`,
+          details: { 
+            random: random.toFixed(2),
+            selectedIndex: selectedIndex + 1,
+            selectedPercentage: percentages[selectedIndex],
+            percentages: percentages,
+            handle: selectedHandle
+          },
+          timestamp: Date.now()
+        });
+      }
       
       // Continue to the selected path
       await this.continueToNextNode(node.id, selectedHandle);
     } catch (error) {
       logger.error(`[RANDOMIZER] Error executing RANDOMIZER node: ${error}`);
+      
+      if (this.isTestMode) {
+        this.testActions.push({
+          type: "randomizer",
+          nodeId: node.id,
+          nodeType: "randomizer",
+          description: `❌ Erro ao executar Randomizador: ${error.message || String(error)}`,
+          details: { error: error.message || String(error) },
+          timestamp: Date.now()
+        });
+      }
+      
       // Fallback to default path on error
       await this.continueToNextNode(node.id);
     }
@@ -2234,34 +3150,339 @@ class ExecuteFlowBuilderService {
 
   /**
    * Execute CALL FLOW node (SubFlow)
+   * Improved implementation with:
+   * - Variable mapping (input/output)
+   * - Loop detection
+   * - Configurable timeout
+   * - Error handling
+   * - Deep copy of variables
    */
   private async executeCallFlowNode(node: IFlowNode): Promise<void> {
-    const { flowId, flowName } = node.data;
+    logger.info(`[CALL FLOW] Executing callFlow node ${node.id}, node.data:`, JSON.stringify(node.data, null, 2));
+    
+    const { 
+      flowId, 
+      flowName, 
+      variableMappings = [],
+      returnMappings = [],
+      waitForCompletion = true,
+      timeout = 300,
+      onTimeout = 'continue',
+      onError = 'continue'
+    } = node.data;
+    
+    // Validação: verificar se flowId existe
+    if (!flowId) {
+      logger.error(`[CALL FLOW] Node ${node.id} has no flowId in data:`, node.data);
+      throw new AppError(`CallFlow node ${node.id} is missing flowId`, 400);
+    }
     
     try {
-      logger.info(`Calling sub-flow "${flowName}" (ID: ${flowId}) from node ${node.id}`);
+      logger.info(`[CALL FLOW] Calling sub-flow "${flowName || 'unnamed'}" (ID: ${flowId}) from node ${node.id}`);
       
-      // Create new instance to execute sub-flow
-      const subFlowExecutor = new ExecuteFlowBuilderService();
+      // 1. VALIDATION: Check if flow exists and is active (allow inactive in test mode)
+      const whereClause: any = {
+        id: flowId,
+        companyId: this.context.companyId
+      };
       
-      // Execute sub-flow with current context
-      await subFlowExecutor.execute({
-        flowId,
-        ticketId: this.context.ticket.id,
-        contactId: this.context.contact.id,
-        companyId: this.context.companyId,
-        message: this.context.userInput,
-        variables: { ...this.context.variables } // Pass a copy of variables
+      // In test mode, allow inactive flows
+      if (!this.isTestMode) {
+        whereClause.active = true;
+      }
+      
+      const targetFlow = await FlowBuilder.findOne({
+        where: whereClause
       });
       
-      logger.info(`Sub-flow "${flowName}" completed successfully`);
+      if (!targetFlow) {
+        throw new AppError(`Sub-flow "${flowName}" (ID: ${flowId}) not found${!this.isTestMode ? ' or inactive' : ''}`, 404);
+      }
       
-      // Continue to next node after sub-flow completes
-      await this.continueToNextNode(node.id);
-    } catch (error) {
-      logger.error(`Error executing CallFlow node: ${error}`);
-      // Continue even if sub-flow fails
-      await this.continueToNextNode(node.id);
+      if (!this.isTestMode && !targetFlow.active) {
+        throw new AppError(`Sub-flow "${flowName}" (ID: ${flowId}) is inactive`, 400);
+      }
+      
+      // 2. LOOP DETECTION: Check for circular calls
+      const currentDepth = this.callStack.length;
+      const isCircular = this.callStack.some(call => call.flowId === flowId);
+      
+      if (isCircular) {
+        logger.error(`[CALL FLOW] Circular call detected! Flow ${flowId} already in call stack`);
+        throw new AppError(`Circular call detected: Flow "${flowName}" is already being executed in the call chain`, 400);
+      }
+      
+      if (currentDepth >= this.MAX_CALL_DEPTH) {
+        logger.error(`[CALL FLOW] Maximum call depth (${this.MAX_CALL_DEPTH}) reached`);
+        throw new AppError(`Maximum call depth (${this.MAX_CALL_DEPTH}) reached. Possible infinite loop.`, 400);
+      }
+      
+      // 3. VARIABLE MAPPING: Prepare variables for sub-flow
+      const subFlowVariables: Record<string, any> = {};
+      
+      // Start with deep copy of current variables
+      const baseVariables = deepClone(this.context.variables);
+      
+      // Apply variable mappings (from parent to sub-flow)
+      if (variableMappings.length > 0) {
+        variableMappings.forEach(mapping => {
+          const sourceValue = baseVariables[mapping.sourceVariable];
+          if (sourceValue !== undefined) {
+            subFlowVariables[mapping.targetVariable] = sourceValue;
+          } else if (mapping.defaultValue !== undefined && mapping.defaultValue !== '') {
+            subFlowVariables[mapping.targetVariable] = mapping.defaultValue;
+          }
+          logger.info(`[CALL FLOW] Mapped variable: ${mapping.sourceVariable} -> ${mapping.targetVariable} = ${subFlowVariables[mapping.targetVariable]}`);
+        });
+      } else {
+        // If no mappings, pass all variables (backward compatibility)
+        Object.assign(subFlowVariables, baseVariables);
+        logger.info(`[CALL FLOW] No variable mappings defined, passing all variables`);
+      }
+      
+      // 4. EXECUTE SUB-FLOW with timeout protection
+      const subFlowExecutor = new ExecuteFlowBuilderService();
+      
+      // Add to call stack
+      const callStackEntry: FlowCallStack = {
+        flowId: this.context.flowId,
+        nodeId: node.id,
+        depth: currentDepth + 1,
+        startTime: Date.now()
+      };
+      this.callStack.push(callStackEntry);
+      
+      // Pass call stack to sub-executor (incluindo a entrada atual)
+      const subFlowCallStack = [...this.callStack, {
+        flowId: +flowId,
+        nodeId: 'start',
+        depth: currentDepth + 1,
+        startTime: Date.now()
+      }];
+      (subFlowExecutor as any).callStack = subFlowCallStack;
+      
+      // Preservar call stack no contexto para retomada de sessão
+      (this.context as any).callStack = this.callStack;
+      
+      let subFlowCompleted = false;
+      let subFlowError: Error | null = null;
+      let subFlowTestResult: any = null;
+      
+      try {
+        // Check if we're in test mode
+        if (this.isTestMode) {
+          logger.info(`[CALL FLOW] Executing sub-flow "${flowName}" in TEST MODE`);
+          
+          // Add action to test actions
+          this.testActions.push({
+            type: "callFlow",
+            nodeId: node.id,
+            nodeType: "callFlow",
+            description: `📞 Chamando fluxo: ${flowName || `ID ${flowId}`}`,
+            details: {
+              flowId,
+              flowName,
+              executionMode: waitForCompletion ? 'sync' : 'async'
+            },
+            timestamp: Date.now()
+          });
+          
+          // Execute sub-flow in test mode
+          const timeoutMs = timeout * 1000;
+          const timeoutPromise = new Promise<never>((_, reject) => {
+            setTimeout(() => {
+              reject(new Error(`Sub-flow "${flowName}" timed out after ${timeout} seconds`));
+            }, timeoutMs);
+          });
+          
+          subFlowTestResult = await Promise.race([
+            subFlowExecutor.test({
+              flowId,
+              companyId: this.context.companyId,
+              message: this.context.userInput || "",
+              testVariables: subFlowVariables,
+              sessionId: null,
+              userInput: null
+            }),
+            timeoutPromise
+          ]);
+          
+          // Aggregate test results from sub-flow to parent flow
+          if (subFlowTestResult) {
+            // Add sub-flow messages to parent flow messages
+            if (subFlowTestResult.messages && Array.isArray(subFlowTestResult.messages)) {
+              this.testMessages.push(...subFlowTestResult.messages);
+              logger.info(`[CALL FLOW] Added ${subFlowTestResult.messages.length} messages from sub-flow "${flowName}"`);
+            }
+            
+            // Add sub-flow actions to parent flow actions
+            if (subFlowTestResult.actions && Array.isArray(subFlowTestResult.actions)) {
+              this.testActions.push(...subFlowTestResult.actions);
+              logger.info(`[CALL FLOW] Added ${subFlowTestResult.actions.length} actions from sub-flow "${flowName}"`);
+            }
+            
+            // Add sub-flow nodes executed to parent flow
+            if (subFlowTestResult.nodesExecuted && Array.isArray(subFlowTestResult.nodesExecuted)) {
+              this.testNodesExecuted.push(...subFlowTestResult.nodesExecuted);
+              logger.info(`[CALL FLOW] Added ${subFlowTestResult.nodesExecuted.length} nodes executed from sub-flow "${flowName}"`);
+            }
+            
+            // Merge sub-flow variables into parent context
+            if (subFlowTestResult.variables) {
+              Object.assign(this.context.variables, subFlowTestResult.variables);
+            }
+            
+            // Check if sub-flow is waiting for input
+            if (subFlowTestResult.waitingForInput) {
+              logger.info(`[CALL FLOW] Sub-flow "${flowName}" is waiting for input, pausing parent flow`);
+              // Set pause state in parent flow
+              this.testPausedState = {
+                currentNodeId: node.id,
+                variableName: subFlowTestResult.waitingForVariable || '',
+                waitingForInput: true
+              };
+              // Store sub-flow session ID for resuming
+              (this.context as any).subFlowSessionId = subFlowTestResult.sessionId;
+              (this.context as any).subFlowId = flowId;
+              
+              // Create a special error object to signal pause (not a real error)
+              const pauseError: any = new Error(`Sub-flow "${flowName}" is waiting for input`);
+              pauseError.isPause = true;
+              pauseError.statusCode = 200;
+              throw pauseError;
+            }
+            
+            // Access sub-flow context variables for return mapping
+            (subFlowExecutor as any).context = {
+              variables: subFlowTestResult.variables || {}
+            };
+          }
+          
+          subFlowCompleted = true;
+          logger.info(`[CALL FLOW] Sub-flow "${flowName}" completed successfully in test mode`);
+        } else {
+          // Normal execution mode
+          if (waitForCompletion) {
+            // Execute with timeout
+            const timeoutMs = timeout * 1000;
+            const timeoutPromise = new Promise<never>((_, reject) => {
+              setTimeout(() => {
+                reject(new Error(`Sub-flow "${flowName}" timed out after ${timeout} seconds`));
+              }, timeoutMs);
+            });
+            
+            await Promise.race([
+              subFlowExecutor.execute({
+                flowId,
+                ticketId: this.context.ticket.id,
+                contactId: this.context.contact.id,
+                companyId: this.context.companyId,
+                message: this.context.userInput,
+                variables: subFlowVariables,
+                callStackDepth: currentDepth + 1
+              }),
+              timeoutPromise
+            ]);
+            
+            subFlowCompleted = true;
+            logger.info(`[CALL FLOW] Sub-flow "${flowName}" completed successfully`);
+          } else {
+            // Async execution (fire and forget)
+            subFlowExecutor.execute({
+              flowId,
+              ticketId: this.context.ticket.id,
+              contactId: this.context.contact.id,
+              companyId: this.context.companyId,
+              message: this.context.userInput,
+              variables: subFlowVariables,
+              callStackDepth: currentDepth + 1
+            }).catch(err => {
+              logger.error(`[CALL FLOW] Async sub-flow "${flowName}" error: ${err}`);
+            });
+            
+            subFlowCompleted = true;
+            logger.info(`[CALL FLOW] Sub-flow "${flowName}" started asynchronously`);
+          }
+        }
+      } catch (error: any) {
+        // Check if it's a pause (waiting for input) in test mode
+        if (this.isTestMode && error.isPause === true) {
+          // This is a pause, not an error - rethrow to propagate pause state
+          throw error;
+        }
+        
+        subFlowError = error;
+        logger.error(`[CALL FLOW] Error executing sub-flow "${flowName}": ${error.message || String(error)}`);
+        
+        // Handle timeout
+        if (error.message && error.message.includes('timed out')) {
+          logger.warn(`[CALL FLOW] Sub-flow "${flowName}" timed out after ${timeout} seconds`);
+          
+          if (onTimeout === 'stop') {
+            throw new AppError(`Sub-flow "${flowName}" timed out and execution stopped`, 408);
+          } else if (onTimeout === 'retry') {
+            logger.info(`[CALL FLOW] Retry not fully implemented, continuing...`);
+            // Retry logic could be implemented here
+          }
+          // onTimeout === 'continue' - will continue below
+        } else {
+          // Other errors
+          if (onError === 'stop') {
+            throw new AppError(`Sub-flow "${flowName}" failed: ${error.message || String(error)}`, 500);
+          } else if (onError === 'retry') {
+            logger.info(`[CALL FLOW] Retry not fully implemented, continuing...`);
+          }
+          // onError === 'continue' - will continue below
+        }
+      } finally {
+        // Remove from call stack
+        this.callStack.pop();
+      }
+      
+      // 5. RETURN VARIABLE MAPPING: Map variables back from sub-flow to parent
+      if (subFlowCompleted && returnMappings.length > 0 && !subFlowError) {
+        // Access sub-flow context variables
+        let subFlowVars: Record<string, any> = {};
+        
+        if (this.isTestMode && subFlowTestResult) {
+          // In test mode, use variables from test result
+          subFlowVars = subFlowTestResult.variables || {};
+        } else {
+          // In normal mode, use context from executor
+          subFlowVars = (subFlowExecutor as any).context?.variables || {};
+        }
+        
+        returnMappings.forEach(mapping => {
+          const sourceValue = subFlowVars[mapping.sourceVariable];
+          if (sourceValue !== undefined) {
+            // Deep clone the value to avoid reference issues
+            this.context.variables[mapping.targetVariable] = deepClone(sourceValue);
+            logger.info(`[CALL FLOW] Return mapped variable: ${mapping.sourceVariable} -> ${mapping.targetVariable} = ${JSON.stringify(sourceValue)}`);
+          } else {
+            logger.warn(`[CALL FLOW] Return variable "${mapping.sourceVariable}" not found in sub-flow, skipping mapping`);
+          }
+        });
+      }
+      
+      // 6. CONTINUE TO NEXT NODE
+      if (!subFlowError || onError === 'continue') {
+        await this.continueToNextNode(node.id);
+      } else {
+        throw subFlowError;
+      }
+      
+    } catch (error: any) {
+      logger.error(`[CALL FLOW] Error in CallFlow node ${node.id}: ${error.message || String(error)}`);
+      
+      // Handle based on onError setting
+      const errorHandling = node.data.onError || 'continue';
+      
+      if (errorHandling === 'stop') {
+        throw error; // Stop execution
+      } else {
+        // onError === 'continue' - continue execution
+        await this.continueToNextNode(node.id);
+      }
     }
   }
 
@@ -2466,8 +3687,16 @@ class ExecuteFlowBuilderService {
 
   /**
    * Helper: Delay
+   * Em modo de teste, acelera delays para tornar testes mais rápidos
    */
   private delay(ms: number): Promise<void> {
+    if (this.isTestMode) {
+      // Em modo de teste, reduzir delay para máximo 100ms para manter a lógica mas acelerar
+      // Se o delay original for menor que 100ms, mantém o original
+      const testDelay = Math.min(ms, 100);
+      logger.info(`[TEST] Delay acelerado: ${ms}ms -> ${testDelay}ms`);
+      return new Promise(resolve => setTimeout(resolve, testDelay));
+    }
     return new Promise(resolve => setTimeout(resolve, ms));
   }
 
@@ -2550,6 +3779,44 @@ class ExecuteFlowBuilderService {
    * Test flow execution without creating real tickets or sending messages
    * Returns immediately if flow pauses (waiting for input)
    */
+  /**
+   * Helper: Merge messages and actions into a single timeline ordered by timestamp
+   */
+  private mergeMessagesAndActions(): Array<{ type: string; content: string; timestamp: number; isAction?: boolean; actionDetails?: any }> {
+    const timeline: Array<{ type: string; content: string; timestamp: number; isAction?: boolean; actionDetails?: any }> = [];
+    
+    // Add all messages
+    this.testMessages.forEach(msg => {
+      timeline.push({
+        type: msg.type || 'message',
+        content: msg.content,
+        timestamp: msg.timestamp,
+        isAction: false
+      });
+    });
+    
+    // Add all actions as messages
+    this.testActions.forEach(action => {
+      timeline.push({
+        type: 'action',
+        content: action.description,
+        timestamp: action.timestamp,
+        isAction: true,
+        actionDetails: {
+          nodeId: action.nodeId,
+          nodeType: action.nodeType,
+          type: action.type,
+          details: action.details
+        }
+      });
+    });
+    
+    // Sort by timestamp (ascending order)
+    timeline.sort((a, b) => a.timestamp - b.timestamp);
+    
+    return timeline;
+  }
+
   async test({
     flowId,
     companyId,
@@ -2566,9 +3833,17 @@ class ExecuteFlowBuilderService {
     userInput?: string | null;
   }): Promise<{
     success: boolean;
-    messages: Array<{ type: string; content: string; timestamp: number }>;
+    messages: Array<{ type: string; content: string; timestamp: number; isAction?: boolean; actionDetails?: any }>;
     variables: Record<string, any>;
     nodesExecuted: string[];
+    actions: Array<{ 
+      type: string; 
+      nodeId: string; 
+      nodeType: string;
+      description: string; 
+      details?: Record<string, any>;
+      timestamp: number 
+    }>;
     error?: string;
     executionTime: number;
     waitingForInput?: boolean;
@@ -2597,8 +3872,19 @@ class ExecuteFlowBuilderService {
       this.nodes = flow?.nodes || [];
       this.connections = flow?.connections || [];
 
+      // Validate flow integrity before testing
+      if (!sessionId || !userInput) {
+        // Only validate on new test execution, not when resuming
+        this.validateFlowIntegrity();
+      }
+
       // Check if resuming from existing session
       let session = testSessions.get(sessionIdToUse);
+      
+      // Atualizar última atividade se sessão existir
+      if (session) {
+        session.lastActivity = Date.now();
+      }
       
       if (session && userInput) {
         // Restore state from session
@@ -2617,29 +3903,146 @@ class ExecuteFlowBuilderService {
         // Set user input in context
         this.context.userInput = userInput;
         
-        // Set the variable we were waiting for
-        if (this.testPausedState && this.testPausedState.variableName) {
-          this.context.variables[this.testPausedState.variableName] = userInput;
-        }
-
-        // Find the node we paused at
-        const pausedNode = this.nodes.find(n => n.id === this.testPausedState!.currentNodeId);
-        if (pausedNode) {
-          logger.info(`[TEST] Resuming from paused node: ${pausedNode.id} (type: ${pausedNode.type})`);
-          logger.info(`[TEST] User input: "${userInput}"`);
-          logger.info(`[TEST] Waiting for variable: ${this.testPausedState.variableName}`);
+        // Check if we're resuming a sub-flow that was paused
+        const subFlowSessionId = (this.context as any).subFlowSessionId;
+        const subFlowId = (this.context as any).subFlowId;
+        const parentCallStack = (this.context as any).callStack || [];
+        
+        if (subFlowSessionId && subFlowId && this.testPausedState) {
+          logger.info(`[TEST] Resuming sub-flow ${subFlowId} with session ${subFlowSessionId}`);
+          logger.info(`[TEST] Parent call stack depth: ${parentCallStack.length}`);
           
-          // Set flag for menu/input nodes to know this is a resumed execution
-          if (pausedNode.type === "menu" || pausedNode.type === "dynamicMenu") {
-            this.isResumedMenuExecution = true;
-            logger.info(`[TEST] Set isResumedMenuExecution = true for ${pausedNode.type} node`);
+          // Create sub-flow executor
+          const subFlowExecutor = new ExecuteFlowBuilderService();
+          
+          // Preservar call stack do fluxo pai para evitar loops infinitos
+          if (parentCallStack.length > 0) {
+            (subFlowExecutor as any).callStack = [...parentCallStack];
+            logger.info(`[TEST] Restored call stack with ${parentCallStack.length} entries`);
           }
           
-          // Continue execution from paused node
-          this.testPausedState = null;
-          await this.executeNode(pausedNode);
+          // Validar se o sub-flow ainda existe e está acessível
+          try {
+            const targetFlow = await FlowBuilder.findOne({
+              where: {
+                id: subFlowId,
+                companyId
+              }
+            });
+            
+            if (!targetFlow) {
+              throw new AppError(`Sub-flow ${subFlowId} not found or no longer accessible`, 404);
+            }
+            
+            logger.info(`[TEST] Sub-flow ${subFlowId} validated successfully`);
+          } catch (error: any) {
+            logger.error(`[TEST] Error validating sub-flow ${subFlowId}: ${error.message}`);
+            throw new AppError(`Cannot resume sub-flow: ${error.message}`, 404);
+          }
+          
+          // Resume sub-flow with user input
+          const subFlowResult = await subFlowExecutor.test({
+            flowId: subFlowId,
+            companyId,
+            message: this.context.userInput || "",
+            testVariables: this.context.variables,
+            sessionId: subFlowSessionId,
+            userInput: userInput
+          });
+          
+          // Aggregate sub-flow results
+          if (subFlowResult.messages && Array.isArray(subFlowResult.messages)) {
+            this.testMessages.push(...subFlowResult.messages);
+          }
+          if (subFlowResult.actions && Array.isArray(subFlowResult.actions)) {
+            this.testActions.push(...subFlowResult.actions);
+          }
+          if (subFlowResult.nodesExecuted && Array.isArray(subFlowResult.nodesExecuted)) {
+            this.testNodesExecuted.push(...subFlowResult.nodesExecuted);
+          }
+          if (subFlowResult.variables) {
+            Object.assign(this.context.variables, subFlowResult.variables);
+          }
+          
+          // Check if sub-flow is still waiting for input
+          if (subFlowResult.waitingForInput) {
+            // Sub-flow still paused, keep parent paused
+            this.testPausedState = {
+              currentNodeId: this.testPausedState.currentNodeId,
+              variableName: subFlowResult.waitingForVariable || '',
+              waitingForInput: true
+            };
+            (this.context as any).subFlowSessionId = subFlowResult.sessionId;
+            // Don't continue execution, return pause state
+            return {
+              success: true,
+              messages: this.testMessages,
+              variables: this.context.variables,
+              nodesExecuted: this.testNodesExecuted,
+              actions: this.testActions,
+              executionTime: Date.now() - startTime,
+              waitingForInput: true,
+              pausedAtNodeId: this.testPausedState.currentNodeId,
+              waitingForVariable: this.testPausedState.variableName,
+              sessionId: sessionIdToUse
+            };
+          }
+          
+          // Sub-flow completed, clear sub-flow references and continue
+          delete (this.context as any).subFlowSessionId;
+          delete (this.context as any).subFlowId;
+          // Preservar call stack no contexto para próxima retomada
+          (this.context as any).callStack = this.callStack;
+          
+          // Find the callFlow node we paused at
+          const pausedNode = this.nodes.find(n => n.id === this.testPausedState!.currentNodeId);
+          if (pausedNode && pausedNode.type === 'callFlow') {
+            logger.info(`[TEST] Sub-flow completed, continuing from callFlow node: ${pausedNode.id}`);
+            // Continue execution from callFlow node (it will continue to next node)
+            this.testPausedState = null;
+            await this.continueToNextNode(pausedNode.id);
+          } else {
+            logger.error(`[TEST] Paused node not found or not a callFlow: ${this.testPausedState?.currentNodeId}`);
+            this.testPausedState = null;
+          }
         } else {
-          logger.error(`[TEST] Paused node not found: ${this.testPausedState!.currentNodeId}`);
+          // Normal resume (not a sub-flow)
+          // Set the variable we were waiting for
+          if (this.testPausedState && this.testPausedState.variableName) {
+            // Remove {{}} if present in variable name
+            let varName = this.testPausedState.variableName;
+            varName = varName.replace(/^\{\{|\}\}$/g, '').trim();
+            
+            this.context.variables[varName] = userInput;
+            logger.info(`[TEST] Set variable "${varName}" = "${userInput}"`);
+            logger.info(`[TEST] All variables after setting:`, JSON.stringify(this.context.variables));
+          }
+          
+          // Also set userInput in context for input nodes
+          this.context.userInput = userInput;
+
+          // Find the node we paused at
+          const pausedNode = this.nodes.find(n => n.id === this.testPausedState!.currentNodeId);
+          if (pausedNode) {
+            logger.info(`[TEST] Resuming from paused node: ${pausedNode.id} (type: ${pausedNode.type})`);
+            logger.info(`[TEST] User input: "${userInput}"`);
+            logger.info(`[TEST] Waiting for variable: ${this.testPausedState.variableName}`);
+            
+            // Set flag for menu/input nodes to know this is a resumed execution
+            if (pausedNode.type === "menu" || pausedNode.type === "dynamicMenu") {
+              this.isResumedMenuExecution = true;
+              logger.info(`[TEST] Set isResumedMenuExecution = true for ${pausedNode.type} node`);
+            } else if (pausedNode.type === "input") {
+              this.isResumedInputExecution = true;
+              logger.info(`[TEST] Set isResumedInputExecution = true for input node`);
+            }
+            
+            // Continue execution from paused node
+            this.testPausedState = null;
+            await this.executeNode(pausedNode);
+          } else {
+            logger.error(`[TEST] Paused node not found: ${this.testPausedState!.currentNodeId}`);
+          }
         }
       } else {
         // Initialize new test execution
@@ -2661,6 +4064,9 @@ class ExecuteFlowBuilderService {
       }
 
       // Save session state
+      const now = Date.now();
+      const existingSession = testSessions.get(sessionIdToUse);
+      
       session = {
         flowId: +flowId,
         companyId,
@@ -2673,16 +4079,19 @@ class ExecuteFlowBuilderService {
         nodesExecuted: [...this.testNodesExecuted],
         actions: [...this.testActions],
         executionStartTime: this.executionStartTime,
-        nodesExecutedCount: this.nodesExecutedCount
+        nodesExecutedCount: this.nodesExecutedCount,
+        lastActivity: now,
+        createdAt: existingSession?.createdAt || now // Preserva data de criação se já existir
       };
       testSessions.set(sessionIdToUse, session);
 
       // Check if execution paused (waiting for input)
       if (this.testPausedState && this.testPausedState.waitingForInput) {
         const executionTime = Date.now() - startTime;
+        const mergedMessages = this.mergeMessagesAndActions();
         return {
           success: true,
-          messages: this.testMessages,
+          messages: mergedMessages,
           variables: this.context.variables,
           nodesExecuted: this.testNodesExecuted,
           actions: this.testActions,
@@ -2695,10 +4104,11 @@ class ExecuteFlowBuilderService {
       }
 
       const executionTime = Date.now() - startTime;
+      const mergedMessages = this.mergeMessagesAndActions();
 
       return {
         success: true,
-        messages: this.testMessages,
+        messages: mergedMessages,
         variables: this.context.variables,
         nodesExecuted: this.testNodesExecuted,
         actions: this.testActions,
@@ -2708,14 +4118,35 @@ class ExecuteFlowBuilderService {
       };
 
     } catch (error: any) {
+      // Check if it's a pause (not a real error)
+      if (error.isPause === true && this.testPausedState && this.testPausedState.waitingForInput) {
+        // This is a pause from callFlow, return pause state
+        const executionTime = Date.now() - startTime;
+        const mergedMessages = this.mergeMessagesAndActions();
+        return {
+          success: true,
+          messages: mergedMessages,
+          variables: this.context.variables,
+          nodesExecuted: this.testNodesExecuted,
+          actions: this.testActions,
+          executionTime,
+          waitingForInput: true,
+          pausedAtNodeId: this.testPausedState.currentNodeId,
+          waitingForVariable: this.testPausedState.variableName,
+          sessionId: sessionIdToUse
+        };
+      }
+      
       testError = error.message || String(error);
       logger.error(`[TEST] Error executing flow test: ${error}`);
+      const mergedMessages = this.mergeMessagesAndActions();
       
       return {
         success: false,
-        messages: this.testMessages,
+        messages: mergedMessages,
         variables: this.context?.variables || {},
         nodesExecuted: this.testNodesExecuted,
+        actions: this.testActions,
         error: testError,
         executionTime: Date.now() - startTime,
         waitingForInput: false

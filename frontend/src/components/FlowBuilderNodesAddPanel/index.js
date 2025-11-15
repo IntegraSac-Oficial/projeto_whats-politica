@@ -34,7 +34,8 @@ import {
   AiOutlineFileText,
   AiOutlineSound,
   AiOutlineVideoCamera,
-  AiOutlineFileImage
+  AiOutlineFileImage,
+  AiOutlineShareAlt
 } from 'react-icons/ai';
 import { FaNotdef } from 'react-icons/fa6';
 import { MdCategory } from 'react-icons/md';
@@ -375,7 +376,7 @@ const LOGIC_NODES = [
   'setVariable',
   'classifier',
 ];
-const INTEGRATION_NODES = ['sql', 'http', 'agendamento'];
+const INTEGRATION_NODES = ['sql', 'http', 'agendamento', 'callFlow'];
 const ADVANCED_NODES = ['carteira', 'schedule'];
 
 export default function FlowBuilderNodesAddPanel({
@@ -645,6 +646,7 @@ function getNodeName(type) {
     carteira: 'Carteira',
     schedule: 'Agendamento',
     agendamento: 'API Agendamento',
+    callFlow: 'Chamar Fluxo',
     iaAgent: 'IA Agent',
     classifier: 'Classificador',
     asaas: 'Asaas',
@@ -688,6 +690,7 @@ function getNodeIcon(type, color = '#757575') {
     iaAgent: <AiOutlineRobot size={20} />,
     asaas: <AiOutlineDollarCircle size={20} />,
     agendamento: <AiOutlineSchedule size={20} />,
+    callFlow: <AiOutlineShareAlt size={20} />,
 
     // Mídia
     audio: <AiOutlineSound size={20} />,

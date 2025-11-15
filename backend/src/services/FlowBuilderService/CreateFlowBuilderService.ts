@@ -31,6 +31,18 @@ const CreateFlowBuilderService = async ({
     throw new AppError(err.message);
   }
 
+  // Verificar se já existe um fluxo com o mesmo nome na mesma empresa
+  const existingFlow = await FlowBuilder.findOne({
+    where: {
+      name,
+      companyId
+    }
+  });
+
+  if (existingFlow) {
+    throw new AppError("ERR_FLOWBUILDER_NAME_EXISTS", 400);
+  }
+
   try {
     const flowBuilder = await FlowBuilder.create({
       name,
@@ -42,7 +54,11 @@ const CreateFlowBuilderService = async ({
     });
 
     return flowBuilder;
-  } catch (error) {
+  } catch (error: any) {
+    // Se for erro de constraint única (nome duplicado), retornar erro específico
+    if (error.name === 'SequelizeUniqueConstraintError' || error.message?.includes('unique') || error.message?.includes('duplicate')) {
+      throw new AppError("ERR_FLOWBUILDER_NAME_EXISTS", 400);
+    }
     throw new AppError("ERR_CREATING_FLOWBUILDER");
   }
 };

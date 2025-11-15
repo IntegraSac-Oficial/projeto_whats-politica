@@ -467,7 +467,8 @@ export default function FlowBuilder() {
         onSave={(newFlow) => {
           setReloadData(old => !old);
           handleCloseContactModal();
-          if (newFlow && newFlow.id) {
+          // Só redireciona se for um novo fluxo (criação), não na edição
+          if (newFlow && newFlow.id && !selectedFlowId) {
             history.push(`/flowbuilder/${newFlow.id}`);
           }
         }}

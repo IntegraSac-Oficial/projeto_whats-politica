@@ -33,6 +33,7 @@ export default function FlowBuilderNodeModals({
   updateNode,
   variables,
   setVariables,
+  currentFlowId, // ID do fluxo atual para validação de loops
 }) {
   console.log('currentModal', currentModal);
   console.log('openType', openType);
@@ -191,15 +192,17 @@ export default function FlowBuilderNodeModals({
           />
         );
       case 'flow':
+      case 'callFlow':
         return (
           <FlowBuilderCallFlowModal
             open={openType}
-            onSave={modalAdd.flow}
+            onSave={modalAdd.flow || modalAdd.callFlow}
             data={dataNode}
             onUpdate={updateNode}
             close={onClose}
             variables={variables}
             setVariables={setVariables}
+            currentFlowId={currentFlowId}
           />
         );
       case 'if':

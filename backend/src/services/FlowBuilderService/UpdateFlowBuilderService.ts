@@ -34,6 +34,21 @@ const UpdateFlowBuilderService = async ({
 
   logger.info(`🔧 [UPDATE DEBUG] Found FlowBuilder: ${flowBuilder.id}, current variables: ${JSON.stringify(flowBuilder.variables)}`);
 
+  // Se o nome está sendo alterado, verificar se já existe outro fluxo com o mesmo nome
+  if (name !== undefined && name !== flowBuilder.name) {
+    const existingFlow = await FlowBuilder.findOne({
+      where: {
+        name,
+        companyId
+      }
+    });
+
+    if (existingFlow && existingFlow.id !== +id) {
+      logger.error(`❌ [UPDATE DEBUG] FlowBuilder com nome "${name}" já existe (id: ${existingFlow.id})`);
+      throw new AppError("ERR_FLOWBUILDER_NAME_EXISTS", 400);
+    }
+  }
+
   const updateData: any = {};
   if (name !== undefined) updateData.name = name;
   if (flow !== undefined) updateData.flow = flow;

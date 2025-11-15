@@ -2,7 +2,7 @@ import React from 'react';
 import { Handle, Position } from 'reactflow';
 import { Paper, Typography, Box, Chip } from '@material-ui/core';
 import { CallMerge } from '@mui/icons-material';
-import { makeStyles } from '@material-ui/core/styles';
+import { makeStyles, useTheme } from '@material-ui/core/styles';
 import { getNodeColorByCategory } from '../types';
 
 const nodeColor = getNodeColorByCategory('callFlow');
@@ -53,19 +53,18 @@ const useStyles = makeStyles((theme) => ({
     fontWeight: 500
   },
   flowNameBox: {
-    fontSize: 12,
-    fontWeight: 500,
-    color: nodeColor,
+    fontSize: 11,
+    color: theme.palette.type === 'dark' ? 'rgba(255, 255, 255, 0.9)' : '#333',
     backgroundColor: `${nodeColor}15`,
     padding: theme.spacing(0.5, 1),
     borderRadius: 4,
-    marginTop: theme.spacing(0.5)
+    marginTop: theme.spacing(0.5),
+    wordBreak: 'break-all',
+    fontFamily: 'monospace'
   },
   modeChip: {
     fontSize: 10,
     height: 20,
-    backgroundColor: `${nodeColor}15`,
-    color: nodeColor,
     marginBottom: theme.spacing(0.5),
     '& .MuiChip-label': {
       padding: '0 6px'
@@ -79,25 +78,26 @@ const useStyles = makeStyles((theme) => ({
     fontStyle: 'italic'
   },
   handle: {
-    width: 12,
-    height: 12,
+    width: 10,
+    height: 10,
     backgroundColor: nodeColor,
-    border: `2px solid ${theme.palette.type === 'dark' ? '#1e1e1e' : 'white'}`,
+    border: `2px solid ${nodeColor}`,
     '&:hover': {
       backgroundColor: nodeColor,
       opacity: 0.8
     }
   },
   handleSource: {
-    bottom: -6
+    bottom: -12
   },
   handleTarget: {
-    top: -6
+    top: -12
   }
 }));
 
 const CallFlowNode = ({ data, selected }) => {
   const classes = useStyles();
+  const theme = useTheme();
   
   const {
     name = 'Chamar Fluxo',
@@ -132,6 +132,7 @@ const CallFlowNode = ({ data, selected }) => {
         <Chip
           label={getModeLabel(executionMode)}
           className={classes.modeChip}
+          style={{ backgroundColor: `${nodeColor}15`, color: nodeColor }}
           size="small"
         />
         
@@ -141,7 +142,7 @@ const CallFlowNode = ({ data, selected }) => {
               Fluxo chamado:
             </Typography>
             <Box className={classes.flowNameBox}>
-              {flowName.length > 30 ? `${flowName.substring(0, 30)}...` : flowName}
+              {flowName.length > 35 ? `${flowName.substring(0, 35)}...` : flowName}
             </Box>
           </>
         ) : (
@@ -161,13 +162,27 @@ const CallFlowNode = ({ data, selected }) => {
       <Handle
         type="target"
         position={Position.Top}
-        className={`${classes.handle} ${classes.handleTarget}`}
+        className={classes.handleTarget}
+        style={{
+          width: 10,
+          height: 10,
+          backgroundColor: theme.palette.type === 'dark' ? '#fff' : '#000',
+          border: `3px solid ${nodeColor}`,
+          top: -12
+        }}
       />
 
       <Handle
         type="source"
         position={Position.Bottom}
-        className={`${classes.handle} ${classes.handleSource}`}
+        className={classes.handleSource}
+        style={{
+          width: 10,
+          height: 10,
+          backgroundColor: theme.palette.type === 'dark' ? '#fff' : '#000',
+          border: `3px solid ${nodeColor}`,
+          bottom: -12
+        }}
       />
     </Paper>
   );

@@ -225,8 +225,8 @@ export default function FlowBuilderTestModal({
   const [waitingForInput, setWaitingForInput] = useState(false);
   const [testResult, setTestResult] = useState(null);
   const [showConfig, setShowConfig] = useState(true);
-  const [lastMessageCount, setLastMessageCount] = useState(0);
-  const [lastActionCount, setLastActionCount] = useState(0);
+  const [processedMessageIds, setProcessedMessageIds] = useState(new Set());
+  const [processedActionIds, setProcessedActionIds] = useState(new Set());
   const chatEndRef = useRef(null);
   const inputRef = useRef(null);
 
@@ -240,8 +240,8 @@ export default function FlowBuilderTestModal({
       setSessionId(null);
       setWaitingForInput(false);
       setShowConfig(true);
-      setLastMessageCount(0);
-      setLastActionCount(0);
+      setProcessedMessageIds(new Set());
+      setProcessedActionIds(new Set());
       
       if (variables) {
         const initialVars = {};
@@ -287,28 +287,67 @@ export default function FlowBuilderTestModal({
     setChatMessages([]);
 
     try {
-      // Prepare test variables (filter empty values)
+      // Prepare test variables (filter empty values and validate types)
       const varsToSend = {};
+      const validationErrors = [];
+      
       Object.keys(testVariables).forEach(key => {
-        if (testVariables[key] && testVariables[key].trim() !== '') {
+        const value = testVariables[key];
+        
+        // Skip empty values
+        if (!value || (typeof value === 'string' && value.trim() === '')) {
+          return;
+        }
+        
+        // Try to parse as JSON if it looks like JSON
+        const trimmedValue = typeof value === 'string' ? value.trim() : value;
+        const looksLikeJson = typeof trimmedValue === 'string' && 
+          (trimmedValue.startsWith('{') || trimmedValue.startsWith('[') || 
+           trimmedValue.startsWith('"') || trimmedValue === 'true' || trimmedValue === 'false' || 
+           /^-?\d+\.?\d*$/.test(trimmedValue));
+        
+        if (looksLikeJson) {
           try {
-            varsToSend[key] = JSON.parse(testVariables[key]);
-          } catch {
-            varsToSend[key] = testVariables[key];
+            varsToSend[key] = JSON.parse(trimmedValue);
+          } catch (parseError) {
+            // If JSON parse fails, use as string
+            varsToSend[key] = trimmedValue;
+            validationErrors.push(`Variável "${key}": valor parece JSON mas não é válido, usando como string`);
           }
+        } else {
+          // Use as string
+          varsToSend[key] = trimmedValue;
         }
       });
+      
+      // Show validation warnings if any
+      if (validationErrors.length > 0) {
+        validationErrors.forEach(error => {
+          console.warn(`[TEST] ${error}`);
+        });
+      }
 
+      // Timeout de 5 minutos para testes de fluxo (pode ser longo se houver muitos nodes)
       const response = await api.post(`/flowbuilder/${flowId}/test`, {
         message: '',
         variables: varsToSend
+      }, {
+        timeout: 300000 // 5 minutos
       });
 
       handleTestResponse(response.data);
     } catch (error) {
       console.error('Erro ao iniciar teste:', error);
-      toast.error('Erro ao iniciar teste: ' + (error.response?.data?.error || error.message || 'Erro desconhecido'));
-      addMessage('Erro ao iniciar teste: ' + (error.response?.data?.error || error.message || 'Erro desconhecido'), 'error');
+      
+      // Tratar timeout especificamente
+      if (error.code === 'ECONNABORTED' || error.message?.includes('timeout')) {
+        toast.error('Tempo de espera esgotado ao iniciar teste. O fluxo pode estar muito complexo.');
+        addMessage('⏱️ Tempo de espera esgotado ao iniciar teste. Verifique se o fluxo não está em loop infinito.', 'error');
+      } else {
+        toast.error('Erro ao iniciar teste: ' + (error.response?.data?.error || error.message || 'Erro desconhecido'));
+        addMessage('Erro ao iniciar teste: ' + (error.response?.data?.error || error.message || 'Erro desconhecido'), 'error');
+      }
+      
       setLoading(false);
     }
   };
@@ -319,24 +358,46 @@ export default function FlowBuilderTestModal({
       setSessionId(data.sessionId);
     }
 
-    // Add only NEW bot messages to chat (avoid duplicates)
-    if (data.messages && data.messages.length > 0) {
-      // Get only messages that are new (after lastMessageCount)
-      const newMessages = data.messages.slice(lastMessageCount);
-      newMessages.forEach(msg => {
-        addMessage(msg.content, 'bot', new Date(msg.timestamp));
+    // Process messages (now already merged with actions and sorted by timestamp)
+    // Messages array now contains both regular messages and actions in chronological order
+    if (data.messages && Array.isArray(data.messages)) {
+      data.messages.forEach((msg, index) => {
+        // Criar ID único baseado em timestamp + índice + conteúdo
+        const messageId = `${msg.timestamp}-${index}-${msg.content?.substring(0, 20) || ''}`;
+        
+        if (!processedMessageIds.has(messageId)) {
+          // Check if it's an action (from merged timeline)
+          if (msg.isAction || msg.type === 'action') {
+            // Add action as a system message in the chat
+            addMessage(msg.content, 'action', new Date(msg.timestamp));
+          } else {
+            // Regular message
+            addMessage(msg.content, 'bot', new Date(msg.timestamp));
+          }
+          setProcessedMessageIds(prev => new Set([...prev, messageId]));
+        }
       });
-      setLastMessageCount(data.messages.length);
     }
 
-    // Add only NEW actions to chat (avoid duplicates)
-    if (data.actions && data.actions.length > 0) {
-      const newActions = data.actions.slice(lastActionCount);
-      newActions.forEach(action => {
-        // Add action as a system message in the chat
-        addMessage(action.description, 'action', new Date(action.timestamp));
-      });
-      setLastActionCount(data.actions.length);
+    // Legacy support: if actions array exists separately (for backwards compatibility)
+    // Only process if messages array doesn't contain actions (old format)
+    if (data.actions && Array.isArray(data.actions) && data.actions.length > 0) {
+      // Check if messages already contain actions (new format)
+      const hasActionsInMessages = data.messages?.some(msg => msg.isAction || msg.type === 'action');
+      
+      if (!hasActionsInMessages) {
+        // Old format: process actions separately
+        data.actions.forEach((action, index) => {
+          // Criar ID único baseado em timestamp + nodeId + tipo
+          const actionId = `${action.timestamp}-${action.nodeId}-${action.type}-${index}`;
+          
+          if (!processedActionIds.has(actionId)) {
+            // Add action as a system message in the chat
+            addMessage(action.description, 'action', new Date(action.timestamp));
+            setProcessedActionIds(prev => new Set([...prev, actionId]));
+          }
+        });
+      }
     }
 
     if (data.error) {
@@ -368,17 +429,28 @@ export default function FlowBuilderTestModal({
     setWaitingForInput(false);
 
     try {
+      // Timeout de 2 minutos para respostas do usuário (normalmente mais rápido)
       const response = await api.post(`/flowbuilder/${flowId}/test`, {
         sessionId,
         userInput: userMessage,
         variables: {}
+      }, {
+        timeout: 120000 // 2 minutos
       });
 
       handleTestResponse(response.data);
     } catch (error) {
       console.error('Erro ao enviar mensagem:', error);
-      toast.error('Erro ao processar resposta: ' + (error.response?.data?.error || error.message));
-      addMessage('Erro ao processar resposta: ' + (error.response?.data?.error || error.message), 'error');
+      
+      // Tratar timeout especificamente
+      if (error.code === 'ECONNABORTED' || error.message?.includes('timeout')) {
+        toast.error('Tempo de espera esgotado. O fluxo pode estar demorando muito para processar.');
+        addMessage('⏱️ Tempo de espera esgotado. Tente novamente ou verifique se o fluxo não está em loop infinito.', 'error');
+      } else {
+        toast.error('Erro ao processar resposta: ' + (error.response?.data?.error || error.message));
+        addMessage('Erro ao processar resposta: ' + (error.response?.data?.error || error.message), 'error');
+      }
+      
       setLoading(false);
       setWaitingForInput(false);
     }

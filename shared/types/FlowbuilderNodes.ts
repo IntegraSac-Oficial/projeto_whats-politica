@@ -242,12 +242,26 @@ export interface IMcpClientNode extends IBaseNode {
   };
 }
 
-// FLOW NODE
+// FLOW NODE (Call Flow / Sub-flow)
 export interface IFlowNode extends IBaseNode {
   type: "flow";
   data: {
     flowId: number;
     flowName: string;
+    variableMappings?: Array<{
+      sourceVariable: string; // Variável do fluxo pai
+      targetVariable: string; // Variável do sub-fluxo
+      defaultValue?: string;
+    }>;
+    returnMappings?: Array<{
+      sourceVariable: string; // Variável do sub-fluxo
+      targetVariable: string; // Variável do fluxo pai
+    }>;
+    waitForCompletion?: boolean; // Padrão: true
+    timeout?: number; // em segundos, padrão: 300
+    onTimeout?: 'continue' | 'stop' | 'retry';
+    onError?: 'continue' | 'stop' | 'retry';
+    description?: string;
   };
 }
 

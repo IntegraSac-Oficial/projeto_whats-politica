@@ -4,6 +4,7 @@ import { getBackendUrl, getEnvToken } from "../config";
 const api = axios.create({
   baseURL: getBackendUrl(),
   withCredentials: true,
+  timeout: 300000, // 5 minutos de timeout padrão
 });
 
 export const openApi = axios.create({
