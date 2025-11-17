@@ -1,6 +1,8 @@
 import { IIAAgentNode } from "@shared/types/FlowbuilderNodes";
 import logger from "../../../utils/logger";
 import OpenAI from "openai";
+import { GetIAAgentMemoryService, SaveIAAgentMemoryService } from "../IAAgentMemoryService";
+import { limitMessagesToTokenBudget } from "../../../utils/tokenEstimator";
 
 interface IAAgentExecutorResult {
   success: boolean;
@@ -19,7 +21,10 @@ export class IAAgentNodeExecutor {
   static async execute(
     node: IIAAgentNode,
     variables: Record<string, any>,
-    conversationHistory: string[] = []
+    conversationHistory: string[] = [],
+    conversationId?: string,
+    flowId?: number,
+    companyId?: number
   ): Promise<IAAgentExecutorResult> {
     try {
       const { 
@@ -35,7 +40,8 @@ export class IAAgentNodeExecutor {
         groqApiKey,
         customEndpoint,
         enableMemory,
-        memoryTurnLimit
+        memoryTurnLimit,
+        memoryContextWindow
       } = node.data;
 
       // Validate required fields
@@ -79,6 +85,72 @@ export class IAAgentNodeExecutor {
 
       logger.info(`Executing IA Agent (${model}/${modelName})`);
 
+      // Recuperar histórico de memória se habilitado
+      let memoryMessages: Array<{role: string; content: string}> = [];
+      if (enableMemory && conversationId && flowId && companyId) {
+        try {
+          const memoryTurnLimitValue = memoryTurnLimit || 10;
+          logger.info(`[MEMORY GET] ========== INICIANDO RECUPERAÇÃO ==========`);
+          logger.info(`[MEMORY GET] conversationId: ${conversationId}`);
+          logger.info(`[MEMORY GET] nodeId: ${node.id}`);
+          logger.info(`[MEMORY GET] flowId: ${flowId}`);
+          logger.info(`[MEMORY GET] companyId: ${companyId}`);
+          logger.info(`[MEMORY GET] memoryTurnLimit: ${memoryTurnLimitValue}`);
+          
+          const retrievedMessages = await GetIAAgentMemoryService(
+            conversationId,
+            node.id,
+            flowId,
+            companyId,
+            memoryTurnLimitValue
+          );
+          
+          logger.info(`[MEMORY GET] ✅ Recuperadas ${retrievedMessages.length} mensagens do banco de dados`);
+          
+          // Aplicar limite de tokens se configurado
+          const contextLimit = memoryContextWindow || 4096;
+          if (retrievedMessages.length > 0) {
+            logger.info(`[MEMORY GET] Primeiras 3 mensagens recuperadas: ${JSON.stringify(retrievedMessages.slice(0, 3).map(m => ({ role: m.role, content: m.content.substring(0, 80) + '...' })))}`);
+            
+            // Construir array completo para calcular limite de tokens
+            // Incluir system prompt e mensagem atual do usuário para cálculo correto
+            const allMessages = [
+              { role: 'system', content: processedSystemPrompt },
+              ...retrievedMessages,
+              { role: 'user', content: processedUserPrompt }
+            ];
+            
+            logger.info(`[MEMORY GET] Total de mensagens antes do limite de tokens: ${allMessages.length} (system + ${retrievedMessages.length} histórico + 1 atual)`);
+            
+            // Aplicar limite de tokens (mantém system e user atual, limita histórico)
+            const limitedMessages = limitMessagesToTokenBudget(allMessages, contextLimit);
+            
+            logger.info(`[MEMORY GET] Mensagens após limite de tokens: ${limitedMessages.length}`);
+            
+            // Extrair apenas o histórico (remover system e user atual)
+            memoryMessages = limitedMessages.filter(m => m.role !== 'system');
+            // Remover a última mensagem se for 'user' (mensagem atual)
+            if (memoryMessages.length > 0 && memoryMessages[memoryMessages.length - 1].role === 'user') {
+              memoryMessages.pop();
+            }
+            
+            logger.info(`[MEMORY GET] ✅ Histórico final para enviar à IA: ${memoryMessages.length} mensagens`);
+            if (memoryMessages.length > 0) {
+              logger.info(`[MEMORY GET] Primeiras 2 mensagens do histórico: ${JSON.stringify(memoryMessages.slice(0, 2).map(m => ({ role: m.role, content: m.content.substring(0, 80) + '...' })))}`);
+            }
+            logger.info(`[MEMORY GET] ========== RECUPERAÇÃO CONCLUÍDA ==========`);
+          } else {
+            logger.warn(`[MEMORY GET] ⚠️ Nenhuma mensagem recuperada do banco para conversationId: ${conversationId}, nodeId: ${node.id}`);
+            logger.warn(`[MEMORY GET] Isso pode significar que é a primeira vez que este conversationId é usado ou que não há mensagens anteriores salvas.`);
+            logger.info(`[MEMORY GET] ========== RECUPERAÇÃO CONCLUÍDA (SEM MENSAGENS) ==========`);
+          }
+        } catch (memoryError: any) {
+          logger.error(`[MEMORY GET] ❌ ERRO ao carregar memória: ${memoryError.message}`);
+          logger.error(`[MEMORY GET] Stack: ${memoryError.stack}`);
+          logger.info(`[MEMORY GET] Continuando sem histórico.`);
+        }
+      }
+
       let response: string;
 
       // Get API key (from node config or environment)
@@ -94,6 +166,9 @@ export class IAAgentNodeExecutor {
         throw new Error(`API key for ${model} is required. Please configure it in the node settings or environment variables.`);
       }
 
+      // Preparar mensagens com histórico se memória estiver habilitada
+      const useMemory = enableMemory && memoryMessages.length > 0;
+      
       switch (model) {
         case "openai":
           response = await this.executeOpenAI({
@@ -103,7 +178,7 @@ export class IAAgentNodeExecutor {
             userPrompt: processedUserPrompt,
             temperature,
             maxTokens,
-            conversationHistory: enableMemory ? conversationHistory : []
+            conversationHistory: useMemory ? memoryMessages : (conversationHistory || [])
           });
           break;
 
@@ -114,7 +189,8 @@ export class IAAgentNodeExecutor {
             systemPrompt: processedSystemPrompt,
             userPrompt: processedUserPrompt,
             temperature,
-            maxTokens
+            maxTokens,
+            conversationHistory: useMemory ? memoryMessages : []
           });
           break;
 
@@ -125,7 +201,8 @@ export class IAAgentNodeExecutor {
             systemPrompt: processedSystemPrompt,
             userPrompt: processedUserPrompt,
             temperature,
-            maxTokens
+            maxTokens,
+            conversationHistory: useMemory ? memoryMessages : []
           });
           break;
 
@@ -136,7 +213,8 @@ export class IAAgentNodeExecutor {
             systemPrompt: processedSystemPrompt,
             userPrompt: processedUserPrompt,
             temperature,
-            maxTokens
+            maxTokens,
+            conversationHistory: useMemory ? memoryMessages : []
           });
           break;
 
@@ -146,7 +224,8 @@ export class IAAgentNodeExecutor {
             modelName,
             systemPrompt: processedSystemPrompt,
             userPrompt: processedUserPrompt,
-            temperature
+            temperature,
+            conversationHistory: useMemory ? memoryMessages : []
           });
           break;
 
@@ -157,12 +236,67 @@ export class IAAgentNodeExecutor {
             systemPrompt: processedSystemPrompt,
             userPrompt: processedUserPrompt,
             temperature,
-            maxTokens
+            maxTokens,
+            conversationHistory: useMemory ? memoryMessages : []
           });
           break;
 
         default:
           throw new Error(`Unsupported IA model: ${model}`);
+      }
+
+      // Salvar mensagens na memória se habilitado
+      if (enableMemory && conversationId && flowId && companyId && response) {
+        try {
+          logger.info(`[MEMORY SAVE] ========== INICIANDO SALVAMENTO ==========`);
+          logger.info(`[MEMORY SAVE] conversationId: ${conversationId}`);
+          logger.info(`[MEMORY SAVE] nodeId: ${node.id}`);
+          logger.info(`[MEMORY SAVE] flowId: ${flowId}`);
+          logger.info(`[MEMORY SAVE] companyId: ${companyId}`);
+          logger.info(`[MEMORY SAVE] Mensagem do usuário (primeiros 100 chars): "${processedUserPrompt.substring(0, 100)}..."`);
+          logger.info(`[MEMORY SAVE] Resposta do assistente (primeiros 100 chars): "${response.substring(0, 100)}..."`);
+          
+          // Salvar mensagem do usuário
+          await SaveIAAgentMemoryService(
+            conversationId,
+            node.id,
+            flowId,
+            companyId,
+            'user',
+            processedUserPrompt
+          );
+          
+          logger.info(`[MEMORY SAVE] ✅ Mensagem do usuário salva com sucesso`);
+          
+          // Salvar resposta do assistente
+          await SaveIAAgentMemoryService(
+            conversationId,
+            node.id,
+            flowId,
+            companyId,
+            'assistant',
+            response
+          );
+          
+          logger.info(`[MEMORY SAVE] ✅ Resposta do assistente salva com sucesso`);
+          logger.info(`[MEMORY SAVE] ========== SALVAMENTO CONCLUÍDO ==========`);
+        } catch (memoryError: any) {
+          logger.error(`[MEMORY SAVE] ❌ ERRO ao salvar memória: ${memoryError.message}`);
+          logger.error(`[MEMORY SAVE] Stack: ${memoryError.stack}`);
+          // Não lançar exceção para não interromper o fluxo
+        }
+      } else {
+        if (!enableMemory) {
+          logger.info(`[MEMORY] Memória desabilitada, não salvando`);
+        } else if (!conversationId) {
+          logger.warn(`[MEMORY] conversationId não fornecido, não salvando`);
+        } else if (!flowId) {
+          logger.warn(`[MEMORY] flowId não fornecido, não salvando`);
+        } else if (!companyId) {
+          logger.warn(`[MEMORY] companyId não fornecido, não salvando`);
+        } else if (!response) {
+          logger.warn(`[MEMORY] Resposta vazia, não salvando`);
+        }
       }
 
       // Store default response in variables (backward compatibility)
@@ -226,7 +360,7 @@ export class IAAgentNodeExecutor {
     userPrompt: string;
     temperature: number;
     maxTokens: number;
-    conversationHistory: string[];
+    conversationHistory: Array<{role: string; content: string}> | string[];
   }): Promise<string> {
     const openai = new OpenAI({ apiKey: config.apiKey });
 
@@ -235,12 +369,26 @@ export class IAAgentNodeExecutor {
     ];
 
     // Add conversation history if enabled
-    config.conversationHistory.forEach((msg, index) => {
-      messages.push({
-        role: index % 2 === 0 ? "user" : "assistant",
-        content: msg
-      });
-    });
+    if (config.conversationHistory && config.conversationHistory.length > 0) {
+      // Check if it's the new format (array of objects) or old format (array of strings)
+      if (typeof config.conversationHistory[0] === 'string') {
+        // Old format: array of strings
+        (config.conversationHistory as string[]).forEach((msg, index) => {
+          messages.push({
+            role: index % 2 === 0 ? "user" : "assistant",
+            content: msg
+          });
+        });
+      } else {
+        // New format: array of objects with role and content
+        (config.conversationHistory as Array<{role: string; content: string}>).forEach((msg) => {
+          messages.push({
+            role: msg.role,
+            content: msg.content
+          });
+        });
+      }
+    }
 
     // Add current user message
     messages.push({ role: "user", content: config.userPrompt });
@@ -270,10 +418,22 @@ export class IAAgentNodeExecutor {
     userPrompt: string;
     temperature: number;
     maxTokens: number;
+    conversationHistory?: Array<{role: string; content: string}>;
   }): Promise<string> {
     // TODO: Implement Anthropic SDK
     // For now, use HTTP request
     const axios = require("axios");
+
+    // Preparar mensagens com histórico
+    const messages: Array<{role: string; content: string}> = [];
+    
+    // Adicionar histórico se disponível
+    if (config.conversationHistory && config.conversationHistory.length > 0) {
+      messages.push(...config.conversationHistory);
+    }
+    
+    // Adicionar mensagem atual do usuário
+    messages.push({ role: "user", content: config.userPrompt });
 
     const response = await axios.post(
       "https://api.anthropic.com/v1/messages",
@@ -282,9 +442,7 @@ export class IAAgentNodeExecutor {
         max_tokens: config.maxTokens || 2000,
         temperature: config.temperature || 0.7,
         system: config.systemPrompt,
-        messages: [
-          { role: "user", content: config.userPrompt }
-        ]
+        messages
       },
       {
         headers: {
@@ -313,22 +471,51 @@ export class IAAgentNodeExecutor {
     userPrompt: string;
     temperature: number;
     maxTokens: number;
+    conversationHistory?: Array<{role: string; content: string}>;
   }): Promise<string> {
     const axios = require("axios");
 
-    const fullPrompt = `${config.systemPrompt}\n\nUser: ${config.userPrompt}`;
+    // Preparar histórico para Gemini
+    // Gemini usa formato de mensagens similar ao OpenAI
+    const contents: Array<{role: string; parts: Array<{text: string}>}> = [];
+    
+    // Adicionar histórico se disponível
+    if (config.conversationHistory && config.conversationHistory.length > 0) {
+      config.conversationHistory.forEach(msg => {
+        contents.push({
+          role: msg.role === 'assistant' ? 'model' : 'user',
+          parts: [{ text: msg.content }]
+        });
+      });
+    }
+    
+    // Adicionar mensagem atual do usuário
+    contents.push({
+      role: 'user',
+      parts: [{ text: config.userPrompt }]
+    });
+
+    // System instruction é enviado separadamente no Gemini
+    const systemInstruction = config.systemPrompt;
+
+    const requestBody: any = {
+      contents,
+      generationConfig: {
+        temperature: config.temperature || 0.7,
+        maxOutputTokens: config.maxTokens || 2000
+      }
+    };
+
+    // Adicionar system instruction se disponível
+    if (systemInstruction) {
+      requestBody.systemInstruction = {
+        parts: [{ text: systemInstruction }]
+      };
+    }
 
     const response = await axios.post(
       `https://generativelanguage.googleapis.com/v1beta/models/${config.modelName || "gemini-2.5-flash"}:generateContent?key=${config.apiKey}`,
-      {
-        contents: [{
-          parts: [{ text: fullPrompt }]
-        }],
-        generationConfig: {
-          temperature: config.temperature || 0.7,
-          maxOutputTokens: config.maxTokens || 2000
-        }
-      },
+      requestBody,
       {
         headers: {
           "Content-Type": "application/json"
@@ -399,18 +586,29 @@ export class IAAgentNodeExecutor {
     userPrompt: string;
     temperature: number;
     maxTokens: number;
+    conversationHistory?: Array<{role: string; content: string}>;
   }): Promise<string> {
     const openai = new OpenAI({
       apiKey: config.apiKey,
       baseURL: "https://api.groq.com/openai/v1"
     });
 
+    // Preparar mensagens com histórico
+    const messages: any[] = [
+      { role: "system", content: config.systemPrompt }
+    ];
+    
+    // Adicionar histórico se disponível
+    if (config.conversationHistory && config.conversationHistory.length > 0) {
+      messages.push(...config.conversationHistory);
+    }
+    
+    // Adicionar mensagem atual do usuário
+    messages.push({ role: "user", content: config.userPrompt });
+
     const response = await openai.chat.completions.create({
       model: config.modelName || "llama-3.3-70b-versatile",
-      messages: [
-        { role: "system", content: config.systemPrompt },
-        { role: "user", content: config.userPrompt }
-      ],
+      messages,
       temperature: config.temperature || 0.7,
       max_tokens: config.maxTokens || 2000
     });
@@ -432,16 +630,29 @@ export class IAAgentNodeExecutor {
     systemPrompt: string;
     userPrompt: string;
     temperature: number;
+    conversationHistory?: Array<{role: string; content: string}>;
   }): Promise<string> {
     const axios = require("axios");
 
-    const fullPrompt = `${config.systemPrompt}\n\nUser: ${config.userPrompt}`;
+    // Preparar histórico para Ollama
+    // Ollama usa formato de chat similar ao OpenAI
+    const messages: Array<{role: string; content: string}> = [
+      { role: "system", content: config.systemPrompt }
+    ];
+    
+    // Adicionar histórico se disponível
+    if (config.conversationHistory && config.conversationHistory.length > 0) {
+      messages.push(...config.conversationHistory);
+    }
+    
+    // Adicionar mensagem atual do usuário
+    messages.push({ role: "user", content: config.userPrompt });
 
     const response = await axios.post(
-      `${config.endpoint}/api/generate`,
+      `${config.endpoint}/api/chat`,
       {
         model: config.modelName || "llama3.2",
-        prompt: fullPrompt,
+        messages,
         temperature: config.temperature || 0.7,
         stream: false
       }
@@ -460,15 +671,28 @@ export class IAAgentNodeExecutor {
     userPrompt: string;
     temperature: number;
     maxTokens: number;
+    conversationHistory?: Array<{role: string; content: string}>;
   }): Promise<string> {
     const axios = require("axios");
+
+    // Preparar mensagens com histórico (formato OpenAI-like)
+    const messages: Array<{role: string; content: string}> = [
+      { role: "system", content: config.systemPrompt }
+    ];
+    
+    // Adicionar histórico se disponível
+    if (config.conversationHistory && config.conversationHistory.length > 0) {
+      messages.push(...config.conversationHistory);
+    }
+    
+    // Adicionar mensagem atual do usuário
+    messages.push({ role: "user", content: config.userPrompt });
 
     const response = await axios.post(
       config.endpoint,
       {
         model: config.modelName,
-        system: config.systemPrompt,
-        prompt: config.userPrompt,
+        messages,
         temperature: config.temperature,
         max_tokens: config.maxTokens
       },

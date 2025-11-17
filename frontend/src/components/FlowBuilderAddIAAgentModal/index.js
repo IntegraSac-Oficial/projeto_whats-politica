@@ -34,6 +34,7 @@ import {
   ListItem,
   ListItemText
 } from '@material-ui/core';
+import Autocomplete from '@material-ui/lab/Autocomplete';
 import { makeStyles, useTheme } from '@material-ui/core/styles';
 import {
   FiX,
@@ -238,8 +239,15 @@ export default function FlowBuilderAddIAAgentModal({
   const [model, setModel] = useState('openai');
   const [modelName, setModelName] = useState('gpt-4o');
   const [enableMemory, setEnableMemory] = useState(false);
+  const [memoryType, setMemoryType] = useState('ticket'); // 'ticket' ou 'contact'
   const [memoryTurnLimit, setMemoryTurnLimit] = useState(10);
   const [memoryContextWindow, setMemoryContextWindow] = useState(4000);
+  const [clearingMemory, setClearingMemory] = useState(false);
+  const [clearMemoryDialogOpen, setClearMemoryDialogOpen] = useState(false);
+  const [selectedContact, setSelectedContact] = useState(null);
+  const [contactsSearchTerm, setContactsSearchTerm] = useState('');
+  const [contactsList, setContactsList] = useState([]);
+  const [contactsLoading, setContactsLoading] = useState(false);
   const [systemPrompt, setSystemPrompt] = useState('Você é um assistente útil e prestativo.');
   const [userPromptTemplate, setUserPromptTemplate] = useState('{{message}}');
   const [temperature, setTemperature] = useState(0.7);
@@ -281,6 +289,7 @@ export default function FlowBuilderAddIAAgentModal({
                                                       nodeDataFromProps.model === 'anthropic' ? 'claude-3-5-sonnet-20241022' :
                                                       nodeDataFromProps.model === 'groq' ? 'llama-3.3-70b-versatile' : 'gpt-4o'));
           setEnableMemory(nodeDataFromProps.enableMemory || false);
+          setMemoryType(nodeDataFromProps.memoryType || 'ticket');
           setMemoryTurnLimit(nodeDataFromProps.memoryTurnLimit || 10);
           setMemoryContextWindow(nodeDataFromProps.memoryContextWindow || 4000);
           setSystemPrompt(nodeDataFromProps.systemPrompt || 'Você é um assistente útil e prestativo.');
@@ -348,11 +357,41 @@ export default function FlowBuilderAddIAAgentModal({
     close(null);
   };
 
+  // Buscar contatos quando o termo de busca mudar
+  useEffect(() => {
+    const searchContacts = async () => {
+      if (!contactsSearchTerm || contactsSearchTerm.length < 2) {
+        setContactsList([]);
+        return;
+      }
+
+      setContactsLoading(true);
+      try {
+        const { data } = await api.get('/contacts/list', {
+          params: {
+            name: contactsSearchTerm
+          }
+        });
+        // O endpoint retorna um array de contatos diretamente
+        setContactsList(Array.isArray(data) ? data : []);
+      } catch (error) {
+        console.error('Erro ao buscar contatos:', error);
+        setContactsList([]);
+      } finally {
+        setContactsLoading(false);
+      }
+    };
+
+    const timeoutId = setTimeout(searchContacts, 300); // Debounce de 300ms
+    return () => clearTimeout(timeoutId);
+  }, [contactsSearchTerm]);
+
   const handleSave = () => {
     const agentData = {
       model,
       modelName,
       enableMemory,
+      memoryType: enableMemory ? memoryType : undefined, // Só incluir se memória estiver habilitada
       memoryTurnLimit,
       memoryContextWindow,
       systemPrompt,
@@ -468,6 +507,10 @@ export default function FlowBuilderAddIAAgentModal({
         testMessage: testPrompt, // Mensagem de teste que será usada como variável
         temperature,
         maxTokens,
+        enableMemory,
+        memoryType: enableMemory ? memoryType : undefined, // Só incluir se memória estiver habilitada
+        memoryTurnLimit,
+        memoryContextWindow,
         apiKey: model === 'openai' ? openaiApiKey : 
                 model === 'anthropic' ? anthropicApiKey :
                 model === 'gemini' ? geminiApiKey :
@@ -761,6 +804,162 @@ export default function FlowBuilderAddIAAgentModal({
                     </Grid>
                     {enableMemory && (
                       <>
+                        <Grid item xs={12}>
+                          <FormControl fullWidth variant="outlined" className={classes.formControl}>
+                            <InputLabel>Tipo de Memória</InputLabel>
+                            <Select
+                              value={memoryType}
+                              onChange={(e) => setMemoryType(e.target.value)}
+                              label="Tipo de Memória"
+                            >
+                              <MenuItem value="ticket">Por Conversa (Ticket)</MenuItem>
+                              <MenuItem value="contact">Por Cliente (Contato)</MenuItem>
+                            </Select>
+                          </FormControl>
+                          <Typography variant="caption" style={{ marginTop: 4, display: 'block', color: darkMode ? 'rgba(255, 255, 255, 0.6)' : '#64748b' }}>
+                            {memoryType === 'ticket' 
+                              ? 'A memória persiste apenas durante o ticket aberto. Quando o ticket fecha, a memória é isolada.'
+                              : 'A memória persiste entre diferentes tickets do mesmo cliente. A IA lembrará de conversas anteriores mesmo após fechar o ticket.'}
+                          </Typography>
+                          {memoryType === 'contact' && (
+                            <>
+                              <Button
+                                variant="outlined"
+                                color="secondary"
+                                size="small"
+                                onClick={() => {
+                                  setSelectedContact(null);
+                                  setContactsSearchTerm('');
+                                  setContactsList([]);
+                                  setClearMemoryDialogOpen(true);
+                                }}
+                                style={{ marginTop: 8 }}
+                                startIcon={<FiTrash2 />}
+                              >
+                                Limpar Memória do Cliente
+                              </Button>
+                              <Dialog
+                                open={clearMemoryDialogOpen}
+                                onClose={() => {
+                                  setClearMemoryDialogOpen(false);
+                                  setSelectedContact(null);
+                                  setContactsSearchTerm('');
+                                  setContactsList([]);
+                                }}
+                                aria-labelledby="clear-memory-dialog-title"
+                                maxWidth="sm"
+                                fullWidth
+                              >
+                                <DialogTitle id="clear-memory-dialog-title">
+                                  Limpar Memória do Cliente
+                                </DialogTitle>
+                                <DialogContent>
+                                  <Autocomplete
+                                    autoFocus
+                                    loading={contactsLoading}
+                                    options={contactsList}
+                                    value={selectedContact}
+                                    onChange={(event, newValue) => {
+                                      setSelectedContact(newValue);
+                                    }}
+                                    onInputChange={(event, newInputValue) => {
+                                      setContactsSearchTerm(newInputValue);
+                                    }}
+                                    getOptionLabel={(option) => {
+                                      if (typeof option === 'string') return option;
+                                      return option.name ? `${option.name} (${option.number || 'N/A'})` : `Contato #${option.id}`;
+                                    }}
+                                    renderInput={(params) => (
+                                      <TextField
+                                        {...params}
+                                        margin="dense"
+                                        label="Buscar Contato"
+                                        variant="outlined"
+                                        fullWidth
+                                        placeholder="Digite o nome ou número do contato"
+                                        helperText="Digite pelo menos 2 caracteres para buscar"
+                                      />
+                                    )}
+                                    noOptionsText={contactsSearchTerm.length < 2 ? "Digite pelo menos 2 caracteres para buscar" : "Nenhum contato encontrado"}
+                                    ListboxProps={{
+                                      style: {
+                                        maxHeight: '300px',
+                                      }
+                                    }}
+                                    style={{ marginTop: 8, marginBottom: 16 }}
+                                  />
+                                  {selectedContact && (
+                                    <Box style={{ marginTop: 16, padding: 12, backgroundColor: darkMode ? 'rgba(255, 255, 255, 0.05)' : 'rgba(0, 0, 0, 0.02)', borderRadius: 8 }}>
+                                      <Typography variant="body2" style={{ fontWeight: 600, marginBottom: 4 }}>
+                                        Contato Selecionado:
+                                      </Typography>
+                                      <Typography variant="body2">
+                                        <strong>Nome:</strong> {selectedContact.name || 'N/A'}
+                                      </Typography>
+                                      <Typography variant="body2">
+                                        <strong>Número:</strong> {selectedContact.number || 'N/A'}
+                                      </Typography>
+                                      {selectedContact.email && (
+                                        <Typography variant="body2">
+                                          <strong>Email:</strong> {selectedContact.email}
+                                        </Typography>
+                                      )}
+                                    </Box>
+                                  )}
+                                  <Typography variant="body2" style={{ marginTop: 16, color: '#d32f2f' }}>
+                                    ⚠️ Atenção: Esta ação não pode ser desfeita. Todas as mensagens salvas na memória deste cliente serão permanentemente removidas.
+                                  </Typography>
+                                </DialogContent>
+                                <DialogActions>
+                                  <Button 
+                                    onClick={() => {
+                                      setClearMemoryDialogOpen(false);
+                                      setSelectedContact(null);
+                                      setContactsSearchTerm('');
+                                      setContactsList([]);
+                                    }} 
+                                    color="primary"
+                                  >
+                                    Cancelar
+                                  </Button>
+                                  <Button
+                                    onClick={async () => {
+                                      if (!selectedContact || !selectedContact.id) {
+                                        toast.error('Por favor, selecione um contato');
+                                        return;
+                                      }
+                                      
+                                      setClearingMemory(true);
+                                      try {
+                                        const response = await api.delete(`/flowbuilder/ia-agent-memory/contact/${selectedContact.id}`);
+                                        if (response.data.success) {
+                                          toast.success(`Memória limpa com sucesso! ${response.data.deletedCount || 0} mensagens removidas.`);
+                                          setClearMemoryDialogOpen(false);
+                                          setSelectedContact(null);
+                                          setContactsSearchTerm('');
+                                          setContactsList([]);
+                                        } else {
+                                          toast.error(response.data.error || 'Erro ao limpar memória');
+                                        }
+                                      } catch (error) {
+                                        console.error('Erro ao limpar memória:', error);
+                                        toast.error(error.response?.data?.error || 'Erro ao limpar memória');
+                                      } finally {
+                                        setClearingMemory(false);
+                                      }
+                                    }}
+                                    color="secondary"
+                                    variant="contained"
+                                    disabled={clearingMemory || !selectedContact}
+                                    startIcon={<FiTrash2 />}
+                                  >
+                                    {clearingMemory ? 'Limpando...' : 'Limpar Memória'}
+                                  </Button>
+                                </DialogActions>
+                              </Dialog>
+                            </>
+                          )}
+                        </Grid>
                         <Grid item xs={6}>
                           <TextField
                             label="Limite de Turnos"

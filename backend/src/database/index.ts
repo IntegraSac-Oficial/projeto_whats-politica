@@ -48,6 +48,7 @@ import ScheduledMessagesEnvio from "../models/ScheduledMessagesEnvio";
 import Versions from "../models/Versions";
 import FlowBuilder from "../models/FlowBuilder";
 import FlowExecution from "../models/FlowExecution";
+import IAAgentMemory from "../models/IAAgentMemory";
 // eslint-disable-next-line
 const dbConfig = require("../config/database");
 
@@ -102,7 +103,8 @@ const models = [
   ScheduledMessagesEnvio,
   Versions,
   FlowBuilder,
-  FlowExecution
+  FlowExecution,
+  IAAgentMemory
 ];
 
 sequelize.addModels(models);

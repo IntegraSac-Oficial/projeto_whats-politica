@@ -369,16 +369,18 @@ export interface IActiveMessageNode extends IBaseNode {
 export type TIAModel = 'openai' | 'anthropic' | 'gemini' | 'ollama' | 'custom' | 'groq';
 
 export interface IIAAgentNodeData {
+  name?: string; // Nome do agente (opcional)
   model: TIAModel;
   modelName: string;
   enableMemory: boolean;
+  memoryType?: 'ticket' | 'contact'; // Tipo de memória: 'ticket' = por conversa, 'contact' = por cliente
   memoryTurnLimit?: number; // Número de turnos a manter
   memoryContextWindow?: number; // Tamanho do contexto em tokens
   systemPrompt: string;
   userPromptTemplate?: string;
   temperature: number;
   maxTokens: number;
-  displayResponse?: boolean; // Se true, envia resposta como mensagem. Se false, apenas salva nas variáveis
+  displayResponse?: boolean; // Se true, envia resposta como mensagem, se false apenas salva nas variáveis
   tools: Array<{
     name: string;
     enabled: boolean;

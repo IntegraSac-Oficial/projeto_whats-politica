@@ -319,7 +319,7 @@ class ExecuteFlowBuilderService {
     logger.info(`Flow ${flowId} loaded with ${this.nodes.length} nodes`);
     
     // Debug: Log callFlow nodes
-    const callFlowNodes = this.nodes.filter(n => n.type === 'callFlow' || n.type === 'flow');
+    const callFlowNodes = this.nodes.filter(n => n.type === 'flow');
     if (callFlowNodes.length > 0) {
       logger.info(`[CALL FLOW DEBUG] Found ${callFlowNodes.length} callFlow nodes in flow ${flowId}:`);
       callFlowNodes.forEach(node => {
@@ -406,8 +406,34 @@ class ExecuteFlowBuilderService {
 
     // Check for orphaned nodes (nodes without connections)
     const nodeIds = new Set(this.nodes.map(n => n.id));
-    const connectedNodeIds = new Set<string>();
     
+    // Check for broken connections (target node doesn't exist)
+    // Limpar conexões órfãs automaticamente em vez de bloquear
+    const validConnections: IConnections[] = [];
+    this.connections.forEach(conn => {
+      const hasTarget = nodeIds.has(conn.target);
+      const hasSource = nodeIds.has(conn.source);
+      
+      if (!hasTarget) {
+        logger.warn(`[FLOW VALIDATION] Removendo conexão órfã: aponta para node inexistente ${conn.target}`);
+        warnings.push(`Conexão removida: apontava para node inexistente ${conn.target}`);
+      } else if (!hasSource) {
+        logger.warn(`[FLOW VALIDATION] Removendo conexão órfã: parte de node inexistente ${conn.source}`);
+        warnings.push(`Conexão removida: partia de node inexistente ${conn.source}`);
+      } else {
+        // Conexão válida, manter
+        validConnections.push(conn);
+      }
+    });
+    
+    // Atualizar conexões para remover as órfãs
+    if (validConnections.length !== this.connections.length) {
+      logger.info(`[FLOW VALIDATION] Limpando ${this.connections.length - validConnections.length} conexões órfãs`);
+      this.connections = validConnections;
+    }
+    
+    // Recalcular connectedNodeIds após limpeza
+    const connectedNodeIds = new Set<string>();
     this.connections.forEach(conn => {
       connectedNodeIds.add(conn.source);
       connectedNodeIds.add(conn.target);
@@ -417,16 +443,6 @@ class ExecuteFlowBuilderService {
     if (startNode && !connectedNodeIds.has(startNode.id)) {
       warnings.push("Node de início não possui conexões");
     }
-
-    // Check for broken connections (target node doesn't exist)
-    this.connections.forEach(conn => {
-      if (!nodeIds.has(conn.target)) {
-        errors.push(`Conexão aponta para node inexistente: ${conn.target}`);
-      }
-      if (!nodeIds.has(conn.source)) {
-        errors.push(`Conexão parte de node inexistente: ${conn.source}`);
-      }
-    });
 
     // Check for duplicate node IDs
     const nodeIdCounts = new Map<string, number>();
@@ -625,7 +641,6 @@ class ExecuteFlowBuilderService {
           await this.executeRandomizerNode(node as IRandomizerNode);
           break;
         case "flow":
-        case "callFlow":
           await this.executeCallFlowNode(node as IFlowNode);
           break;
         case "end":
@@ -669,10 +684,13 @@ class ExecuteFlowBuilderService {
    * Continue to next node
    */
   private async continueToNextNode(currentNodeId: string, handle?: string): Promise<void> {
+    logger.info(`[continueToNextNode] Called for node ${currentNodeId}, handle=${handle || 'default'}`);
     const nextNode = this.getNextNode(currentNodeId, handle);
     
     if (nextNode) {
+      logger.info(`[continueToNextNode] Found next node: ${nextNode.id} (type: ${nextNode.type}), executing...`);
       await this.executeNode(nextNode);
+      logger.info(`[continueToNextNode] Next node ${nextNode.id} execution completed`);
     } else {
       logger.info(`Flow execution completed. No more nodes after ${currentNodeId}`);
     }
@@ -2808,24 +2826,63 @@ class ExecuteFlowBuilderService {
         });
       }
       
-      const result = await IAAgentNodeExecutor.execute(node, this.context.variables);
+      // Gerar conversationId para memória baseado no tipo de memória configurado
+      // memoryType: 'ticket' = memória por conversa (padrão), 'contact' = memória por cliente
+      const memoryType = node.data?.memoryType || 'ticket'; // Default: ticket (comportamento atual)
+      let conversationId: string;
       
-      if (result.success && result.response) {
+      logger.info(`[IA Agent ${node.id}] Configuração de memória: enableMemory=${node.data?.enableMemory}, memoryType=${memoryType}`);
+      logger.info(`[IA Agent ${node.id}] Context debug: ticket.id=${this.context.ticket?.id}, contact.id=${this.context.contact?.id}, contact=${JSON.stringify(this.context.contact)}`);
+      
+      if (memoryType === 'contact') {
+        // Memória por cliente: persiste entre tickets do mesmo contato
+        if (!this.context.contact || !this.context.contact.id) {
+          logger.error(`[IA Agent ${node.id}] ERRO: contact ou contact.id não está disponível para memória por cliente. Usando memória por ticket como fallback.`);
+          conversationId = `ticket-${this.context.ticket.id}-node-${node.id}`;
+        } else {
+          conversationId = `contact-${this.context.contact.id}-node-${node.id}`;
+          logger.info(`[IA Agent ${node.id}] conversationId gerado (por cliente): ${conversationId} (contactId: ${this.context.contact.id}, nodeId: ${node.id})`);
+        }
+      } else {
+        // Memória por ticket: padrão, persiste apenas durante o ticket aberto
+        conversationId = `ticket-${this.context.ticket.id}-node-${node.id}`;
+        logger.info(`[IA Agent ${node.id}] conversationId gerado (por conversa): ${conversationId} (ticketId: ${this.context.ticket.id}, nodeId: ${node.id})`);
+      }
+      
+      // Passar conversationId, flowId e companyId para suporte a memória
+      const result = await IAAgentNodeExecutor.execute(
+        node, 
+        this.context.variables,
+        [], // conversationHistory (legado, não usado mais)
+        conversationId,
+        this.context.flowId,
+        this.context.companyId
+      );
+      
+      logger.info(`[IA Agent ${node.id}] Execution result: success=${result.success}, hasResponse=${!!result.response}, responseLength=${result.response?.length || 0}, displayResponse=${node.data?.displayResponse}`);
+      
+      // Verificar se a execução foi bem-sucedida (mesmo que response seja vazio)
+      if (result.success) {
         // Verificar se deve exibir a resposta como mensagem
         // Se displayResponse for undefined, assume true (compatibilidade com nodes antigos)
         const shouldDisplayResponse = node.data?.displayResponse !== false;
         
-        if (shouldDisplayResponse) {
+        logger.info(`[IA Agent ${node.id}] shouldDisplayResponse=${shouldDisplayResponse}, response exists=${!!result.response}`);
+        
+        if (shouldDisplayResponse && result.response) {
+          logger.info(`[IA Agent ${node.id}] Sending message to user`);
           await this.sendMessage(result.response);
           logger.info(`IA Agent responded successfully and message sent to user`);
-        } else {
+        } else if (!shouldDisplayResponse) {
           logger.info(`IA Agent responded successfully, response saved to variables only (displayResponse=false)`);
+        } else {
+          logger.warn(`IA Agent succeeded but response is empty or undefined`);
         }
         
         if (this.isTestMode) {
-          const responsePreview = result.response.length > 150 
+          const responsePreview = result.response && result.response.length > 150 
             ? `${result.response.substring(0, 150)}...` 
-            : result.response;
+            : (result.response || 'Sem resposta');
           
           this.testActions.push({
             type: "iaAgent",
@@ -2836,12 +2893,24 @@ class ExecuteFlowBuilderService {
               agentName,
               model,
               modelName,
-              response: result.response,
-              responseLength: result.response.length,
-              success: true
+              response: result.response || '',
+              responseLength: result.response?.length || 0,
+              success: true,
+              displayResponse: shouldDisplayResponse
             },
             timestamp: Date.now()
           });
+        }
+        
+        // Continue to next node after successful execution (ALWAYS, regardless of displayResponse)
+        logger.info(`[IA Agent ${node.id}] Completed successfully. displayResponse=${shouldDisplayResponse}, continuing to next node...`);
+        try {
+          await this.continueToNextNode(node.id);
+          logger.info(`[IA Agent ${node.id}] Successfully continued to next node`);
+        } catch (continueError: any) {
+          logger.error(`[IA Agent ${node.id}] Error continuing to next node: ${continueError.message}`);
+          logger.error(`[IA Agent ${node.id}] Error stack:`, continueError.stack);
+          throw continueError; // Re-throw to be caught by outer catch
         }
       } else {
         logger.error(`IA Agent failed: ${result.error}`);
@@ -2866,10 +2935,11 @@ class ExecuteFlowBuilderService {
         // Send error message to user so they know what happened
         const errorMessage = result.error || "Ocorreu um erro ao processar sua solicitação com o agente IA.";
         await this.sendMessage(`Desculpe, ${errorMessage}`);
+        
+        // Continue to next node even on error (unless configured otherwise)
+        logger.info(`IA Agent node ${node.id} failed, but continuing to next node`);
+        await this.continueToNextNode(node.id);
       }
-      
-      // Always continue to next node (even on error) unless configured otherwise
-      await this.continueToNextNode(node.id);
     } catch (error: any) {
       logger.error(`Error executing IA Agent node ${node.id}: ${error.message}`);
       
@@ -4232,13 +4302,13 @@ class ExecuteFlowBuilderService {
           
           // Find the callFlow node we paused at
           const pausedNode = this.nodes.find(n => n.id === this.testPausedState!.currentNodeId);
-          if (pausedNode && pausedNode.type === 'callFlow') {
-            logger.info(`[TEST] Sub-flow completed, continuing from callFlow node: ${pausedNode.id}`);
-            // Continue execution from callFlow node (it will continue to next node)
+          if (pausedNode && pausedNode.type === 'flow') {
+            logger.info(`[TEST] Sub-flow completed, continuing from flow node: ${pausedNode.id}`);
+            // Continue execution from flow node (it will continue to next node)
             this.testPausedState = null;
             await this.continueToNextNode(pausedNode.id);
           } else {
-            logger.error(`[TEST] Paused node not found or not a callFlow: ${this.testPausedState?.currentNodeId}`);
+            logger.error(`[TEST] Paused node not found or not a flow: ${this.testPausedState?.currentNodeId}`);
             this.testPausedState = null;
           }
         } else {

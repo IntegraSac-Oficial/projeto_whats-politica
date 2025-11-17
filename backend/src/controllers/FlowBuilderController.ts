@@ -4,7 +4,9 @@ import ListFlowBuildersService from "../services/FlowBuilderService/ListFlowBuil
 import ShowFlowBuilderService from "../services/FlowBuilderService/ShowFlowBuilderService";
 import UpdateFlowBuilderService from "../services/FlowBuilderService/UpdateFlowBuilderService";
 import DeleteFlowBuilderService from "../services/FlowBuilderService/DeleteFlowBuilderService";
+import { ClearIAAgentMemoryByContactService, ListIAAgentMemoryByContactService } from "../services/FlowBuilderService/IAAgentMemoryService";
 import logger from "../utils/logger";
+import { IHttpNode, ISqlNode, IAgendamentoNode, IIAAgentNode } from "@shared/types/FlowbuilderNodes";
 
 type IndexQuery = {
   searchParam?: string;
@@ -246,16 +248,24 @@ export const testHttp = async (req: Request, res: Response): Promise<Response> =
     const { HttpNodeExecutor } = await import("../services/FlowBuilderService/NodeExecutors/HttpNodeExecutor");
 
     // Create a mock HTTP node with the test data
-    const mockNode = {
+    const mockNode: IHttpNode = {
       id: "test-node",
       type: "http",
+      position: { x: 0, y: 0 },
+      style: { backgroundColor: "", color: "" },
+      width: 0,
+      height: 0,
+      selected: false,
+      positionAbsolute: { x: 0, y: 0 },
+      dragging: false,
       data: {
         method,
         url,
         headers: headers || [],
         queryParams: queryParams || [],
         body: body || "",
-        setters: {}
+        setters: {},
+        variablesTestValues: {}
       }
     };
 
@@ -287,9 +297,16 @@ export const testSql = async (req: Request, res: Response): Promise<Response> =>
     const SqlNodeExecutor = (await import("../services/FlowBuilderService/NodeExecutors/SqlNodeExecutor")).default;
 
     // Create a mock SQL node with the test data
-    const mockNode = {
+    const mockNode: ISqlNode = {
       id: "test-node",
       type: "sql",
+      position: { x: 0, y: 0 },
+      style: { backgroundColor: "", color: "" },
+      width: 0,
+      height: 0,
+      selected: false,
+      positionAbsolute: { x: 0, y: 0 },
+      dragging: false,
       data: {
         type: database, // MySQL, PostgreSQL, etc.
         host: dbConfig.host,
@@ -337,15 +354,25 @@ export const testAgendamento = async (req: Request, res: Response): Promise<Resp
     const { AgendamentoNodeExecutor } = await import("../services/FlowBuilderService/NodeExecutors/AgendamentoNodeExecutor");
 
     // Create a mock agendamento node with the test data
-    const mockNode = {
+    const mockNode: IAgendamentoNode = {
       id: "test-node",
       type: "agendamento",
+      position: { x: 0, y: 0 },
+      style: { backgroundColor: "", color: "" },
+      width: 0,
+      height: 0,
+      selected: false,
+      positionAbsolute: { x: 0, y: 0 },
+      dragging: false,
       data: {
         apiUrl,
         apiToken,
         operation,
+        endpoint: "",
         parameters: parameters || {},
-        setters: {}
+        setters: {},
+        variablesTestValues: {},
+        configured: true
       }
     };
 
@@ -378,6 +405,9 @@ export const testIAAgent = async (req: Request, res: Response): Promise<Response
     testMessage, // Mensagem de teste do usuário
     temperature, 
     maxTokens,
+    enableMemory,
+    memoryTurnLimit,
+    memoryContextWindow,
     apiKey,
     customEndpoint,
     variables 
@@ -387,23 +417,38 @@ export const testIAAgent = async (req: Request, res: Response): Promise<Response
     // Import IAAgentNodeExecutor
     const { IAAgentNodeExecutor } = await import("../services/FlowBuilderService/NodeExecutors/IAAgentNodeExecutor");
 
+    // Criar conversationId de teste único para cada sessão de teste
+    // Isso permite testar a memória sem interferir em conversas reais
+    const testConversationId = `test-${Date.now()}-${Math.random().toString(36).substring(7)}`;
+    const testFlowId = 0; // ID fictício para testes
+    const companyId = req.user?.companyId || 0;
+
     // Create a mock IA Agent node with the test data
-    const mockNode = {
+    const mockNode: IIAAgentNode = {
       id: "test-node",
       type: "iaAgent",
+      position: { x: 0, y: 0 },
+      style: { backgroundColor: "", color: "" },
+      width: 0,
+      height: 0,
+      selected: false,
+      positionAbsolute: { x: 0, y: 0 },
+      dragging: false,
       data: {
         model: model || "openai",
         modelName: modelName || "gpt-4o",
         systemPrompt: systemPrompt || "Você é um assistente útil.",
         userPromptTemplate: userPromptTemplate || "{{message}}",
         temperature: temperature || 0.7,
-        maxTokens: maxTokens || 1000,
+        maxTokens: maxTokens || 2000,
+        enableMemory: enableMemory || false,
         openaiApiKey: model === "openai" ? apiKey : "",
         anthropicApiKey: model === "anthropic" ? apiKey : "",
         geminiApiKey: model === "gemini" ? apiKey : "",
         groqApiKey: model === "groq" ? apiKey : "",
         customEndpoint: model === "custom" ? customEndpoint : "",
-        enableMemory: false,
+        memoryTurnLimit: memoryTurnLimit || 10,
+        memoryContextWindow: memoryContextWindow || 4000,
         tools: [],
         setters: {}
       }
@@ -416,13 +461,29 @@ export const testIAAgent = async (req: Request, res: Response): Promise<Response
       userInput: testMessage || "" // Compatibilidade com {{userInput}}
     };
 
-    // Execute the IA Agent request
-    const result = await IAAgentNodeExecutor.execute(mockNode, testVariables, []);
+    // Execute the IA Agent request with memory support if enabled
+    const result = await IAAgentNodeExecutor.execute(
+      mockNode, 
+      testVariables, 
+      [], // conversationHistory (legado)
+      enableMemory ? testConversationId : undefined,
+      enableMemory ? testFlowId : undefined,
+      enableMemory ? companyId : undefined
+    );
 
     return res.status(200).json({
       success: result.success,
       response: result.response,
-      error: result.error
+      error: result.error,
+      // Incluir informação sobre memória para debug
+      ...(enableMemory ? { 
+        memoryInfo: {
+          conversationId: testConversationId,
+          enabled: true,
+          turnLimit: memoryTurnLimit,
+          contextWindow: memoryContextWindow
+        }
+      } : {})
     });
 
   } catch (error: any) {
@@ -486,6 +547,75 @@ export const test = async (req: Request, res: Response): Promise<Response> => {
       nodesExecuted: [],
       executionTime: 0,
       waitingForInput: false
+    });
+  }
+};
+
+// Clear IA Agent memory by contact
+export const clearIAAgentMemoryByContact = async (req: Request, res: Response): Promise<Response> => {
+  try {
+    const { contactId } = req.params;
+    const { nodeId, flowId } = req.query;
+    const { companyId } = req.user;
+
+    if (!contactId) {
+      return res.status(400).json({
+        success: false,
+        error: "contactId é obrigatório"
+      });
+    }
+
+    const deletedCount = await ClearIAAgentMemoryByContactService(
+      parseInt(contactId),
+      companyId,
+      nodeId as string | undefined,
+      flowId ? parseInt(flowId as string) : undefined
+    );
+
+    return res.status(200).json({
+      success: true,
+      message: `Memória limpa com sucesso`,
+      deletedCount
+    });
+  } catch (error: any) {
+    logger.error(`Error clearing IA Agent memory by contact: ${error.message}`);
+    return res.status(500).json({
+      success: false,
+      error: error.message || "Erro interno do servidor"
+    });
+  }
+};
+
+// List IA Agent memories by contact
+export const listIAAgentMemoryByContact = async (req: Request, res: Response): Promise<Response> => {
+  try {
+    const { contactId } = req.params;
+    const { limit } = req.query;
+    const { companyId } = req.user;
+
+    if (!contactId) {
+      return res.status(400).json({
+        success: false,
+        error: "contactId é obrigatório"
+      });
+    }
+
+    const memories = await ListIAAgentMemoryByContactService(
+      parseInt(contactId),
+      companyId,
+      limit ? parseInt(limit as string) : 50
+    );
+
+    return res.status(200).json({
+      success: true,
+      memories,
+      count: memories.length
+    });
+  } catch (error: any) {
+    logger.error(`Error listing IA Agent memory by contact: ${error.message}`);
+    return res.status(500).json({
+      success: false,
+      error: error.message || "Erro interno do servidor"
     });
   }
 };

@@ -50,5 +50,9 @@ flowBuilderRoutes.post("/flowbuilder/:id/execute", isAuth, FlowBuilderController
 // Test flowbuilder
 flowBuilderRoutes.post("/flowbuilder/:id/test", isAuth, FlowBuilderController.test);
 
+// IA Agent Memory Management
+flowBuilderRoutes.delete("/flowbuilder/ia-agent-memory/contact/:contactId", isAuth, FlowBuilderController.clearIAAgentMemoryByContact);
+flowBuilderRoutes.get("/flowbuilder/ia-agent-memory/contact/:contactId", isAuth, FlowBuilderController.listIAAgentMemoryByContact);
+
 export default flowBuilderRoutes;
 
