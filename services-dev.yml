@@ -90,51 +90,35 @@ services:
         condition: service_healthy
     logging: *default-logging
 
-  onticket-valkey:
-    image: valkey/valkey:7.2-alpine
-    container_name: onticket-valkey
+  onticket-dragonfly:
+    image: docker.dragonflydb.io/dragonflydb/dragonfly:latest
+    container_name: onticket-dragonfly
     command: [
-      "valkey-server",
       "--requirepass", "${REDIS_PASSWORD:-123456}",
-      # Persistência otimizada para sessões Baileys
-      "--appendonly", "yes",
-      "--appendfsync", "everysec",
-      "--auto-aof-rewrite-percentage", "100",
-      "--auto-aof-rewrite-min-size", "64mb",
+      # Persistência via snapshots (Dragonfly não suporta AOF)
+      "--dir", "/data",
       # Performance para chat em tempo real
-      "--io-threads", "4",
-      "--io-threads-do-reads", "yes",
-      # Otimizações para Bull Queue
+      # Dragonfly é multi-threaded por padrão
       "--maxclients", "10000",
-      "--tcp-backlog", "511",
-      "--tcp-keepalive", "300",
+      "--tcp_keepalive", "300",
       "--timeout", "0",
-      # Memory e eviction (sem limite para proteger sessões)
-      "--maxmemory-policy", "noeviction",
-      # Snapshots para backup
-      "--save", "900", "1",
-      "--save", "300", "10", 
-      "--save", "60", "10000",
       # Notificações para pub/sub (Socket.io)
-      "--notify-keyspace-events", "Ex",
-      # Performance tuning para alta concorrência
-      "--hash-max-ziplist-entries", "512",
-      "--hash-max-ziplist-value", "64",
-      "--list-max-ziplist-size", "-2",
-      "--set-max-intset-entries", "512"
+      "--notify_keyspace_events", "Ex",
+      # Cache mode desabilitado para não evictar sessões (noeviction equivalente)
+      "--cache_mode", "false"
     ]
     environment:
       - REDIS_PASSWORD=${REDIS_PASSWORD:-123456}
       - TZ=${TZ:-America/Sao_Paulo}
     volumes:
-      - valkey_volume:/data
+      - dragonfly_volume:/data
     ports:
       - "6379:6379"
     healthcheck:
       test:
         [
           "CMD-SHELL",
-          "valkey-cli -a $${REDIS_PASSWORD:-123456} ping | grep PONG",
+          "redis-cli -a $${REDIS_PASSWORD:-123456} ping | grep PONG",
         ]
       interval: 10s
       timeout: 5s
@@ -172,5 +156,5 @@ services:
 
 volumes:
   postgres_volume:
-  valkey_volume:
+  dragonfly_volume:
   rabbitmq_volume:
