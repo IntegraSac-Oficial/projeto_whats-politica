@@ -657,24 +657,70 @@ class RabbitMQService {
           return;
         }
 
+        // Buscar informações do WhatsApp para verificar provider
+        const whatsappData = await Whatsapp.findByPk(messageData.whatsappId);
+        const isWhatsMeow = whatsappData?.provider === 'whatsmeow';
+
         let wbot;
-        try {
-          wbot = getWbot(messageData.whatsappId);
-        } catch (err) {
-          if (err?.message === "ERR_WAPP_PAUSED") {
-            logger.warn(
-              `WhatsApp ${messageData.whatsappId} está PAUSED. Ignorando processamento de mensagem com ticket.`
+        if (isWhatsMeow) {
+          // Para WhatsMeow, criar um mock do wbot
+          logger.debug({ whatsappId: messageData.whatsappId }, 'Creating mock wbot for WhatsMeow in RabbitMQ');
+          const downloadMediaFromWhatsMeow = async (msg: any) => {
+            try {
+              const axios = (await import('axios')).default;
+              const { WHATSMEOW_API_URL, WHATSMEOW_API_KEY } = await import('../../config/whatsmeow');
+
+              const response = await axios.post(
+                `${WHATSMEOW_API_URL}/api/v1/sessions/${messageData.whatsappId}/download-media`,
+                { message: msg.message },
+                { headers: { 'X-API-Key': WHATSMEOW_API_KEY } }
+              );
+
+              const BufferModule = await import('buffer');
+              return BufferModule.Buffer.from(response.data.data, 'base64');
+            } catch (error) {
+              logger.error({ error, whatsappId: messageData.whatsappId }, 'Erro ao baixar mídia via WhatsMeow no RabbitMQ');
+              throw error;
+            }
+          };
+
+          wbot = {
+            id: messageData.whatsappId,
+            whatsappId: messageData.whatsappId,
+            provider: 'whatsmeow',
+            user: {
+              id: `${whatsappData?.number || messageData.whatsappId}@s.whatsapp.net`,
+              name: whatsappData?.name || 'WhatsMeow'
+            },
+            ev: {
+              on: () => {} // No-op
+            },
+            profilePictureUrl: async (jid: string) => {
+              return `${process.env.FRONTEND_URL}/nopicture.png`;
+            },
+            downloadMediaFromProvider: downloadMediaFromWhatsMeow,
+            updateMediaMessage: downloadMediaFromWhatsMeow
+          } as any;
+        } else {
+          // Para Baileys, usar getWbot normalmente
+          try {
+            wbot = getWbot(messageData.whatsappId);
+          } catch (err) {
+            if (err?.message === "ERR_WAPP_PAUSED") {
+              logger.warn(
+                `WhatsApp ${messageData.whatsappId} está PAUSED. Ignorando processamento de mensagem com ticket.`
+              );
+              return;
+            }
+            throw err;
+          }
+
+          if (!wbot) {
+            logger.error(
+              `WhatsApp não encontrado para ID: ${messageData.whatsappId}`
             );
             return;
           }
-          throw err;
-        }
-
-        if (!wbot) {
-          logger.error(
-            `WhatsApp não encontrado para ID: ${messageData.whatsappId}`
-          );
-          return;
         }
 
         try {

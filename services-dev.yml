@@ -154,7 +154,30 @@ services:
         hard: 65536
     logging: *default-logging
 
+  whatsmeow-service:
+    build:
+      context: ./whatsmeow-service
+      dockerfile: Dockerfile
+    container_name: whatsmeow-service
+    environment:
+      - DATABASE_URL=postgres://onticket:123456@onticket-postgres:5432/onticket?sslmode=disable
+      - API_KEY=${WHATSMEOW_API_KEY:-whatsmeow-secret-key-123}
+      - PORT=8080
+      - LOG_LEVEL=info
+      - WHATSAPP_SESSION_DIR=/app/sessions
+    ports:
+      - "8081:8080"
+    depends_on:
+      onticket-postgres:
+        condition: service_healthy
+    volumes:
+      - whatsmeow_sessions:/app/sessions
+    networks:
+      - default
+    logging: *default-logging
+
 volumes:
   postgres_volume:
   dragonfly_volume:
   rabbitmq_volume:
+  whatsmeow_sessions:

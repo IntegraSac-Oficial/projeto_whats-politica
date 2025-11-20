@@ -165,6 +165,7 @@ const sessions: Session[] = [];
 const retriesQrCodeMap = new Map<number, number>();
 const handlingDisconnect = new Set<number>();
 const pendingRestartTimers = new Map<number, NodeJS.Timeout>();
+const initializingSession = new Set<number>(); // Lock para evitar inicializações simultâneas
 
 export default function msg() {
   return {
@@ -343,7 +344,15 @@ export const initWASocket = async (whatsapp: Whatsapp): Promise<Session> => {
         const { id, name, allowGroup, companyId, groupAsTicket } =
           whatsappUpdate as any;
 
-        logger.info(`Iniciando conexão ${name}`);
+        // Verificar se já está inicializando
+        if (initializingSession.has(id)) {
+          logger.warn(`⚠️  Conexão ${name} (ID: ${id}) já está sendo inicializada. Ignorando chamada duplicada.`);
+          return reject(new Error(`Session ${id} already initializing`));
+        }
+
+        // Marcar como inicializando
+        initializingSession.add(id);
+        logger.info(`🔄 Iniciando conexão ${name} (ID: ${id})`);
         let retriesQrCode = 0;
 
         let wsocket: Session = null;
@@ -412,14 +421,16 @@ export const initWASocket = async (whatsapp: Whatsapp): Promise<Session> => {
           browser: Browsers.ubuntu(
             (process.env.WHATSAPP_API_NAME || "Chrome") as string
           ),
-          defaultQueryTimeoutMs: 60_000,
+          defaultQueryTimeoutMs: 90_000,
           msgRetryCounterMap,
           markOnlineOnConnect: false,
-          retryRequestDelayMs: 1_000,
+          retryRequestDelayMs: 2_000,
           emitOwnEvents: true,
-          fireInitQueries: true,
-          transactionOpts: { maxCommitRetries: 15, delayBetweenTriesMs: 5_000 },
-          connectTimeoutMs: 45_000,
+          fireInitQueries: false,
+          transactionOpts: { maxCommitRetries: 20, delayBetweenTriesMs: 3_000 },
+          connectTimeoutMs: 90_000,
+          qrTimeout: 60_000,
+          keepAliveIntervalMs: 30_000,
           getMessage: async key => {
             const messageKey = key as WAMessageKey;
             const messageId = messageKey?.id;
@@ -730,6 +741,10 @@ Tipo da mensagem : ${getTypeMessage(msg)}
                 sessions.push(wsocket);
               }
 
+              // Remover lock de inicialização
+              initializingSession.delete(id);
+              logger.info(`✅ Conexão ${name} (ID: ${id}) inicializada com sucesso`);
+
               resolve(wsocket);
             }
 
@@ -797,6 +812,8 @@ Tipo da mensagem : ${getTypeMessage(msg)}
                   statusCode === DisconnectReason.forbidden ||
                   statusCode === DisconnectReason.multideviceMismatch;
 
+                const isRestartRequired = statusCode === DisconnectReason.restartRequired;
+
                 if (isCritical) {
                   logger.info(
                     `Desconexão crítica para ${name} (Status: ${statusCode}). Limpando sessão e solicitando novo QR Code.`
@@ -837,6 +854,21 @@ Tipo da mensagem : ${getTypeMessage(msg)}
                     }
                   }, 2000);
                   pendingRestartTimers.set(id, t);
+                } else if (isRestartRequired) {
+                  // Erro 515 (restart_required) durante pareamento - IGNORAR
+                  logger.warn(
+                    `⚠️  Conexão ${name} recebeu código 515 (restart_required). Ignorando reconexão automática para evitar conflito.`
+                  );
+                  try {
+                    removeWbot(id, false);
+                  } catch {}
+                  if (pendingRestartTimers.has(id)) {
+                    clearTimeout(pendingRestartTimers.get(id));
+                    pendingRestartTimers.delete(id);
+                  }
+                  // Remover lock de inicialização
+                  initializingSession.delete(id);
+                  // NÃO reconecta automaticamente
                 } else {
                   try {
                     removeWbot(id, false);
@@ -914,7 +946,11 @@ Tipo da mensagem : ${getTypeMessage(msg)}
         );
         wsocket.ev.on("creds.update", async () => {
           try {
+            logger.info(`🔐 [Baileys][${name}] Salvando credenciais...`);
             await saveCreds();
+            logger.info(`✅ [Baileys][${name}] Credenciais salvas com sucesso`);
+          } catch (err) {
+            logger.error(`❌ [Baileys][${name}] Erro ao salvar credenciais:`, err);
           } finally {
             refreshSessionIdentity();
           }
@@ -1021,6 +1057,12 @@ Tipo da mensagem : ${getTypeMessage(msg)}
         }
       })();
     } catch (error) {
+      // Remover lock em caso de erro
+      const whatsappId = whatsapp?.id;
+      if (whatsappId) {
+        initializingSession.delete(whatsappId);
+        logger.error(`❌ Erro ao inicializar sessão ID ${whatsappId}:`, error);
+      }
       Sentry.captureException(error);
       logger.error(error);
       reject(error);

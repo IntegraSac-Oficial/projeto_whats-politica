@@ -65,7 +65,7 @@ const CreateWhatsAppService = async ({
   isDefault = false,
   companyId,
   token = "",
-  provider = "beta",
+  provider = "baileys",
   facebookUserId,
   facebookUserToken,
   facebookPageUserId,

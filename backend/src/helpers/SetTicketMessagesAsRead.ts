@@ -23,7 +23,22 @@ const SetTicketMessagesAsRead = async (ticket: Ticket): Promise<void> => {
       ticket.unreadMessages > 0
     ) {
       try {
-        const wbot = await GetTicketWbot(ticket);
+        // Verificar se usa provider (somente WhatsMeow)
+        const { WhatsAppServiceFactory } = await import("../services/WhatsAppService/WhatsAppServiceFactory");
+        const useProvider = whatsapp?.channel === "whatsapp" && 
+                           whatsapp?.provider === "whatsmeow";
+        
+        let wbot: any;
+        let provider: any;
+        
+        if (useProvider) {
+          provider = WhatsAppServiceFactory.getProvider(whatsapp);
+          // WhatsMeow não tem readMessages ainda, então apenas atualizar no banco
+          // TODO: Implementar readMessages no WhatsMeowProvider quando disponível
+        } else {
+          wbot = await GetTicketWbot(ticket);
+        }
+        
         // no baileys temos que marcar cada mensagem como lida
         // não o chat inteiro como é feito no legacy
         const getJsonMessage = await Message.findAll({
@@ -36,17 +51,21 @@ const SetTicketMessagesAsRead = async (ticket: Ticket): Promise<void> => {
         });
 
         if (getJsonMessage.length > 0) {
-          getJsonMessage.forEach(async message => {
-            const msg: proto.IWebMessageInfo = JSON.parse(message.dataJson);
-            if (
-              msg.key &&
-              msg.key.fromMe === false &&
-              !ticket.isBot &&
-              (ticket.userId || ticket.isGroup)
-            ) {
-              await wbot.readMessages([msg.key]);
-            }
-          });
+          if (wbot && !useProvider) {
+            // Usar Baileys para marcar como lida
+            getJsonMessage.forEach(async message => {
+              const msg: proto.IWebMessageInfo = JSON.parse(message.dataJson);
+              if (
+                msg.key &&
+                msg.key.fromMe === false &&
+                !ticket.isBot &&
+                (ticket.userId || ticket.isGroup)
+              ) {
+                await wbot.readMessages([msg.key]);
+              }
+            });
+          }
+          // Para WhatsMeow, apenas atualizar no banco (já feito abaixo)
         }
 
         await Message.update(

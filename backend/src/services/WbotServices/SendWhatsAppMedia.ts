@@ -22,6 +22,9 @@ import Message from "../../models/Message";
 import logger from "../../utils/logger";
 import { buildMentionedJid } from "./buildMentionedJid";
 import buildQuotedMessage from "../../helpers/BuildQuotedMessage";
+import { WhatsAppServiceFactory } from "../WhatsAppService/WhatsAppServiceFactory";
+import { IWhatsAppMessage } from "../WhatsAppService/interfaces/IWhatsAppProvider";
+import Whatsapp from "../../models/Whatsapp";
 
 interface Request {
   media: Express.Multer.File;
@@ -232,7 +235,15 @@ const SendWhatsAppMedia = async ({
       throw new AppError("ERR_WAPP_NOT_INITIALIZED");
     }
 
-    if (ticket.whatsapp && ticket.whatsapp.status !== "CONNECTED") {
+    // Buscar dados ATUALIZADOS do WhatsApp do banco (evitar cache)
+    const whatsappData = await Whatsapp.findByPk(ticket.whatsappId);
+    
+    if (!whatsappData) {
+      logger.error(`❌ Erro: WhatsApp ${ticket.whatsappId} não encontrado no banco`);
+      throw new AppError("ERR_WAPP_NOT_INITIALIZED");
+    }
+
+    if (whatsappData.status !== "CONNECTED") {
       logger.error(
         `❌ Erro ao enviar mídia na company ${ticket.companyId} - ticket ID: ${ticket.id}`
       );
@@ -240,11 +251,24 @@ const SendWhatsAppMedia = async ({
         `📋 Detalhes: status do ticket: ${ticket.status}, canal: ${ticket.channel}, whatsappId: ${ticket.whatsappId}`
       );
       logger.error(
-        `📱 Status do WhatsApp: ${ticket.whatsapp?.status || "desconhecido"}`
+        `📱 Status do WhatsApp (RECARREGADO DO BANCO): ${whatsappData.status}`
       );
       throw new AppError("ERR_WAPP_NOT_CONNECTED");
     }
-    const wbot = await getWbot(ticket.whatsappId);
+    
+    // Verificar se deve usar provider (somente WhatsMeow)
+    const useProvider = whatsappData?.channel === "whatsapp" && 
+                       whatsappData?.provider === "whatsmeow";
+    
+    let wbot: any;
+    let provider: any;
+    
+    if (useProvider) {
+      provider = WhatsAppServiceFactory.getProvider(whatsappData);
+    } else {
+      wbot = await getWbot(ticket.whatsappId);
+    }
+    
     const companyId = ticket.companyId.toString();
 
     const pathMedia = media.path;
@@ -261,11 +285,27 @@ const SendWhatsAppMedia = async ({
         const groupJid = contactNumber.remoteJid?.includes("@")
           ? contactNumber.remoteJid
           : `${contactNumber.number}@g.us`;
-        mentionedJid = await buildMentionedJid(
-          wbot as any,
-          groupJid,
-          bodyMedia
-        );
+        
+        // Para buildMentionedJid, precisamos do wbot mesmo quando usando provider
+        // Tentar obter wbot temporariamente
+        if (useProvider && provider) {
+          try {
+            const tempWbot = await getWbot(ticket.whatsappId);
+            mentionedJid = await buildMentionedJid(
+              tempWbot as any,
+              groupJid,
+              bodyMedia
+            );
+          } catch {
+            // Se falhar, continuar sem mentionedJid
+          }
+        } else {
+          mentionedJid = await buildMentionedJid(
+            wbot as any,
+            groupJid,
+            bodyMedia
+          );
+        }
       } catch {}
     }
 
@@ -427,25 +467,88 @@ const SendWhatsAppMedia = async ({
       }`;
     }
 
-    let messageOptions: MiscMessageGenerationOptions | undefined;
-
-    if (quotedMsg) {
-      const chatMessages = await Message.findOne({
-        where: {
-          id: quotedMsg.id
+    let sentMessage: WAMessage | IWhatsAppMessage;
+    
+    // Usar provider se disponível
+    if (provider && useProvider) {
+      // Converter arquivo para base64 para enviar via API
+      const fileBuffer = await fsp.readFile(pathMedia);
+      const base64Media = fileBuffer.toString('base64');
+      const mediaUrl = `data:${media.mimetype};base64,${base64Media}`;
+      
+      // Converter quotedMsg para formato do provider se necessário
+      let quotedProviderMsg = undefined;
+      if (quotedMsg) {
+        const chatMessages = await Message.findOne({
+          where: { id: quotedMsg.id }
+        });
+        if (chatMessages?.dataJson) {
+          try {
+            const quotedData = JSON.parse(chatMessages.dataJson);
+            quotedProviderMsg = {
+              key: {
+                id: quotedData.key?.id,
+                remoteJid: quotedData.key?.remoteJid || number,
+                fromMe: quotedData.key?.fromMe || false,
+                participant: quotedData.key?.participant
+              },
+              message: quotedData.message || {},
+              messageTimestamp: quotedData.messageTimestamp
+            };
+          } catch {}
         }
-      });
-
-      const quotedMessage = buildQuotedMessage(chatMessages ?? quotedMsg);
-
-      if (quotedMessage) {
-        messageOptions = {
-          quoted: quotedMessage
-        };
       }
-    }
+      
+      // Enviar mídia via provider
+      const providerMessage = await provider.sendMediaMessage(
+        whatsappData.id,
+        number,
+        {
+          url: mediaUrl,
+          mimetype: media.mimetype,
+          filename: media.originalname.replace("/", "-"),
+          caption: bodyMedia
+        },
+        {
+          quoted: quotedProviderMsg,
+          mentionedJid,
+          isForwarded
+        }
+      );
+      
+      // Converter IWhatsAppMessage para WAMessage para compatibilidade
+      sentMessage = {
+        key: {
+          id: providerMessage.key.id,
+          remoteJid: providerMessage.key.remoteJid,
+          fromMe: providerMessage.key.fromMe,
+          participant: providerMessage.key.participant
+        },
+        message: providerMessage.message,
+        messageTimestamp: providerMessage.messageTimestamp
+      } as WAMessage;
+    } else {
+      // Usar Baileys diretamente (comportamento original)
+      let messageOptions: MiscMessageGenerationOptions | undefined;
 
-    const sentMessage = await wbot.sendMessage(number, options, messageOptions);
+      if (quotedMsg) {
+        const chatMessages = await Message.findOne({
+          where: {
+            id: quotedMsg.id
+          }
+        });
+
+        const quotedMessage = buildQuotedMessage(chatMessages ?? quotedMsg);
+
+        if (quotedMessage) {
+          messageOptions = {
+            quoted: quotedMessage
+          };
+        }
+      }
+
+      sentMessage = await wbot.sendMessage(number, options, messageOptions);
+    }
 
     try {
       if (optimisticWid) {

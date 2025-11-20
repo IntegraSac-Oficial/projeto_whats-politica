@@ -1,0 +1,32 @@
+{
+  "message": {
+    "imageMessage": {
+      "URL": "https://mmg.whatsapp.net/v/t62.7118-24/26965572_24805905112414995_8115568405588512992_n.enc?ccb=11-4&oh=01_Q5Aa3AEp5HPxdZ5aZt_9JHjVDwj9VlRpJcHQcgfCTIqxbFJRZA&oe=6945DB8A&_nc_sid=5e03e0&mms3=true",
+      "mimetype": "image/jpeg",
+      "fileSHA256": "2eH7z3gZuk3VOpW0JY1WC+JwGRqMP3EgglnFLB29YEk=",
+      "fileLength": 2368,
+      "height": 65,
+      "width": 175,
+      "mediaKey": "invalidbase64",
+      "fileEncSHA256": "oKDyY1q3Ui4eU8Yk2BOU3oZzSReLmRBvuTj51pZfzbs=",
+      "directPath": "/v/t62.7118-24/26965572_24805905112414995_8115568405588512992_n.enc?ccb=11-4&oh=01_Q5Aa3AEp5HPxdZ5aZt_9JHjVDwj9VlRpJcHQcgfCTIqxbFJRZA&oe=6945DB8A&_nc_sid=5e03e0",
+      "mediaKeyTimestamp": 1763593767,
+      "JPEGThumbnail": "/9j/4AAQSkZJRgABAQAAAQABAAD/2wCEABsbGxscGx4hIR4qLSgtKj04MzM4PV1CR0JHQl2NWGdYWGdYjX2Xe3N7l33gsJycsOD/2c7Z//////////////8BGxsbGxwbHiEhHiotKC0qPTgzMzg9XUJHQkdCXY1YZ1hYZ1iNfZd7c3uXfeCwnJyw4P/Zztn////////////////CABEIABoASAMBIgACEQEDEQH/xAAtAAEBAQEBAQAAAAAAAAAAAAAAAwEEAgYBAQEBAAAAAAAAAAAAAAAAAAABAv/aAAwDAQACEAMQAAAA+i5enkxnzWKTtQugGjW9hfCOXSQp7EPdAauv/8QAIRAAAQQDAAIDAQAAAAAAAAAAAQACAxEEEiEgQRATIjD/2gAIAQEAAT8AU2UyEgOQzo7qimZMb3ag985zDuBI2ytMYmq6gcZjhyihkRl2vvwHw+KN7g5w6EIYwQa6voi22rqEEQcHV1OF+0WONftHbgviH8v/xAAYEQADAQEAAAAAAAAAAAAAAAAAAREQIP/aAAgBAgEBPwB8LIQmf//EABsRAAEEAwAAAAAAAAAAAAAAAAABAhJhESAx/9oACAEDAQE/AHaN4KmSNkbIiH//2Q==",
+      "contextInfo": {"pairedMediaType": 0},
+      "scansSidecar": "yueW8YGfY0LgMqlLn/4FWJKzjmOmVX3FytPLa8fg3q31g09P6ovnhQ==",
+      "scanLengths": [350,1202,395,421],
+      "midQualityFileSHA256": "1/zAibqVosB3Lydfr0N/PFhGq/Uv89WYfcbxI8b6nfY="
+    },
+    "messageContextInfo": {
+      "deviceListMetadata": {
+        "senderKeyHash": "1oGWJE35nhIpzA==",
+        "senderTimestamp": 1762565740,
+        "recipientKeyHash": "ZrIGxc6h6Jkofw==",
+        "recipientTimestamp": 1763514067
+      },
+      "deviceListMetadataVersion": 2,
+      "messageSecret": "XkXZ2UiC29FAUde4HCDzrB49oAyrlP2nuw/s1GoybMY="
+    }
+  }
+}
+

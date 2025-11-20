@@ -170,7 +170,7 @@ const WhatsAppModal = ({ open, onClose, whatsAppId }) => {
     isDefault: false,
     token: "",
     maxUseBotQueues: 3,
-    provider: "beta",
+    provider: "baileys", // Padrão: Baileys (compatível com "stable" e "beta")
     expiresTicket: 0,
     allowGroup: false,
     enableImportMessage: false,
@@ -859,6 +859,31 @@ const WhatsAppModal = ({ open, onClose, whatsAppId }) => {
                       <MenuItem value={"enabled"}>
                         {i18n.t("whatsappModal.menuItem.enabled")}
                       </MenuItem>
+                    </Field>
+                  </FormControl>
+                </Grid>
+                <Grid item xs={12} md={4}>
+                  <FormControl
+                    variant="outlined"
+                    margin="dense"
+                    fullWidth
+                    size="small"
+                    className={classes.formControl}
+                  >
+                    <InputLabel id="provider-selection-label">
+                      Provider WhatsApp
+                    </InputLabel>
+                    <Field
+                      as={Select}
+                      name="provider"
+                      id="provider"
+                      value={values.provider || "baileys"}
+                      label="Provider WhatsApp"
+                      labelId="provider-selection-label"
+                      className={classes.select}
+                    >
+                      <MenuItem value={"baileys"}>Baileys</MenuItem>
+                      <MenuItem value={"whatsmeow"}>WhatsMeow</MenuItem>
                     </Field>
                   </FormControl>
                 </Grid>

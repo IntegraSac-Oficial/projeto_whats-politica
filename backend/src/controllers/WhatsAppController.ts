@@ -44,6 +44,8 @@ interface WhatsappData {
   status?: string;
   isDefault?: boolean;
   token?: string;
+  provider?: string;
+  channel?: string;
   maxUseBotQueues?: string;
   timeUseBotQueues?: string;
   expiresTicket?: number;
@@ -143,6 +145,8 @@ export const store = async (req: Request, res: Response): Promise<Response> => {
     outOfHoursMessage,
     queueIds,
     token,
+    provider,
+    channel,
     maxUseBotQueues,
     timeUseBotQueues,
     expiresTicket,
@@ -190,6 +194,8 @@ export const store = async (req: Request, res: Response): Promise<Response> => {
     queueIds,
     companyId,
     token,
+    provider,
+    channel,
     maxUseBotQueues,
     timeUseBotQueues,
     expiresTicket,

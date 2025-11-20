@@ -65,7 +65,23 @@ const GetProfilePicUrl = async (
     throw new Error(`Default WhatsApp not found for company ${companyId}`);
   }
 
-  const wbot = getWbot(defaultWhatsapp.id);
+  // Verificar se usa provider (WhatsMeow não suporta profilePictureUrl ainda)
+  const useProvider = defaultWhatsapp?.channel === "whatsapp" && 
+                     (defaultWhatsapp?.provider === "whatsmeow");
+  
+  if (useProvider) {
+    // WhatsMeow ainda não tem suporte para profilePictureUrl
+    logger.debug({ number, companyId }, 'WhatsMeow não suporta profilePictureUrl, retornando default');
+    return `${process.env.FRONTEND_URL}/nopicture.png`;
+  }
+
+  let wbot: any;
+  try {
+    wbot = getWbot(defaultWhatsapp.id);
+  } catch (error) {
+    logger.warn({ error, whatsappId: defaultWhatsapp.id }, 'Failed to get wbot for profile picture');
+    return `${process.env.FRONTEND_URL}/nopicture.png`;
+  }
 
   if (!contact) {
     const jid = `${number}@s.whatsapp.net`;

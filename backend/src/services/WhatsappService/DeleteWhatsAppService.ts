@@ -74,6 +74,17 @@ const DeleteWhatsAppService = async ({
     });
   }
 
+  // Se for WhatsMeow, fazer logout para limpar device
+  if (whatsapp.channel === "whatsapp" && whatsapp.provider === "whatsmeow") {
+    try {
+      const { WhatsAppServiceFactory } = await import("../WhatsAppService/WhatsAppServiceFactory");
+      const provider = WhatsAppServiceFactory.getProvider(whatsapp);
+      await provider.stopSession(whatsapp.id, true); // true = logout
+    } catch (error) {
+      console.error(`Erro ao fazer logout do WhatsMeow para whatsappId ${id}:`, error);
+    }
+  }
+
   await whatsapp.destroy();
 
   return {

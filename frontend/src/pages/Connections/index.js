@@ -118,12 +118,13 @@ const useStyles = makeStyles((theme) => ({
     height: 160,
   },
   cardHeader: {
-    padding: theme.spacing(0.5),
+    padding: theme.spacing(1, 1.5),
     backgroundColor: theme.palette.background.contrast,
     borderBottom: `1px solid ${theme.palette.divider}`,
     display: "flex",
     alignItems: "center",
-    height: 48,
+    minHeight: 52,
+    gap: theme.spacing(1.5),
   },
   cardContent: {
     padding: theme.spacing(0.5),
@@ -147,29 +148,59 @@ const useStyles = makeStyles((theme) => ({
     alignItems: "center",
   },
   channelAvatar: {
-    width: 32,
-    height: 32,
+    width: 36,
+    height: 36,
     borderRadius: theme.borderRadius.medium,
     backgroundColor: theme.palette.background.default,
     display: "flex",
     alignItems: "center",
     justifyContent: "center",
+    flexShrink: 0,
   },
   headerContent: {
-    marginLeft: theme.spacing(1.5),
     flex: 1,
+    minWidth: 0,
+  },
+  connectionNameRow: {
+    display: "flex",
+    alignItems: "center",
+    gap: theme.spacing(1),
+    flexWrap: "nowrap",
+    overflow: "hidden",
   },
   connectionName: {
     fontSize: "0.9rem",
     fontWeight: 500,
     margin: 0,
-    marginLeft: theme.spacing(1.25),
+    whiteSpace: "nowrap",
+    overflow: "hidden",
+    textOverflow: "ellipsis",
+    flexShrink: 0,
   },
   connectionNumber: {
     fontSize: "0.75rem",
-    marginTop: theme.spacing(-0.5),
-    marginLeft: theme.spacing(0),
+    marginTop: theme.spacing(0),
     color: theme.palette.text.secondary,
+    whiteSpace: "nowrap",
+    overflow: "hidden",
+    textOverflow: "ellipsis",
+  },
+  connectionNumberInline: {
+    fontSize: "0.75rem",
+    color: theme.palette.text.secondary,
+    whiteSpace: "nowrap",
+    fontWeight: 400,
+    flexShrink: 1,
+    overflow: "hidden",
+    textOverflow: "ellipsis",
+  },
+  providerText: {
+    fontSize: "0.65rem",
+    fontWeight: 600,
+    marginTop: theme.spacing(0.25),
+    marginBottom: theme.spacing(0.25),
+    textTransform: "uppercase",
+    letterSpacing: "0.8px",
   },
   statusBadge: {
     display: "flex",
@@ -356,6 +387,26 @@ const IconChannel = (channel) => {
       return <WhatsApp style={{ color: "#25d366" }} />;
     default:
       return "error";
+  }
+};
+
+const getProviderDisplay = (provider) => {
+  if (!provider) return null;
+  
+  switch (provider.toLowerCase()) {
+    case "whatsmeow":
+      return {
+        name: "WhatsMeow",
+        color: "#00ADD8" // Azul do Go
+      };
+    case "baileys":
+    case "beta": // Compatibilidade com versão antiga
+      return {
+        name: "Baileys",
+        color: "#83CD29" // Verde do Node.js
+      };
+    default:
+      return null;
   }
 };
 
@@ -1657,14 +1708,31 @@ const Connections = () => {
                           {IconChannel(whatsApp.channel)}
                         </div>
                         <div className={classes.headerContent}>
-                          <Typography className={classes.connectionName}>
-                            {whatsApp.name}
-                          </Typography>
-                          <Typography className={classes.connectionNumber}>
-                            {whatsApp.number && whatsApp.channel === "whatsapp"
-                              ? formatSerializedId(whatsApp.number)
-                              : whatsApp.number}
-                          </Typography>
+                          <div className={classes.connectionNameRow}>
+                            <Typography className={classes.connectionName}>
+                              {whatsApp.name}
+                            </Typography>
+                            {whatsApp.number && (
+                              <Typography className={classes.connectionNumberInline}>
+                                {whatsApp.channel === "whatsapp"
+                                  ? formatSerializedId(whatsApp.number)
+                                  : whatsApp.number}
+                              </Typography>
+                            )}
+                          </div>
+                          {whatsApp.channel === "whatsapp" && (() => {
+                            // Se não houver provider definido, assume baileys como padrão
+                            const provider = whatsApp.provider || "baileys";
+                            const providerInfo = getProviderDisplay(provider);
+                            return providerInfo ? (
+                              <Typography 
+                                className={classes.providerText}
+                                style={{ color: providerInfo.color }}
+                              >
+                                {providerInfo.name}
+                              </Typography>
+                            ) : null;
+                          })()}
                         </div>
                       </div>
 

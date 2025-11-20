@@ -1154,25 +1154,47 @@ const downloadMedia = async (
     }
 
     let buffer;
-    try {
-      buffer = await downloadMediaMessage(
-        msg,
-        "buffer",
-        {},
-        {
-          logger,
-          reuploadRequest: wbot.updateMediaMessage
-        }
-      );
-    } catch (err) {
-      if (isImported) {
-        logger.warn(
-          "Falha ao fazer o download de uma mensagem importada, provavelmente a mensagem já não está mais disponível"
-        );
-      } else {
-        logger.error("Erro ao baixar mídia:", err);
+    const providerName = (wbot as any)?.provider;
+    const isWhatsMeowProvider = providerName === "whatsmeow";
+
+    if (isWhatsMeowProvider) {
+      const downloadFn =
+        (wbot as any)?.downloadMediaFromProvider ||
+        (wbot as any)?.updateMediaMessage;
+      if (typeof downloadFn !== "function") {
+        throw new Error("WhatsMeow provider sem método de download de mídia");
       }
-      throw err;
+
+      try {
+        buffer = await downloadFn(msg);
+      } catch (err) {
+        logger.error(
+          { err, whatsappId: (wbot as any)?.whatsappId || (wbot as any)?.id },
+          "Erro ao baixar mídia via WhatsMeow provider"
+        );
+        throw err;
+      }
+    } else {
+      try {
+        buffer = await downloadMediaMessage(
+          msg,
+          "buffer",
+          {},
+          {
+            logger,
+            reuploadRequest: wbot.updateMediaMessage
+          }
+        );
+      } catch (err) {
+        if (isImported) {
+          logger.warn(
+            "Falha ao fazer o download de uma mensagem importada, provavelmente a mensagem já não está mais disponível"
+          );
+        } else {
+          logger.error("Erro ao baixar mídia:", err);
+        }
+        throw err;
+      }
     }
 
     let filename = msg.message?.documentMessage?.fileName || "";
