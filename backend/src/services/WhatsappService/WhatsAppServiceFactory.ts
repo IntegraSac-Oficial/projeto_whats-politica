@@ -6,7 +6,7 @@
 import { IWhatsAppProvider } from './interfaces/IWhatsAppProvider';
 import { BaileysProvider } from './providers/BaileysProvider';
 import { WhatsMeowProvider } from './providers/WhatsMeowProvider';
-import Whatsapp from '../../../models/Whatsapp';
+import Whatsapp from '../../models/Whatsapp';
 
 export class WhatsAppServiceFactory {
   private static baileysProviderInstance: BaileysProvider | null = null;
