@@ -176,18 +176,6 @@ func (s *Server) getSessionInfo(c *gin.Context) {
 		"platform":   "whatsmeow",
 	}
 
-	// Adicionar número do telefone se conectado
-	if client.IsConnected() {
-		whatsmeowClient := client.GetClient()
-		if whatsmeowClient != nil && whatsmeowClient.Store != nil && whatsmeowClient.Store.ID != nil {
-			// Extrair número do JID
-			phoneNumber := whatsmeowClient.Store.ID.User
-			info["number"] = phoneNumber
-			info["name"] = whatsmeowClient.Store.PushName
-			fmt.Printf("[WhatsMeow] 📱 Sessão %d - Número: %s, Nome: %s\n", whatsappID, phoneNumber, whatsmeowClient.Store.PushName)
-		}
-	}
-
 	c.JSON(http.StatusOK, info)
 }
 

@@ -882,7 +882,8 @@ const WhatsAppModal = ({ open, onClose, whatsAppId }) => {
                       labelId="provider-selection-label"
                       className={classes.select}
                     >
-                      <MenuItem value={"baileys"}>Baileys</MenuItem>
+                      <MenuItem value={"baileys"}>Baileys (Padrão)</MenuItem>
+                      <MenuItem value={"stable"}>Baileys Stable</MenuItem>
                       <MenuItem value={"whatsmeow"}>WhatsMeow</MenuItem>
                     </Field>
                   </FormControl>

@@ -53,17 +53,17 @@ const SetTicketMessagesAsRead = async (ticket: Ticket): Promise<void> => {
         if (getJsonMessage.length > 0) {
           if (wbot && !useProvider) {
             // Usar Baileys para marcar como lida
-            getJsonMessage.forEach(async message => {
-              const msg: proto.IWebMessageInfo = JSON.parse(message.dataJson);
-              if (
-                msg.key &&
-                msg.key.fromMe === false &&
-                !ticket.isBot &&
-                (ticket.userId || ticket.isGroup)
-              ) {
-                await wbot.readMessages([msg.key]);
-              }
-            });
+          getJsonMessage.forEach(async message => {
+            const msg: proto.IWebMessageInfo = JSON.parse(message.dataJson);
+            if (
+              msg.key &&
+              msg.key.fromMe === false &&
+              !ticket.isBot &&
+              (ticket.userId || ticket.isGroup)
+            ) {
+              await wbot.readMessages([msg.key]);
+            }
+          });
           }
           // Para WhatsMeow, apenas atualizar no banco (já feito abaixo)
         }

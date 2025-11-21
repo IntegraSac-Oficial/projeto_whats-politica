@@ -73,26 +73,9 @@ export const StartWhatsAppSession = async (
         // Atualizar status no banco
         if (update.connection === 'open') {
           logger.info({ whatsappId: whatsapp.id, statusBefore: whatsapp.status }, '✅ WhatsMeow: Updating status to CONNECTED');
-          
-          // Buscar informações da sessão para obter o número conectado
-          try {
-            const sessionInfo = await provider.getSessionInfo(whatsapp.id);
-            if (sessionInfo?.number) {
-              logger.info({ whatsappId: whatsapp.id, number: sessionInfo.number }, '📱 WhatsMeow: Atualizando número do telefone conectado');
-              await whatsapp.update({ 
-                status: 'CONNECTED',
-                number: sessionInfo.number
-              });
-            } else {
-              await whatsapp.update({ status: 'CONNECTED' });
-            }
-          } catch (error) {
-            logger.error({ error, whatsappId: whatsapp.id }, '❌ Erro ao buscar informações da sessão');
-            await whatsapp.update({ status: 'CONNECTED' });
-          }
-          
+          await whatsapp.update({ status: 'CONNECTED' });
           await whatsapp.reload(); // Garantir que o status foi salvo
-          logger.info({ whatsappId: whatsapp.id, statusAfter: whatsapp.status, number: whatsapp.number }, '✅ WhatsMeow: Status e número atualizados successfully');
+          logger.info({ whatsappId: whatsapp.id, statusAfter: whatsapp.status }, '✅ WhatsMeow: Status updated successfully');
         } else if (update.connection === 'close') {
           logger.info({ whatsappId: whatsapp.id }, '❌ WhatsMeow: Updating status to DISCONNECTED');
           await whatsapp.update({ status: 'DISCONNECTED' });

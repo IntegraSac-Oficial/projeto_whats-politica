@@ -1175,25 +1175,25 @@ const downloadMedia = async (
         throw err;
       }
     } else {
-      try {
-        buffer = await downloadMediaMessage(
-          msg,
-          "buffer",
-          {},
-          {
-            logger,
-            reuploadRequest: wbot.updateMediaMessage
-          }
-        );
-      } catch (err) {
-        if (isImported) {
-          logger.warn(
-            "Falha ao fazer o download de uma mensagem importada, provavelmente a mensagem já não está mais disponível"
-          );
-        } else {
-          logger.error("Erro ao baixar mídia:", err);
+    try {
+      buffer = await downloadMediaMessage(
+        msg,
+        "buffer",
+        {},
+        {
+          logger,
+          reuploadRequest: wbot.updateMediaMessage
         }
-        throw err;
+      );
+    } catch (err) {
+      if (isImported) {
+        logger.warn(
+          "Falha ao fazer o download de uma mensagem importada, provavelmente a mensagem já não está mais disponível"
+        );
+      } else {
+        logger.error("Erro ao baixar mídia:", err);
+      }
+      throw err;
       }
     }
 

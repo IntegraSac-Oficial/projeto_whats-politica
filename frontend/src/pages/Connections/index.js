@@ -161,13 +161,6 @@ const useStyles = makeStyles((theme) => ({
     flex: 1,
     minWidth: 0,
   },
-  connectionNameRow: {
-    display: "flex",
-    alignItems: "center",
-    gap: theme.spacing(1),
-    flexWrap: "nowrap",
-    overflow: "hidden",
-  },
   connectionName: {
     fontSize: "0.9rem",
     fontWeight: 500,
@@ -175,22 +168,12 @@ const useStyles = makeStyles((theme) => ({
     whiteSpace: "nowrap",
     overflow: "hidden",
     textOverflow: "ellipsis",
-    flexShrink: 0,
   },
   connectionNumber: {
     fontSize: "0.75rem",
     marginTop: theme.spacing(0),
     color: theme.palette.text.secondary,
     whiteSpace: "nowrap",
-    overflow: "hidden",
-    textOverflow: "ellipsis",
-  },
-  connectionNumberInline: {
-    fontSize: "0.75rem",
-    color: theme.palette.text.secondary,
-    whiteSpace: "nowrap",
-    fontWeight: 400,
-    flexShrink: 1,
     overflow: "hidden",
     textOverflow: "ellipsis",
   },
@@ -400,7 +383,6 @@ const getProviderDisplay = (provider) => {
         color: "#00ADD8" // Azul do Go
       };
     case "baileys":
-    case "beta": // Compatibilidade com versão antiga
       return {
         name: "Baileys",
         color: "#83CD29" // Verde do Node.js
@@ -1708,22 +1690,11 @@ const Connections = () => {
                           {IconChannel(whatsApp.channel)}
                         </div>
                         <div className={classes.headerContent}>
-                          <div className={classes.connectionNameRow}>
-                            <Typography className={classes.connectionName}>
-                              {whatsApp.name}
-                            </Typography>
-                            {whatsApp.number && (
-                              <Typography className={classes.connectionNumberInline}>
-                                {whatsApp.channel === "whatsapp"
-                                  ? formatSerializedId(whatsApp.number)
-                                  : whatsApp.number}
-                              </Typography>
-                            )}
-                          </div>
-                          {whatsApp.channel === "whatsapp" && (() => {
-                            // Se não houver provider definido, assume baileys como padrão
-                            const provider = whatsApp.provider || "baileys";
-                            const providerInfo = getProviderDisplay(provider);
+                          <Typography className={classes.connectionName}>
+                            {whatsApp.name}
+                          </Typography>
+                          {whatsApp.channel === "whatsapp" && whatsApp.provider && (() => {
+                            const providerInfo = getProviderDisplay(whatsApp.provider);
                             return providerInfo ? (
                               <Typography 
                                 className={classes.providerText}
@@ -1733,6 +1704,11 @@ const Connections = () => {
                               </Typography>
                             ) : null;
                           })()}
+                          <Typography className={classes.connectionNumber}>
+                            {whatsApp.number && whatsApp.channel === "whatsapp"
+                              ? formatSerializedId(whatsApp.number)
+                              : whatsApp.number}
+                          </Typography>
                         </div>
                       </div>
 

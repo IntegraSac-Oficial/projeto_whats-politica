@@ -14,10 +14,8 @@ import { promises as fs } from "fs";
 export const useMultiFileAuthState = async (
   whatsapp: Whatsapp
 ): Promise<{ state: AuthenticationState; saveCreds: () => Promise<void> }> => {
-  console.log(`[useMultiFileAuthState] Inicializando para whatsapp ID: ${whatsapp.id}, Nome: ${whatsapp.name}`);
   const baseDir = process.env.SESSIONS_DIR; // Só salva local se definir
   const sessionDir = baseDir ? path.join(baseDir, String(whatsapp.id)) : "";
-  console.log(`[useMultiFileAuthState] baseDir: ${baseDir}, sessionDir: ${sessionDir}`);
 
   const ensureDir = async () => {
     if (!baseDir) return;
@@ -27,30 +25,23 @@ export const useMultiFileAuthState = async (
   };
 
   const writeData = async (data: any, file: string) => {
-    console.log(`[writeData] ID ${whatsapp.id}: Salvando arquivo "${file}"...`);
-    const jsonData = JSON.stringify(data, BufferJSON.replacer);
-    
     try {
-      // Salvar Redis PRIMEIRO (prioridade)
-      console.log(`[writeData] ID ${whatsapp.id}: Salvando "${file}" no Redis (${jsonData.length} bytes)...`);
-      await cacheLayer.set(`sessions:${whatsapp.id}:${file}`, jsonData);
-      console.log(`[writeData] ID ${whatsapp.id}: ✅ "${file}" salvo no Redis`);
-      
-      // Salvar em disco em background (não aguarda)
+      await cacheLayer.set(
+        `sessions:${whatsapp.id}:${file}`,
+        JSON.stringify(data, BufferJSON.replacer)
+      );
       if (baseDir) {
-        (async () => {
-          try {
-            await ensureDir();
-            const filePath = path.join(sessionDir, `${file}.json`);
-            await fs.writeFile(filePath, jsonData);
-            console.log(`[writeData] ID ${whatsapp.id}: ✅ "${file}" salvo em disco`);
-          } catch (err) {
-            console.error(`[writeData] ID ${whatsapp.id}: ❌ Erro ao salvar arquivo ${file}:`, err.message);
-          }
-        })();
+        try {
+          await ensureDir();
+          const filePath = path.join(sessionDir, `${file}.json`);
+          await fs.writeFile(
+            filePath,
+            JSON.stringify(data, BufferJSON.replacer)
+          );
+        } catch {}
       }
     } catch (error) {
-      console.error(`[writeData] ID ${whatsapp.id}: ❌ Erro crítico ao salvar ${file} no Redis:`, error);
+      console.log("writeData error", error);
       return null;
     }
   };
@@ -124,7 +115,6 @@ export const useMultiFileAuthState = async (
       }
     },
     saveCreds: () => {
-      console.log(`[saveCreds] ID ${whatsapp.id}: Função saveCreds chamada!`);
       return writeData(creds, "creds");
     }
   };

@@ -119,7 +119,7 @@ const WhatsAppModal = ({ open, onClose, whatsAppId }) => {
     isDefault: false,
     token: "",
     maxUseBotQueues: 3,
-    provider: "baileys",
+    provider: "beta",
     expiresTicket: 0,
     allowGroup: false,
     groupAsTicket: "disabled",
