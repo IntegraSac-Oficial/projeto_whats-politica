@@ -5,7 +5,7 @@ import { getIO } from "../../libs/socket";
 import wbotMonitor from "./wbotMonitor";
 import logger from "../../utils/logger";
 import * as Sentry from "@sentry/node";
-import { WhatsAppServiceFactory } from "../WhatsAppService/WhatsAppServiceFactory";
+import { WhatsAppServiceFactory } from "../WhatsappService/WhatsAppServiceFactory";
 
 export const StartWhatsAppSession = async (
   whatsapp: Whatsapp,

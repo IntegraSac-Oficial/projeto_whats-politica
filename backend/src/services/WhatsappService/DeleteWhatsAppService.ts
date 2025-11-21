@@ -77,7 +77,7 @@ const DeleteWhatsAppService = async ({
   // Se for WhatsMeow, fazer logout para limpar device
   if (whatsapp.channel === "whatsapp" && whatsapp.provider === "whatsmeow") {
     try {
-      const { WhatsAppServiceFactory } = await import("../WhatsAppService/WhatsAppServiceFactory");
+      const { WhatsAppServiceFactory } = await import("./WhatsAppServiceFactory");
       const provider = WhatsAppServiceFactory.getProvider(whatsapp);
       await provider.stopSession(whatsapp.id, true); // true = logout
     } catch (error) {

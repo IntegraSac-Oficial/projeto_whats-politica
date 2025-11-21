@@ -22,8 +22,8 @@ import Message from "../../models/Message";
 import logger from "../../utils/logger";
 import { buildMentionedJid } from "./buildMentionedJid";
 import buildQuotedMessage from "../../helpers/BuildQuotedMessage";
-import { WhatsAppServiceFactory } from "../WhatsAppService/WhatsAppServiceFactory";
-import { IWhatsAppMessage } from "../WhatsAppService/interfaces/IWhatsAppProvider";
+import { WhatsAppServiceFactory } from "../WhatsappService/WhatsAppServiceFactory";
+import { IWhatsAppMessage } from "../WhatsappService/interfaces/IWhatsAppProvider";
 import Whatsapp from "../../models/Whatsapp";
 
 interface Request {

@@ -4,7 +4,7 @@
  * Para WhatsMeow, essas funcionalidades precisariam ser implementadas no serviço Go
  */
 
-import { IWhatsAppProvider } from "../WhatsAppService/interfaces/IWhatsAppProvider";
+import { IWhatsAppProvider } from "../WhatsappService/interfaces/IWhatsAppProvider";
 import logger from "../../utils/logger";
 
 /**

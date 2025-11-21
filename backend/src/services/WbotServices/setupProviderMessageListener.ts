@@ -3,8 +3,8 @@
  * Converte mensagens do formato do provider para o formato esperado pelo sistema
  */
 
-import { IWhatsAppProvider } from "../WhatsAppService/interfaces/IWhatsAppProvider";
-import { convertToWAMessage } from "../WhatsAppService/helpers/messageConverter";
+import { IWhatsAppProvider } from "../WhatsappService/interfaces/IWhatsAppProvider";
+import { convertToWAMessage } from "../WhatsappService/helpers/messageConverter";
 import { handleMessage } from "./wbotMessageListener";
 import logger from "../../utils/logger";
 import * as Sentry from "@sentry/node";

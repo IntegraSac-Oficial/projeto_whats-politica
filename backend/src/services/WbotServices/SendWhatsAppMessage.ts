@@ -15,8 +15,8 @@ import Whatsapp from "../../models/Whatsapp";
 import User from "../../models/User";
 import Tag from "../../models/Tag";
 import buildQuotedMessage from "../../helpers/BuildQuotedMessage";
-import { WhatsAppServiceFactory } from "../WhatsAppService/WhatsAppServiceFactory";
-import { IWhatsAppMessage } from "../WhatsAppService/interfaces/IWhatsAppProvider";
+import { WhatsAppServiceFactory } from "../WhatsappService/WhatsAppServiceFactory";
+import { IWhatsAppMessage } from "../WhatsappService/interfaces/IWhatsAppProvider";
 
 interface Request {
   body: string;
@@ -75,7 +75,7 @@ const SendWhatsAppMessage = async ({
   let provider: any;
   
   if (useProvider) {
-    const { WhatsAppServiceFactory } = await import("../WhatsAppService/WhatsAppServiceFactory");
+    const { WhatsAppServiceFactory } = await import("../WhatsappService/WhatsAppServiceFactory");
     provider = WhatsAppServiceFactory.getProvider(whatsapp);
   } else {
     wbot = await GetTicketWbot(ticket);

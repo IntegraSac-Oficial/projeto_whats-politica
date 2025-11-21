@@ -24,7 +24,7 @@ const SetTicketMessagesAsRead = async (ticket: Ticket): Promise<void> => {
     ) {
       try {
         // Verificar se usa provider (somente WhatsMeow)
-        const { WhatsAppServiceFactory } = await import("../services/WhatsAppService/WhatsAppServiceFactory");
+        const { WhatsAppServiceFactory } = await import("../services/WhatsappService/WhatsAppServiceFactory");
         const useProvider = whatsapp?.channel === "whatsapp" && 
                            whatsapp?.provider === "whatsmeow";
         
