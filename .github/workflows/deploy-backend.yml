@@ -3,6 +3,7 @@ name: 🚀 Backend CI/CD
 on:
   push:
     branches:
+      - main
       - develop
       - production
     paths:
@@ -26,7 +27,7 @@ jobs:
         with:
           images: ghcr.io/${{ github.repository }}/backend
           tags: |
-            type=raw,value=latest,enable=${{ github.ref_name == 'production' }}
+            type=raw,value=latest,enable=${{ github.ref_name == 'production' || github.ref_name == 'main' }}
             type=raw,value=develop,enable=${{ github.ref_name == 'develop' }}
             type=sha,format=short
 
