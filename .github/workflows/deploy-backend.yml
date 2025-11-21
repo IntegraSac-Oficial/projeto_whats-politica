@@ -43,7 +43,7 @@ jobs:
       - name: Gerando e publicando imagem do Backend
         uses: docker/build-push-action@v6
         with:
-          context: ./backend
+          context: .
           file: ./backend/Dockerfile
           push: true
           platforms: linux/amd64

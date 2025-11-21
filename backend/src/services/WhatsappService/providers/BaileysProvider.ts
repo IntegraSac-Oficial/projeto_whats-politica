@@ -17,8 +17,8 @@ import {
   resumeWbot
 } from '../../../libs/wbot';
 import { StartWhatsAppSession } from '../../WbotServices/StartWhatsAppSession';
-import { SendWhatsAppMessage } from '../../WbotServices/SendWhatsAppMessage';
-import { SendWhatsAppMedia } from '../../WbotServices/SendWhatsAppMedia';
+import SendWhatsAppMessage from '../../WbotServices/SendWhatsAppMessage';
+import SendWhatsAppMedia from '../../WbotServices/SendWhatsAppMedia';
 import Whatsapp from '../../../models/Whatsapp';
 import { WAMessage, WASocket } from 'baileys';
 import logger from '../../../utils/logger';
@@ -306,7 +306,7 @@ export class BaileysProvider implements IWhatsAppProvider {
         participant: waMessage.key.participant
       },
       message: waMessage.message || {},
-      messageTimestamp: waMessage.messageTimestamp,
+      messageTimestamp: waMessage.messageTimestamp ? Number(waMessage.messageTimestamp) : undefined,
       pushName: waMessage.pushName
     };
   }

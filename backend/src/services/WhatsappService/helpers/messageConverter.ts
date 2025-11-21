@@ -34,7 +34,7 @@ export function convertFromWAMessage(waMsg: proto.IWebMessageInfo): IWhatsAppMes
       participant: waMsg.key.participant
     },
     message: waMsg.message || {},
-    messageTimestamp: waMsg.messageTimestamp,
+    messageTimestamp: waMsg.messageTimestamp ? Number(waMsg.messageTimestamp) : undefined,
     pushName: waMsg.pushName
   };
 }

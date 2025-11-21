@@ -8,13 +8,17 @@ ARG GH_TOKEN
 
 RUN apk add --no-cache git openssh
 
-COPY package*.json tsconfig.json ./
-COPY .sequelizerc ./
+COPY backend/package*.json backend/tsconfig.json ./
+COPY backend/.sequelizerc ./
 RUN --mount=type=cache,target=/root/.npm \
     git config --global url."https://${GH_TOKEN}@github.com/".insteadOf "https://github.com/" && \
     npm ci && npm dedupe && npm cache clean --force
 
-COPY src ./src
+# Copiar pasta shared antes do src (necessária para imports @shared/*)
+# O contexto do build é a raiz, então shared está em ./shared
+COPY shared ../shared
+
+COPY backend/src ./src
 
 RUN npm run build && npm prune --omit=dev && npm dedupe && npm cache clean --force
 
