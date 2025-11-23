@@ -1442,8 +1442,13 @@ const newNodes = newNodesRaw.map(n => addGlobalHandlers(n, { setNodes, setEdges,
 
             <Tooltip title={isAddPanelOpen ? "Fechar Painel de Nodes" : "Abrir Painel de Nodes"}>
               <IconButton 
+                id="flowbuilder-toggle-add-panel-btn"
                 color="inherit" 
-                onClick={() => setIsAddPanelOpen(!isAddPanelOpen)}
+                onClick={(e) => {
+                  e.stopPropagation();
+                  e.preventDefault();
+                  setIsAddPanelOpen(prev => !prev);
+                }}
                 style={{ 
                   backgroundColor: isAddPanelOpen ? 'rgba(255,255,255,0.2)' : 'transparent',
                   color: darkMode ? 'rgba(255, 255, 255, 0.7)' : 'inherit'

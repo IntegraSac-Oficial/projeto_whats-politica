@@ -395,6 +395,12 @@ export default function FlowBuilderNodesAddPanel({
     if (!open) return;
 
     const handleClickOutside = (event) => {
+      // Ignorar cliques no botão da toolbar que abre/fecha o painel
+      const toggleButton = document.getElementById('flowbuilder-toggle-add-panel-btn');
+      if (toggleButton && (toggleButton.contains(event.target) || toggleButton === event.target)) {
+        return; // Não fechar se o clique foi no botão de toggle
+      }
+      
       // Verificar se o clique foi fora do drawer
       if (drawerRef.current && !drawerRef.current.contains(event.target)) {
         // Verificar se não é um evento de drag
