@@ -384,7 +384,7 @@ const getProviderDisplay = (provider) => {
       };
     case "baileys":
       return {
-        name: "Baileys",
+        name: "Whaileys",
         color: "#83CD29" // Verde do Node.js
       };
     default:
@@ -1690,9 +1690,16 @@ const Connections = () => {
                           {IconChannel(whatsApp.channel)}
                         </div>
                         <div className={classes.headerContent}>
-                          <Typography className={classes.connectionName}>
-                            {whatsApp.name}
-                          </Typography>
+                          <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
+                            <Typography className={classes.connectionName}>
+                              {whatsApp.name}
+                            </Typography>
+                            <Typography className={classes.connectionNumber}>
+                              {whatsApp.number && whatsApp.channel === "whatsapp"
+                                ? formatSerializedId(whatsApp.number)
+                                : whatsApp.number}
+                            </Typography>
+                          </div>
                           {whatsApp.channel === "whatsapp" && whatsApp.provider && (() => {
                             const providerInfo = getProviderDisplay(whatsApp.provider);
                             return providerInfo ? (
@@ -1704,11 +1711,6 @@ const Connections = () => {
                               </Typography>
                             ) : null;
                           })()}
-                          <Typography className={classes.connectionNumber}>
-                            {whatsApp.number && whatsApp.channel === "whatsapp"
-                              ? formatSerializedId(whatsApp.number)
-                              : whatsApp.number}
-                          </Typography>
                         </div>
                       </div>
 

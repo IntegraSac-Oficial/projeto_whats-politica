@@ -126,7 +126,7 @@ export const actions = [
   // NODES DE CONTROLE
   {
     icon: <AccountTree />,
-    name: 'Fila',
+    name: 'Lane Kanbam',
     type: 'lane',
     category: 'control',
     description: 'Direcionamento para fila',

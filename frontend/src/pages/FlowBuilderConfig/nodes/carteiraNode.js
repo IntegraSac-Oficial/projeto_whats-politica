@@ -7,6 +7,57 @@ import { getNodeColorByCategory } from '../types';
 
 const nodeColor = getNodeColorByCategory('carteira');
 
+// Função para escapar caracteres especiais de regex
+const escapeRegex = (str) => {
+  return str.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+};
+
+// Função para corrigir encoding corrompido
+const fixEncoding = (text) => {
+  if (!text || typeof text !== 'string') return text;
+  
+  // Mapeamento de caracteres corrompidos comuns para caracteres corretos
+  const encodingMap = {
+    'CÃ³pia': 'Cópia',
+    'InformaÃ§Ãµes': 'Informações',
+    'ConexÃµes': 'Conexões',
+    'NÃ³s': 'Nós',
+    'OpÃ§Ã£o': 'Opção',
+    'OpÃ§Ãµes': 'Opções',
+    'NavegaÃ§Ã£o': 'Navegação',
+    'SeleÃ§Ã£o': 'Seleção',
+    'EdiÃ§Ã£o': 'Edição',
+    'VisualizaÃ§Ã£o': 'Visualização',
+    'InÃ­cio': 'Início',
+    'NÃ£o': 'Não',
+    'possÃ­vel': 'possível',
+    'nÃ³': 'nó',
+    'nÃ³s': 'nós',
+    'conexÃµes': 'conexões',
+    'saÃ­da': 'saída',
+    'disponÃ­vel': 'disponível',
+    'disponÃ­veis': 'disponíveis',
+    'invÃ¡lido': 'inválido',
+    'invÃ¡lida': 'inválida',
+    'opÃ§Ã£o': 'opção',
+    'opÃ§Ãµes': 'opções',
+    'nÃ£o': 'não',
+    'JÃ¡': 'Já',
+    'â€¢': '•',
+  };
+  
+  let fixed = text;
+  
+  // Substituir caracteres corrompidos (escapando caracteres especiais de regex)
+  Object.keys(encodingMap).forEach(corrupted => {
+    const correct = encodingMap[corrupted];
+    const escaped = escapeRegex(corrupted);
+    fixed = fixed.replace(new RegExp(escaped, 'g'), correct);
+  });
+  
+  return fixed;
+};
+
 const useStyles = makeStyles((theme) => ({
   nodeContainer: {
     minWidth: 200,
@@ -126,6 +177,9 @@ const CarteiraNode = memo(({ data, isConnectable, id, selected }) => {
     return userCenterY;
   };
 
+  // Use data.label if available (from header editing), otherwise use default title
+  const displayTitle = data?.label ? fixEncoding(data.label) : 'Carteira';
+
   return (
     <div 
       className={`${classes.nodeContainer} ${selected ? 'selected' : ''}`}
@@ -150,7 +204,7 @@ const CarteiraNode = memo(({ data, isConnectable, id, selected }) => {
       <Box className={classes.nodeHeader}>
         <AccountBalanceWallet className={classes.nodeIcon} />
         <Typography className={classes.nodeTitle}>
-          Carteira
+          {displayTitle}
         </Typography>
       </Box>
 

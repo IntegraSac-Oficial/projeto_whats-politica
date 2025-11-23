@@ -357,7 +357,8 @@ const MainListItems = ({ isMobile = false, closeDrawer }) => {
     location.pathname.startsWith("/settings") ||
     location.pathname.startsWith("/companies") ||
     location.pathname.startsWith("/announcements") ||
-    location.pathname.startsWith("/messages-api");
+    location.pathname.startsWith("/messages-api") ||
+    location.pathname.startsWith("/flowbuilder");
 
   const { getPlanCompany } = usePlans();
   const { getVersion } = useVersion();
@@ -758,21 +759,6 @@ const MainListItems = ({ isMobile = false, closeDrawer }) => {
         </div>
       </div>
 
-      <Can
-        role={user.profile}
-        perform="dashboard:view"
-        yes={() => (
-          <Link
-            to="/flowbuilder"
-            className={`nav-button ${location.pathname === "/flowbuilder" ? "active" : ""}`}
-            onClick={() => handleMenuItemClick("/flowbuilder")}
-          >
-            <Workflow className="nav-button-icon" />
-            <span>Flow Builder</span>
-          </Link>
-        )}
-      />
-
       {showCampaigns && (
         <CanWrapper role={user.profile} perform="dashboard:view">
           <div className="dropdown-container" ref={campaignsContainerRef}>
@@ -893,6 +879,17 @@ const MainListItems = ({ isMobile = false, closeDrawer }) => {
                 }
               />
             )}
+            <Can
+              role={user.profile}
+              perform="dashboard:view"
+              yes={() =>
+                renderMenuItem(
+                  "/flowbuilder",
+                  "Flow Builder",
+                  <Workflow className="hero-icon" />
+                )
+              }
+            />
             {showIntegrations && (
               <Can
                 role={user.profile}

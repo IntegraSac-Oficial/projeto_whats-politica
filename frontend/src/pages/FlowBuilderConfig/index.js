@@ -442,6 +442,7 @@ const FlowBuilderConfigContent = () => {
   const [isAddPanelOpen, setIsAddPanelOpen] = useState(false);
   const [flowName, setFlowName] = useState('Novo Fluxo');
   const [isSaving, setIsSaving] = useState(false);
+  const [viewportRestored, setViewportRestored] = useState(false);
 
   // Estados dos modais
   const [modalOpen, setModalOpen] = useState(false);
@@ -499,11 +500,28 @@ const FlowBuilderConfigContent = () => {
           console.log('Loading variables from backend:', backendData.variables);
           
           // Corrigir encoding dos nodes antes de exibir
-          const fixedNodes = (flowData.nodes || initialNodes).map(n => fixNodeEncoding(n));
+          // Se nodes está vazio ou não existe, usar initialNodes (com node "Inicio")
+          const nodesToUse = (flowData.nodes && Array.isArray(flowData.nodes) && flowData.nodes.length > 0) 
+            ? flowData.nodes 
+            : initialNodes;
+          const fixedNodes = nodesToUse.map(n => fixNodeEncoding(n));
           setNodes(fixedNodes.map(n => addGlobalHandlers(n, { setNodes, setEdges, debouncedAutoSave, edges, toast })));
           setEdges(edges);
           setFlowName(backendData.name || 'Novo Fluxo');
           setVariables(backendData.variables || {});
+          
+          // Verificar se há viewport salvo no localStorage para este fluxo
+          const savedFlows = JSON.parse(localStorage.getItem('flowbuilder_flows') || '{}');
+          const localFlowData = savedFlows[flowId];
+          
+          // Se houver viewport salvo no localStorage, marcar para restaurar
+          if (localFlowData && localFlowData.viewport) {
+            // Viewport será restaurado no useEffect após reactFlowInstance estar pronto
+            setViewportRestored(false);
+          } else {
+            // Se não houver viewport salvo, marcar para centralizar no "Inicio"
+            setViewportRestored(false);
+          }
           
           toast.success('Fluxo carregado do servidor!');
           return;
@@ -529,9 +547,11 @@ const FlowBuilderConfigContent = () => {
         setFlowName(flowData.name || 'Novo Fluxo');
         setVariables(flowData.variables || {});
         
-        // Restaurar viewport se disponÃ­vel
-        if (flowData.viewport && reactFlowInstance) {
-          reactFlowInstance.setViewport(flowData.viewport);
+        // Viewport será restaurado no useEffect após reactFlowInstance estar pronto
+        if (flowData.viewport) {
+          setViewportRestored(false); // Marcar para restaurar viewport
+        } else {
+          setViewportRestored(false); // Marcar para centralizar no "Inicio"
         }
         
         toast.success('Fluxo carregado do cache local!');
@@ -541,6 +561,8 @@ const FlowBuilderConfigContent = () => {
         setNodes(initialNodes.map(n => addGlobalHandlers(n, { setNodes, setEdges, debouncedAutoSave, edges, toast })));
         setEdges(initialEdges);
         setFlowName(`Fluxo ${flowId}`);
+        // Marcar para centralizar no "Inicio" quando o ReactFlow estiver pronto
+        setViewportRestored(false);
       }
       
     } catch (error) {
@@ -659,12 +681,63 @@ const FlowBuilderConfigContent = () => {
     }
   };
 
+  // FunÃ§Ã£o para centralizar no node "Inicio"
+  const centerOnStartNode = useCallback(() => {
+    if (!reactFlowInstance || !nodes || nodes.length === 0) return;
+    
+    // Encontrar o node "Inicio" (type: 'start')
+    const startNode = nodes.find(node => node.type === 'start');
+    
+    if (startNode) {
+      // Centralizar no node "Inicio"
+      const x = startNode.position.x + (startNode.width || 200) / 2;
+      const y = startNode.position.y + (startNode.height || 100) / 2;
+      
+      reactFlowInstance.setCenter(x, y, { zoom: 1, duration: 400 });
+      console.log('Centered on start node:', { x, y, nodeId: startNode.id });
+    } else {
+      // Se não encontrar node "Inicio", fazer fitView de todos os nodes
+      reactFlowInstance.fitView({ padding: 0.1, duration: 400 });
+      console.log('No start node found, fitting all nodes');
+    }
+  }, [reactFlowInstance, nodes]);
+
+  // Resetar viewportRestored quando flowId mudar
+  useEffect(() => {
+    setViewportRestored(false);
+  }, [flowId]);
+
   // Carregar fluxo quando o componente for montado ou flowId mudar
   useEffect(() => {
     if (flowId && reactFlowInstance) {
       handleLoad();
     }
   }, [flowId, reactFlowInstance, handleLoad]);
+
+  // Restaurar viewport ou centralizar no node "Inicio" após carregar nodes
+  useEffect(() => {
+    if (!reactFlowInstance || !nodes || nodes.length === 0 || viewportRestored) return;
+    
+    // Pequeno delay para garantir que o ReactFlow renderizou os nodes
+    const timer = setTimeout(() => {
+      // Verificar se há viewport salvo no localStorage
+      const savedFlows = JSON.parse(localStorage.getItem('flowbuilder_flows') || '{}');
+      const flowData = savedFlows[flowId];
+      
+      if (flowData && flowData.viewport) {
+        // Restaurar viewport salvo
+        reactFlowInstance.setViewport(flowData.viewport, { duration: 400 });
+        console.log('Viewport restored from localStorage:', flowData.viewport);
+        setViewportRestored(true);
+      } else {
+        // Se não houver viewport salvo, centralizar no node "Inicio"
+        centerOnStartNode();
+        setViewportRestored(true);
+      }
+    }, 100);
+    
+    return () => clearTimeout(timer);
+  }, [reactFlowInstance, nodes, flowId, viewportRestored, centerOnStartNode]);
 
   // Buscar lista de fluxos quando o modal de importação for aberto
   useEffect(() => {
@@ -1371,39 +1444,84 @@ const newNodes = newNodesRaw.map(n => addGlobalHandlers(n, { setNodes, setEdges,
               <IconButton 
                 color="inherit" 
                 onClick={() => setIsAddPanelOpen(!isAddPanelOpen)}
-                style={{ backgroundColor: isAddPanelOpen ? 'rgba(255,255,255,0.2)' : 'transparent' }}
+                style={{ 
+                  backgroundColor: isAddPanelOpen ? 'rgba(255,255,255,0.2)' : 'transparent',
+                  color: darkMode ? 'rgba(255, 255, 255, 0.7)' : 'inherit'
+                }}
               >
-                <Add />
+                <Add style={{ 
+                  color: darkMode ? 'rgba(255, 255, 255, 0.7)' : 'inherit'
+                }} />
               </IconButton>
             </Tooltip>
             
             <Tooltip title="Exportar Fluxo">
-              <IconButton color="inherit" onClick={handleExport}>
-                <GetApp />
+              <IconButton 
+                color="inherit" 
+                onClick={handleExport}
+                style={{ 
+                  color: darkMode ? 'rgba(255, 255, 255, 0.7)' : 'inherit'
+                }}
+              >
+                <GetApp style={{ 
+                  color: darkMode ? 'rgba(255, 255, 255, 0.7)' : 'inherit'
+                }} />
               </IconButton>
             </Tooltip>
             
             <Tooltip title="Importar Fluxo">
-              <IconButton color="inherit" onClick={() => setImportModalOpen(true)}>
-                <Publish />
+              <IconButton 
+                color="inherit" 
+                onClick={() => setImportModalOpen(true)}
+                style={{ 
+                  color: darkMode ? 'rgba(255, 255, 255, 0.7)' : 'inherit'
+                }}
+              >
+                <Publish style={{ 
+                  color: darkMode ? 'rgba(255, 255, 255, 0.7)' : 'inherit'
+                }} />
               </IconButton>
             </Tooltip>
             
             <Tooltip title="Zoom In">
-              <IconButton color="inherit" onClick={() => handleZoom('in')}>
-                <ZoomIn />
+              <IconButton 
+                color="inherit" 
+                onClick={() => handleZoom('in')}
+                style={{ 
+                  color: darkMode ? 'rgba(255, 255, 255, 0.7)' : 'inherit'
+                }}
+              >
+                <ZoomIn style={{ 
+                  color: darkMode ? 'rgba(255, 255, 255, 0.7)' : 'inherit'
+                }} />
               </IconButton>
             </Tooltip>
             
             <Tooltip title="Zoom Out">
-              <IconButton color="inherit" onClick={() => handleZoom('out')}>
-                <ZoomOut />
+              <IconButton 
+                color="inherit" 
+                onClick={() => handleZoom('out')}
+                style={{ 
+                  color: darkMode ? 'rgba(255, 255, 255, 0.7)' : 'inherit'
+                }}
+              >
+                <ZoomOut style={{ 
+                  color: darkMode ? 'rgba(255, 255, 255, 0.7)' : 'inherit'
+                }} />
               </IconButton>
             </Tooltip>
             
             <Tooltip title="Centralizar VisualizaÃ§Ã£o (F)">
-                <IconButton color="inherit" onClick={handleFitView}>
-                  <CenterFocusStrong />
+                <IconButton 
+                  color="inherit" 
+                  onClick={handleFitView}
+                  style={{ 
+                    color: darkMode ? 'rgba(255, 255, 255, 0.7)' : 'inherit'
+                  }}
+                >
+                  <CenterFocusStrong style={{ 
+                    color: darkMode ? 'rgba(255, 255, 255, 0.7)' : 'inherit'
+                  }} />
                 </IconButton>
               </Tooltip>
 
@@ -1411,9 +1529,14 @@ const newNodes = newNodesRaw.map(n => addGlobalHandlers(n, { setNodes, setEdges,
                 <IconButton 
                   color="inherit" 
                   onClick={() => setShowHelpPanel(!showHelpPanel)}
-                  style={{ backgroundColor: showHelpPanel ? 'rgba(255,255,255,0.2)' : 'transparent' }}
+                  style={{ 
+                    backgroundColor: showHelpPanel ? 'rgba(255,255,255,0.2)' : 'transparent',
+                    color: darkMode ? 'rgba(255, 255, 255, 0.7)' : 'inherit'
+                  }}
                 >
-                  <Help />
+                  <Help style={{ 
+                    color: darkMode ? 'rgba(255, 255, 255, 0.7)' : 'inherit'
+                  }} />
                 </IconButton>
               </Tooltip>
           </div>
@@ -1454,7 +1577,6 @@ const newNodes = newNodesRaw.map(n => addGlobalHandlers(n, { setNodes, setEdges,
             onNodeDoubleClick={onNodeDoubleClick}
             nodeTypes={nodeTypes}
             edgeTypes={edgeTypes}
-            fitView
             attributionPosition="bottom-left"
             minZoom={0.1}
             maxZoom={2}
@@ -1508,18 +1630,21 @@ const newNodes = newNodesRaw.map(n => addGlobalHandlers(n, { setNodes, setEdges,
             
             {/* Panel com informaÃ§Ãµes e controles */}
             <Panel position="top-right">
-              <Paper style={{ 
-                padding: 12, 
-                backgroundColor: darkMode 
-                  ? 'rgba(30, 30, 30, 0.95)' 
-                  : 'rgba(255, 255, 255, 0.95)', 
-                minWidth: 200,
-                border: darkMode 
-                  ? '1px solid rgba(255, 255, 255, 0.1)' 
-                  : '1px solid rgba(0, 0, 0, 0.08)',
-                borderRadius: '12px',
-                backdropFilter: 'blur(10px)',
-              }}>
+              <Paper 
+                elevation={darkMode ? 8 : 2}
+                style={{ 
+                  padding: 12, 
+                  backgroundColor: darkMode 
+                    ? 'rgba(30, 30, 30, 0.98)' 
+                    : 'rgba(255, 255, 255, 0.95)', 
+                  minWidth: 200,
+                  border: darkMode 
+                    ? '1px solid rgba(255, 255, 255, 0.12)' 
+                    : '1px solid rgba(0, 0, 0, 0.08)',
+                  borderRadius: '12px',
+                  backdropFilter: 'blur(10px)',
+                }}
+              >
                 <Typography variant="subtitle2" style={{ 
                   fontWeight: 600, 
                   marginBottom: 8,
@@ -1551,18 +1676,45 @@ const newNodes = newNodesRaw.map(n => addGlobalHandlers(n, { setNodes, setEdges,
                 
                 <div style={{ display: 'flex', gap: 4, flexWrap: 'wrap' }}>
                   <Tooltip title="Selecionar Todos (Ctrl+A)">
-                    <IconButton size="small" onClick={selectAllNodes}>
-                      <Settings style={{ fontSize: 16 }} />
+                    <IconButton 
+                      size="small" 
+                      onClick={selectAllNodes}
+                      style={{ 
+                        color: darkMode ? 'rgba(255, 255, 255, 0.7)' : 'rgba(0, 0, 0, 0.54)'
+                      }}
+                    >
+                      <Settings style={{ 
+                        fontSize: 16,
+                        color: darkMode ? 'rgba(255, 255, 255, 0.7)' : 'rgba(0, 0, 0, 0.54)'
+                      }} />
                     </IconButton>
                   </Tooltip>
                   <Tooltip title="Deselecionar (Esc)">
-                    <IconButton size="small" onClick={deselectAllNodes}>
-                      <Stop style={{ fontSize: 16 }} />
+                    <IconButton 
+                      size="small" 
+                      onClick={deselectAllNodes}
+                      style={{ 
+                        color: darkMode ? 'rgba(255, 255, 255, 0.7)' : 'rgba(0, 0, 0, 0.54)'
+                      }}
+                    >
+                      <Stop style={{ 
+                        fontSize: 16,
+                        color: darkMode ? 'rgba(255, 255, 255, 0.7)' : 'rgba(0, 0, 0, 0.54)'
+                      }} />
                     </IconButton>
                   </Tooltip>
                   <Tooltip title="Reset Zoom (Ctrl+0)">
-                    <IconButton size="small" onClick={handleResetZoom}>
-                      <CenterFocusStrong style={{ fontSize: 16 }} />
+                    <IconButton 
+                      size="small" 
+                      onClick={handleResetZoom}
+                      style={{ 
+                        color: darkMode ? 'rgba(255, 255, 255, 0.7)' : 'rgba(0, 0, 0, 0.54)'
+                      }}
+                    >
+                      <CenterFocusStrong style={{ 
+                        fontSize: 16,
+                        color: darkMode ? 'rgba(255, 255, 255, 0.7)' : 'rgba(0, 0, 0, 0.54)'
+                      }} />
                     </IconButton>
                   </Tooltip>
                 </div>
@@ -1572,42 +1724,152 @@ const newNodes = newNodesRaw.map(n => addGlobalHandlers(n, { setNodes, setEdges,
             {/* Painel de Ajuda */}
             {showHelpPanel && (
               <Panel position="bottom-left">
-                <Paper style={{ 
-                  padding: 16, 
-                  backgroundColor: 'rgba(255,255,255,0.95)', 
-                  maxWidth: 400,
-                  maxHeight: 300,
-                  overflow: 'auto'
-                }}>
+                <Paper 
+                  elevation={darkMode ? 8 : 2}
+                  style={{ 
+                    padding: 16, 
+                    backgroundColor: darkMode 
+                      ? 'rgba(30, 30, 30, 0.98)' 
+                      : 'rgba(255, 255, 255, 0.95)', 
+                    maxWidth: 400,
+                    maxHeight: 300,
+                    overflow: 'auto',
+                    border: darkMode 
+                      ? '1px solid rgba(255, 255, 255, 0.12)' 
+                      : '1px solid rgba(0, 0, 0, 0.08)',
+                    borderRadius: '12px',
+                    backdropFilter: 'blur(10px)',
+                  }}
+                >
                   <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 12 }}>
-                    <Typography variant="subtitle2" style={{ fontWeight: 600 }}>
+                    <Typography 
+                      variant="subtitle2" 
+                      style={{ 
+                        fontWeight: 600,
+                        color: darkMode ? 'rgba(255, 255, 255, 0.9)' : 'inherit'
+                      }}
+                    >
                       Atalhos de Teclado
                     </Typography>
-                    <IconButton size="small" onClick={() => setShowHelpPanel(false)}>
-                      <Close style={{ fontSize: 16 }} />
+                    <IconButton 
+                      size="small" 
+                      onClick={() => setShowHelpPanel(false)}
+                      style={{ 
+                        color: darkMode ? 'rgba(255, 255, 255, 0.7)' : 'rgba(0, 0, 0, 0.54)'
+                      }}
+                    >
+                      <Close style={{ 
+                        fontSize: 16,
+                        color: darkMode ? 'rgba(255, 255, 255, 0.7)' : 'rgba(0, 0, 0, 0.54)'
+                      }} />
                     </IconButton>
                   </div>
                   
-                  <div style={{ display: 'grid', gap: 8, fontSize: '12px' }}>
-                    <div><strong>Navegação:</strong></div>
-                    <div>• <code>F</code> - Ajustar visualização</div>
-                    <div>• <code>0</code> - Reset zoom (100%)</div>
-                    <div>• <code>+/=</code> - Zoom in</div>
-                    <div>• <code>-</code> - Zoom out</div>
+                  <div style={{ 
+                    display: 'grid', 
+                    gap: 8, 
+                    fontSize: '12px',
+                    color: darkMode ? 'rgba(255, 255, 255, 0.7)' : 'inherit'
+                  }}>
+                    <div>
+                      <strong style={{ color: darkMode ? 'rgba(255, 255, 255, 0.9)' : 'inherit' }}>Navegação:</strong>
+                    </div>
+                    <div>• <code style={{ 
+                      backgroundColor: darkMode ? 'rgba(255, 255, 255, 0.1)' : 'rgba(0, 0, 0, 0.06)',
+                      color: darkMode ? 'rgba(255, 255, 255, 0.9)' : 'inherit',
+                      padding: '2px 6px',
+                      borderRadius: '4px',
+                      fontFamily: 'monospace'
+                    }}>F</code> - Ajustar visualização</div>
+                    <div>• <code style={{ 
+                      backgroundColor: darkMode ? 'rgba(255, 255, 255, 0.1)' : 'rgba(0, 0, 0, 0.06)',
+                      color: darkMode ? 'rgba(255, 255, 255, 0.9)' : 'inherit',
+                      padding: '2px 6px',
+                      borderRadius: '4px',
+                      fontFamily: 'monospace'
+                    }}>0</code> - Reset zoom (100%)</div>
+                    <div>• <code style={{ 
+                      backgroundColor: darkMode ? 'rgba(255, 255, 255, 0.1)' : 'rgba(0, 0, 0, 0.06)',
+                      color: darkMode ? 'rgba(255, 255, 255, 0.9)' : 'inherit',
+                      padding: '2px 6px',
+                      borderRadius: '4px',
+                      fontFamily: 'monospace'
+                    }}>+/=</code> - Zoom in</div>
+                    <div>• <code style={{ 
+                      backgroundColor: darkMode ? 'rgba(255, 255, 255, 0.1)' : 'rgba(0, 0, 0, 0.06)',
+                      color: darkMode ? 'rgba(255, 255, 255, 0.9)' : 'inherit',
+                      padding: '2px 6px',
+                      borderRadius: '4px',
+                      fontFamily: 'monospace'
+                    }}>-</code> - Zoom out</div>
                     
-                    <div style={{ marginTop: 8 }}><strong>Seleção:</strong></div>
-                    <div>• <code>Ctrl+A</code> - Selecionar todos</div>
-                    <div>• <code>Esc</code> - Deselecionar</div>
+                    <div style={{ marginTop: 8 }}>
+                      <strong style={{ color: darkMode ? 'rgba(255, 255, 255, 0.9)' : 'inherit' }}>Seleção:</strong>
+                    </div>
+                    <div>• <code style={{ 
+                      backgroundColor: darkMode ? 'rgba(255, 255, 255, 0.1)' : 'rgba(0, 0, 0, 0.06)',
+                      color: darkMode ? 'rgba(255, 255, 255, 0.9)' : 'inherit',
+                      padding: '2px 6px',
+                      borderRadius: '4px',
+                      fontFamily: 'monospace'
+                    }}>Ctrl+A</code> - Selecionar todos</div>
+                    <div>• <code style={{ 
+                      backgroundColor: darkMode ? 'rgba(255, 255, 255, 0.1)' : 'rgba(0, 0, 0, 0.06)',
+                      color: darkMode ? 'rgba(255, 255, 255, 0.9)' : 'inherit',
+                      padding: '2px 6px',
+                      borderRadius: '4px',
+                      fontFamily: 'monospace'
+                    }}>Esc</code> - Deselecionar</div>
                     
-                    <div style={{ marginTop: 8 }}><strong>Edição:</strong></div>
-                    <div>• <code>Ctrl+C</code> - Copiar</div>
-                    <div>• <code>Ctrl+V</code> - Colar</div>
-                    <div>• <code>Ctrl+D</code> - Duplicar</div>
-                    <div>• <code>Delete</code> - Excluir</div>
+                    <div style={{ marginTop: 8 }}>
+                      <strong style={{ color: darkMode ? 'rgba(255, 255, 255, 0.9)' : 'inherit' }}>Edição:</strong>
+                    </div>
+                    <div>• <code style={{ 
+                      backgroundColor: darkMode ? 'rgba(255, 255, 255, 0.1)' : 'rgba(0, 0, 0, 0.06)',
+                      color: darkMode ? 'rgba(255, 255, 255, 0.9)' : 'inherit',
+                      padding: '2px 6px',
+                      borderRadius: '4px',
+                      fontFamily: 'monospace'
+                    }}>Ctrl+C</code> - Copiar</div>
+                    <div>• <code style={{ 
+                      backgroundColor: darkMode ? 'rgba(255, 255, 255, 0.1)' : 'rgba(0, 0, 0, 0.06)',
+                      color: darkMode ? 'rgba(255, 255, 255, 0.9)' : 'inherit',
+                      padding: '2px 6px',
+                      borderRadius: '4px',
+                      fontFamily: 'monospace'
+                    }}>Ctrl+V</code> - Colar</div>
+                    <div>• <code style={{ 
+                      backgroundColor: darkMode ? 'rgba(255, 255, 255, 0.1)' : 'rgba(0, 0, 0, 0.06)',
+                      color: darkMode ? 'rgba(255, 255, 255, 0.9)' : 'inherit',
+                      padding: '2px 6px',
+                      borderRadius: '4px',
+                      fontFamily: 'monospace'
+                    }}>Ctrl+D</code> - Duplicar</div>
+                    <div>• <code style={{ 
+                      backgroundColor: darkMode ? 'rgba(255, 255, 255, 0.1)' : 'rgba(0, 0, 0, 0.06)',
+                      color: darkMode ? 'rgba(255, 255, 255, 0.9)' : 'inherit',
+                      padding: '2px 6px',
+                      borderRadius: '4px',
+                      fontFamily: 'monospace'
+                    }}>Delete</code> - Excluir</div>
                     
-                    <div style={{ marginTop: 8 }}><strong>Geral:</strong></div>
-                    <div>• <code>Ctrl+S</code> - Salvar fluxo</div>
-                    <div>• <code>H</code> - Mostrar/ocultar ajuda</div>
+                    <div style={{ marginTop: 8 }}>
+                      <strong style={{ color: darkMode ? 'rgba(255, 255, 255, 0.9)' : 'inherit' }}>Geral:</strong>
+                    </div>
+                    <div>• <code style={{ 
+                      backgroundColor: darkMode ? 'rgba(255, 255, 255, 0.1)' : 'rgba(0, 0, 0, 0.06)',
+                      color: darkMode ? 'rgba(255, 255, 255, 0.9)' : 'inherit',
+                      padding: '2px 6px',
+                      borderRadius: '4px',
+                      fontFamily: 'monospace'
+                    }}>Ctrl+S</code> - Salvar fluxo</div>
+                    <div>• <code style={{ 
+                      backgroundColor: darkMode ? 'rgba(255, 255, 255, 0.1)' : 'rgba(0, 0, 0, 0.06)',
+                      color: darkMode ? 'rgba(255, 255, 255, 0.9)' : 'inherit',
+                      padding: '2px 6px',
+                      borderRadius: '4px',
+                      fontFamily: 'monospace'
+                    }}>H</code> - Mostrar/ocultar ajuda</div>
                   </div>
                 </Paper>
               </Panel>

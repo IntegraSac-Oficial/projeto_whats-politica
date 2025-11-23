@@ -44,9 +44,47 @@ const CreateFlowBuilderService = async ({
   }
 
   try {
+    // Se não foi fornecido um flow, criar um flow padrão com node "Inicio"
+    let defaultFlow = flow;
+    if (!defaultFlow) {
+      defaultFlow = {
+        nodes: [
+          {
+            id: '1',
+            type: 'start',
+            position: { x: 250, y: 50 },
+            data: { 
+              label: 'Início do Fluxo',
+              config: {}
+            }
+          }
+        ],
+        connections: []
+      };
+    } else {
+      // Se foi fornecido um flow mas não tem nodes ou nodes está vazio, adicionar node "Inicio"
+      const flowObj = defaultFlow as any;
+      if (!flowObj.nodes || !Array.isArray(flowObj.nodes) || flowObj.nodes.length === 0) {
+        defaultFlow = {
+          nodes: [
+            {
+              id: '1',
+              type: 'start',
+              position: { x: 250, y: 50 },
+              data: { 
+                label: 'Início do Fluxo',
+                config: {}
+              }
+            }
+          ],
+          connections: flowObj.connections || []
+        };
+      }
+    }
+
     const flowBuilder = await FlowBuilder.create({
       name,
-      flow: flow || null,
+      flow: defaultFlow,
       variables: variables || {},
       userId,
       companyId,

@@ -122,7 +122,6 @@ export default function FlowBuilderAddScheduleModal({
   const [daysOfWeek, setDaysOfWeek] = useState([]);
   const [hours, setHours] = useState('12');
   const [minutes, setMinutes] = useState('00');
-  const [nodeName, setNodeName] = useState('');
   
   const [labels, setLabels] = useState({
     title: 'Adicionar Agendamento',
@@ -140,8 +139,6 @@ export default function FlowBuilderAddScheduleModal({
         title: 'Editar Agendamento',
         btn: 'Atualizar',
       });
-
-      setNodeName(data.name || '');
 
       if (data.data?.days !== undefined) {
         setScheduleType('days');
@@ -167,7 +164,6 @@ export default function FlowBuilderAddScheduleModal({
         btn: 'Salvar',
       });
 
-      setNodeName('');
       setScheduleType('days');
       setDays(1);
       setDaysOfWeek([]);
@@ -191,11 +187,6 @@ export default function FlowBuilderAddScheduleModal({
   };
 
   const handleSave = async () => {
-    if (!nodeName.trim()) {
-      toast.error('Nome do nó é obrigatório');
-      return;
-    }
-
     if (scheduleType === 'weekdays' && daysOfWeek.length === 0) {
       toast.error('Selecione pelo menos um dia da semana');
       return;
@@ -225,13 +216,11 @@ export default function FlowBuilderAddScheduleModal({
 
       onUpdate({
         ...data,
-        name: nodeName,
         data: scheduleData,
       });
     } else if (open === 'create') {
       handleClose();
       onSave({
-        name: nodeName,
         ...scheduleData,
       });
     }
@@ -360,19 +349,6 @@ export default function FlowBuilderAddScheduleModal({
       </DialogTitle>
 
       <DialogContent className={classes.dialogContent}>
-        <Box className={classes.sectionContainer}>
-          <TextField
-            label="Nome do Nó"
-            value={nodeName}
-            onChange={(e) => setNodeName(e.target.value)}
-            fullWidth
-            variant="outlined"
-            margin="normal"
-            required
-            placeholder="Ex: Agendamento de Follow-up"
-          />
-        </Box>
-
         <Box className={classes.sectionContainer}>
           <FormControl component="fieldset" className={classes.formControl}>
             <FormLabel component="legend" style={{ color: darkMode ? 'rgba(255, 255, 255, 0.9)' : '#1e293b', marginBottom: '12px' }}>

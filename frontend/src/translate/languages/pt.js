@@ -1091,7 +1091,7 @@ const messages = {
           tickets: "Atendimentos",
           quickMessages: "Respostas rápidas",
           contacts: "Contatos",
-          queues: "Filas & Chatbot",
+          queues: "Departamentos",
           tags: "Tags",
           administration: "Administração",
           companies: "Empresas",

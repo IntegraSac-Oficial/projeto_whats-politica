@@ -304,6 +304,9 @@ const SingleBlockNode = ({ data, selected, id }) => {
   // Dynamic icon component
   const IconComponent = blockInfo.icon;
 
+  // Use data.label if available (from header editing), otherwise use blockInfo.title
+  const displayTitle = data?.label ? fixEncoding(data.label) : blockInfo.title;
+
   return (
     <Paper 
       className={`${classes.nodeContainer} ${selected ? 'selected' : ''}`}
@@ -314,7 +317,7 @@ const SingleBlockNode = ({ data, selected, id }) => {
         <Box className={classes.headerLeft}>
           <IconComponent className={classes.nodeIcon} />
           <Typography className={classes.nodeTitle}>
-            {blockInfo.title}
+            {displayTitle}
           </Typography>
         </Box>
       </Box>

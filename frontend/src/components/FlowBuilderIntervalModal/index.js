@@ -136,7 +136,6 @@ export default function FlowBuilderIntervalModal({
   const nodeCategoryColor = getNodeColorByCategory('interval');
   const darkMode = theme.palette.type === 'dark';
   const [nodeData, setNodeData] = useState({
-    name: '',
     intervalType: TIME_TYPES.FIXED,
     fixedTime: 5,
     timeUnit: TIME_UNITS.MINUTES,
@@ -163,7 +162,6 @@ export default function FlowBuilderIntervalModal({
       const nodeData = data.data || data;
       
       setNodeData({
-        name: nodeData.name || '',
         intervalType: nodeData.intervalType || TIME_TYPES.FIXED,
         fixedTime: nodeData.fixedTime || 5,
         timeUnit: nodeData.timeUnit || TIME_UNITS.MINUTES,
@@ -221,8 +219,7 @@ export default function FlowBuilderIntervalModal({
       type: 'interval',
       id: data?.id || `interval_${Date.now()}`,
       // Adicionar campo sec para compatibilidade
-      sec: calculateSeconds().toString(),
-      label: nodeData.name || 'Intervalo'
+      sec: calculateSeconds().toString()
     };
 
     if (data?.id) {
@@ -341,27 +338,6 @@ export default function FlowBuilderIntervalModal({
       </DialogTitle>
 
       <DialogContent className={classes.dialogContent}>
-        {/* Configurações Básicas */}
-        <Box className={classes.section}>
-          <Typography className={classes.sectionTitle}>
-            Configurações Básicas
-          </Typography>
-          
-          <Grid container spacing={2}>
-            <Grid item xs={12}>
-              <TextField
-                label="Nome do Node"
-                value={nodeData.name}
-                onChange={(e) => setNodeData(prev => ({ ...prev, name: e.target.value }))}
-                fullWidth
-                variant="outlined"
-                size="small"
-              />
-            </Grid>
-          </Grid>
-        </Box>
-
-        <Divider style={{ backgroundColor: darkMode ? 'rgba(255, 255, 255, 0.08)' : 'rgba(0, 0, 0, 0.06)' }} />
 
         {/* Tipo de Intervalo */}
         <Box className={classes.section}>
@@ -794,19 +770,15 @@ export default function FlowBuilderIntervalModal({
         <Button 
           onClick={handleSave} 
           variant="contained"
-          disabled={!nodeData.name}
           className={classes.modernButton}
           style={{
             background: `linear-gradient(135deg, ${theme.palette.primary.main} 0%, ${theme.palette.primary.dark} 100%)`,
             color: '#fff',
             boxShadow: `0 4px 12px ${theme.palette.primary.main}30`,
-            opacity: !nodeData.name ? 0.5 : 1,
           }}
           onMouseEnter={(e) => {
-            if (nodeData.name) {
-              e.currentTarget.style.transform = 'translateY(-1px)';
-              e.currentTarget.style.boxShadow = `0 6px 20px ${theme.palette.primary.main}40`;
-            }
+            e.currentTarget.style.transform = 'translateY(-1px)';
+            e.currentTarget.style.boxShadow = `0 6px 20px ${theme.palette.primary.main}40`;
           }}
           onMouseLeave={(e) => {
             e.currentTarget.style.transform = 'translateY(0)';

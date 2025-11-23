@@ -168,7 +168,6 @@ export default function FlowBuilderCallFlowModal({
   const getInitialNodeData = () => {
     const nodeData = data?.data || data || {};
     return {
-      name: nodeData.name || '',
       flowId: nodeData.flowId || '',
       flowName: nodeData.flowName || '',
       variableMappings: nodeData.variableMappings || [],
@@ -248,9 +247,8 @@ export default function FlowBuilderCallFlowModal({
         const nodeDataFromProps = data.data || data;
         
         // Só atualizar se realmente houver dados
-        if (nodeDataFromProps && (nodeDataFromProps.name || nodeDataFromProps.flowId)) {
+        if (nodeDataFromProps && nodeDataFromProps.flowId) {
           setNodeData({
-            name: nodeDataFromProps.name || '',
             flowId: nodeDataFromProps.flowId || '',
             flowName: nodeDataFromProps.flowName || '',
             variableMappings: Array.isArray(nodeDataFromProps.variableMappings) ? nodeDataFromProps.variableMappings : [],
@@ -273,7 +271,6 @@ export default function FlowBuilderCallFlowModal({
       } else {
         // Resetar quando não há dados (criação de novo node)
         setNodeData({
-          name: '',
           flowId: '',
           flowName: '',
           variableMappings: [],
@@ -342,11 +339,6 @@ export default function FlowBuilderCallFlowModal({
 
   const handleSave = () => {
     // Validações
-    if (!nodeData.name || !nodeData.name.trim()) {
-      toast.error('Por favor, informe um nome para o node');
-      return;
-    }
-    
     if (!selectedFlow || !nodeData.flowId) {
       toast.error('Por favor, selecione um fluxo de destino');
       return;
@@ -360,7 +352,6 @@ export default function FlowBuilderCallFlowModal({
     
     // Preparar dados para salvar - garantir que flowId seja número
     const saveData = {
-      name: nodeData.name,
       flowId: parseInt(nodeData.flowId),
       flowName: nodeData.flowName || selectedFlow?.name || '',
       variableMappings: nodeData.variableMappings || [],
@@ -479,17 +470,6 @@ export default function FlowBuilderCallFlowModal({
           </Typography>
           
           <Grid container spacing={2}>
-            <Grid item xs={12}>
-              <TextField
-                label="Nome do Node"
-                value={nodeData.name}
-                onChange={(e) => setNodeData(prev => ({ ...prev, name: e.target.value }))}
-                fullWidth
-                variant="outlined"
-                size="small"
-              />
-            </Grid>
-            
             <Grid item xs={12}>
               <TextField
                 label="Descrição (opcional)"
@@ -999,16 +979,16 @@ export default function FlowBuilderCallFlowModal({
         <Button 
           onClick={handleSave} 
           variant="contained"
-          disabled={!nodeData.name || !selectedFlow}
+          disabled={!selectedFlow}
           className={classes.modernButton}
           style={{
             background: `linear-gradient(135deg, ${theme.palette.primary.main} 0%, ${theme.palette.primary.dark} 100%)`,
             color: '#fff',
             boxShadow: `0 4px 12px ${theme.palette.primary.main}30`,
-            opacity: (!nodeData.name || !selectedFlow) ? 0.5 : 1,
+            opacity: !selectedFlow ? 0.5 : 1,
           }}
           onMouseEnter={(e) => {
-            if (nodeData.name && selectedFlow) {
+            if (selectedFlow) {
               e.currentTarget.style.transform = 'translateY(-1px)';
               e.currentTarget.style.boxShadow = `0 6px 20px ${theme.palette.primary.main}40`;
             }
