@@ -44,6 +44,9 @@ flowBuilderRoutes.post("/flowbuilder/test/agendamento", isAuth, FlowBuilderContr
 // Test IA Agent
 flowBuilderRoutes.post("/flowbuilder/test-ia-agent", isAuth, FlowBuilderController.testIAAgent);
 
+// Test Classifier
+flowBuilderRoutes.post("/flowbuilder/test/classifier", isAuth, FlowBuilderController.testClassifier);
+
 // Execute flowbuilder
 flowBuilderRoutes.post("/flowbuilder/:id/execute", isAuth, FlowBuilderController.execute);
 

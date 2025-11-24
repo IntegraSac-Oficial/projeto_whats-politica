@@ -73,6 +73,7 @@ import ScheduleNode from './nodes/scheduleNode';
 import AgendamentoNode from './nodes/agendamentoNode';
 import CarteiraNode from './nodes/carteiraNode';
 import IAAgentNode from './nodes/iaAgentNode';
+import ClassifierNode from './nodes/classifierNode';
 import withNodeHeader from '../../components/FlowBuilderNodeHeader/withNodeHeader';
 
 // Components (will be created)
@@ -303,7 +304,8 @@ const nodeTypes = {
   schedule: withNodeHeader(ScheduleNode),
   agendamento: withNodeHeader(AgendamentoNode),
   carteira: withNodeHeader(CarteiraNode),
-  iaAgent: withNodeHeader(IAAgentNode)
+  iaAgent: withNodeHeader(IAAgentNode),
+  classifier: withNodeHeader(ClassifierNode)
 };
 
 // Tipos de edges customizados
@@ -1303,17 +1305,23 @@ const newNodes = newNodesRaw.map(n => addGlobalHandlers(n, { setNodes, setEdges,
               }
               
               updatedData = { ...node.data, ...dataToMerge };
-              console.log('ðŸ”€ [FlowBuilderConfig] Updated data after merge:', updatedData);
+              console.log('ðŸ"€ [FlowBuilderConfig] Updated data after merge:', updatedData);
               
               if (selectedNode?.type === 'agendamento') {
-                console.log('ðŸ“… [FlowBuilderConfig] After merge - updatedData:', updatedData);
-                console.log('ðŸ“… [FlowBuilderConfig] After merge - updatedData.apiUrl:', updatedData.apiUrl);
-                console.log('ðŸ“… [FlowBuilderConfig] After merge - updatedData.operation:', updatedData.operation);
+                console.log('ðŸ"… [FlowBuilderConfig] After merge - updatedData:', updatedData);
+                console.log('ðŸ"… [FlowBuilderConfig] After merge - updatedData.apiUrl:', updatedData.apiUrl);
+                console.log('ðŸ"… [FlowBuilderConfig] After merge - updatedData.operation:', updatedData.operation);
+              }
+              
+              // Atualizar timestamp para forçar re-render de handles dinâmicos (classifier, menu, etc)
+              if (selectedNode?.type === 'classifier' || selectedNode?.type === 'menu' || selectedNode?.type === 'dynamicMenu') {
+                updatedData._updateTimestamp = Date.now();
+                console.log(`🔄 [FlowBuilderConfig] Updated _updateTimestamp for ${selectedNode.type}:`, updatedData._updateTimestamp);
               }
             }
             
             const updatedNode = { ...node, data: updatedData };
-            console.log('ðŸ”„ [FlowBuilderConfig] Updated node:', updatedNode);
+            console.log('ðŸ"„ [FlowBuilderConfig] Updated node:', updatedNode);
             
             if (selectedNode?.type === 'menu') {
               console.log('ðŸ” [FlowBuilderConfig] Final MENU node data:');

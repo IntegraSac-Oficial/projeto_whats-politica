@@ -374,9 +374,9 @@ const LOGIC_NODES = [
   'randomizer',
   'interval',
   'setVariable',
-  'classifier',
 ];
-const INTEGRATION_NODES = ['sql', 'http', 'agendamento', 'callFlow', 'iaAgent'];
+const INTEGRATION_NODES = ['sql', 'http', 'agendamento', 'callFlow'];
+const IA_NODES = ['classifier', 'iaAgent'];
 const ADVANCED_NODES = ['carteira', 'schedule'];
 
 export default function FlowBuilderNodesAddPanel({
@@ -518,6 +518,14 @@ export default function FlowBuilderNodesAddPanel({
               isCollapsed={!isHovered}
             />
 
+            {/* IA */}
+            <PanelSubtitle isCollapsed={!isHovered} color="#EC4899">IA</PanelSubtitle>
+            <PanelNodeSection 
+              nodes={IA_NODES} 
+              actions={actions}
+              isCollapsed={!isHovered}
+            />
+
             {/* Avançados */}
             <PanelSubtitle isCollapsed={!isHovered}>Avançados</PanelSubtitle>
             <PanelNodeSection 
@@ -589,17 +597,21 @@ function getCategoryShortName(category) {
     input: 'IN',
     logic: 'LOG',
     integration: 'API',
+    ia: 'IA',
     media: 'MÍD',
     advanced: 'ADV',
   };
   return shortNames[category] || category.substring(0, 3).toUpperCase();
 }
 
-function PanelSubtitle({ children, isCollapsed }) {
+function PanelSubtitle({ children, isCollapsed, color }) {
   const classes = useStyles();
 
   return (
-    <Typography className={`${classes.categoryTitle} ${isCollapsed ? classes.categoryTitleCollapsed : ''}`}>
+    <Typography 
+      className={`${classes.categoryTitle} ${isCollapsed ? classes.categoryTitleCollapsed : ''}`}
+      style={color ? { color } : {}}
+    >
       {children}
     </Typography>
   );
@@ -654,7 +666,7 @@ function getNodeName(type) {
     agendamento: 'Agenda Api',
     callFlow: 'Chamar Fluxo',
     iaAgent: 'IA Agent',
-    classifier: 'Classificador',
+    classifier: 'IA Classificador',
     asaas: 'Asaas',
     audio: 'Áudio',
     video: 'Vídeo',
@@ -717,6 +729,7 @@ function getCategoryColor(category) {
     input: '#8B5CF6', // Roxo
     logic: '#F59E0B', // Laranja
     integration: '#06B6D4', // Ciano
+    ia: '#EC4899', // Rosa
     advanced: '#6366F1', // Índigo
   };
   return colorMap[category] || '#757575';
@@ -728,6 +741,7 @@ function getNodeCategory(type) {
   if (INPUT_NODES.includes(type)) return 'input';
   if (LOGIC_NODES.includes(type)) return 'logic';
   if (INTEGRATION_NODES.includes(type)) return 'integration';
+  if (IA_NODES.includes(type)) return 'ia';
   if (ADVANCED_NODES.includes(type)) return 'advanced';
   return '';
 }

@@ -33,7 +33,7 @@ import {
   Warning,
   Info
 } from '@mui/icons-material';
-import { makeStyles } from '@material-ui/core/styles';
+import { makeStyles, useTheme } from '@material-ui/core/styles';
 
 const useStyles = makeStyles((theme) => ({
   edgePath: {
@@ -89,22 +89,27 @@ const useStyles = makeStyles((theme) => ({
   edgeButton: {
     width: 24,
     height: 24,
-    backgroundColor: 'white',
-    border: '2px solid #1976d2',
+    backgroundColor: theme.palette.type === 'dark' ? 'rgba(255, 255, 255, 0.9)' : 'white',
+    border: theme.palette.type === 'dark' 
+      ? '2px solid rgba(255, 255, 255, 0.3)' 
+      : '2px solid #1976d2',
     borderRadius: '50%',
     display: 'flex',
     alignItems: 'center',
     justifyContent: 'center',
     cursor: 'pointer',
     transition: 'all 0.2s ease',
+    color: theme.palette.type === 'dark' ? 'rgba(0, 0, 0, 0.87)' : 'rgba(0, 0, 0, 0.54)',
     '&:hover': {
-      backgroundColor: '#1976d2',
-      color: 'white',
-      transform: 'scale(1.1)'
+      backgroundColor: theme.palette.type === 'dark' ? '#fff' : '#1976d2',
+      color: theme.palette.type === 'dark' ? 'rgba(0, 0, 0, 0.87)' : 'white',
+      transform: 'scale(1.1)',
+      borderColor: theme.palette.type === 'dark' ? '#fff' : '#1976d2'
     },
     '&.menu-open': {
-      backgroundColor: '#1976d2',
-      color: 'white'
+      backgroundColor: theme.palette.type === 'dark' ? '#fff' : '#1976d2',
+      color: theme.palette.type === 'dark' ? 'rgba(0, 0, 0, 0.87)' : 'white',
+      borderColor: theme.palette.type === 'dark' ? '#fff' : '#1976d2'
     }
   },
   edgeLabel: {
@@ -183,6 +188,7 @@ export default function CustomAnimatedEdge({
   animated = false
 }) {
   const classes = useStyles();
+  const theme = useTheme();
   const [menuAnchor, setMenuAnchor] = useState(null);
   const [isHovered, setIsHovered] = useState(false);
   const [flowActive, setFlowActive] = useState(false);
@@ -361,8 +367,31 @@ export default function CustomAnimatedEdge({
               <div
                 className={`${classes.edgeButton} ${menuAnchor ? 'menu-open' : ''}`}
                 onClick={handleMenuOpen}
+                onMouseEnter={(e) => {
+                  const icon = e.currentTarget.querySelector('svg');
+                  if (icon) {
+                    icon.style.color = theme.palette.type === 'dark' 
+                      ? (menuAnchor ? 'rgba(0, 0, 0, 0.87)' : 'rgba(0, 0, 0, 0.87)')
+                      : 'white';
+                  }
+                }}
+                onMouseLeave={(e) => {
+                  const icon = e.currentTarget.querySelector('svg');
+                  if (icon) {
+                    icon.style.color = theme.palette.type === 'dark' 
+                      ? 'rgba(0, 0, 0, 0.87)' 
+                      : 'rgba(0, 0, 0, 0.54)';
+                  }
+                }}
               >
-                <MoreVert style={{ fontSize: 14 }} />
+                <MoreVert 
+                  style={{ 
+                    fontSize: 14,
+                    color: theme.palette.type === 'dark' 
+                      ? (menuAnchor ? 'rgba(0, 0, 0, 0.87)' : 'rgba(0, 0, 0, 0.87)')
+                      : 'rgba(0, 0, 0, 0.54)'
+                  }} 
+                />
               </div>
             </Tooltip>
           </div>

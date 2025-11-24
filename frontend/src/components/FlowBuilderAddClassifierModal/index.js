@@ -1,4 +1,4 @@
-import React, { useState, useEffect, memo } from 'react';
+import React, { useState, useEffect, useRef, memo } from 'react';
 import {
   Button,
   Chip,
@@ -19,14 +19,28 @@ import {
   Typography,
   Box,
   CircularProgress,
-} from '@mui/material';
-import { Close, Add, Delete } from '@mui/icons-material';
+  Paper,
+} from '@material-ui/core';
+import {
+  FiX,
+  FiPlus,
+  FiTrash2,
+  FiSettings,
+  FiPlay,
+  FiCode
+} from 'react-icons/fi';
 import { makeStyles, useTheme } from '@material-ui/core/styles';
 import api from '../../services/api';
 import { toast } from 'react-toastify';
 import VariableInput from '../VariableInput';
+import { getNodeColorByCategory } from '../../pages/FlowBuilderConfig/types';
 
 const useStyles = makeStyles((theme) => ({
+  dialogContent: {
+    padding: '28px',
+    backgroundColor: theme.palette.type === 'dark' ? 'rgba(30, 30, 30, 0.5)' : 'rgba(255, 255, 255, 0.5)',
+    backdropFilter: 'blur(20px)',
+  },
   btnWrapper: {
     position: 'relative',
   },
@@ -40,26 +54,40 @@ const useStyles = makeStyles((theme) => ({
   tabPanel: {
     padding: theme.spacing(3, 0),
   },
+  tabsContainer: {
+    borderBottom: `1px solid ${theme.palette.type === 'dark' ? 'rgba(255, 255, 255, 0.08)' : 'rgba(0, 0, 0, 0.06)'}`,
+    backgroundColor: theme.palette.type === 'dark' 
+      ? 'rgba(255, 255, 255, 0.02)' 
+      : 'rgba(248, 250, 252, 0.8)',
+    margin: `-28px -28px 0 -28px`,
+    padding: '0 28px',
+  },
   sectionTitle: {
-    fontWeight: 'bold',
+    fontSize: 16,
+    fontWeight: 600,
     marginBottom: theme.spacing(2),
-    color: theme.palette.primary.main,
+    color: theme.palette.type === 'dark' ? 'rgba(255, 255, 255, 0.9)' : '#1e293b',
   },
   outputItem: {
     display: 'flex',
     alignItems: 'center',
     gap: theme.spacing(1),
     marginBottom: theme.spacing(1),
-    padding: theme.spacing(1),
-    border: `1px solid ${theme.palette.divider}`,
-    borderRadius: theme.shape.borderRadius,
-    backgroundColor: theme.palette.background.paper,
+    padding: theme.spacing(1.5),
+    border: `1px solid ${theme.palette.type === 'dark' ? 'rgba(255, 255, 255, 0.08)' : 'rgba(0, 0, 0, 0.06)'}`,
+    borderRadius: '12px',
+    backgroundColor: theme.palette.type === 'dark' 
+      ? 'rgba(255, 255, 255, 0.03)' 
+      : 'rgba(255, 255, 255, 0.8)',
   },
   testSection: {
     marginTop: theme.spacing(2),
     padding: theme.spacing(2),
-    backgroundColor: theme.palette.grey[50],
-    borderRadius: theme.shape.borderRadius,
+    backgroundColor: theme.palette.type === 'dark' 
+      ? 'rgba(255, 255, 255, 0.04)' 
+      : 'rgba(248, 250, 252, 0.8)',
+    borderRadius: '12px',
+    border: `1px solid ${theme.palette.type === 'dark' ? 'rgba(255, 255, 255, 0.08)' : 'rgba(0, 0, 0, 0.06)'}`,
   },
   chipContainer: {
     display: 'flex',
@@ -69,16 +97,75 @@ const useStyles = makeStyles((theme) => ({
   },
   chip: {
     cursor: 'pointer',
+    borderRadius: '8px',
+    '&:hover': {
+      opacity: 0.8,
+    },
   },
   mb2: {
     marginBottom: theme.spacing(2),
+  },
+  modernSelect: {
+    '& .MuiOutlinedInput-root': {
+      borderRadius: '12px',
+      backgroundColor: theme.palette.type === 'dark' 
+        ? 'rgba(255, 255, 255, 0.05)' 
+        : '#ffffff',
+      transition: 'all 0.2s ease',
+      '&:hover': {
+        backgroundColor: theme.palette.type === 'dark' 
+          ? 'rgba(255, 255, 255, 0.08)' 
+          : '#f8fafc',
+      },
+      '&.Mui-focused': {
+        backgroundColor: theme.palette.type === 'dark' 
+          ? 'rgba(255, 255, 255, 0.08)' 
+          : '#ffffff',
+        boxShadow: `0 0 0 3px ${theme.palette.primary.main}15`,
+      },
+      '& fieldset': {
+        borderColor: theme.palette.type === 'dark' 
+          ? 'rgba(255, 255, 255, 0.1)' 
+          : 'rgba(0, 0, 0, 0.12)',
+      },
+      '&:hover fieldset': {
+        borderColor: theme.palette.type === 'dark' 
+          ? 'rgba(255, 255, 255, 0.2)' 
+          : 'rgba(0, 0, 0, 0.2)',
+      },
+      '&.Mui-focused fieldset': {
+        borderColor: theme.palette.primary.main,
+        borderWidth: '2px',
+      },
+    },
+  },
+  modernButton: {
+    borderRadius: '12px',
+    textTransform: 'none',
+    fontWeight: 600,
+    padding: '10px 20px',
+    fontSize: '14px',
+    letterSpacing: '-0.01em',
+    transition: 'all 0.2s cubic-bezier(0.4, 0, 0.2, 1)',
+    boxShadow: 'none',
+    '&:hover': {
+      transform: 'translateY(-1px)',
+      boxShadow: '0 4px 12px rgba(0, 0, 0, 0.15)',
+    },
   },
 }));
 
 const MODEL_OPTIONS = {
   openai: ['gpt-4o', 'gpt-4o-mini', 'gpt-4-turbo', 'gpt-3.5-turbo'],
   anthropic: ['claude-3-5-sonnet-20241022', 'claude-3-5-haiku-20241022', 'claude-3-opus-20240229'],
-  gemini: ['gemini-2.5-pro', 'gemini-2.0-flash', 'gemini-2.0-pro', 'gemini-1.5-pro', 'gemini-1.5-flash', 'gemini-1.0-pro'],
+  gemini: [
+    'gemini-3.0-pro',        // Mais recente e poderoso (nov 2025)
+    'gemini-2.5-flash',      // Versão 2.5 Flash (rápido e equilibrado)
+    'gemini-2.5-pro',        // Versão 2.5 Pro (raciocínio complexo)
+    'gemini-2.5-flash-lite', // Versão 2.5 Flash Lite (mais econômico)
+    'gemini-1.5-pro',        // Versão 1.5 Pro (legado)
+    'gemini-1.5-flash'       // Versão 1.5 Flash (legado)
+  ],
   groq: ['llama-3.1-70b-versatile', 'llama-3.1-8b-instant', 'mixtral-8x7b-32768'],
   ollama: ['llama3', 'mistral', 'codellama'],
   custom: ['custom-model'],
@@ -98,7 +185,7 @@ const TabPanel = memo(({ children, value, index, className }) => {
 });
 
 // Componente para itens de output
-const OutputItem = memo(({ output, onOutputChange, onRemoveOutput, canRemove, classes }) => (
+const OutputItem = memo(({ output, onOutputChange, onRemoveOutput, canRemove, classes, darkMode }) => (
   <div className={classes.outputItem}>
     <TextField
       label="Valor"
@@ -107,6 +194,15 @@ const OutputItem = memo(({ output, onOutputChange, onRemoveOutput, canRemove, cl
       variant="outlined"
       size="small"
       style={{ flex: 1 }}
+      InputLabelProps={{
+        style: { color: darkMode ? 'rgba(255, 255, 255, 0.7)' : '#64748b' }
+      }}
+      InputProps={{
+        style: { 
+          color: darkMode ? 'rgba(255, 255, 255, 0.9)' : '#1e293b',
+          backgroundColor: darkMode ? 'rgba(255, 255, 255, 0.05)' : '#ffffff'
+        }
+      }}
     />
     <TextField
       label="Label"
@@ -115,14 +211,25 @@ const OutputItem = memo(({ output, onOutputChange, onRemoveOutput, canRemove, cl
       variant="outlined"
       size="small"
       style={{ flex: 1 }}
+      InputLabelProps={{
+        style: { color: darkMode ? 'rgba(255, 255, 255, 0.7)' : '#64748b' }
+      }}
+      InputProps={{
+        style: { 
+          color: darkMode ? 'rgba(255, 255, 255, 0.9)' : '#1e293b',
+          backgroundColor: darkMode ? 'rgba(255, 255, 255, 0.05)' : '#ffffff'
+        }
+      }}
     />
     {canRemove && (
       <IconButton
         onClick={() => onRemoveOutput(output.id)}
         size="small"
-        color="secondary"
+        style={{ 
+          color: darkMode ? 'rgba(255, 255, 255, 0.7)' : '#64748b',
+        }}
       >
-        <Delete />
+        <FiTrash2 />
       </IconButton>
     )}
   </div>
@@ -139,15 +246,21 @@ export default function FlowBuilderAddClassifierModal({
 }) {
   const classes = useStyles();
   const theme = useTheme();
+  const isMounted = useRef(true);
+  
+  // Cor da categoria IA (rosa) - sempre usada para o node classifier
+  const nodeCategoryColor = '#EC4899';
+  const darkMode = theme.palette.type === 'dark';
+  
+  const [activeModal, setActiveModal] = useState(false);
   const [tabValue, setTabValue] = useState(0);
   const [testLoading, setTestLoading] = useState(false);
   const [testResponse, setTestResponse] = useState(null);
   const [testPrompt, setTestPrompt] = useState('Preciso falar com o departamento financeiro sobre uma cobrança');
   
-  const [model, setModel] = useState(data?.data?.model || 'openai');
-  const [modelName, setModelName] = useState(data?.data?.modelName || 'gpt-4o-mini');
-  const [systemPrompt, setSystemPrompt] = useState(
-    data?.data?.systemPrompt || `Você é um classificador de mensagens. Classifique a mensagem do usuário em uma das categorias: vendas, suporte ou financeiro.
+  const [model, setModel] = useState('openai');
+  const [modelName, setModelName] = useState('gpt-4o-mini');
+  const [systemPrompt, setSystemPrompt] = useState(`Você é um classificador de mensagens. Classifique a mensagem do usuário em uma das categorias: vendas, suporte ou financeiro.
 
 REGRAS DE CLASSIFICAÇÃO:
 - vendas: produtos, preços, compras, orçamentos, demonstrações, catálogos, novos produtos
@@ -159,59 +272,120 @@ EXEMPLOS:
 - "Estou com problemas para acessar minha conta" → suporte
 - "Preciso falar sobre uma cobrança" → financeiro
 
-Responda apenas com: vendas, suporte ou financeiro. Não adicione explicações ou texto extra.`
-  );
-  const [userPromptTemplate, setUserPromptTemplate] = useState(
-    data?.data?.userPromptTemplate || 'Mensagem do usuário: {{mensagem_usuario}}'
-  );
-  const [temperature, setTemperature] = useState(data?.data?.temperature || 0.1);
-  const [maxTokens, setMaxTokens] = useState(data?.data?.maxTokens || 50);
+Responda apenas com: vendas, suporte ou financeiro. Não adicione explicações ou texto extra.`);
+  const [userPromptTemplate, setUserPromptTemplate] = useState('Mensagem do usuário: {{mensagem_usuario}}');
+  const [temperature, setTemperature] = useState(0.1);
+  const [maxTokens, setMaxTokens] = useState(50);
   
   // API Keys
-  const [openaiApiKey, setOpenaiApiKey] = useState(data?.data?.openaiApiKey || '');
-  const [anthropicApiKey, setAnthropicApiKey] = useState(data?.data?.anthropicApiKey || '');
-  const [geminiApiKey, setGeminiApiKey] = useState(data?.data?.geminiApiKey || '');
-  const [groqApiKey, setGroqApiKey] = useState(data?.data?.groqApiKey || '');
-  const [customEndpoint, setCustomEndpoint] = useState(data?.data?.customEndpoint || '');
-  const [customHeaders, setCustomHeaders] = useState(data?.data?.customHeaders || '');
-  const [apiKey, setApiKey] = useState(data?.data?.apiKey || '');
+  const [openaiApiKey, setOpenaiApiKey] = useState('');
+  const [anthropicApiKey, setAnthropicApiKey] = useState('');
+  const [geminiApiKey, setGeminiApiKey] = useState('');
+  const [groqApiKey, setGroqApiKey] = useState('');
+  const [customEndpoint, setCustomEndpoint] = useState('');
+  const [customHeaders, setCustomHeaders] = useState('');
+  const [apiKey, setApiKey] = useState('');
   
   // Outputs
-  const [outputs, setOutputs] = useState(() => {
-    if (data?.data?.outputs) {
-      return data.data.outputs;
-    }
-    return [
-      { id: '1', label: 'Vendas', value: 'vendas' },
-      { id: '2', label: 'Suporte', value: 'suporte' },
-      { id: '3', label: 'Financeiro', value: 'financeiro' },
-    ];
-  });
+  const [outputs, setOutputs] = useState([
+    { id: '1', label: 'Vendas', value: 'vendas' },
+    { id: '2', label: 'Suporte', value: 'suporte' },
+    { id: '3', label: 'Financeiro', value: 'financeiro' },
+  ]);
   
   const [newOutputLabel, setNewOutputLabel] = useState('');
   const [newOutputValue, setNewOutputValue] = useState('');
   
-  const [variablesTestValues, setVariablesTestValues] = useState(
-    data?.data?.variablesTestValues || {}
-  );
+  const [variablesTestValues, setVariablesTestValues] = useState({});
 
-  // Garantir que a variável mensagem_usuario sempre exista
   useEffect(() => {
+    if (open === 'edit' && data) {
+      setModel(data.data?.model || 'openai');
+      setModelName(data.data?.modelName || 'gpt-4o-mini');
+      setSystemPrompt(data.data?.systemPrompt || `Você é um classificador de mensagens. Classifique a mensagem do usuário em uma das categorias: vendas, suporte ou financeiro.
+
+REGRAS DE CLASSIFICAÇÃO:
+- vendas: produtos, preços, compras, orçamentos, demonstrações, catálogos, novos produtos
+- suporte: problemas, bugs, dúvidas de uso, configurações, ajuda, login, sistema
+- financeiro: cobranças, faturas, reembolsos, valores, departamento financeiro
+
+EXEMPLOS:
+- "Gostaria de conhecer os novos produtos" → vendas
+- "Estou com problemas para acessar minha conta" → suporte
+- "Preciso falar sobre uma cobrança" → financeiro
+
+Responda apenas com: vendas, suporte ou financeiro. Não adicione explicações ou texto extra.`);
+      setUserPromptTemplate(data.data?.userPromptTemplate || 'Mensagem do usuário: {{mensagem_usuario}}');
+      setTemperature(data.data?.temperature || 0.1);
+      setMaxTokens(data.data?.maxTokens || 50);
+      setOpenaiApiKey(data.data?.openaiApiKey || '');
+      setAnthropicApiKey(data.data?.anthropicApiKey || '');
+      setGeminiApiKey(data.data?.geminiApiKey || '');
+      setGroqApiKey(data.data?.groqApiKey || '');
+      setCustomEndpoint(data.data?.customEndpoint || '');
+      setCustomHeaders(data.data?.customHeaders || '');
+      setApiKey(data.data?.apiKey || '');
+      setOutputs(data.data?.outputs || [
+        { id: '1', label: 'Vendas', value: 'vendas' },
+        { id: '2', label: 'Suporte', value: 'suporte' },
+        { id: '3', label: 'Financeiro', value: 'financeiro' },
+      ]);
+      setVariablesTestValues(data.data?.variablesTestValues || {});
+      setActiveModal(true);
+    } else if (open === 'create') {
+      setModel('openai');
+      setModelName('gpt-4o-mini');
+      setSystemPrompt(`Você é um classificador de mensagens. Classifique a mensagem do usuário em uma das categorias: vendas, suporte ou financeiro.
+
+REGRAS DE CLASSIFICAÇÃO:
+- vendas: produtos, preços, compras, orçamentos, demonstrações, catálogos, novos produtos
+- suporte: problemas, bugs, dúvidas de uso, configurações, ajuda, login, sistema
+- financeiro: cobranças, faturas, reembolsos, valores, departamento financeiro
+
+EXEMPLOS:
+- "Gostaria de conhecer os novos produtos" → vendas
+- "Estou com problemas para acessar minha conta" → suporte
+- "Preciso falar sobre uma cobrança" → financeiro
+
+Responda apenas com: vendas, suporte ou financeiro. Não adicione explicações ou texto extra.`);
+      setUserPromptTemplate('Mensagem do usuário: {{mensagem_usuario}}');
+      setTemperature(0.1);
+      setMaxTokens(50);
+      setOpenaiApiKey('');
+      setAnthropicApiKey('');
+      setGeminiApiKey('');
+      setGroqApiKey('');
+      setCustomEndpoint('');
+      setCustomHeaders('');
+      setApiKey('');
+      setOutputs([
+        { id: '1', label: 'Vendas', value: 'vendas' },
+        { id: '2', label: 'Suporte', value: 'suporte' },
+        { id: '3', label: 'Financeiro', value: 'financeiro' },
+      ]);
+      setVariablesTestValues({});
+      setActiveModal(true);
+    } else {
+      setActiveModal(false);
+    }
+
+    // Garantir que a variável mensagem_usuario sempre exista
     if (open !== null) {
       setVariables(prev => ({
         ...prev,
         mensagem_usuario: prev.mensagem_usuario || 'Mensagem do usuário'
       }));
-    }
-    
-    // Garantir que a variável tenha um valor de teste padrão
-    if (open !== null) {
+      
       setVariablesTestValues(prev => ({
         ...prev,
         mensagem_usuario: prev.mensagem_usuario || testPrompt
       }));
     }
-  }, [open, setVariables, testPrompt]);
+
+    return () => {
+      isMounted.current = false;
+    };
+  }, [open, data, setVariables, testPrompt]);
 
   const handleModelChange = (event) => {
     const newModel = event.target.value;
@@ -302,16 +476,15 @@ Responda apenas com: vendas, suporte ou financeiro. Não adicione explicações 
         ...data,
         data: nodeData,
       });
-      setTimeout(() => {
-        close(null);
-      }, 100);
     } else {
       onSave(nodeData);
-      close(null);
     }
+    
+    handleClose();
   };
 
   const handleClose = () => {
+    setActiveModal(false);
     close(null);
   };
 
@@ -321,366 +494,747 @@ Responda apenas com: vendas, suporte ou financeiro. Não adicione explicações 
 
   return (
     <Dialog
-      open={open !== null}
+      open={activeModal}
       onClose={handleClose}
-      maxWidth="md"
+      maxWidth="sm"
       fullWidth
+      PaperProps={{
+        style: {
+          borderRadius: '24px',
+          overflow: 'hidden',
+          boxShadow: darkMode 
+            ? '0 20px 60px rgba(0, 0, 0, 0.5)' 
+            : '0 20px 60px rgba(0, 0, 0, 0.15)',
+          background: darkMode 
+            ? 'linear-gradient(180deg, #1e1e1e 0%, #2c2c2c 100%)' 
+            : 'linear-gradient(180deg, #ffffff 0%, #f8fafc 100%)',
+          border: `1px solid ${darkMode ? 'rgba(255, 255, 255, 0.1)' : 'rgba(0, 0, 0, 0.08)'}`,
+        }
+      }}
     >
-      <DialogTitle>
-        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-          {open === 'edit' ? 'Editar Classificador IA' : 'Adicionar Classificador IA'}
-          <IconButton onClick={handleClose}>
-            <Close />
+      <DialogTitle
+        style={{
+          background: darkMode 
+            ? `linear-gradient(135deg, ${nodeCategoryColor}20 0%, ${nodeCategoryColor}10 100%)` 
+            : `linear-gradient(135deg, ${nodeCategoryColor}15 0%, ${nodeCategoryColor}08 100%)`,
+          borderBottom: `2px solid ${nodeCategoryColor}40`,
+          padding: '20px 28px',
+          margin: 0,
+          position: 'relative',
+          overflow: 'hidden',
+          backdropFilter: 'blur(20px)',
+        }}
+      >
+        {/* Efeito de brilho sutil */}
+        <Box
+          style={{
+            position: 'absolute',
+            top: 0,
+            left: 0,
+            right: 0,
+            height: '3px',
+            background: `linear-gradient(90deg, transparent 0%, ${nodeCategoryColor} 50%, transparent 100%)`,
+            opacity: 0.6,
+          }}
+        />
+        
+        <Box style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', position: 'relative', zIndex: 1 }}>
+          <Typography 
+            variant="h6" 
+            style={{ 
+              fontWeight: 700,
+              fontSize: '20px',
+              letterSpacing: '-0.02em',
+              color: darkMode ? 'rgba(255, 255, 255, 0.95)' : '#1e293b',
+              display: 'flex',
+              alignItems: 'center',
+              gap: '12px',
+            }}
+          >
+            <FiCode style={{ fontSize: '24px', color: nodeCategoryColor }} />
+            {open === 'edit' ? 'Editar Classificador IA' : 'Adicionar Classificador IA'}
+          </Typography>
+          <IconButton
+            onClick={handleClose}
+            size="small"
+            style={{ 
+              color: darkMode ? 'rgba(255, 255, 255, 0.7)' : '#64748b',
+              padding: '8px',
+              borderRadius: '10px',
+              transition: 'all 0.2s ease',
+            }}
+            onMouseEnter={(e) => {
+              e.currentTarget.style.backgroundColor = darkMode ? 'rgba(255, 255, 255, 0.1)' : 'rgba(0, 0, 0, 0.06)';
+            }}
+            onMouseLeave={(e) => {
+              e.currentTarget.style.backgroundColor = 'transparent';
+            }}
+          >
+            <FiX style={{ fontSize: '20px' }} />
           </IconButton>
-        </div>
+        </Box>
       </DialogTitle>
       
-      <DialogContent>
-        <Tabs value={tabValue} onChange={handleTabChange}>
-          <Tab label="Configuração" />
-          <Tab label="Teste" />
-        </Tabs>
+      <DialogContent className={classes.dialogContent}>
+        <Box className={classes.tabsContainer}>
+          <Tabs
+            value={tabValue}
+            onChange={handleTabChange}
+            indicatorColor="primary"
+            textColor="primary"
+            variant="scrollable"
+            scrollButtons="auto"
+            TabIndicatorProps={{
+              style: {
+                backgroundColor: nodeCategoryColor,
+              }
+            }}
+            style={{
+              backgroundColor: darkMode 
+                ? 'rgba(255, 255, 255, 0.02)' 
+                : 'rgba(248, 250, 252, 0.8)',
+            }}
+          >
+            <Tab 
+              label={
+                <Box display="flex" alignItems="center" gap={1}>
+                  <FiSettings style={{ fontSize: '16px' }} />
+                  Configuração
+                </Box>
+              }
+              style={{ color: darkMode ? 'rgba(255, 255, 255, 0.9)' : '#1e293b' }}
+            />
+            <Tab 
+              label={
+                <Box display="flex" alignItems="center" gap={1}>
+                  <FiPlay style={{ fontSize: '16px' }} />
+                  Teste
+                </Box>
+              }
+              style={{ color: darkMode ? 'rgba(255, 255, 255, 0.9)' : '#1e293b' }}
+            />
+          </Tabs>
+        </Box>
 
         <TabPanel value={tabValue} index={0} className={classes.tabPanel}>
           <Grid container spacing={2}>
-            <Grid item xs={12} md={6}>
-              <FormControl fullWidth variant="outlined" margin="normal">
-                <InputLabel>Provedor</InputLabel>
-                <Select
-                  value={model}
-                  onChange={handleModelChange}
-                  label="Provedor"
-                >
-                  <MenuItem value="openai">OpenAI</MenuItem>
-                  <MenuItem value="anthropic">Anthropic</MenuItem>
-                  <MenuItem value="gemini">Google Gemini</MenuItem>
-                  <MenuItem value="groq">Groq</MenuItem>
-                  <MenuItem value="ollama">Ollama</MenuItem>
-                  <MenuItem value="custom">Personalizado</MenuItem>
-                </Select>
-              </FormControl>
-            </Grid>
-            
-            <Grid item xs={12} md={6}>
-              <FormControl fullWidth variant="outlined" margin="normal">
-                <InputLabel>Modelo</InputLabel>
-                <Select
-                  value={modelName}
-                  onChange={(e) => setModelName(e.target.value)}
-                  label="Modelo"
-                >
-                  {MODEL_OPTIONS[model]?.map((modelOption) => (
-                    <MenuItem key={modelOption} value={modelOption}>
-                      {modelOption}
-                    </MenuItem>
-                  ))}
-                </Select>
-              </FormControl>
-            </Grid>
-
-            <Grid item xs={12} md={6}>
-              <TextField
-                label="Temperatura"
-                type="number"
-                value={temperature}
-                onChange={(e) => setTemperature(parseFloat(e.target.value))}
-                fullWidth
-                variant="outlined"
-                margin="normal"
-                inputProps={{ min: 0, max: 2, step: 0.1 }}
-                helperText="0 = mais determinístico, 2 = mais criativo"
-              />
-            </Grid>
-
-            <Grid item xs={12} md={6}>
-              <TextField
-                label="Máximo de Tokens"
-                type="number"
-                value={maxTokens}
-                onChange={(e) => setMaxTokens(parseInt(e.target.value))}
-                fullWidth
-                variant="outlined"
-                margin="normal"
-                inputProps={{ min: 1, max: 4000 }}
-              />
-            </Grid>
-
-            <Grid item xs={12}>
-              <TextField
-                label="Prompt do Sistema"
-                value={systemPrompt}
-                onChange={(e) => setSystemPrompt(e.target.value)}
-                fullWidth
-                multiline
-                rows={8}
-                variant="outlined"
-                margin="normal"
-                helperText="Instruções para o classificador sobre como categorizar as mensagens"
-              />
-            </Grid>
-
-            <Grid item xs={12}>
-              <VariableInput
-                label="Template do Prompt do Usuário"
-                value={userPromptTemplate}
-                onChange={setUserPromptTemplate}
-                variables={variables}
-                fullWidth
-                multiline
-                rows={2}
-                variant="outlined"
-                margin="normal"
-                helperText="Template para formatar a mensagem do usuário. Use {{mensagem_usuario}} para inserir a mensagem"
-              />
-            </Grid>
-
-            {/* API Keys */}
-            {model === 'openai' && (
-              <Grid item xs={12}>
-                <TextField
-                  label="OpenAI API Key"
-                  value={openaiApiKey}
-                  onChange={(e) => setOpenaiApiKey(e.target.value)}
-                  fullWidth
-                  variant="outlined"
-                  margin="normal"
-                  type="password"
-                  helperText="Deixe em branco para usar a chave padrão"
-                />
+              <Grid item xs={12} md={6}>
+                <FormControl fullWidth variant="outlined" className={classes.modernSelect}>
+                  <InputLabel style={{ color: darkMode ? 'rgba(255, 255, 255, 0.7)' : '#64748b' }}>Provedor</InputLabel>
+                  <Select
+                    value={model}
+                    onChange={handleModelChange}
+                    label="Provedor"
+                    style={{ color: darkMode ? 'rgba(255, 255, 255, 0.9)' : '#1e293b' }}
+                  >
+                    <MenuItem value="openai" style={{ color: darkMode ? 'rgba(255, 255, 255, 0.9)' : '#1e293b' }}>OpenAI</MenuItem>
+                    <MenuItem value="anthropic" style={{ color: darkMode ? 'rgba(255, 255, 255, 0.9)' : '#1e293b' }}>Anthropic</MenuItem>
+                    <MenuItem value="gemini" style={{ color: darkMode ? 'rgba(255, 255, 255, 0.9)' : '#1e293b' }}>Google Gemini</MenuItem>
+                    <MenuItem value="groq" style={{ color: darkMode ? 'rgba(255, 255, 255, 0.9)' : '#1e293b' }}>Groq</MenuItem>
+                    <MenuItem value="ollama" style={{ color: darkMode ? 'rgba(255, 255, 255, 0.9)' : '#1e293b' }}>Ollama</MenuItem>
+                    <MenuItem value="custom" style={{ color: darkMode ? 'rgba(255, 255, 255, 0.9)' : '#1e293b' }}>Personalizado</MenuItem>
+                  </Select>
+                </FormControl>
               </Grid>
-            )}
-            
-            {model === 'anthropic' && (
-              <Grid item xs={12}>
-                <TextField
-                  label="Anthropic API Key"
-                  value={anthropicApiKey}
-                  onChange={(e) => setAnthropicApiKey(e.target.value)}
-                  fullWidth
-                  variant="outlined"
-                  margin="normal"
-                  type="password"
-                  helperText="Deixe em branco para usar a chave padrão"
-                />
-              </Grid>
-            )}
-            
-            {model === 'gemini' && (
-              <Grid item xs={12}>
-                <TextField
-                  label="Gemini API Key"
-                  value={geminiApiKey}
-                  onChange={(e) => setGeminiApiKey(e.target.value)}
-                  fullWidth
-                  variant="outlined"
-                  margin="normal"
-                  type="password"
-                  helperText="Deixe em branco para usar a chave padrão"
-                />
-              </Grid>
-            )}
-            
-            {model === 'groq' && (
-              <Grid item xs={12}>
-                <TextField
-                  label="Groq API Key"
-                  value={groqApiKey}
-                  onChange={(e) => setGroqApiKey(e.target.value)}
-                  fullWidth
-                  variant="outlined"
-                  margin="normal"
-                  type="password"
-                  helperText="Deixe em branco para usar a chave padrão"
-                />
-              </Grid>
-            )}
-            
-            {model === 'custom' && (
-              <>
-                <Grid item xs={12}>
-                  <TextField
-                    label="Endpoint Personalizado"
-                    value={customEndpoint}
-                    onChange={(e) => setCustomEndpoint(e.target.value)}
-                    fullWidth
-                    variant="outlined"
-                    margin="normal"
-                    helperText="URL do endpoint da API personalizada"
-                  />
-                </Grid>
-
-                <Grid item xs={12}>
-                  <TextField
-                    label="API Key"
-                    value={apiKey}
-                    onChange={(e) => setApiKey(e.target.value)}
-                    fullWidth
-                    variant="outlined"
-                    margin="normal"
-                    type="password"
-                  />
-                </Grid>
-              </>
-            )}
-
-            <Grid item xs={12}>
-              <Typography variant="h6" className={classes.sectionTitle}>
-                Saídas do Classificador
-              </Typography>
-              <Typography variant="body2" color="textSecondary" className={classes.mb2}>
-                Configure as possíveis classificações que o modelo pode retornar
-              </Typography>
-
-              <Box display="flex" gap={1} marginBottom={2}>
-                <TextField
-                  label="Valor"
-                  value={newOutputValue}
-                  onChange={(e) => setNewOutputValue(e.target.value)}
-                  fullWidth
-                  variant="outlined"
-                  size="small"
-                  helperText="Valor que a IA deve retornar"
-                />
-
-                <TextField
-                  label="Label"
-                  value={newOutputLabel}
-                  onChange={(e) => setNewOutputLabel(e.target.value)}
-                  fullWidth
-                  variant="outlined"
-                  size="small"
-                  helperText="Nome exibido no nó"
-                />
-
-                <Button
-                  onClick={handleAddOutput}
-                  variant="contained"
-                  startIcon={<Add />}
-                  disabled={!newOutputValue.trim() || !newOutputLabel.trim()}
-                  fullWidth
-                >
-                  Adicionar
-                </Button>
-              </Box>
-
-              <Typography variant="subtitle2" className={classes.mb2}>
-                Saídas Configuradas
-              </Typography>
               
-              {outputs.length === 0 && (
-                <Typography variant="body2" color="textSecondary">
-                  Nenhuma saída configurada
-                </Typography>
+              <Grid item xs={12} md={6}>
+                <FormControl fullWidth variant="outlined" className={classes.modernSelect}>
+                  <InputLabel style={{ color: darkMode ? 'rgba(255, 255, 255, 0.7)' : '#64748b' }}>Modelo</InputLabel>
+                  <Select
+                    value={modelName}
+                    onChange={(e) => setModelName(e.target.value)}
+                    label="Modelo"
+                    style={{ color: darkMode ? 'rgba(255, 255, 255, 0.9)' : '#1e293b' }}
+                  >
+                    {MODEL_OPTIONS[model]?.map((modelOption) => (
+                      <MenuItem key={modelOption} value={modelOption} style={{ color: darkMode ? 'rgba(255, 255, 255, 0.9)' : '#1e293b' }}>
+                        {modelOption}
+                      </MenuItem>
+                    ))}
+                  </Select>
+                </FormControl>
+              </Grid>
+
+              <Grid item xs={12} md={6}>
+                <TextField
+                  label="Temperatura"
+                  type="number"
+                  value={temperature}
+                  onChange={(e) => setTemperature(parseFloat(e.target.value))}
+                  fullWidth
+                  variant="outlined"
+                  inputProps={{ min: 0, max: 2, step: 0.1 }}
+                  helperText="0 = mais determinístico, 2 = mais criativo"
+                  InputLabelProps={{
+                    style: { color: darkMode ? 'rgba(255, 255, 255, 0.7)' : '#64748b' }
+                  }}
+                  InputProps={{
+                    style: { 
+                      color: darkMode ? 'rgba(255, 255, 255, 0.9)' : '#1e293b',
+                      backgroundColor: darkMode ? 'rgba(255, 255, 255, 0.05)' : '#ffffff'
+                    }
+                  }}
+                  FormHelperTextProps={{
+                    style: { color: darkMode ? 'rgba(255, 255, 255, 0.7)' : '#64748b' }
+                  }}
+                />
+              </Grid>
+
+              <Grid item xs={12} md={6}>
+                <TextField
+                  label="Máximo de Tokens"
+                  type="number"
+                  value={maxTokens}
+                  onChange={(e) => setMaxTokens(parseInt(e.target.value))}
+                  fullWidth
+                  variant="outlined"
+                  inputProps={{ min: 1, max: 4000 }}
+                  InputLabelProps={{
+                    style: { color: darkMode ? 'rgba(255, 255, 255, 0.7)' : '#64748b' }
+                  }}
+                  InputProps={{
+                    style: { 
+                      color: darkMode ? 'rgba(255, 255, 255, 0.9)' : '#1e293b',
+                      backgroundColor: darkMode ? 'rgba(255, 255, 255, 0.05)' : '#ffffff'
+                    }
+                  }}
+                />
+              </Grid>
+
+              <Grid item xs={12}>
+                <TextField
+                  label="Prompt do Sistema"
+                  value={systemPrompt}
+                  onChange={(e) => setSystemPrompt(e.target.value)}
+                  fullWidth
+                  multiline
+                  rows={8}
+                  variant="outlined"
+                  helperText="Instruções para o classificador sobre como categorizar as mensagens"
+                  InputLabelProps={{
+                    style: { color: darkMode ? 'rgba(255, 255, 255, 0.7)' : '#64748b' }
+                  }}
+                  InputProps={{
+                    style: { 
+                      color: darkMode ? 'rgba(255, 255, 255, 0.9)' : '#1e293b',
+                      backgroundColor: darkMode ? 'rgba(255, 255, 255, 0.05)' : '#ffffff'
+                    }
+                  }}
+                  FormHelperTextProps={{
+                    style: { color: darkMode ? 'rgba(255, 255, 255, 0.7)' : '#64748b' }
+                  }}
+                />
+              </Grid>
+
+              <Grid item xs={12}>
+                <VariableInput
+                  label="Template do Prompt do Usuário"
+                  value={userPromptTemplate}
+                  onChange={setUserPromptTemplate}
+                  variables={variables}
+                  fullWidth
+                  multiline
+                  rows={2}
+                  variant="outlined"
+                  helperText="Template para formatar a mensagem do usuário. Use {{mensagem_usuario}} para inserir a mensagem"
+                />
+              </Grid>
+
+              {/* API Keys */}
+              {model === 'openai' && (
+                <Grid item xs={12}>
+                  <TextField
+                    label="OpenAI API Key"
+                    value={openaiApiKey}
+                    onChange={(e) => setOpenaiApiKey(e.target.value)}
+                    fullWidth
+                    variant="outlined"
+                    type="password"
+                    helperText="Deixe em branco para usar a chave padrão"
+                    InputLabelProps={{
+                      style: { color: darkMode ? 'rgba(255, 255, 255, 0.7)' : '#64748b' }
+                    }}
+                    InputProps={{
+                      style: { 
+                        color: darkMode ? 'rgba(255, 255, 255, 0.9)' : '#1e293b',
+                        backgroundColor: darkMode ? 'rgba(255, 255, 255, 0.05)' : '#ffffff'
+                      }
+                    }}
+                    FormHelperTextProps={{
+                      style: { color: darkMode ? 'rgba(255, 255, 255, 0.7)' : '#64748b' }
+                    }}
+                  />
+                </Grid>
               )}
               
-              {outputs.map((output) => (
-                <OutputItem
-                  key={output.id}
-                  output={output}
-                  onOutputChange={handleOutputChange}
-                  onRemoveOutput={handleRemoveOutput}
-                  canRemove={outputs.length > 1}
-                  classes={classes}
-                />
-              ))}
-            </Grid>
+              {model === 'anthropic' && (
+                <Grid item xs={12}>
+                  <TextField
+                    label="Anthropic API Key"
+                    value={anthropicApiKey}
+                    onChange={(e) => setAnthropicApiKey(e.target.value)}
+                    fullWidth
+                    variant="outlined"
+                    type="password"
+                    helperText="Deixe em branco para usar a chave padrão"
+                    InputLabelProps={{
+                      style: { color: darkMode ? 'rgba(255, 255, 255, 0.7)' : '#64748b' }
+                    }}
+                    InputProps={{
+                      style: { 
+                        color: darkMode ? 'rgba(255, 255, 255, 0.9)' : '#1e293b',
+                        backgroundColor: darkMode ? 'rgba(255, 255, 255, 0.05)' : '#ffffff'
+                      }
+                    }}
+                    FormHelperTextProps={{
+                      style: { color: darkMode ? 'rgba(255, 255, 255, 0.7)' : '#64748b' }
+                    }}
+                  />
+                </Grid>
+              )}
+              
+              {model === 'gemini' && (
+                <Grid item xs={12}>
+                  <TextField
+                    label="Gemini API Key"
+                    value={geminiApiKey}
+                    onChange={(e) => setGeminiApiKey(e.target.value)}
+                    fullWidth
+                    variant="outlined"
+                    type="password"
+                    helperText="Deixe em branco para usar a chave padrão"
+                    InputLabelProps={{
+                      style: { color: darkMode ? 'rgba(255, 255, 255, 0.7)' : '#64748b' }
+                    }}
+                    InputProps={{
+                      style: { 
+                        color: darkMode ? 'rgba(255, 255, 255, 0.9)' : '#1e293b',
+                        backgroundColor: darkMode ? 'rgba(255, 255, 255, 0.05)' : '#ffffff'
+                      }
+                    }}
+                    FormHelperTextProps={{
+                      style: { color: darkMode ? 'rgba(255, 255, 255, 0.7)' : '#64748b' }
+                    }}
+                  />
+                </Grid>
+              )}
+              
+              {model === 'groq' && (
+                <Grid item xs={12}>
+                  <TextField
+                    label="Groq API Key"
+                    value={groqApiKey}
+                    onChange={(e) => setGroqApiKey(e.target.value)}
+                    fullWidth
+                    variant="outlined"
+                    type="password"
+                    helperText="Deixe em branco para usar a chave padrão"
+                    InputLabelProps={{
+                      style: { color: darkMode ? 'rgba(255, 255, 255, 0.7)' : '#64748b' }
+                    }}
+                    InputProps={{
+                      style: { 
+                        color: darkMode ? 'rgba(255, 255, 255, 0.9)' : '#1e293b',
+                        backgroundColor: darkMode ? 'rgba(255, 255, 255, 0.05)' : '#ffffff'
+                      }
+                    }}
+                    FormHelperTextProps={{
+                      style: { color: darkMode ? 'rgba(255, 255, 255, 0.7)' : '#64748b' }
+                    }}
+                  />
+                </Grid>
+              )}
+              
+              {model === 'custom' && (
+                <>
+                  <Grid item xs={12}>
+                    <TextField
+                      label="Endpoint Personalizado"
+                      value={customEndpoint}
+                      onChange={(e) => setCustomEndpoint(e.target.value)}
+                      fullWidth
+                      variant="outlined"
+                      helperText="URL do endpoint da API personalizada"
+                      InputLabelProps={{
+                        style: { color: darkMode ? 'rgba(255, 255, 255, 0.7)' : '#64748b' }
+                      }}
+                      InputProps={{
+                        style: { 
+                          color: darkMode ? 'rgba(255, 255, 255, 0.9)' : '#1e293b',
+                          backgroundColor: darkMode ? 'rgba(255, 255, 255, 0.05)' : '#ffffff'
+                        }
+                      }}
+                      FormHelperTextProps={{
+                        style: { color: darkMode ? 'rgba(255, 255, 255, 0.7)' : '#64748b' }
+                      }}
+                    />
+                  </Grid>
+
+                  <Grid item xs={12}>
+                    <TextField
+                      label="API Key"
+                      value={apiKey}
+                      onChange={(e) => setApiKey(e.target.value)}
+                      fullWidth
+                      variant="outlined"
+                      type="password"
+                      InputLabelProps={{
+                        style: { color: darkMode ? 'rgba(255, 255, 255, 0.7)' : '#64748b' }
+                      }}
+                      InputProps={{
+                        style: { 
+                          color: darkMode ? 'rgba(255, 255, 255, 0.9)' : '#1e293b',
+                          backgroundColor: darkMode ? 'rgba(255, 255, 255, 0.05)' : '#ffffff'
+                        }
+                      }}
+                    />
+                  </Grid>
+                </>
+              )}
+
+              <Grid item xs={12}>
+                <Typography variant="h6" className={classes.sectionTitle}>
+                  Saídas do Classificador
+                </Typography>
+                <Typography variant="body2" style={{ color: darkMode ? 'rgba(255, 255, 255, 0.7)' : '#64748b', marginBottom: 16 }}>
+                  Configure as possíveis classificações que o modelo pode retornar
+                </Typography>
+
+                <Box display="flex" gap={1} marginBottom={2} flexWrap="wrap">
+                  <TextField
+                    label="Valor"
+                    value={newOutputValue}
+                    onChange={(e) => setNewOutputValue(e.target.value)}
+                    style={{ flex: 1, minWidth: '120px' }}
+                    variant="outlined"
+                    size="small"
+                    helperText="Valor que a IA deve retornar"
+                    InputLabelProps={{
+                      style: { color: darkMode ? 'rgba(255, 255, 255, 0.7)' : '#64748b' }
+                    }}
+                    InputProps={{
+                      style: { 
+                        color: darkMode ? 'rgba(255, 255, 255, 0.9)' : '#1e293b',
+                        backgroundColor: darkMode ? 'rgba(255, 255, 255, 0.05)' : '#ffffff'
+                      }
+                    }}
+                    FormHelperTextProps={{
+                      style: { color: darkMode ? 'rgba(255, 255, 255, 0.7)' : '#64748b' }
+                    }}
+                  />
+
+                  <TextField
+                    label="Label"
+                    value={newOutputLabel}
+                    onChange={(e) => setNewOutputLabel(e.target.value)}
+                    style={{ flex: 1, minWidth: '120px' }}
+                    variant="outlined"
+                    size="small"
+                    helperText="Nome exibido no nó"
+                    InputLabelProps={{
+                      style: { color: darkMode ? 'rgba(255, 255, 255, 0.7)' : '#64748b' }
+                    }}
+                    InputProps={{
+                      style: { 
+                        color: darkMode ? 'rgba(255, 255, 255, 0.9)' : '#1e293b',
+                        backgroundColor: darkMode ? 'rgba(255, 255, 255, 0.05)' : '#ffffff'
+                      }
+                    }}
+                    FormHelperTextProps={{
+                      style: { color: darkMode ? 'rgba(255, 255, 255, 0.7)' : '#64748b' }
+                    }}
+                  />
+
+                  <Button
+                    onClick={handleAddOutput}
+                    variant="contained"
+                    startIcon={<FiPlus />}
+                    disabled={!newOutputValue.trim() || !newOutputLabel.trim()}
+                    className={classes.modernButton}
+                    style={{
+                      background: `linear-gradient(135deg, ${theme.palette.primary.main} 0%, ${theme.palette.primary.dark} 100%)`,
+                      color: '#fff',
+                      boxShadow: `0 4px 12px ${theme.palette.primary.main}30`,
+                      minWidth: '120px',
+                    }}
+                  >
+                    Adicionar
+                  </Button>
+                </Box>
+
+                <Typography variant="subtitle2" style={{ marginBottom: 8, color: darkMode ? 'rgba(255, 255, 255, 0.9)' : '#1e293b' }}>
+                  Saídas Configuradas
+                </Typography>
+                
+                {outputs.length === 0 && (
+                  <Typography variant="body2" style={{ color: darkMode ? 'rgba(255, 255, 255, 0.7)' : '#64748b' }}>
+                    Nenhuma saída configurada
+                  </Typography>
+                )}
+                
+                {outputs.map((output) => (
+                  <OutputItem
+                    key={output.id}
+                    output={output}
+                    onOutputChange={handleOutputChange}
+                    onRemoveOutput={handleRemoveOutput}
+                    canRemove={outputs.length > 1}
+                    classes={classes}
+                    darkMode={darkMode}
+                  />
+                ))}
+              </Grid>
           </Grid>
         </TabPanel>
 
         <TabPanel value={tabValue} index={1} className={classes.tabPanel}>
           <div className={classes.testSection}>
-            <Typography variant="h6" className={classes.sectionTitle}>
-              Testar Classificador
-            </Typography>
+              <Typography variant="h6" className={classes.sectionTitle}>
+                Testar Classificador
+              </Typography>
 
-            <Typography variant="subtitle2" className={classes.mb2}>
-              Exemplos de teste
-            </Typography>
-            <div className={classes.chipContainer}>
-              <Chip
-                label="Vendas"
-                className={classes.chip}
-                size="small"
-                variant="outlined"
-                onClick={() => setTestPrompt('Gostaria de conhecer os novos produtos da empresa')}
-              />
-              <Chip
-                label="Suporte"
-                className={classes.chip}
-                size="small"
-                variant="outlined"
-                onClick={() => setTestPrompt('Estou com problemas para acessar minha conta')}
-              />
-              <Chip
-                label="Financeiro"
-                className={classes.chip}
-                size="small"
-                variant="outlined"
-                onClick={() => setTestPrompt('Preciso falar sobre uma cobrança indevida na minha fatura')}
-              />
-            </div>
-
-            <TextField
-              label="Mensagem de Teste"
-              value={testPrompt}
-              onChange={(e) => setTestPrompt(e.target.value)}
-              fullWidth
-              multiline
-              rows={3}
-              variant="outlined"
-              margin="normal"
-              helperText="Digite uma mensagem para testar o classificador ou use os exemplos acima"
-            />
-
-            <Box display="flex" justifyContent="center" marginTop={2}>
-              <div className={classes.btnWrapper}>
-                <Button
-                  onClick={testClassifier}
-                  variant="contained"
-                  color="primary"
-                  disabled={testLoading || !testPrompt.trim()}
-                >
-                  {testLoading ? 'Testando...' : 'Testar'}
-                </Button>
-                {testLoading && (
-                  <CircularProgress size={24} className={classes.buttonProgress} />
-                )}
-              </div>
-            </Box>
-
-            {testResponse && (
-              <Box marginTop={2}>
-                <Typography variant="subtitle2" className={classes.mb2}>
-                  Resultado
-                </Typography>
-                <TextField
-                  label="Classificação"
-                  value={testResponse.classification}
-                  fullWidth
-                  multiline
-                  rows={2}
+              <Typography variant="subtitle2" style={{ marginBottom: 8, color: darkMode ? 'rgba(255, 255, 255, 0.9)' : '#1e293b' }}>
+                Exemplos de teste
+              </Typography>
+              <div className={classes.chipContainer}>
+                <Chip
+                  label="Vendas"
+                  className={classes.chip}
+                  size="small"
                   variant="outlined"
-                  margin="normal"
-                  InputProps={{
-                    readOnly: true,
+                  onClick={() => setTestPrompt('Gostaria de conhecer os novos produtos da empresa')}
+                  style={{
+                    backgroundColor: darkMode ? 'rgba(255, 255, 255, 0.08)' : 'rgba(0, 0, 0, 0.04)',
+                    borderColor: darkMode ? 'rgba(255, 255, 255, 0.2)' : 'rgba(0, 0, 0, 0.2)',
+                    color: darkMode ? 'rgba(255, 255, 255, 0.9)' : '#1e293b',
                   }}
                 />
-                {testResponse.selectedOutput && (
-                  <Typography variant="body2" color="textSecondary">
-                    Saída selecionada: {testResponse.selectedOutput.label} ({testResponse.selectedOutput.value})
-                  </Typography>
-                )}
+                <Chip
+                  label="Suporte"
+                  className={classes.chip}
+                  size="small"
+                  variant="outlined"
+                  onClick={() => setTestPrompt('Estou com problemas para acessar minha conta')}
+                  style={{
+                    backgroundColor: darkMode ? 'rgba(255, 255, 255, 0.08)' : 'rgba(0, 0, 0, 0.04)',
+                    borderColor: darkMode ? 'rgba(255, 255, 255, 0.2)' : 'rgba(0, 0, 0, 0.2)',
+                    color: darkMode ? 'rgba(255, 255, 255, 0.9)' : '#1e293b',
+                  }}
+                />
+                <Chip
+                  label="Financeiro"
+                  className={classes.chip}
+                  size="small"
+                  variant="outlined"
+                  onClick={() => setTestPrompt('Preciso falar sobre uma cobrança indevida na minha fatura')}
+                  style={{
+                    backgroundColor: darkMode ? 'rgba(255, 255, 255, 0.08)' : 'rgba(0, 0, 0, 0.04)',
+                    borderColor: darkMode ? 'rgba(255, 255, 255, 0.2)' : 'rgba(0, 0, 0, 0.2)',
+                    color: darkMode ? 'rgba(255, 255, 255, 0.9)' : '#1e293b',
+                  }}
+                />
+              </div>
+
+              <TextField
+                label="Mensagem de Teste"
+                value={testPrompt}
+                onChange={(e) => setTestPrompt(e.target.value)}
+                fullWidth
+                multiline
+                rows={3}
+                variant="outlined"
+                helperText="Digite uma mensagem para testar o classificador ou use os exemplos acima"
+                style={{ marginTop: 16 }}
+                InputLabelProps={{
+                  style: { color: darkMode ? 'rgba(255, 255, 255, 0.7)' : '#64748b' }
+                }}
+                InputProps={{
+                  style: { 
+                    color: darkMode ? 'rgba(255, 255, 255, 0.9)' : '#1e293b',
+                    backgroundColor: darkMode ? 'rgba(255, 255, 255, 0.05)' : '#ffffff'
+                  }
+                }}
+                FormHelperTextProps={{
+                  style: { color: darkMode ? 'rgba(255, 255, 255, 0.7)' : '#64748b' }
+                }}
+              />
+
+              <Box display="flex" justifyContent="center" marginTop={2}>
+                <div className={classes.btnWrapper}>
+                  <Button
+                    onClick={testClassifier}
+                    variant="contained"
+                    color="primary"
+                    disabled={testLoading || !testPrompt.trim()}
+                    className={classes.modernButton}
+                    style={{
+                      background: `linear-gradient(135deg, ${theme.palette.primary.main} 0%, ${theme.palette.primary.dark} 100%)`,
+                      color: '#fff',
+                      boxShadow: `0 4px 12px ${theme.palette.primary.main}30`,
+                    }}
+                    startIcon={<FiPlay />}
+                  >
+                    {testLoading ? 'Testando...' : 'Testar'}
+                  </Button>
+                  {testLoading && (
+                    <CircularProgress size={24} className={classes.buttonProgress} />
+                  )}
+                </div>
               </Box>
-            )}
+
+              {testResponse && (
+                <Box marginTop={2}>
+                  <Typography variant="subtitle2" style={{ marginBottom: 8, color: darkMode ? 'rgba(255, 255, 255, 0.9)' : '#1e293b' }}>
+                    Resultado
+                  </Typography>
+                  
+                  {testResponse.success ? (
+                    <>
+                      <TextField
+                        label="Resposta da IA"
+                        value={
+                          testResponse.outputs?.classification || 
+                          testResponse.outputs?.debugInfo?.originalResponse ||
+                          testResponse.classification || 
+                          testResponse.response ||
+                          'N/A'
+                        }
+                        fullWidth
+                        multiline
+                        rows={3}
+                        variant="outlined"
+                        InputProps={{
+                          readOnly: true,
+                          style: { 
+                            color: darkMode ? 'rgba(255, 255, 255, 0.9)' : '#1e293b',
+                            backgroundColor: darkMode ? 'rgba(255, 255, 255, 0.05)' : '#ffffff'
+                          }
+                        }}
+                        InputLabelProps={{
+                          style: { color: darkMode ? 'rgba(255, 255, 255, 0.7)' : '#64748b' }
+                        }}
+                        helperText={
+                          testResponse.outputs?.classification?.includes('[Resposta vazia') 
+                            ? 'A API retornou uma resposta vazia. O classificador usou fallback para determinar a saída.'
+                            : 'Resposta bruta retornada pela API de IA'
+                        }
+                        FormHelperTextProps={{
+                          style: { 
+                            color: darkMode ? 'rgba(255, 255, 255, 0.6)' : '#64748b',
+                            fontSize: '0.75rem'
+                          }
+                        }}
+                        style={{ marginBottom: 12 }}
+                      />
+                      
+                      {testResponse.outputs?.selectedOutput && (
+                        <Box style={{ 
+                          padding: 12, 
+                          borderRadius: 8, 
+                          backgroundColor: darkMode ? 'rgba(34, 197, 94, 0.1)' : 'rgba(34, 197, 94, 0.05)',
+                          border: `1px solid ${darkMode ? 'rgba(34, 197, 94, 0.3)' : 'rgba(34, 197, 94, 0.2)'}`
+                        }}>
+                          <Typography variant="body2" style={{ 
+                            fontWeight: 600, 
+                            marginBottom: 4,
+                            color: darkMode ? 'rgba(255, 255, 255, 0.9)' : '#1e293b'
+                          }}>
+                            ✅ Saída Selecionada:
+                          </Typography>
+                          <Typography variant="body2" style={{ color: darkMode ? 'rgba(255, 255, 255, 0.8)' : '#64748b' }}>
+                            <strong>Label:</strong> {testResponse.outputs.selectedLabel || 'N/A'}
+                          </Typography>
+                          <Typography variant="body2" style={{ color: darkMode ? 'rgba(255, 255, 255, 0.8)' : '#64748b' }}>
+                            <strong>Valor:</strong> {testResponse.outputs.selectedOutput || 'N/A'}
+                          </Typography>
+                          {testResponse.outputs.matchType && (
+                            <Typography variant="caption" style={{ 
+                              color: darkMode ? 'rgba(255, 255, 255, 0.6)' : '#64748b',
+                              fontStyle: 'italic',
+                              marginTop: 4,
+                              display: 'block'
+                            }}>
+                              Método de correspondência: {testResponse.outputs.matchType}
+                            </Typography>
+                          )}
+                        </Box>
+                      )}
+                    </>
+                  ) : (
+                    <Box style={{ 
+                      padding: 12, 
+                      borderRadius: 8, 
+                      backgroundColor: darkMode ? 'rgba(239, 68, 68, 0.1)' : 'rgba(239, 68, 68, 0.05)',
+                      border: `1px solid ${darkMode ? 'rgba(239, 68, 68, 0.3)' : 'rgba(239, 68, 68, 0.2)'}`
+                    }}>
+                      <Typography variant="body2" style={{ 
+                        color: darkMode ? 'rgba(255, 255, 255, 0.9)' : '#1e293b'
+                      }}>
+                        ❌ Erro: {testResponse.error || 'Erro desconhecido'}
+                      </Typography>
+                    </Box>
+                  )}
+                </Box>
+              )}
           </div>
         </TabPanel>
       </DialogContent>
 
-      <DialogActions>
-        <Button onClick={handleClose}>
+      <DialogActions
+        style={{
+          padding: '20px 28px',
+          borderTop: `1px solid ${darkMode ? 'rgba(255, 255, 255, 0.08)' : 'rgba(0, 0, 0, 0.06)'}`,
+          flexShrink: 0,
+          background: darkMode 
+            ? 'linear-gradient(135deg, rgba(255, 255, 255, 0.05) 0%, rgba(255, 255, 255, 0.02) 100%)' 
+            : 'linear-gradient(135deg, rgba(248, 250, 252, 0.8) 0%, rgba(241, 245, 249, 0.6) 100%)',
+          justifyContent: 'flex-end',
+          gap: '12px',
+          backdropFilter: 'blur(20px)',
+        }}
+      >
+        <Button 
+          onClick={handleClose} 
+          variant="outlined"
+          className={classes.modernButton}
+          style={{
+            color: '#ef4444',
+            borderColor: 'rgba(239, 68, 68, 0.3)',
+            backgroundColor: 'rgba(239, 68, 68, 0.05)',
+          }}
+          onMouseEnter={(e) => {
+            e.currentTarget.style.transform = 'translateY(-1px)';
+            e.currentTarget.style.boxShadow = '0 4px 12px rgba(0, 0, 0, 0.15)';
+            e.currentTarget.style.borderColor = 'rgba(239, 68, 68, 0.5)';
+            e.currentTarget.style.backgroundColor = 'rgba(239, 68, 68, 0.1)';
+          }}
+          onMouseLeave={(e) => {
+            e.currentTarget.style.transform = 'translateY(0)';
+            e.currentTarget.style.boxShadow = 'none';
+            e.currentTarget.style.borderColor = 'rgba(239, 68, 68, 0.3)';
+            e.currentTarget.style.backgroundColor = 'rgba(239, 68, 68, 0.05)';
+          }}
+        >
           Cancelar
         </Button>
-        <Button onClick={handleSave} variant="contained" color="primary">
+        <Button 
+          onClick={handleSave} 
+          variant="contained" 
+          className={classes.modernButton}
+          style={{
+            background: `linear-gradient(135deg, ${theme.palette.primary.main} 0%, ${theme.palette.primary.dark} 100%)`,
+            color: '#fff',
+            boxShadow: `0 4px 12px ${theme.palette.primary.main}30`,
+          }}
+          onMouseEnter={(e) => {
+            e.currentTarget.style.transform = 'translateY(-1px)';
+            e.currentTarget.style.boxShadow = `0 6px 20px ${theme.palette.primary.main}40`;
+          }}
+          onMouseLeave={(e) => {
+            e.currentTarget.style.transform = 'translateY(0)';
+            e.currentTarget.style.boxShadow = `0 4px 12px ${theme.palette.primary.main}30`;
+          }}
+        >
           {open === 'edit' ? 'Atualizar' : 'Salvar'}
         </Button>
       </DialogActions>

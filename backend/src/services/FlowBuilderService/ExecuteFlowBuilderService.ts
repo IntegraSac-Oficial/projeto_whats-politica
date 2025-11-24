@@ -21,6 +21,7 @@ import {
   ISqlNode,
   IHttpNode,
   IIAAgentNode,
+  IClassifierNode,
   ITagNode,
   ILaneNode,
   ITicketNode,
@@ -32,6 +33,7 @@ import {
 import { SqlNodeExecutor } from "./NodeExecutors/SqlNodeExecutor";
 import { HttpNodeExecutor } from "./NodeExecutors/HttpNodeExecutor";
 import { IAAgentNodeExecutor } from "./NodeExecutors/IAAgentNodeExecutor";
+import { ClassifierNodeExecutor } from "./NodeExecutors/ClassifierNodeExecutor";
 import { AgendamentoNodeExecutor } from "./NodeExecutors/AgendamentoNodeExecutor";
 import { CarteiraNodeExecutor } from "./NodeExecutors/CarteiraNodeExecutor";
 
@@ -627,6 +629,9 @@ class ExecuteFlowBuilderService {
           break;
         case "iaAgent":
           await this.executeIAAgentNode(node as IIAAgentNode);
+          break;
+        case "classifier":
+          await this.executeClassifierNode(node as IClassifierNode);
           break;
         case "tag":
           await this.executeTagNode(node as ITagNode);
@@ -2942,6 +2947,118 @@ class ExecuteFlowBuilderService {
       }
     } catch (error: any) {
       logger.error(`Error executing IA Agent node ${node.id}: ${error.message}`);
+      throw error;
+    }
+  }
+
+  /**
+   * Execute CLASSIFIER node
+   */
+  private async executeClassifierNode(node: IClassifierNode): Promise<void> {
+    try {
+      const { model, modelName, systemPrompt } = node.data;
+      const classifierName = node.data.name || 'Classificador';
+      
+      logger.info(`Executing Classifier node ${node.id} (${model}/${modelName})`);
+
+      if (this.isTestMode) {
+        this.testActions.push({
+          type: "classifier",
+          nodeId: node.id,
+          nodeType: "classifier",
+          description: `🔀 Executando ${classifierName}...`,
+          details: {
+            classifierName,
+            model,
+            modelName,
+            systemPrompt: systemPrompt?.substring(0, 100) || '',
+            outputsCount: node.data.outputs?.length || 0
+          },
+          timestamp: Date.now()
+        });
+      }
+
+      // Execute classifier
+      const result = await ClassifierNodeExecutor.execute(
+        node,
+        this.context.variables
+      );
+
+      if (result.success && result.selectedOutput) {
+        logger.info(`[Classifier ${node.id}] Classificação bem-sucedida. Saída selecionada: ${result.selectedOutput}`);
+        
+        if (this.isTestMode) {
+          const selectedOutputData = node.data.outputs?.find(o => o.id === result.selectedOutput);
+          const outputLabel = selectedOutputData?.label || result.selectedOutput;
+          const outputValue = selectedOutputData?.value || '';
+          
+          this.testActions.push({
+            type: "classifier",
+            nodeId: node.id,
+            nodeType: "classifier",
+            description: `✅ ${classifierName} classificou como: ${outputLabel} (${outputValue})`,
+            details: {
+              classifierName,
+              model,
+              modelName,
+              selectedOutput: result.selectedOutput,
+              selectedLabel: outputLabel,
+              selectedValue: outputValue,
+              matchType: result.outputs?.matchType || 'unknown',
+              classification: result.outputs?.classification || '',
+              success: true
+            },
+            timestamp: Date.now()
+          });
+        }
+
+        // Salvar resultado da classificação em variáveis (opcional)
+        if (result.outputs) {
+          this.context.variables.classification = result.outputs.classification || '';
+          this.context.variables.selectedOutput = result.outputs.selectedOutput || '';
+          this.context.variables.selectedLabel = result.outputs.selectedLabel || '';
+        }
+
+        // Continuar para o node conectado ao handle da saída selecionada
+        // O selectedOutput é o ID da saída, que corresponde ao sourceHandle da conexão
+        logger.info(`[Classifier ${node.id}] Continuando para handle: ${result.selectedOutput}`);
+        await this.continueToNextNode(node.id, result.selectedOutput);
+      } else {
+        logger.error(`[Classifier ${node.id}] Classificação falhou: ${result.error || 'Erro desconhecido'}`);
+        
+        if (this.isTestMode) {
+          this.testActions.push({
+            type: "classifier",
+            nodeId: node.id,
+            nodeType: "classifier",
+            description: `❌ ${classifierName} falhou: ${result.error || 'Erro desconhecido'}`,
+            details: {
+              classifierName,
+              model,
+              modelName,
+              success: false,
+              error: result.error
+            },
+            timestamp: Date.now()
+          });
+        }
+
+        // Enviar mensagem de erro ao usuário
+        const errorMessage = result.error || "Ocorreu um erro ao processar a classificação.";
+        await this.sendMessage(`Desculpe, ${errorMessage}`);
+        
+        // Tentar continuar para a primeira saída disponível como fallback
+        if (node.data.outputs && node.data.outputs.length > 0) {
+          logger.warn(`[Classifier ${node.id}] Usando primeira saída como fallback`);
+          await this.continueToNextNode(node.id, node.data.outputs[0].id);
+        } else {
+          // Se não houver saídas, continuar sem handle específico
+          logger.warn(`[Classifier ${node.id}] Nenhuma saída disponível, continuando sem handle específico`);
+          await this.continueToNextNode(node.id);
+        }
+      }
+    } catch (error: any) {
+      logger.error(`Error executing Classifier node ${node.id}: ${error.message}`);
       
       if (this.isTestMode) {
         const { model = '', modelName = '' } = node.data || {};

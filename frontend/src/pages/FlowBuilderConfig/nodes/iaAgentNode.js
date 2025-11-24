@@ -176,6 +176,9 @@ const IAAgentNode = ({ data, selected, id, isConnectable }) => {
     return colorMap[data.model] || theme.palette.grey[500];
   };
 
+  // Cor da categoria IA (rosa) - sempre usada para o node
+  const iaCategoryColor = '#EC4899';
+  const currentNodeColor = iaCategoryColor;
   const modelBadgeColor = getModelBadgeColor();
   const modelName = data?.modelName || 'Não configurado';
   const systemPrompt = data?.systemPrompt || '';
@@ -188,9 +191,28 @@ const IAAgentNode = ({ data, selected, id, isConnectable }) => {
     <Paper 
       className={`${classes.nodeContainer} ${selected ? 'selected' : ''}`}
       elevation={0}
+      style={{
+        border: `2px solid ${currentNodeColor}`,
+        boxShadow: selected 
+          ? `0 0 0 3px ${currentNodeColor}50` 
+          : `0 4px 12px ${currentNodeColor}26`,
+      }}
+      onMouseEnter={(e) => {
+        if (!selected) {
+          e.currentTarget.style.boxShadow = `0 6px 20px ${currentNodeColor}40`;
+        }
+      }}
+      onMouseLeave={(e) => {
+        if (!selected) {
+          e.currentTarget.style.boxShadow = `0 4px 12px ${currentNodeColor}26`;
+        }
+      }}
     >
       {/* Header */}
-      <Box className={classes.nodeHeader}>
+      <Box 
+        className={classes.nodeHeader}
+        style={{ backgroundColor: currentNodeColor }}
+      >
         <SmartToy className={classes.nodeIcon} />
         <Typography className={classes.nodeTitle}>
           {displayTitle}
@@ -255,7 +277,7 @@ const IAAgentNode = ({ data, selected, id, isConnectable }) => {
           width: 10,
           height: 10,
           backgroundColor: theme.palette.type === 'dark' ? '#fff' : '#000',
-          border: `3px solid ${nodeColor}`,
+          border: `3px solid ${currentNodeColor}`,
           top: -12,
           left: '50%',
           transform: 'translateX(-50%)',
@@ -274,7 +296,7 @@ const IAAgentNode = ({ data, selected, id, isConnectable }) => {
           width: 10,
           height: 10,
           backgroundColor: theme.palette.type === 'dark' ? '#fff' : '#000',
-          border: `3px solid ${nodeColor}`,
+          border: `3px solid ${currentNodeColor}`,
           bottom: -12,
           left: '50%',
           transform: 'translateX(-50%)',

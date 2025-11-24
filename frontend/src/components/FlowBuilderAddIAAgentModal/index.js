@@ -226,8 +226,8 @@ export default function FlowBuilderAddIAAgentModal({
   const classes = useStyles();
   const theme = useTheme();
   
-  // Obter cor da categoria do node (iaAgent está na categoria Integrações - ciano)
-  const nodeCategoryColor = getNodeColorByCategory('iaAgent');
+  // Cor da categoria IA (rosa) - sempre usada para o node iaAgent
+  const nodeCategoryColor = '#EC4899';
   const darkMode = theme.palette.type === 'dark';
   
   const [tabValue, setTabValue] = useState(0);

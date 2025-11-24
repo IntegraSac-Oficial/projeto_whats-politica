@@ -6,7 +6,7 @@ import UpdateFlowBuilderService from "../services/FlowBuilderService/UpdateFlowB
 import DeleteFlowBuilderService from "../services/FlowBuilderService/DeleteFlowBuilderService";
 import { ClearIAAgentMemoryByContactService, ListIAAgentMemoryByContactService } from "../services/FlowBuilderService/IAAgentMemoryService";
 import logger from "../utils/logger";
-import { IHttpNode, ISqlNode, IAgendamentoNode, IIAAgentNode } from "@shared/types/FlowbuilderNodes";
+import { IHttpNode, ISqlNode, IAgendamentoNode, IIAAgentNode, IClassifierNode } from "@shared/types/FlowbuilderNodes";
 
 type IndexQuery = {
   searchParam?: string;
@@ -488,6 +488,92 @@ export const testIAAgent = async (req: Request, res: Response): Promise<Response
 
   } catch (error: any) {
     logger.error(`Error testing IA Agent: ${error.message}`);
+    return res.status(500).json({
+      success: false,
+      error: error.message || "Erro interno do servidor"
+    });
+  }
+};
+
+export const testClassifier = async (req: Request, res: Response): Promise<Response> => {
+  const { 
+    model, 
+    modelName, 
+    systemPrompt, 
+    userPromptTemplate,
+    testPrompt, // Mensagem de teste do usuário
+    temperature, 
+    maxTokens,
+    outputs,
+    variables,
+    openaiApiKey,
+    anthropicApiKey,
+    geminiApiKey,
+    groqApiKey,
+    customEndpoint,
+    customHeaders,
+    apiKey
+  } = req.body;
+
+  try {
+    // Import ClassifierNodeExecutor
+    const { ClassifierNodeExecutor } = await import("../services/FlowBuilderService/NodeExecutors/ClassifierNodeExecutor");
+
+    // Create a mock Classifier node with the test data
+    const mockNode: IClassifierNode = {
+      id: "test-classifier-node",
+      type: "classifier",
+      position: { x: 0, y: 0 },
+      style: { backgroundColor: "", color: "" },
+      width: 0,
+      height: 0,
+      selected: false,
+      positionAbsolute: { x: 0, y: 0 },
+      dragging: false,
+      data: {
+        model: model || "openai",
+        modelName: modelName || "gpt-4o",
+        systemPrompt: systemPrompt || "Você é um classificador de mensagens.",
+        userPromptTemplate: userPromptTemplate || "{{message}}",
+        temperature: temperature || 0.7,
+        maxTokens: maxTokens || 100,
+        outputs: outputs || [
+          { id: "1", label: "Categoria 1", value: "cat1" },
+          { id: "2", label: "Categoria 2", value: "cat2" }
+        ],
+        openaiApiKey: model === "openai" ? (openaiApiKey || apiKey) : "",
+        anthropicApiKey: model === "anthropic" ? (anthropicApiKey || apiKey) : "",
+        geminiApiKey: model === "gemini" ? (geminiApiKey || apiKey) : "",
+        groqApiKey: model === "groq" ? (groqApiKey || apiKey) : "",
+        customEndpoint: model === "custom" ? customEndpoint : "",
+        customHeaders: model === "custom" && customHeaders ? (typeof customHeaders === 'string' ? JSON.parse(customHeaders) : customHeaders) : undefined,
+        apiKey: apiKey || ""
+      }
+    };
+
+    // Criar variáveis de teste incluindo a mensagem do usuário
+    const testVariables = {
+      ...(variables || {}),
+      message: testPrompt || "", // A mensagem de teste será substituída no template {{message}}
+      userInput: testPrompt || "", // Compatibilidade com {{userInput}}
+      mensagem_usuario: testPrompt || "" // Compatibilidade com {{mensagem_usuario}}
+    };
+
+    // Execute the Classifier request
+    const result = await ClassifierNodeExecutor.execute(
+      mockNode, 
+      testVariables
+    );
+
+    return res.status(200).json({
+      success: result.success,
+      selectedOutput: result.selectedOutput,
+      outputs: result.outputs,
+      error: result.error
+    });
+
+  } catch (error: any) {
+    logger.error(`Error testing Classifier: ${error.message}`);
     return res.status(500).json({
       success: false,
       error: error.message || "Erro interno do servidor"
