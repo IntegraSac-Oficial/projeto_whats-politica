@@ -17,6 +17,7 @@ import {
   IInputNode,
   ISetVariableNode,
   IIntervalNode,
+  IMessageBufferNode,
   IConnections,
   ISqlNode,
   IHttpNode,
@@ -36,6 +37,7 @@ import { IAAgentNodeExecutor } from "./NodeExecutors/IAAgentNodeExecutor";
 import { ClassifierNodeExecutor } from "./NodeExecutors/ClassifierNodeExecutor";
 import { AgendamentoNodeExecutor } from "./NodeExecutors/AgendamentoNodeExecutor";
 import { CarteiraNodeExecutor } from "./NodeExecutors/CarteiraNodeExecutor";
+import { MessageBufferNodeExecutor } from "./NodeExecutors/MessageBufferNodeExecutor";
 
 interface ExecuteRequest {
   flowId: number | string;
@@ -187,6 +189,7 @@ class ExecuteFlowBuilderService {
   private nodesExecutedCount: number = 0;
   private isResumedMenuExecution: boolean = false;
   private isResumedInputExecution: boolean = false;
+  private isResumedMessageBufferExecution: boolean = false;
   
   // Call stack for sub-flow tracking (prevent infinite loops)
   private callStack: FlowCallStack[] = [];
@@ -633,6 +636,9 @@ class ExecuteFlowBuilderService {
         case "classifier":
           await this.executeClassifierNode(node as IClassifierNode);
           break;
+        case "messageBuffer":
+          await this.executeMessageBufferNode(node as IMessageBufferNode);
+          break;
         case "tag":
           await this.executeTagNode(node as ITagNode);
           break;
@@ -659,8 +665,9 @@ class ExecuteFlowBuilderService {
           throw new AppError(`Node type ${node.type} is not implemented`, 501);
       }
     } catch (error: any) {
-      logger.error(`Error executing node ${node.id}: ${error}`);
-      logger.error(`Error details:`, error);
+      logger.error(`Error executing node ${node.id}: ${error?.message || String(error)}`);
+      logger.error(`Error stack: ${error?.stack || 'No stack trace'}`);
+      logger.error(`Error details:`, JSON.stringify(error, Object.getOwnPropertyNames(error)));
       
       // Categorize errors for better handling in test mode
       if (this.isTestMode) {
@@ -1875,6 +1882,254 @@ class ExecuteFlowBuilderService {
   }
 
   /**
+   * Execute MESSAGE BUFFER node (accumulate messages)
+   */
+  private async executeMessageBufferNode(node: IMessageBufferNode): Promise<void> {
+    // Verificar se é uma execução retomada (nova mensagem chegou)
+    const isResumedExecution = this.isResumedMessageBufferExecution;
+    const outputVariableKey = this.getMessageBufferOutputVariable(node);
+    
+    logger.info(`[MessageBuffer] Executando node ${node.id}, isResumedExecution: ${isResumedExecution}, userInput: ${this.context.userInput}`);
+    
+    if (isResumedExecution) {
+      // Esta é uma execução retomada - nova mensagem chegou ou timeout expirou
+      this.isResumedMessageBufferExecution = false;
+      
+      const bufferName = node.data.name || 'Mensagem Buffer';
+      const userMessage = this.context.userInput;
+      
+      // PRIMEIRO: Verificar se o timeout já expirou ANTES de processar a nova mensagem
+      const accumulated = await MessageBufferNodeExecutor.checkAccumulated(
+        this.context.ticket.id,
+        outputVariableKey,
+        this.context.variables
+      );
+      
+      if (accumulated) {
+        // Timeout expirado! Continuar fluxo com mensagens acumuladas
+        logger.info(`[MessageBuffer] Timeout expirado durante retomada. Continuando fluxo com mensagens acumuladas.`);
+        
+        // Se há uma nova mensagem, adicionar ao buffer expirado
+        if (userMessage) {
+          const separator = node.data.separator || ' ';
+          const newAccumulated = accumulated + separator + userMessage;
+          this.context.variables[outputVariableKey] = newAccumulated;
+          logger.info(`[MessageBuffer] Adicionando nova mensagem ao buffer expirado: "${userMessage}"`);
+        } else {
+          this.context.variables[outputVariableKey] = accumulated;
+        }
+        
+        try {
+          await this.saveVariablesToFlowBuilder();
+          await this.continueToNextNode(node.id);
+        } catch (continueError: any) {
+          logger.error(`[MessageBuffer] Erro ao continuar fluxo após timeout: ${continueError?.message || String(continueError)}`);
+          logger.error(`[MessageBuffer] Error stack: ${continueError?.stack || 'No stack trace'}`);
+          throw continueError;
+        }
+        return;
+      }
+      
+      // Timeout ainda não expirou, adicionar nova mensagem ao buffer
+      if (userMessage) {
+        logger.info(`[MessageBuffer] Retomando execução. Adicionando nova mensagem ao buffer.`);
+        
+        const result = await MessageBufferNodeExecutor.execute(
+          node,
+          userMessage,
+          this.context.ticket.id,
+          this.context.variables
+        );
+
+        if (!result.success) {
+          logger.error(`[MessageBuffer] Erro ao adicionar mensagem: ${result.error}`);
+          await this.continueToNextNode(node.id);
+          return;
+        }
+
+        if (result.shouldPause) {
+          // Buffer ainda ativo, pausar novamente
+          logger.info(`[MessageBuffer] Buffer ainda ativo. Pausando novamente.`);
+        await this.pauseExecution(node.id, outputVariableKey);
+          return;
+        }
+
+        // Mensagens prontas para envio (limite atingido)
+        if (result.accumulatedMessage) {
+          logger.info(`[MessageBuffer] Mensagens acumuladas prontas (limite atingido). Continuando fluxo.`);
+          await this.saveVariablesToFlowBuilder();
+          await this.continueToNextNode(node.id);
+          return;
+        }
+      } else {
+        // Sem nova mensagem e timeout não expirado, pausar novamente
+        logger.info(`[MessageBuffer] Sem nova mensagem e timeout não expirado. Pausando novamente.`);
+        await this.pauseExecution(node.id, outputVariableKey);
+        return;
+      }
+
+      // Fallback
+      await this.continueToNextNode(node.id);
+      return;
+    }
+    
+    // Primeira execução - verificar se já há mensagens acumuladas (timeout expirou)
+    try {
+      const bufferName = node.data.name || 'Mensagem Buffer';
+      
+      logger.info(`[MessageBuffer] Executando node ${node.id} (${bufferName})`);
+
+      if (this.isTestMode) {
+        this.testActions.push({
+          type: "messageBuffer",
+          nodeId: node.id,
+          nodeType: "messageBuffer",
+          description: `📦 Executando ${bufferName}...`,
+          details: {
+            bufferName,
+            timeout: node.data.timeout || 3,
+            separator: node.data.separator || ' ',
+              outputVariable: outputVariableKey
+          },
+          timestamp: Date.now()
+        });
+      }
+
+      // Verificar se já há mensagens acumuladas (timeout expirou)
+      const accumulated = await MessageBufferNodeExecutor.checkAccumulated(
+        this.context.ticket.id,
+        outputVariableKey,
+        this.context.variables
+      );
+
+      if (accumulated) {
+        // Mensagens já acumuladas, continuar
+        logger.info(`[MessageBuffer] Mensagens acumuladas encontradas. Continuando fluxo.`);
+        
+        if (this.isTestMode) {
+          this.testActions.push({
+            type: "messageBuffer",
+            nodeId: node.id,
+            nodeType: "messageBuffer",
+            description: `✅ ${bufferName}: ${accumulated.length} caracteres acumulados enviados`,
+            details: {
+              bufferName,
+              accumulatedLength: accumulated.length,
+              accumulatedPreview: accumulated.substring(0, 100)
+            },
+            timestamp: Date.now()
+          });
+        }
+
+        await this.saveVariablesToFlowBuilder();
+        await this.continueToNextNode(node.id);
+        return;
+      }
+
+      // Primeira execução - adicionar mensagem atual ao buffer
+      const userMessage = this.context.userInput || this.context.variables.message || '';
+      
+      if (!userMessage) {
+        logger.warn(`[MessageBuffer] Nenhuma mensagem disponível. Continuando sem buffer.`);
+        await this.continueToNextNode(node.id);
+        return;
+      }
+      
+      const result = await MessageBufferNodeExecutor.execute(
+        node,
+        userMessage,
+        this.context.ticket.id,
+        this.context.variables
+      );
+
+      if (!result.success) {
+        logger.error(`[MessageBuffer] Erro ao executar: ${result.error}`);
+        
+        if (this.isTestMode) {
+          this.testActions.push({
+            type: "messageBuffer",
+            nodeId: node.id,
+            nodeType: "messageBuffer",
+            description: `❌ ${bufferName}: Erro - ${result.error}`,
+            details: { error: result.error },
+            timestamp: Date.now()
+          });
+        }
+        
+        await this.continueToNextNode(node.id);
+        return;
+      }
+
+      if (result.shouldPause) {
+        // Buffer ativo, pausar execução
+        logger.info(`[MessageBuffer] Buffer ativo. Pausando execução e aguardando timeout.`);
+        
+        if (this.isTestMode) {
+          this.testActions.push({
+            type: "messageBuffer",
+            nodeId: node.id,
+            nodeType: "messageBuffer",
+            description: `⏸️ ${bufferName}: Pausado. Aguardando timeout de ${node.data.timeout || 3}s...`,
+            details: {
+              bufferName,
+              timeout: node.data.timeout || 3,
+              paused: true
+            },
+            timestamp: Date.now()
+          });
+        }
+
+        // Pausar execução
+        await this.pauseExecution(node.id, outputVariableKey);
+        return;
+      }
+
+      // Mensagens prontas para envio (limite atingido)
+      if (result.accumulatedMessage) {
+        logger.info(`[MessageBuffer] Mensagens acumuladas prontas. Continuando fluxo.`);
+        
+        if (this.isTestMode) {
+          this.testActions.push({
+            type: "messageBuffer",
+            nodeId: node.id,
+            nodeType: "messageBuffer",
+            description: `✅ ${bufferName}: ${result.accumulatedMessage.length} caracteres acumulados enviados`,
+            details: {
+              bufferName,
+              accumulatedLength: result.accumulatedMessage.length,
+              accumulatedPreview: result.accumulatedMessage.substring(0, 100)
+            },
+            timestamp: Date.now()
+          });
+        }
+
+        await this.saveVariablesToFlowBuilder();
+        await this.continueToNextNode(node.id);
+        return;
+      }
+
+      // Fallback: continuar mesmo sem mensagens acumuladas
+      await this.continueToNextNode(node.id);
+
+    } catch (error: any) {
+      logger.error(`[MessageBuffer] Erro ao executar node: ${error.message}`);
+      
+      if (this.isTestMode) {
+        this.testActions.push({
+          type: "messageBuffer",
+          nodeId: node.id,
+          nodeType: "messageBuffer",
+          description: `❌ Erro: ${error.message || String(error)}`,
+          details: { error: error.message || String(error) },
+          timestamp: Date.now()
+        });
+      }
+      
+      await this.continueToNextNode(node.id);
+    }
+  }
+
+  /**
    * Execute INTERVAL node (delay)
    */
   private async executeIntervalNode(node: IIntervalNode): Promise<void> {
@@ -2812,7 +3067,7 @@ class ExecuteFlowBuilderService {
     try {
       // Get node configuration for test display
       const { model = '', modelName = '', enableMemory = false, systemPrompt = '' } = node.data || {};
-      const agentName = node.data?.name || 'Agente IA';
+      const agentName = (node.data as any)?.label || 'Agente IA';
       
       if (this.isTestMode) {
         this.testActions.push({
@@ -2957,7 +3212,7 @@ class ExecuteFlowBuilderService {
   private async executeClassifierNode(node: IClassifierNode): Promise<void> {
     try {
       const { model, modelName, systemPrompt } = node.data;
-      const classifierName = node.data.name || 'Classificador';
+      const classifierName = (node.data as any)?.label || 'Classificador';
       
       logger.info(`Executing Classifier node ${node.id} (${model}/${modelName})`);
 
@@ -3062,7 +3317,7 @@ class ExecuteFlowBuilderService {
       
       if (this.isTestMode) {
         const { model = '', modelName = '' } = node.data || {};
-        const agentName = node.data?.name || 'Agente IA';
+        const agentName = (node.data as any)?.label || 'Agente IA';
         
         this.testActions.push({
           type: "iaAgent",
@@ -4040,6 +4295,75 @@ class ExecuteFlowBuilderService {
           return;
         }
         
+        // If we're resuming from a messageBuffer node, check if timeout expired
+        if (currentNode.type === "messageBuffer") {
+          const messageBufferNode = currentNode as IMessageBufferNode;
+          
+          // Verificar se o timeout já expirou
+          const accumulated = await MessageBufferNodeExecutor.checkAccumulated(
+            ticket.id,
+            messageBufferNode.data.outputVariable || 'mensagem_acumulada',
+            this.context.variables
+          );
+          
+          if (accumulated) {
+            // Timeout expirado, continuar fluxo
+            logger.info(`[RESUME] MessageBuffer timeout expired for ticket ${ticket.id}. Continuing flow with accumulated messages.`);
+            this.context.variables[messageBufferNode.data.outputVariable || 'mensagem_acumulada'] = accumulated;
+            try {
+              await this.saveVariablesToFlowBuilder();
+              // Continuar execução normalmente (não atualizar status aqui, deixar que continueToNextNode gerencie)
+              await this.continueToNextNode(currentNode.id);
+              // Se chegou aqui sem erro, a execução continuou normalmente
+              // Não atualizar status para "completed" aqui, pois a execução pode continuar
+              logger.info(`[RESUME] MessageBuffer flow continued successfully after timeout`);
+              return;
+            } catch (continueError: any) {
+              logger.error(`[RESUME MessageBuffer] Erro ao continuar fluxo após timeout: ${continueError?.message || String(continueError)}`);
+              logger.error(`[RESUME MessageBuffer] Error stack: ${continueError?.stack || 'No stack trace'}`);
+              throw continueError;
+            }
+          }
+          
+          // Timeout ainda não expirou, adicionar nova mensagem se houver
+          if (userInput) {
+            this.isResumedMessageBufferExecution = true;
+            logger.info(`[RESUME] Resuming messageBuffer node ${currentNode.id} with new message: "${userInput}"`);
+            await this.executeNode(currentNode);
+            return;
+          } else {
+            // Sem nova mensagem e timeout não expirado
+            // Verificar novamente se o timeout expirou (pode ter expirado entre a verificação anterior e agora)
+            const accumulatedAgain = await MessageBufferNodeExecutor.checkAccumulated(
+              ticket.id,
+              messageBufferNode.data.outputVariable || 'mensagem_acumulada',
+              this.context.variables
+            );
+            
+            if (accumulatedAgain) {
+              // Timeout expirou agora, continuar fluxo
+              logger.info(`[RESUME] MessageBuffer timeout expired now. Continuing flow with accumulated messages.`);
+              this.context.variables[messageBufferNode.data.outputVariable || 'mensagem_acumulada'] = accumulatedAgain;
+              try {
+                await this.saveVariablesToFlowBuilder();
+                // Continuar execução normalmente
+                await this.continueToNextNode(currentNode.id);
+                logger.info(`[RESUME] MessageBuffer flow continued successfully after timeout (second check)`);
+                return;
+              } catch (continueError: any) {
+                logger.error(`[RESUME MessageBuffer] Erro ao continuar fluxo após timeout (segunda verificação): ${continueError?.message || String(continueError)}`);
+                logger.error(`[RESUME MessageBuffer] Error stack: ${continueError?.stack || 'No stack trace'}`);
+                throw continueError;
+              }
+            }
+            
+            // Ainda não expirou, pausar novamente
+            logger.info(`[RESUME] MessageBuffer timeout not expired yet, pausing again`);
+            await this.pauseExecution(currentNode.id, messageBufferNode.data.outputVariable || 'mensagem_acumulada');
+            return;
+          }
+        }
+        
         // Continue to next node with the appropriate handle (for non-menu nodes)
         await this.continueToNextNode(execution.currentNodeId, handle);
       }
@@ -4052,8 +4376,10 @@ class ExecuteFlowBuilderService {
       });
       
       logger.info(`Flow execution resumed and completed`);
-    } catch (error) {
-      logger.error(`Error resuming execution: ${error}`);
+    } catch (error: any) {
+      logger.error(`Error resuming execution: ${error?.message || String(error)}`);
+      logger.error(`Error stack: ${error?.stack || 'No stack trace'}`);
+      logger.error(`Error details:`, JSON.stringify(error, Object.getOwnPropertyNames(error)));
       throw error;
     }
   }
@@ -4460,6 +4786,9 @@ class ExecuteFlowBuilderService {
             } else if (pausedNode.type === "input") {
               this.isResumedInputExecution = true;
               logger.info(`[TEST] Set isResumedInputExecution = true for input node`);
+            } else if (pausedNode.type === "messageBuffer") {
+              this.isResumedMessageBufferExecution = true;
+              logger.info(`[TEST] Set isResumedMessageBufferExecution = true for messageBuffer node`);
             }
             
             // Continue execution from paused node
@@ -4587,6 +4916,19 @@ class ExecuteFlowBuilderService {
         testSessions.delete(sessionIdToUse);
       }
     }
+  }
+
+  /**
+   * Normaliza o nome da variável de saída do Message Buffer
+   */
+  private getMessageBufferOutputVariable(node: IMessageBufferNode): string {
+    const fallback = 'mensagem_acumulada';
+    if (!node?.data) {
+      return fallback;
+    }
+    const raw = node.data.outputVariable || fallback;
+    const sanitized = raw.replace(/[{}]/g, '').trim();
+    return sanitized || fallback;
   }
 }
 

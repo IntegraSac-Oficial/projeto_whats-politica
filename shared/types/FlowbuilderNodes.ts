@@ -62,6 +62,19 @@ export interface IIntervalNode extends IBaseNode {
   };
 }
 
+// MESSAGE BUFFER NODE
+export interface IMessageBufferNode extends IBaseNode {
+  type: "messageBuffer";
+  data: {
+    label: string;
+    name?: string;
+    timeout: number; // em segundos
+    separator: string; // separador entre mensagens
+    outputVariable: string; // nome da variável de saída
+    maxMessages?: number; // limite opcional de mensagens
+  };
+}
+
 // RANDOMIZER NODE
 interface IRandomizerNodeData {
   percentages?: number[];
@@ -562,6 +575,7 @@ export type TNodes =
   | IActiveMessageNode
   | IRandomizerNode
   | IIntervalNode
+  | IMessageBufferNode
   | ITicketNode
   | ISqlNode
   | IHttpNode

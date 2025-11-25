@@ -22,6 +22,7 @@ export const TNodeTypes = {
   IF: "if",
   INPUT: "input",
   INTERVAL: "interval",
+  MESSAGE_BUFFER: "messageBuffer",
   SET_VARIABLE: "setVariable",
   RANDOMIZER: "randomizer",
   SQL: "sql",
@@ -71,7 +72,7 @@ export const getNodeColorByCategory = (nodeType) => {
     return CategoryColors.ACTION;
   }
   // Lógica
-  if (['if', 'randomizer', 'interval', 'setVariable', 'classifier'].includes(nodeType)) {
+  if (['if', 'randomizer', 'interval', 'messageBuffer', 'setVariable', 'classifier'].includes(nodeType)) {
     return CategoryColors.LOGIC;
   }
   // Integrações

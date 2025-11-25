@@ -63,6 +63,7 @@ import LaneNode from './nodes/laneNode';
 import SetVariableNode from './nodes/setVariableNode';
 import TagNode from './nodes/tagNode';
 import IntervalNode from './nodes/intervalNode';
+import MessageBufferNode from './nodes/messageBufferNode';
 import RandomizerNode from './nodes/randomizerNode';
 
 // Fase 3 - Nodes avanÃ§ados
@@ -295,6 +296,7 @@ const nodeTypes = {
   setVariable: withNodeHeader(SetVariableNode),
   tag: withNodeHeader(TagNode),
   interval: withNodeHeader(IntervalNode),
+  messageBuffer: withNodeHeader(MessageBufferNode),
   randomizer: withNodeHeader(RandomizerNode),
   
   // Fase 3 - Nodes avanÃ§ados
@@ -1371,6 +1373,7 @@ const newNodes = newNodesRaw.map(n => addGlobalHandlers(n, { setNodes, setEdges,
     if: handleNodeConfigSave,
     input: handleNodeConfigSave,
     interval: handleNodeConfigSave,
+    messageBuffer: handleNodeConfigSave,
     setVariable: handleNodeConfigSave,
     randomizer: handleNodeConfigSave,
     sql: handleNodeConfigSave,

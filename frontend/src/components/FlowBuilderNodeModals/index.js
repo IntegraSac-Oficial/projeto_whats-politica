@@ -8,6 +8,7 @@ import FlowBuilderAddTagModal from '../FlowBuilderAddTagModal';
 import FlowBuilderTicketModal from '../FlowBuilderAddTicketModal';
 import FlowBuilderCallFlowModal from '../FlowBuilderCallFlowModal';
 import FlowBuilderIntervalModal from '../FlowBuilderIntervalModal';
+import FlowBuilderAddMessageBufferModal from '../FlowBuilderAddMessageBufferModal';
 import FlowBuilderMenuModal from '../FlowBuilderMenuModal';
 import FlowBuilderDynamicMenuModal from '../FlowBuilderDynamicMenuModal';
 import FlowBuilderRandomizerModal from '../FlowBuilderRandomizerModal';
@@ -115,6 +116,18 @@ export default function FlowBuilderNodeModals({
             data={dataNode}
             onUpdate={updateNode}
             close={onClose}
+            variables={variables}
+            setVariables={setVariables}
+          />
+        );
+      case 'messageBuffer':
+        return (
+          <FlowBuilderAddMessageBufferModal
+            open={openType}
+            onSave={modalAdd.messageBuffer}
+            onUpdate={updateNode}
+            close={onClose}
+            data={dataNode}
             variables={variables}
             setVariables={setVariables}
           />

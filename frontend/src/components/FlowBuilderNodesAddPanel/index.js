@@ -35,7 +35,8 @@ import {
   AiOutlineSound,
   AiOutlineVideoCamera,
   AiOutlineFileImage,
-  AiOutlineShareAlt
+  AiOutlineShareAlt,
+  AiOutlineAppstore
 } from 'react-icons/ai';
 import { FaNotdef } from 'react-icons/fa6';
 import { MdCategory } from 'react-icons/md';
@@ -370,6 +371,7 @@ const BUBBLE_NODES = ['start', 'singleBlock', 'input', 'menu', 'dynamicMenu'];
 const ACTION_NODES = ['ticket', 'tag', 'lane', 'end'];
 const INPUT_NODES = [];
 const LOGIC_NODES = [
+  'messageBuffer',
   'if',
   'randomizer',
   'interval',
@@ -656,6 +658,7 @@ function getNodeName(type) {
     if: 'Condição',
     randomizer: 'Aleatório',
     interval: 'Intervalo',
+    messageBuffer: 'Mensagem Buffer',
     setVariable: 'Variável',
     sql: 'SQL',
     http: 'HTTP',
@@ -697,6 +700,7 @@ function getNodeIcon(type, color = '#757575') {
     if: <AiOutlineQuestionCircle size={20} />,
     randomizer: <AiOutlineBranches size={20} />,
     interval: <AiOutlineClockCircle size={20} />,
+    messageBuffer: <AiOutlineAppstore size={20} />,
     setVariable: <AiOutlineFunction size={20} />,
     schedule: <AiOutlineSchedule size={20} />,
     classifier: <AiOutlineFilter size={20} />,

@@ -28,7 +28,7 @@ export const handleFlowExecution = async ({
   isFirstMessage = false
 }: HandleFlowRequest): Promise<boolean> => {
   try {
-    // First, try to resume any paused execution
+    // First, try to resume any paused execution (this will check timeout internally)
     const resumed = await resumeFlowExecution({
       ticket,
       contact,
@@ -170,8 +170,10 @@ export const resumeFlowExecution = async ({
 
     return true;
 
-  } catch (error) {
-    logger.error(`Error in resumeFlowExecution: ${error}`);
+  } catch (error: any) {
+    logger.error(`Error in resumeFlowExecution: ${error?.message || String(error)}`);
+    logger.error(`Error stack: ${error?.stack || 'No stack trace'}`);
+    logger.error(`Error details:`, JSON.stringify(error, Object.getOwnPropertyNames(error)));
     return false;
   }
 };
