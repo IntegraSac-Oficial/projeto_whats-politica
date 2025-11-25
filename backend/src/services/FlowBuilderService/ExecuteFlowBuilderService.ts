@@ -38,6 +38,7 @@ import { ClassifierNodeExecutor } from "./NodeExecutors/ClassifierNodeExecutor";
 import { AgendamentoNodeExecutor } from "./NodeExecutors/AgendamentoNodeExecutor";
 import { CarteiraNodeExecutor } from "./NodeExecutors/CarteiraNodeExecutor";
 import { MessageBufferNodeExecutor } from "./NodeExecutors/MessageBufferNodeExecutor";
+import { MessageBufferScheduler } from "./MessageBufferScheduler";
 
 interface ExecuteRequest {
   flowId: number | string;
@@ -1888,8 +1889,10 @@ class ExecuteFlowBuilderService {
     // Verificar se é uma execução retomada (nova mensagem chegou)
     const isResumedExecution = this.isResumedMessageBufferExecution;
     const outputVariableKey = this.getMessageBufferOutputVariable(node);
+    const timeoutMs = Math.max(1, node.data.timeout || 3) * 1000;
     
     logger.info(`[MessageBuffer] Executando node ${node.id}, isResumedExecution: ${isResumedExecution}, userInput: ${this.context.userInput}`);
+    MessageBufferScheduler.clear(this.context.ticket.id);
     
     if (isResumedExecution) {
       // Esta é uma execução retomada - nova mensagem chegou ou timeout expirou
@@ -1948,9 +1951,19 @@ class ExecuteFlowBuilderService {
         }
 
         if (result.shouldPause) {
-          // Buffer ainda ativo, pausar novamente
+          // Buffer ainda ativo, pausar novamente e reagendar timeout
           logger.info(`[MessageBuffer] Buffer ainda ativo. Pausando novamente.`);
-        await this.pauseExecution(node.id, outputVariableKey);
+          const flowExecutionId = await this.pauseExecution(node.id, outputVariableKey);
+          
+          if (!this.isTestMode && typeof flowExecutionId === "number") {
+            MessageBufferScheduler.schedule({
+              ticketId: this.context.ticket.id,
+              companyId: this.context.companyId,
+              flowExecutionId,
+              timeoutMs,
+              outputVariable: outputVariableKey
+            });
+          }
           return;
         }
 
@@ -1964,7 +1977,16 @@ class ExecuteFlowBuilderService {
       } else {
         // Sem nova mensagem e timeout não expirado, pausar novamente
         logger.info(`[MessageBuffer] Sem nova mensagem e timeout não expirado. Pausando novamente.`);
-        await this.pauseExecution(node.id, outputVariableKey);
+        const flowExecutionId = await this.pauseExecution(node.id, outputVariableKey);
+        if (!this.isTestMode && typeof flowExecutionId === "number") {
+          MessageBufferScheduler.schedule({
+            ticketId: this.context.ticket.id,
+            companyId: this.context.companyId,
+            flowExecutionId,
+            timeoutMs,
+            outputVariable: outputVariableKey
+          });
+        }
         return;
       }
 
@@ -2080,7 +2102,17 @@ class ExecuteFlowBuilderService {
         }
 
         // Pausar execução
-        await this.pauseExecution(node.id, outputVariableKey);
+        const flowExecutionId = await this.pauseExecution(node.id, outputVariableKey);
+
+        if (!this.isTestMode && typeof flowExecutionId === "number") {
+          MessageBufferScheduler.schedule({
+            ticketId: this.context.ticket.id,
+            companyId: this.context.companyId,
+            flowExecutionId,
+            timeoutMs,
+            outputVariable: outputVariableKey
+          });
+        }
         return;
       }
 
@@ -4163,7 +4195,7 @@ class ExecuteFlowBuilderService {
   /**
    * Pause execution and save state
    */
-  private async pauseExecution(currentNodeId: string, variableName: string): Promise<void> {
+  private async pauseExecution(currentNodeId: string, variableName: string): Promise<number | void> {
     // In test mode, store pause state in memory instead of database
     if (this.isTestMode) {
       this.testPausedState = {
@@ -4178,7 +4210,7 @@ class ExecuteFlowBuilderService {
     try {
       const FlowExecution = (await import("../../models/FlowExecution")).default;
       
-      await FlowExecution.create({
+      const flowExecution = await FlowExecution.create({
         flowBuilderId: this.context.flowId,
         ticketId: this.context.ticket.id,
         contactId: this.context.contact.id,
@@ -4193,6 +4225,7 @@ class ExecuteFlowBuilderService {
       });
       
       logger.info(`Flow execution paused at node ${currentNodeId}, waiting for variable: ${variableName}`);
+      return flowExecution.id;
     } catch (error) {
       logger.error(`Error pausing execution: ${error}`);
       throw error;
