@@ -419,9 +419,7 @@ func (c *Client) startAutoReconnect() {
 			fmt.Printf("[WhatsMeow] 🔄 Tentando reconectar (tentativa %d/%d) para WhatsApp ID %d\n",
 				attempt+1, maxRetries, c.whatsappID)
 
-			ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 			err := c.client.Connect()
-			cancel()
 
 			if err != nil {
 				fmt.Printf("[WhatsMeow] ❌ Falha na reconexão (tentativa %d/%d) para WhatsApp ID %d: %v\n",
