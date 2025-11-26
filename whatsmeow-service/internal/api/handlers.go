@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"strconv"
 	"strings"
+	"time"
 	"whatsmeow-service/internal/client"
 
 	"github.com/gin-gonic/gin"
@@ -65,8 +66,11 @@ func (s *Server) startSession(c *gin.Context) {
 	// Adicionar ao manager
 	s.clientManager.AddClient(whatsappID, client)
 
-	// Conectar (não usar o contexto da requisição para manter a sessão ativa)
-	err = client.Connect(context.Background())
+	// Conectar com timeout (não usar o contexto da requisição para manter a sessão ativa)
+	connectCtx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	
+	err = client.Connect(connectCtx)
 	if err != nil {
 		s.clientManager.RemoveClient(whatsappID)
 		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
@@ -109,7 +113,8 @@ func (s *Server) stopSession(c *gin.Context) {
 
 	if req.Logout {
 		fmt.Printf("[WhatsMeow] 🔓 Fazendo logout para WhatsApp ID: %d\n", whatsappID)
-		ctx := c.Request.Context()
+		ctx, cancel := context.WithTimeout(c.Request.Context(), 30*time.Second)
+		defer cancel()
 		client.Logout(ctx)
 	} else {
 		// Se não for logout, apenas disconnect
@@ -243,18 +248,26 @@ func (s *Server) sendMessage(c *gin.Context) {
 
 	// Construir mensagem baseado no tipo
 	// WhatsMeow v0.0.0-20251116104239 - precisamos criar a mensagem corretamente
-	ctx := c.Request.Context()
+	// Adicionar timeout para operação de envio
+	ctx, cancel := context.WithTimeout(c.Request.Context(), 60*time.Second)
+	defer cancel()
+	
+	whatsmeowClient := client.GetClient()
+	if whatsmeowClient == nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "Client not initialized"})
+		return
+	}
+	
 	var resp whatsmeow.SendResponse
+	var sentMessage *waE2E.Message // Armazenar mensagem enviada para incluir na resposta
 
 	if text, ok := req.Message["text"].(string); ok {
 		// Criar mensagem de texto usando waE2E.Message
-		msg := &events.Message{
-			Message: &waE2E.Message{
-				Conversation: &text,
-			},
+		sentMessage = &waE2E.Message{
+			Conversation: &text,
 		}
 		var err error
-		resp, err = client.SendMessage(ctx, jid, msg)
+		resp, err = whatsmeowClient.SendMessage(ctx, jid, sentMessage)
 		if err != nil {
 			c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
 			return
@@ -290,13 +303,6 @@ func (s *Server) sendMessage(c *gin.Context) {
 			return
 		}
 
-		// Determinar tipo de mídia baseado no mimetype
-		whatsmeowClient := client.GetClient()
-		if whatsmeowClient == nil {
-			c.JSON(http.StatusInternalServerError, gin.H{"error": "Client not initialized"})
-			return
-		}
-
 		// Fazer upload da mídia
 		var uploadResp whatsmeow.UploadResponse
 		var mediaType whatsmeow.MediaType
@@ -311,7 +317,11 @@ func (s *Server) sendMessage(c *gin.Context) {
 			mediaType = whatsmeow.MediaDocument
 		}
 
-		uploadResp, err := whatsmeowClient.Upload(ctx, mediaBytes, mediaType)
+		// Upload com timeout
+		uploadCtx, uploadCancel := context.WithTimeout(ctx, 120*time.Second)
+		defer uploadCancel()
+		
+		uploadResp, err := whatsmeowClient.Upload(uploadCtx, mediaBytes, mediaType)
 		if err != nil {
 			c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to upload media: " + err.Error()})
 			return
@@ -381,6 +391,7 @@ func (s *Server) sendMessage(c *gin.Context) {
 		}
 
 		// Enviar mensagem
+		sentMessage = waMsg
 		resp, err = whatsmeowClient.SendMessage(ctx, jid, waMsg)
 		if err != nil {
 			c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to send message: " + err.Error()})
@@ -391,14 +402,80 @@ func (s *Server) sendMessage(c *gin.Context) {
 		return
 	}
 
-	c.JSON(http.StatusOK, gin.H{
+	// Construir resposta com a estrutura da mensagem enviada
+	// Serializar a mensagem enviada para JSON para incluir na resposta
+	var messageMap map[string]interface{}
+	if sentMessage != nil {
+		// Converter waE2E.Message para map usando JSON
+		msgBytes, err := json.Marshal(sentMessage)
+		if err == nil {
+			json.Unmarshal(msgBytes, &messageMap)
+		} else {
+			// Fallback: construir manualmente
+			if sentMessage.Conversation != nil {
+				messageMap = map[string]interface{}{
+					"conversation": *sentMessage.Conversation,
+				}
+			} else if sentMessage.ExtendedTextMessage != nil {
+				messageMap = map[string]interface{}{
+					"extendedTextMessage": map[string]interface{}{
+						"text": sentMessage.ExtendedTextMessage.Text,
+					},
+				}
+			} else if sentMessage.ImageMessage != nil {
+				messageMap = map[string]interface{}{
+					"imageMessage": map[string]interface{}{
+						"mimetype": sentMessage.ImageMessage.Mimetype,
+						"caption":  sentMessage.ImageMessage.Caption,
+					},
+				}
+			} else if sentMessage.VideoMessage != nil {
+				messageMap = map[string]interface{}{
+					"videoMessage": map[string]interface{}{
+						"mimetype": sentMessage.VideoMessage.Mimetype,
+						"caption":  sentMessage.VideoMessage.Caption,
+					},
+				}
+			} else if sentMessage.AudioMessage != nil {
+				messageMap = map[string]interface{}{
+					"audioMessage": map[string]interface{}{
+						"mimetype": sentMessage.AudioMessage.Mimetype,
+					},
+				}
+			} else if sentMessage.DocumentMessage != nil {
+				messageMap = map[string]interface{}{
+					"documentMessage": map[string]interface{}{
+						"mimetype": sentMessage.DocumentMessage.Mimetype,
+						"caption":  sentMessage.DocumentMessage.Caption,
+					},
+				}
+			}
+		}
+	}
+	
+	// Se ainda não tiver messageMap, construir do request
+	if messageMap == nil {
+		if text, ok := req.Message["text"].(string); ok {
+			messageMap = map[string]interface{}{
+				"conversation": text,
+			}
+		}
+	}
+	
+	responseData := gin.H{
 		"key": gin.H{
 			"id":        resp.ID,
 			"remoteJid": jid.String(),
 			"fromMe":    true,
 		},
 		"messageTimestamp": resp.Timestamp.Unix(),
-	})
+	}
+	
+	if messageMap != nil {
+		responseData["message"] = messageMap
+	}
+	
+	c.JSON(http.StatusOK, responseData)
 }
 
 type DownloadMediaRequest struct {

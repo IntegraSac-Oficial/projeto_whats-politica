@@ -611,6 +611,114 @@ const SendWhatsAppMedia = async ({
           }
         }
       }
+      
+      // Para WhatsMeow, salvar mensagem de mídia enviada diretamente no banco
+      // (Baileys faz isso via eventos, mas WhatsMeow não emite eventos para mensagens enviadas)
+      if (useProvider && provider && sentMessage && !optimisticWid) {
+        try {
+          const waMessage = sentMessage as WAMessage;
+          
+          // Função local para calcular timestamp (getTimestampMessage não é exportada)
+          const getTimestamp = (msgTimestamp: any): number => {
+            try {
+              if (msgTimestamp === null || msgTimestamp === undefined) return Math.floor(Date.now() / 1000);
+              if (typeof msgTimestamp === "number") return msgTimestamp;
+              if (typeof msgTimestamp === "string") {
+                const n = parseInt(msgTimestamp, 10);
+                return Number.isFinite(n) ? n : Math.floor(Date.now() / 1000);
+              }
+              return Math.floor(Date.now() / 1000);
+            } catch {
+              return Math.floor(Date.now() / 1000);
+            }
+          };
+          
+          // Verificar se mensagem já existe
+          const messageExists = await Message.count({
+            where: { wid: waMessage.key.id, companyId: ticket.companyId }
+          });
+          
+          if (!messageExists && waMessage.key.id) {
+            let msgBody: string | null = null;
+            let msgType: string | null = null;
+            
+            // Tentar importar funções (podem não estar exportadas)
+            try {
+              const wbotListener = await import("./wbotMessageListener");
+              if (wbotListener.getBodyMessage) {
+                msgBody = wbotListener.getBodyMessage(waMessage as any);
+              }
+              if (wbotListener.getTypeMessage) {
+                msgType = wbotListener.getTypeMessage(waMessage as any);
+              }
+            } catch (typeError) {
+              logger.debug({ 
+                error: typeError, 
+                message: waMessage,
+                whatsappId: whatsappData.id 
+              }, 'Erro ao importar funções do wbotMessageListener, usando fallback');
+            }
+            
+            // Fallback
+            if (!msgBody) {
+              msgBody = bodyMedia || media.originalname;
+            }
+            
+            if (!msgType) {
+              // Detectar tipo baseado no mimetype
+              if (media.mimetype.startsWith("image/")) {
+                msgType = "imageMessage";
+              } else if (media.mimetype.startsWith("video/")) {
+                msgType = "videoMessage";
+              } else if (media.mimetype.startsWith("audio/")) {
+                msgType = "audioMessage";
+              } else {
+                msgType = "documentMessage";
+              }
+            }
+            
+            const tsSeconds = getTimestamp(waMessage.messageTimestamp);
+            const createdAtISO = new Date(Math.floor(tsSeconds * 1000)).toISOString();
+            
+            const messageData = {
+              wid: waMessage.key.id,
+              ticketId: ticket.id,
+              contactId: undefined, // Mensagens enviadas não têm contactId
+              body: msgBody,
+              fromMe: true,
+              mediaUrl: media.filename,
+              mediaType: msgType || media.mimetype.split("/")[0],
+              read: true,
+              ack: 1, // Mensagem enviada
+              remoteJid: waMessage.key.remoteJid,
+              participant: waMessage.key.participant,
+              dataJson: JSON.stringify(waMessage),
+              createdAt: createdAtISO,
+              ticketImported: ticket.imported,
+              isForwarded: isForwarded || false,
+              quotedMsgId: quotedMsg?.id
+            };
+            
+            const savedMessage = await CreateMessageService({ 
+              messageData, 
+              companyId: ticket.companyId 
+            });
+            
+            logger.info({ 
+              whatsappId: whatsappData.id, 
+              messageId: savedMessage.id, 
+              wid: waMessage.key.id 
+            }, '✅ Mensagem de mídia enviada via WhatsMeow salva no banco');
+          }
+        } catch (saveError) {
+          // Não falhar o envio se houver erro ao salvar
+          logger.error({ 
+            error: saveError, 
+            whatsappId: whatsappData.id,
+            messageId: (sentMessage as WAMessage)?.key?.id
+          }, '⚠️ Erro ao salvar mensagem de mídia enviada via WhatsMeow (não crítico)');
+        }
+      }
     } catch {}
 
     const lastMsg = formatMediaLastMessage(

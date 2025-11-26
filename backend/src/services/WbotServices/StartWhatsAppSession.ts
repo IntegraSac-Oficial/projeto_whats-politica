@@ -61,6 +61,23 @@ export const StartWhatsAppSession = async (
       
       // Listener de atualizações de conexão para WhatsMeow
       logger.info({ whatsappId: whatsapp.id, companyId }, '🔧 WhatsMeow: Registrando listener de conexão');
+      
+      // Função para atualizar status e emitir evento
+      const updateStatusAndEmit = async (newStatus: string, qrcode?: string) => {
+        const updateData: any = { status: newStatus };
+        if (qrcode) {
+          updateData.qrcode = qrcode;
+        }
+        await whatsapp.update(updateData);
+        await whatsapp.reload();
+        
+        io.of(String(companyId))
+          .emit(`company-${companyId}-whatsappSession`, {
+            action: "update",
+            session: whatsapp
+          });
+      };
+      
       provider.onConnectionUpdate(whatsapp.id, async (update) => {
         logger.info({ 
           whatsappId: whatsapp.id,
@@ -73,26 +90,54 @@ export const StartWhatsAppSession = async (
         // Atualizar status no banco
         if (update.connection === 'open') {
           logger.info({ whatsappId: whatsapp.id, statusBefore: whatsapp.status }, '✅ WhatsMeow: Updating status to CONNECTED');
-          await whatsapp.update({ status: 'CONNECTED' });
-          await whatsapp.reload(); // Garantir que o status foi salvo
+          await updateStatusAndEmit('CONNECTED');
           logger.info({ whatsappId: whatsapp.id, statusAfter: whatsapp.status }, '✅ WhatsMeow: Status updated successfully');
         } else if (update.connection === 'close') {
           logger.info({ whatsappId: whatsapp.id }, '❌ WhatsMeow: Updating status to DISCONNECTED');
-          await whatsapp.update({ status: 'DISCONNECTED' });
+          await updateStatusAndEmit('DISCONNECTED');
         } else if (update.qr) {
           logger.info({ whatsappId: whatsapp.id }, '📷 WhatsMeow: Updating status to qrcode');
-          await whatsapp.update({ status: 'qrcode', qrcode: update.qr });
+          await updateStatusAndEmit('qrcode', update.qr);
+        } else if (update.connection === 'connecting') {
+          // Manter OPENING se ainda estiver conectando
+          logger.debug({ whatsappId: whatsapp.id }, '🔄 WhatsMeow: Still connecting, keeping OPENING status');
         } else {
           logger.warn({ whatsappId: whatsapp.id, update }, '⚠️ WhatsMeow: Unknown connection update');
         }
-        
-        // Emitir evento via Socket.IO
-        io.of(String(companyId))
-          .emit(`company-${companyId}-whatsappSession`, {
-            action: "update",
-            session: whatsapp
-          });
       });
+      
+      // Verificação periódica de status como fallback (caso eventos não cheguem)
+      const statusCheckInterval = setInterval(async () => {
+        try {
+          const currentStatus = await provider.getStatus(whatsapp.id);
+          const dbWhatsapp = await Whatsapp.findByPk(whatsapp.id);
+          
+          if (dbWhatsapp && dbWhatsapp.status === 'OPENING') {
+            if (currentStatus === 'CONNECTED') {
+              logger.info({ whatsappId: whatsapp.id }, '🔄 WhatsMeow: Status check fallback - updating to CONNECTED');
+              await updateStatusAndEmit('CONNECTED');
+              clearInterval(statusCheckInterval);
+            } else if (currentStatus === 'DISCONNECTED' || currentStatus === 'PENDING') {
+              logger.info({ whatsappId: whatsapp.id }, '🔄 WhatsMeow: Status check fallback - updating to DISCONNECTED');
+              await updateStatusAndEmit('DISCONNECTED');
+              clearInterval(statusCheckInterval);
+            } else if (currentStatus === 'qrcode') {
+              logger.info({ whatsappId: whatsapp.id }, '🔄 WhatsMeow: Status check fallback - updating to qrcode');
+              await updateStatusAndEmit('qrcode');
+            }
+          } else if (dbWhatsapp && dbWhatsapp.status !== 'OPENING') {
+            // Se já mudou de status, parar verificação
+            clearInterval(statusCheckInterval);
+          }
+        } catch (error) {
+          logger.error({ error, whatsappId: whatsapp.id }, 'Erro ao verificar status no fallback');
+        }
+      }, 5000); // Verificar a cada 5 segundos
+      
+      // Limpar intervalo após 2 minutos (timeout de conexão)
+      setTimeout(() => {
+        clearInterval(statusCheckInterval);
+      }, 120000);
     } else {
       // Para Baileys e outros canais, usar comportamento original
       const wbot = await initWASocket(whatsapp);

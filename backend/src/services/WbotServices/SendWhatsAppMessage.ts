@@ -358,16 +358,42 @@ const SendWhatsAppMessage = async ({
       );
       
       // Converter IWhatsAppMessage para WAMessage para compatibilidade
+      // Garantir que fromMe seja true para mensagens enviadas
+      // Se a mensagem não tiver estrutura, construir baseado no texto enviado
+      let messageStructure = providerMessage.message;
+      
+      if (!messageStructure || Object.keys(messageStructure).length === 0) {
+        // Construir estrutura da mensagem se não vier do provider
+        messageStructure = {
+          conversation: formatted
+        };
+        logger.debug({ 
+          whatsappId: whatsapp.id,
+          formatted
+        }, 'Construindo estrutura de mensagem (não veio do provider)');
+      }
+      
       sentMessage = {
         key: {
           id: providerMessage.key.id,
           remoteJid: providerMessage.key.remoteJid,
-          fromMe: providerMessage.key.fromMe,
+          fromMe: true, // Sempre true para mensagens enviadas
           participant: providerMessage.key.participant
         },
-        message: providerMessage.message,
-        messageTimestamp: providerMessage.messageTimestamp
+        message: messageStructure,
+        messageTimestamp: providerMessage.messageTimestamp || Math.floor(Date.now() / 1000)
       } as WAMessage;
+      
+      logger.debug({ 
+        whatsappId: whatsapp.id,
+        sentMessage: {
+          key: sentMessage.key,
+          hasMessage: !!sentMessage.message,
+          messageKeys: sentMessage.message ? Object.keys(sentMessage.message) : [],
+          messageStructure: sentMessage.message,
+          messageTimestamp: sentMessage.messageTimestamp
+        }
+      }, 'Mensagem convertida do WhatsMeow para WAMessage');
     } else {
       // Usar Baileys diretamente (comportamento original)
       if (isGroup) {
@@ -392,6 +418,175 @@ const SendWhatsAppMessage = async ({
     }
     
     await updateOptimisticMessage(sentMessage as WAMessage);
+    
+    // Para WhatsMeow, salvar mensagem enviada diretamente no banco
+    // (Baileys faz isso via eventos, mas WhatsMeow não emite eventos para mensagens enviadas)
+    if (useProvider && provider && sentMessage) {
+      try {
+        const waMessage = sentMessage as WAMessage;
+        
+        // Função local para calcular timestamp (getTimestampMessage não é exportada)
+        const getTimestamp = (msgTimestamp: any): number => {
+          try {
+            if (msgTimestamp === null || msgTimestamp === undefined) return Math.floor(Date.now() / 1000);
+            if (typeof msgTimestamp === "number") return msgTimestamp;
+            if (typeof msgTimestamp === "string") {
+              const n = parseInt(msgTimestamp, 10);
+              return Number.isFinite(n) ? n : Math.floor(Date.now() / 1000);
+            }
+            return Math.floor(Date.now() / 1000);
+          } catch {
+            return Math.floor(Date.now() / 1000);
+          }
+        };
+        
+        // Verificar se mensagem já existe
+        const messageExists = await Message.count({
+          where: { wid: waMessage.key.id, companyId: ticket.companyId }
+        });
+        
+        if (!messageExists && waMessage.key.id) {
+          let msgBody: string | null = null;
+          let msgType: string | null = null;
+          
+          // Tentar importar funções (podem não estar exportadas)
+          try {
+            const wbotListener = await import("./wbotMessageListener");
+            if (wbotListener.getBodyMessage) {
+              msgBody = wbotListener.getBodyMessage(waMessage as any);
+            }
+            if (wbotListener.getTypeMessage) {
+              msgType = wbotListener.getTypeMessage(waMessage as any);
+            }
+          } catch (typeError) {
+            logger.debug({ 
+              error: typeError, 
+              message: waMessage,
+              whatsappId: whatsapp.id 
+            }, 'Erro ao importar funções do wbotMessageListener, usando fallback');
+          }
+          
+          // Fallback: se não conseguir detectar, usar valores padrão
+          if (!msgBody) {
+            // Tentar extrair texto diretamente da mensagem
+            const msg = waMessage.message as any;
+            if (msg?.conversation) {
+              msgBody = msg.conversation;
+            } else if (msg?.extendedTextMessage?.text) {
+              msgBody = msg.extendedTextMessage.text;
+            } else {
+              msgBody = formatted; // Usar o texto original que foi enviado
+            }
+          }
+          
+          if (!msgType) {
+            // Tentar detectar tipo manualmente
+            const msg = waMessage.message as any;
+            if (msg?.conversation) {
+              msgType = "conversation";
+            } else if (msg?.extendedTextMessage) {
+              msgType = "extendedTextMessage";
+            } else if (msg?.imageMessage) {
+              msgType = "imageMessage";
+            } else if (msg?.videoMessage) {
+              msgType = "videoMessage";
+            } else if (msg?.audioMessage) {
+              msgType = "audioMessage";
+            } else if (msg?.documentMessage) {
+              msgType = "documentMessage";
+            } else {
+              msgType = "conversation"; // Tipo padrão
+            }
+          }
+          
+          const tsSeconds = getTimestamp(waMessage.messageTimestamp);
+          const createdAtISO = new Date(Math.floor(tsSeconds * 1000)).toISOString();
+          
+          const messageData = {
+            wid: waMessage.key.id,
+            ticketId: ticket.id,
+            contactId: undefined, // Mensagens enviadas não têm contactId
+            body: msgBody || formatted,
+            fromMe: true,
+            mediaType: msgType || "conversation",
+            read: true,
+            ack: 1, // Mensagem enviada
+            remoteJid: waMessage.key.remoteJid,
+            participant: waMessage.key.participant,
+            dataJson: JSON.stringify(waMessage),
+            createdAt: createdAtISO,
+            ticketImported: ticket.imported,
+            isForwarded: isForwarded || false
+          };
+          
+          logger.debug({ 
+            whatsappId: whatsapp.id,
+            wid: waMessage.key.id,
+            msgBody,
+            msgType,
+            hasMessage: !!waMessage.message,
+            messageKeys: waMessage.message ? Object.keys(waMessage.message) : [],
+            messageData
+          }, 'Tentando salvar mensagem enviada via WhatsMeow');
+          
+          const { default: CreateMessageService } = await import("../MessageServices/CreateMessageService");
+          
+          try {
+            const savedMessage = await CreateMessageService({
+              messageData,
+              companyId: ticket.companyId
+            });
+            
+            logger.info({ 
+              whatsappId: whatsapp.id, 
+              messageId: savedMessage.id, 
+              wid: waMessage.key.id,
+              body: savedMessage.body,
+              mediaType: savedMessage.mediaType
+            }, '✅ Mensagem enviada via WhatsMeow salva no banco');
+          } catch (createError: any) {
+            // Log detalhado do erro
+            logger.error({ 
+              error: createError?.message || createError,
+              errorStack: createError?.stack,
+              errorName: createError?.name,
+              errorCode: createError?.code,
+              errorDetails: JSON.stringify(createError),
+              whatsappId: whatsapp.id,
+              messageId: waMessage.key.id,
+              messageData: JSON.stringify(messageData)
+            }, '❌ Erro ao criar mensagem via CreateMessageService');
+            throw createError; // Re-lançar para o catch externo
+          }
+        } else {
+          logger.debug({ 
+            whatsappId: whatsapp.id,
+            wid: waMessage.key.id,
+            messageExists
+          }, 'Mensagem já existe no banco, não salvando novamente');
+        }
+      } catch (saveError: any) {
+        // Não falhar o envio se houver erro ao salvar, mas logar detalhes completos
+        const errorDetails = {
+          message: saveError?.message || String(saveError),
+          stack: saveError?.stack,
+          name: saveError?.name,
+          code: saveError?.code,
+          errors: saveError?.errors,
+          originalError: saveError
+        };
+        
+        logger.error({ 
+          ...errorDetails,
+          whatsappId: whatsapp.id,
+          messageId: (sentMessage as WAMessage)?.key?.id,
+          sentMessageKey: (sentMessage as WAMessage)?.key,
+          hasSentMessage: !!sentMessage,
+          sentMessageType: typeof sentMessage
+        }, '⚠️ Erro ao salvar mensagem enviada via WhatsMeow (não crítico)');
+      }
+    }
+    
     try {
       const k: any = sentMessage?.key || {};
       logger.debug(

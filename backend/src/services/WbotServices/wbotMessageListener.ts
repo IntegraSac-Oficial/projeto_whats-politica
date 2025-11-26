@@ -462,7 +462,12 @@ const contactsArrayMessageGet = (msg: any) => {
   }
 };
 
-const getTypeMessage = (msg: proto.IWebMessageInfo): string => {
+const getTypeMessage = (msg: proto.IWebMessageInfo): string | null => {
+  if (!msg || !msg.message) {
+    return null;
+  }
+
+  // Verificar tipos específicos primeiro
   if (msg.message?.viewOnceMessageV2) {
     return "viewOnceMessageV2";
   }
@@ -479,8 +484,38 @@ const getTypeMessage = (msg: proto.IWebMessageInfo): string => {
     return "albumMessage" as any;
   }
 
-  const msgType = getContentType(msg.message);
-  return msgType;
+  // Tentar detectar tipo usando getContentType
+  try {
+    const msgType = getContentType(msg.message);
+    if (msgType) {
+      return msgType;
+    }
+  } catch (error) {
+    logger.debug({ error, messageId: msg.key?.id }, 'Erro ao detectar tipo de mensagem com getContentType');
+  }
+
+  // Fallback: tentar detectar tipo manualmente verificando campos da mensagem
+  const message = msg.message as any;
+  if (message?.conversation) return "conversation";
+  if (message?.extendedTextMessage) return "extendedTextMessage";
+  if (message?.imageMessage) return "imageMessage";
+  if (message?.videoMessage) return "videoMessage";
+  if (message?.audioMessage) return "audioMessage";
+  if (message?.documentMessage) return "documentMessage";
+  if (message?.stickerMessage) return "stickerMessage";
+  if (message?.locationMessage) return "locationMessage";
+  if (message?.contactMessage) return "contactMessage";
+  if (message?.buttonsMessage) return "buttonsMessage";
+  if (message?.listMessage) return "listMessage";
+  if (message?.reactionMessage) return "reactionMessage";
+  if (message?.ephemeralMessage) return "ephemeralMessage";
+  if (message?.viewOnceMessage) return "viewOnceMessage";
+  if (message?.editedMessage) return "editedMessage";
+  if (message?.protocolMessage) return "protocolMessage";
+  if (message?.highlyStructuredMessage) return "highlyStructuredMessage";
+
+  // Tipo não determinado
+  return null;
 };
 const getAd = (msg: any): string => {
   if (
@@ -2195,12 +2230,25 @@ const handleReactionMessage = async (
 };
 
 const isValidMsg = (msg: proto.IWebMessageInfo): boolean => {
+  if (!msg || !msg.key) {
+    return false;
+  }
+
   if (msg.key.remoteJid === "status@broadcast") return false;
+  
   try {
     const msgType = getTypeMessage(msg);
     if (!msgType) {
-      logger.warn(
-        `isValidMsg: Tipo de mensagem não determinado para msg ID: ${msg.key.id}`
+      // Log apenas uma vez por tipo de mensagem desconhecido para evitar spam
+      const msgKey = msg.key?.id || 'unknown';
+      logger.debug(
+        {
+          messageId: msgKey,
+          remoteJid: msg.key?.remoteJid,
+          hasMessage: !!msg.message,
+          messageKeys: msg.message ? Object.keys(msg.message) : []
+        },
+        'isValidMsg: Tipo de mensagem não determinado - mensagem pode ser de tipo não suportado ou estrutura incompatível'
       );
       return false;
     }

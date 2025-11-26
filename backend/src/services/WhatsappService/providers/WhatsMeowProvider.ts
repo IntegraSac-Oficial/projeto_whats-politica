@@ -18,6 +18,11 @@ export class WhatsMeowProvider implements IWhatsAppProvider {
   private apiClient: AxiosInstance;
   private eventEmitter: EventEmitter;
   private wsConnections: Map<number, WebSocket> = new Map();
+  private reconnectTimers: Map<number, NodeJS.Timeout> = new Map();
+  private reconnectAttempts: Map<number, number> = new Map();
+  private maxReconnectAttempts: number = 10;
+  private baseReconnectDelay: number = 5000; // 5 segundos
+  private maxReconnectDelay: number = 300000; // 5 minutos
   private apiBaseUrl: string;
   private wsBaseUrl: string;
   private apiKey: string;
@@ -57,6 +62,22 @@ export class WhatsMeowProvider implements IWhatsAppProvider {
       });
       
       logger.info({ whatsappId, status: response.status, data: response.data }, '✅ WhatsMeowProvider: Resposta recebida');
+      
+      // Verificar status atual após iniciar sessão
+      try {
+        const currentStatus = await this.getStatus(whatsappId);
+        logger.info({ whatsappId, currentStatus }, '📊 WhatsMeowProvider: Status atual após iniciar sessão');
+        
+        // Se já estiver conectado, emitir evento de conexão imediatamente
+        if (currentStatus === 'CONNECTED') {
+          logger.info({ whatsappId }, '✅ WhatsMeowProvider: Já conectado, emitindo evento de conexão');
+          this.eventEmitter.emit(`connection:${whatsappId}`, {
+            connection: 'open'
+          });
+        }
+      } catch (statusError) {
+        logger.warn({ error: statusError, whatsappId }, '⚠️ WhatsMeowProvider: Erro ao verificar status inicial');
+      }
       
       // Conectar WebSocket para eventos
       await this.connectWebSocket(whatsappId);
@@ -332,12 +353,29 @@ export class WhatsMeowProvider implements IWhatsAppProvider {
 
   // ========== Métodos Privados ==========
 
-  private async connectWebSocket(whatsappId: number): Promise<void> {
+  private async connectWebSocket(whatsappId: number, isReconnect: boolean = false): Promise<void> {
     // Se já estiver conectado, não reconectar
     if (this.wsConnections.has(whatsappId)) {
       const ws = this.wsConnections.get(whatsappId);
       if (ws && ws.readyState === WebSocket.OPEN) {
+        logger.debug({ whatsappId }, 'WebSocket já está conectado');
         return;
+      }
+      // Remover conexão antiga se não estiver aberta
+      this.wsConnections.delete(whatsappId);
+    }
+
+    // Se for reconexão, verificar se a sessão ainda está ativa antes de reconectar
+    if (isReconnect) {
+      try {
+        const status = await this.getStatus(whatsappId);
+        if (status === 'DISCONNECTED' || status === 'PENDING') {
+          logger.info({ whatsappId, status }, 'Sessão não está ativa, cancelando reconexão WebSocket');
+          this.cancelReconnect(whatsappId);
+          return;
+        }
+      } catch (error) {
+        logger.warn({ error, whatsappId }, 'Erro ao verificar status da sessão, continuando reconexão');
       }
     }
 
@@ -349,6 +387,12 @@ export class WhatsMeowProvider implements IWhatsAppProvider {
       ws.on('open', () => {
         logger.info({ whatsappId }, 'WhatsMeow WebSocket connected');
         this.wsConnections.set(whatsappId, ws);
+        // Resetar tentativas de reconexão ao conectar com sucesso
+        this.reconnectAttempts.delete(whatsappId);
+        this.cancelReconnect(whatsappId);
+        
+        // Configurar heartbeat/ping
+        this.setupHeartbeat(whatsappId, ws);
       });
 
       ws.on('message', (data: string) => {
@@ -368,6 +412,11 @@ export class WhatsMeowProvider implements IWhatsAppProvider {
             };
             logger.info({ whatsappId, update }, '🔌 WhatsMeowProvider: Emitting connection event');
             this.eventEmitter.emit(`connection:${whatsappId}`, update);
+            
+            // Se conectou, cancelar reconexão
+            if (update.connection === 'open') {
+              this.cancelReconnect(whatsappId);
+            }
           } else if (event.type === 'qrcode') {
             const update: IConnectionUpdate = {
               connection: 'connecting',
@@ -385,46 +434,134 @@ export class WhatsMeowProvider implements IWhatsAppProvider {
         logger.error({ error, whatsappId }, 'WhatsMeow WebSocket error');
       });
 
-      ws.on('close', () => {
-        logger.info({ whatsappId }, 'WhatsMeow WebSocket disconnected');
+      ws.on('close', (code, reason) => {
+        logger.info({ whatsappId, code, reason: reason.toString() }, 'WhatsMeow WebSocket disconnected');
         this.wsConnections.delete(whatsappId);
+        this.cancelReconnect(whatsappId);
         
-        // Tentar reconectar após 5 segundos
-        setTimeout(() => {
-          if (!this.wsConnections.has(whatsappId)) {
-            this.connectWebSocket(whatsappId).catch(err => {
-              logger.error({ err, whatsappId }, 'Failed to reconnect WebSocket');
-            });
-          }
-        }, 5000);
+        // Não reconectar se foi fechado intencionalmente (código 1000)
+        if (code === 1000) {
+          logger.info({ whatsappId }, 'WebSocket fechado intencionalmente, não reconectando');
+          return;
+        }
+        
+        // Tentar reconectar com backoff exponencial
+        this.scheduleReconnect(whatsappId);
       });
 
       // Aguardar conexão ser estabelecida
       await new Promise<void>((resolve, reject) => {
         const timeout = setTimeout(() => {
+          ws.close();
           reject(new Error('WebSocket connection timeout'));
         }, 10000);
 
-        ws.on('open', () => {
+        const onOpen = () => {
           clearTimeout(timeout);
+          ws.removeListener('error', onError);
           resolve();
-        });
+        };
 
-        ws.on('error', (err) => {
+        const onError = (err: Error) => {
           clearTimeout(timeout);
+          ws.removeListener('open', onOpen);
           reject(err);
-        });
+        };
+
+        ws.once('open', onOpen);
+        ws.once('error', onError);
       });
     } catch (error: any) {
       logger.error({ error: error.message, whatsappId }, 'Failed to connect WebSocket');
+      
+      // Se não for uma reconexão agendada, tentar reconectar
+      if (!isReconnect) {
+        this.scheduleReconnect(whatsappId);
+      }
+      
       throw error;
     }
   }
 
+  private scheduleReconnect(whatsappId: number): void {
+    // Cancelar reconexão anterior se existir
+    this.cancelReconnect(whatsappId);
+
+    const attempts = this.reconnectAttempts.get(whatsappId) || 0;
+    
+    if (attempts >= this.maxReconnectAttempts) {
+      logger.error({ whatsappId, attempts }, 'Máximo de tentativas de reconexão WebSocket atingido');
+      this.reconnectAttempts.delete(whatsappId);
+      return;
+    }
+
+    // Calcular delay com backoff exponencial
+    const delay = Math.min(
+      this.baseReconnectDelay * Math.pow(2, attempts),
+      this.maxReconnectDelay
+    );
+
+    logger.info({ 
+      whatsappId, 
+      attempts: attempts + 1, 
+      maxAttempts: this.maxReconnectAttempts,
+      delay 
+    }, 'Agendando reconexão WebSocket com backoff exponencial');
+
+    this.reconnectAttempts.set(whatsappId, attempts + 1);
+
+    const timer = setTimeout(() => {
+      this.reconnectTimers.delete(whatsappId);
+      this.connectWebSocket(whatsappId, true).catch(err => {
+        logger.error({ err, whatsappId }, 'Failed to reconnect WebSocket');
+        // Tentar novamente se ainda não atingiu o máximo
+        if ((this.reconnectAttempts.get(whatsappId) || 0) < this.maxReconnectAttempts) {
+          this.scheduleReconnect(whatsappId);
+        }
+      });
+    }, delay);
+
+    this.reconnectTimers.set(whatsappId, timer);
+  }
+
+  private cancelReconnect(whatsappId: number): void {
+    const timer = this.reconnectTimers.get(whatsappId);
+    if (timer) {
+      clearTimeout(timer);
+      this.reconnectTimers.delete(whatsappId);
+    }
+    this.reconnectAttempts.delete(whatsappId);
+  }
+
+  private setupHeartbeat(whatsappId: number, ws: WebSocket): void {
+    // Ping a cada 30 segundos para manter conexão viva
+    const pingInterval = setInterval(() => {
+      if (ws.readyState === WebSocket.OPEN) {
+        try {
+          ws.ping();
+        } catch (error) {
+          logger.debug({ error, whatsappId }, 'Erro ao enviar ping WebSocket');
+          clearInterval(pingInterval);
+        }
+      } else {
+        clearInterval(pingInterval);
+      }
+    }, 30000);
+
+    // Limpar intervalo quando WebSocket fechar
+    ws.on('close', () => {
+      clearInterval(pingInterval);
+    });
+  }
+
   private disconnectWebSocket(whatsappId: number): void {
+    // Cancelar reconexão agendada
+    this.cancelReconnect(whatsappId);
+    
     const ws = this.wsConnections.get(whatsappId);
     if (ws) {
-      ws.close();
+      // Fechar com código 1000 (fechamento normal) para indicar que foi intencional
+      ws.close(1000, 'Disconnected by client');
       this.wsConnections.delete(whatsappId);
     }
   }
