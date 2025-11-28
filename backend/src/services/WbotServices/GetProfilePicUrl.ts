@@ -65,14 +65,35 @@ const GetProfilePicUrl = async (
     throw new Error(`Default WhatsApp not found for company ${companyId}`);
   }
 
-  // Verificar se usa provider (WhatsMeow não suporta profilePictureUrl ainda)
+  // Verificar se usa provider (WhatsMeow)
   const useProvider = defaultWhatsapp?.channel === "whatsapp" && 
                      (defaultWhatsapp?.provider === "whatsmeow");
   
   if (useProvider) {
-    // WhatsMeow ainda não tem suporte para profilePictureUrl
-    logger.debug({ number, companyId }, 'WhatsMeow não suporta profilePictureUrl, retornando default');
-    return `${process.env.FRONTEND_URL}/nopicture.png`;
+    // Usar endpoint do WhatsMeow para buscar foto de perfil
+    try {
+      const { WhatsMeowProvider } = await import("../WhatsappService/providers/WhatsMeowProvider");
+      const provider = new WhatsMeowProvider();
+      
+      const jid = contact?.remoteJid || `${number}@s.whatsapp.net`;
+      const pictureInfo = await provider.getContactPicture(defaultWhatsapp.id, jid);
+      
+      if (pictureInfo && pictureInfo.exists && pictureInfo.url) {
+        logger.info({ number, companyId, jid, url: pictureInfo.url }, '✅ Foto de perfil obtida via WhatsMeow');
+        return pictureInfo.url;
+      } else {
+        logger.debug({ number, companyId, jid }, 'Foto de perfil não encontrada via WhatsMeow');
+        return `${process.env.FRONTEND_URL}/nopicture.png`;
+      }
+    } catch (error) {
+      logger.error({ 
+        error, 
+        number, 
+        companyId,
+        whatsappId: defaultWhatsapp.id 
+      }, 'Erro ao buscar foto de perfil via WhatsMeow');
+      return `${process.env.FRONTEND_URL}/nopicture.png`;
+    }
   }
 
   let wbot: any;

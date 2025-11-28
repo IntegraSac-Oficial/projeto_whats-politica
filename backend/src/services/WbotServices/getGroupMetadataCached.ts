@@ -107,9 +107,41 @@ export async function getGroupMetadataCached(
         groupMetaGate.set(sessionKey, gated);
         await gated;
 
-        const metadata =
-          (await (wbot as any)?.store?.fetchGroupMetadata?.(jid, wbot)) ||
-          (await wbot.groupMetadata(jid));
+        let metadata;
+        try {
+          // Tentar usar store.fetchGroupMetadata primeiro (para Baileys)
+          if ((wbot as any)?.store?.fetchGroupMetadata) {
+            metadata = await (wbot as any).store.fetchGroupMetadata(jid, wbot);
+          }
+          // Se não tiver store ou retornar null, usar wbot.groupMetadata
+          if (!metadata && wbot.groupMetadata) {
+            metadata = await wbot.groupMetadata(jid);
+          }
+          // Se ainda não tiver metadata, lançar erro
+          if (!metadata) {
+            throw new Error(`groupMetadata returned null/undefined for ${jid}`);
+          }
+        } catch (metadataError: any) {
+          // Se for WhatsMeow e falhar, retornar metadados mínimos em vez de lançar erro
+          if ((wbot as any)?.provider === "whatsmeow") {
+            logger.warn?.(
+              `Falha ao buscar metadados do grupo ${jid} via WhatsMeow, retornando metadados mínimos: ${metadataError?.message || metadataError}`
+            );
+            metadata = {
+              id: jid,
+              subject: jid.split("@")[0],
+              size: 0,
+              participants: [],
+              creation: 0,
+              owner: "",
+              desc: "",
+              restrict: false,
+              announce: false
+            } as GroupMetadata;
+          } else {
+            throw metadataError;
+          }
+        }
 
         groupMetaCache.set(redisKey, { data: metadata, timestamp: Date.now() });
 

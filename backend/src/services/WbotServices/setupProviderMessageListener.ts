@@ -42,16 +42,25 @@ export async function setupProviderMessageListener(
           return;
         }
 
-        // 🔴 IGNORAR mensagens enviadas pelo próprio número (fromMe: true) durante sincronização inicial
-        // Essas são mensagens que o usuário enviou, não mensagens recebidas
-        if (message.key.fromMe === true) {
+        // Ignorar mensagens de broadcast/newsletter/status
+        const remoteJid = message.key.remoteJid || "";
+        if (
+          remoteJid === "status@broadcast" ||
+          remoteJid.endsWith("@newsletter") ||
+          remoteJid.endsWith("@broadcast")
+        ) {
           logger.debug({ 
             whatsappId, 
             messageId: message.key.id,
-            remoteJid: message.key.remoteJid
-          }, '⏭️ Ignoring message from self (fromMe: true)');
+            remoteJid
+          }, '⏭️ Ignoring broadcast/newsletter/status message');
           return;
         }
+
+        // ✅ PROCESSAR mensagens fromMe: true (enviadas pelo celular)
+        // Mensagens enviadas pelo sistema já são salvas em SendWhatsAppMessage,
+        // mas mensagens enviadas pelo celular precisam ser processadas aqui
+        // O handleMessage e a verificação de messageExists já lidam com duplicatas
 
         // Verificar se mensagem já existe
         const messageExists = await Message.count({
@@ -65,6 +74,7 @@ export async function setupProviderMessageListener(
 
         // Converter mensagem do provider para formato Baileys (proto.IWebMessageInfo)
         const waMessage = convertToWAMessage(message);
+        (waMessage as any)._fromQueue = true;
         
         logger.info({ 
           whatsappId, 
@@ -135,24 +145,96 @@ export async function setupProviderMessageListener(
           // Adicionar updateMediaMessage para manter compatibilidade com fluxos existentes
           updateMediaMessage: async (msg: any) => {
             return downloadMediaFromWhatsMeow(msg);
+          },
+          // Implementar groupMetadata para buscar metadados de grupos via API WhatsMeow
+          groupMetadata: async (jid: string) => {
+            try {
+              logger.debug({ jid, whatsappId }, 'groupMetadata chamado no mockWbot, buscando via API');
+              const axios = (await import("axios")).default;
+              const { WHATSMEOW_API_URL, WHATSMEOW_API_KEY } = await import(
+                "../../config/whatsmeow"
+              );
+
+              const response = await axios.get(
+                `${WHATSMEOW_API_URL}/api/v1/sessions/${whatsappId}/group-metadata`,
+                {
+                  params: { jid },
+                  headers: {
+                    "X-API-Key": WHATSMEOW_API_KEY
+                  },
+                  timeout: 30000 // 30 segundos
+                }
+              );
+
+              // Converter resposta para formato Baileys GroupMetadata
+              const metadata = response.data;
+              return {
+                id: metadata.id,
+                subject: metadata.subject || metadata.name || jid.split("@")[0],
+                size: metadata.size || (metadata.participants?.length || 0),
+                participants: metadata.participants || [],
+                creation: metadata.creation || 0,
+                owner: metadata.owner || "",
+                desc: metadata.desc || metadata.description || "",
+                restrict: metadata.restrict || false,
+                announce: metadata.announce || false
+              };
+            } catch (error: any) {
+              logger.error(
+                { error: error?.message || error, jid, whatsappId },
+                "Erro ao buscar metadados de grupo via WhatsMeow API"
+              );
+              // Retornar metadados mínimos em caso de erro
+              return {
+                id: jid,
+                subject: jid.split("@")[0],
+                size: 0,
+                participants: [],
+                creation: 0,
+                owner: "",
+                desc: "",
+                restrict: false,
+                announce: false
+              };
+            }
           }
         } as any;
         
         // Processar mensagem usando a função existente handleMessage
         try {
-          logger.info({ whatsappId, messageId: message.key.id }, '🔄 Calling handleMessage...');
+          logger.info({ 
+            whatsappId, 
+            messageId: message.key.id,
+            remoteJid: message.key.remoteJid,
+            fromMe: message.key.fromMe,
+            isGroup: message.key.remoteJid?.endsWith("@g.us"),
+            hasMessage: !!waMessage.message,
+            messageKeys: Object.keys(waMessage.message || {})
+          }, '🔄 Calling handleMessage...');
+          
           await handleMessage(waMessage, mockWbot, companyId);
-          logger.info({ whatsappId, messageId: message.key.id }, '✅ Message processed successfully by handleMessage');
+          
+          logger.info({ 
+            whatsappId, 
+            messageId: message.key.id,
+            remoteJid: message.key.remoteJid
+          }, '✅ Message processed successfully by handleMessage');
         } catch (handleError: any) {
           Sentry.captureException(handleError);
           logger.error({ 
             error: handleError?.message || handleError,
             stack: handleError?.stack,
+            errorName: handleError?.name,
+            errorCode: handleError?.code,
             whatsappId, 
             companyId,
             messageId: message.key.id,
-            remoteJid: message.key.remoteJid
-          }, '❌ Error in handleMessage');
+            remoteJid: message.key.remoteJid,
+            fromMe: message.key.fromMe,
+            isGroup: message.key.remoteJid?.endsWith("@g.us"),
+            waMessageKeys: Object.keys(waMessage?.key || {}),
+            waMessageHasMessage: !!waMessage?.message
+          }, '❌ Error in handleMessage - DETAILED');
           throw handleError; // Re-lançar para o catch externo também logar
         }
       } catch (error: any) {
@@ -162,10 +244,681 @@ export async function setupProviderMessageListener(
           stack: error?.stack,
           whatsappId, 
           companyId, 
-          messageData: message 
+          messageId: message?.key?.id,
+          remoteJid: message?.key?.remoteJid,
+          fromMe: message?.key?.fromMe,
+          isGroup: message?.key?.remoteJid?.endsWith("@g.us"),
+          errorName: error?.name,
+          errorCode: error?.code,
+          errorType: typeof error
         }, '❌ Error processing provider message (outer catch)');
+        
+        // Se for erro em grupo, logar informações adicionais para debug
+        if (message?.key?.remoteJid?.endsWith("@g.us")) {
+          logger.error({ 
+            whatsappId, 
+            companyId,
+            messageId: message?.key?.id,
+            remoteJid: message?.key?.remoteJid,
+            participant: message?.key?.participant,
+            hasMessage: !!message?.message,
+            messageKeys: message?.message ? Object.keys(message.message) : []
+          }, '❌ Erro específico ao processar mensagem de grupo');
+        }
       }
     });
+
+    // Listener para evento PushName (atualização de perfil)
+    // Verificar se o provider tem suporte para eventos pushname
+    if ('eventEmitter' in provider && (provider as any).eventEmitter) {
+      const eventEmitter = (provider as any).eventEmitter;
+      
+      eventEmitter.on(`pushname:${whatsappId}`, async (pushNameData: { jid: string; pushName: string; setAt?: number }) => {
+        try {
+          logger.info({ 
+            whatsappId, 
+            companyId,
+            jid: pushNameData.jid,
+            pushName: pushNameData.pushName
+          }, '📸 PushName event received - updating contact profile');
+          
+          // Buscar foto de perfil usando o endpoint do WhatsMeow
+          if (provider.getContactPicture) {
+            const pictureInfo = await provider.getContactPicture(whatsappId, pushNameData.jid);
+            
+            if (pictureInfo && pictureInfo.exists && pictureInfo.url) {
+              logger.info({ 
+                whatsappId, 
+                jid: pushNameData.jid,
+                url: pictureInfo.url 
+              }, '✅ Foto de perfil obtida via PushName event');
+              
+              // Atualizar contato com a foto
+              const CreateOrUpdateContactService = (await import("../ContactServices/CreateOrUpdateContactService")).default;
+              const number = pushNameData.jid.replace(/@.*$/, '').replace(/\D/g, '');
+              
+              await CreateOrUpdateContactService({
+                name: pushNameData.pushName || number,
+                number,
+                profilePicUrl: pictureInfo.url,
+                isGroup: pushNameData.jid.includes('@g.us'),
+                companyId,
+                remoteJid: pushNameData.jid,
+                whatsappId
+              });
+              
+              logger.info({ 
+                whatsappId, 
+                jid: pushNameData.jid,
+                number 
+              }, '✅ Contato atualizado com foto de perfil');
+            } else {
+              logger.debug({ 
+                whatsappId, 
+                jid: pushNameData.jid 
+              }, 'Foto de perfil não encontrada para contato');
+            }
+          }
+        } catch (error: any) {
+          Sentry.captureException(error);
+          logger.error({ 
+            error: error?.message || error,
+            stack: error?.stack,
+            whatsappId, 
+            companyId,
+            jid: pushNameData?.jid
+          }, '❌ Error processing PushName event');
+        }
+      });
+      
+      logger.info({ whatsappId, companyId }, 'PushName event listener configured');
+      
+      // Listener para eventos de Receipt (confirmações de entrega/leitura)
+      eventEmitter.on(`receipt:${whatsappId}`, async (receiptData: { 
+        messageId: string; 
+        remoteJid: string; 
+        ack: number; 
+        receiptType: string; 
+        timestamp?: number 
+      }) => {
+        try {
+          // Validar se messageId não está vazio antes de processar
+          const messageIdTrimmed = receiptData.messageId?.trim() || "";
+          if (!messageIdTrimmed) {
+            logger.warn({ 
+              whatsappId, 
+              companyId,
+              remoteJid: receiptData.remoteJid,
+              ack: receiptData.ack,
+              receiptType: receiptData.receiptType,
+              originalMessageId: receiptData.messageId
+            }, '⚠️ Ignorando Receipt com messageId vazio - não é possível atualizar mensagem');
+            return;
+          }
+          
+          logger.info({ 
+            whatsappId, 
+            companyId,
+            messageId: messageIdTrimmed,
+            messageIdLength: messageIdTrimmed.length,
+            ack: receiptData.ack,
+            receiptType: receiptData.receiptType,
+            remoteJid: receiptData.remoteJid,
+            remoteJidType: typeof receiptData.remoteJid,
+            remoteJidEndsWithGus: receiptData.remoteJid?.endsWith("@g.us"),
+            remoteJidEndsWithLid: receiptData.remoteJid?.endsWith("@lid")
+          }, '✅ Receipt event received - updating message ack - BUSCANDO MENSAGEM');
+          
+          // Buscar mensagem diretamente no banco para atualizar
+          const Message = (await import("../../models/Message")).default;
+          const io = (await import("../../libs/socket")).getIO();
+          const { Op } = require("sequelize");
+          
+          // Função auxiliar para buscar mensagem com retry
+          // messageIdTrimmed já foi validado acima, então não precisa validar novamente aqui
+          const findMessageWithRetry = async (maxRetries = 8, delayMs = 1500): Promise<any> => {
+            // Usar messageIdTrimmed já validado do escopo externo
+            const remoteJid = receiptData.remoteJid || "";
+            const remoteIsLid = remoteJid.includes("@lid");
+            const isGroup =
+              receiptData.remoteJid?.endsWith("@g.us") ||
+              receiptData.remoteJid?.includes("@lid");
+            
+            // Ajustar retries e delay baseado no tipo (grupos precisam de mais tempo)
+            const finalMaxRetries = isGroup ? 10 : maxRetries;
+            const finalDelayMs = isGroup ? 2000 : delayMs;
+            
+            for (let attempt = 0; attempt < finalMaxRetries; attempt++) {
+              if (attempt > 0) {
+                logger.debug({ 
+                  whatsappId, 
+                  messageId: messageIdTrimmed,
+                  attempt,
+                  maxRetries: finalMaxRetries,
+                  delay: finalDelayMs * attempt
+                }, `🔄 Retrying message search (attempt ${attempt + 1}/${finalMaxRetries})`);
+                await new Promise(resolve => setTimeout(resolve, finalDelayMs * attempt));
+              }
+              
+              // Log para debug: buscar todas as mensagens recentes deste remoteJid
+              // Aumentar limite para grupos e buscar também mensagens não fromMe (caso seja grupo)
+              const remoteFilter = remoteIsLid
+                ? {}
+                : { remoteJid: receiptData.remoteJid };
+
+              // Aumentar limite de busca para mensagens antigas (receipts podem chegar muito depois)
+              const searchLimit = isGroup ? 100 : 50;
+              
+              const recentMessages = await Message.findAll({
+                where: {
+                  ...remoteFilter,
+                  companyId: companyId,
+                  // Para grupos, buscar tanto fromMe quanto não fromMe
+                  ...(isGroup ? {} : { fromMe: true })
+                },
+                order: [["createdAt", "DESC"]],
+                limit: searchLimit,
+                attributes: ["id", "wid", "ack", "body", "createdAt", "fromMe", "remoteJid"]
+              });
+              
+              // Verificar se o messageId está na lista de wids recentes (com diferentes comparações)
+              const exactMatch = recentMessages.find(m => m.wid === messageIdTrimmed);
+              const trimmedMatch = recentMessages.find(m => m.wid?.trim() === messageIdTrimmed);
+              const caseInsensitiveMatch = recentMessages.find(m => 
+                m.wid?.toLowerCase() === messageIdTrimmed?.toLowerCase()
+              );
+              
+              const matchingMessage = exactMatch || trimmedMatch || caseInsensitiveMatch;
+              
+              logger.info({ 
+                whatsappId, 
+                attempt: attempt + 1,
+                receiptMessageId: messageIdTrimmed,
+                receiptMessageIdTrimmed: messageIdTrimmed,
+                receiptMessageIdType: typeof messageIdTrimmed,
+                remoteJid: receiptData.remoteJid,
+                recentMessagesCount: recentMessages.length,
+                recentWids: recentMessages.map(m => m.wid),
+                foundExactMatch: !!exactMatch,
+                foundTrimmedMatch: !!trimmedMatch,
+                foundCaseInsensitiveMatch: !!caseInsensitiveMatch,
+                foundMatching: !!matchingMessage,
+                matchingMessageId: matchingMessage?.id,
+                matchingMessageWid: matchingMessage?.wid,
+                matchingMessageAck: matchingMessage?.ack
+              }, '🔍 Debug: Comparing receipt messageId with saved wids');
+              
+              // Tentar encontrar a mensagem pelo wid (messageId do WhatsApp)
+              // Primeiro tentar buscar exatamente pelo messageId
+              // Para grupos, não filtrar por fromMe inicialmente (pode ser mensagem de grupo)
+              
+              // Busca 1: Busca exata por wid (usar messageIdTrimmed validado)
+              let messageToUpdate = await Message.findOne({
+                where: {
+                  [Op.or]: [
+                    { wid: messageIdTrimmed },
+                    { wid: receiptData.messageId } // Fallback caso messageIdTrimmed seja diferente
+                  ],
+                  companyId: companyId,
+                  ...remoteFilter,
+                  // Para grupos, buscar tanto fromMe quanto não fromMe (receipts podem vir para mensagens de grupo)
+                  ...(isGroup ? {} : { fromMe: true }) // Receipts são sempre de mensagens enviadas por nós em chats individuais
+                },
+                include: [
+                  "contact",
+                  {
+                    model: (await import("../../models/Ticket")).default,
+                    as: "ticket",
+                    include: [
+                      {
+                        model: (await import("../../models/Contact")).default,
+                        attributes: [
+                          "id",
+                          "name",
+                          "number",
+                          "email",
+                          "profilePicUrl",
+                          "acceptAudioMessage",
+                          "active",
+                          "urlPicture",
+                          "companyId"
+                        ],
+                        include: ["extraInfo", "tags"]
+                      },
+                      {
+                        model: (await import("../../models/Queue")).default,
+                        attributes: ["id", "name", "color"]
+                      },
+                      {
+                        model: (await import("../../models/Whatsapp")).default,
+                        attributes: ["id", "name", "groupAsTicket"]
+                      },
+                      {
+                        model: (await import("../../models/User")).default,
+                        attributes: ["id", "name"]
+                      },
+                      {
+                        model: (await import("../../models/Tag")).default,
+                        as: "tags",
+                        attributes: ["id", "name", "color"]
+                      }
+                    ]
+                  },
+                  {
+                    model: Message,
+                    as: "quotedMsg",
+                    include: ["contact"]
+                  }
+                ]
+              });
+              
+              // Se encontrou, retornar
+              if (messageToUpdate) {
+                return messageToUpdate;
+              }
+              
+              // Se não encontrou pelo wid exato, tentar usar a mensagem encontrada na comparação manual
+              if (matchingMessage) {
+                logger.info({ 
+                  whatsappId, 
+                  messageId: messageIdTrimmed,
+                  foundByManualComparison: true,
+                  messageDbId: matchingMessage.id,
+                  messageWid: matchingMessage.wid
+                }, '✅ Message found by manual comparison, loading full details');
+                
+                const fullMessage = await Message.findOne({
+                  where: { id: matchingMessage.id },
+                  include: [
+                    "contact",
+                    {
+                      model: (await import("../../models/Ticket")).default,
+                      as: "ticket",
+                      include: [
+                        {
+                          model: (await import("../../models/Contact")).default,
+                          attributes: [
+                            "id",
+                            "name",
+                            "number",
+                            "email",
+                            "profilePicUrl",
+                            "acceptAudioMessage",
+                            "active",
+                            "urlPicture",
+                            "companyId"
+                          ],
+                          include: ["extraInfo", "tags"]
+                        },
+                        {
+                          model: (await import("../../models/Queue")).default,
+                          attributes: ["id", "name", "color"]
+                        },
+                        {
+                          model: (await import("../../models/Whatsapp")).default,
+                          attributes: ["id", "name", "groupAsTicket"]
+                        },
+                        {
+                          model: (await import("../../models/User")).default,
+                          attributes: ["id", "name"]
+                        },
+                        {
+                          model: (await import("../../models/Tag")).default,
+                          as: "tags",
+                          attributes: ["id", "name", "color"]
+                        }
+                      ]
+                    },
+                    {
+                      model: Message,
+                      as: "quotedMsg",
+                      include: ["contact"]
+                    }
+                  ]
+                });
+                
+                if (fullMessage) {
+                  return fullMessage;
+                }
+              }
+              
+              // Se não encontrou, tentar buscar sem o filtro fromMe (pode ser que a mensagem não tenha sido salva com fromMe=true)
+              logger.debug({ 
+                whatsappId, 
+                messageId: messageIdTrimmed,
+                companyId,
+                attempt: attempt + 1
+              }, '⚠️ Message not found with fromMe=true, trying without filter');
+              
+              messageToUpdate = await Message.findOne({
+                where: {
+                  [Op.or]: [
+                    { wid: messageIdTrimmed },
+                    { wid: receiptData.messageId } // Fallback
+                  ],
+                  companyId: companyId
+                },
+                include: [
+                  "contact",
+                  {
+                    model: (await import("../../models/Ticket")).default,
+                    as: "ticket",
+                    include: [
+                      {
+                        model: (await import("../../models/Contact")).default,
+                        attributes: [
+                          "id",
+                          "name",
+                          "number",
+                          "email",
+                          "profilePicUrl",
+                          "acceptAudioMessage",
+                          "active",
+                          "urlPicture",
+                          "companyId"
+                        ],
+                        include: ["extraInfo", "tags"]
+                      },
+                      {
+                        model: (await import("../../models/Queue")).default,
+                        attributes: ["id", "name", "color"]
+                      },
+                      {
+                        model: (await import("../../models/Whatsapp")).default,
+                        attributes: ["id", "name", "groupAsTicket"]
+                      },
+                      {
+                        model: (await import("../../models/User")).default,
+                        attributes: ["id", "name"]
+                      },
+                      {
+                        model: (await import("../../models/Tag")).default,
+                        as: "tags",
+                        attributes: ["id", "name", "color"]
+                      }
+                    ]
+                  },
+                  {
+                    model: Message,
+                    as: "quotedMsg",
+                    include: ["contact"]
+                  }
+                ]
+              });
+              
+              // Se encontrou, retornar
+              if (messageToUpdate) {
+                return messageToUpdate;
+              }
+              
+              // Tentar buscar por remoteJid e timestamp aproximado como último recurso
+              if (receiptData.timestamp) {
+                const timestampDate = new Date(receiptData.timestamp * 1000);
+                const fiveMinutesAgo = new Date(timestampDate.getTime() - 5 * 60 * 1000);
+                const fiveMinutesLater = new Date(timestampDate.getTime() + 5 * 60 * 1000);
+                
+                const recentMessagesByTime = await Message.findAll({
+                  where: {
+                    remoteJid: receiptData.remoteJid,
+                    companyId: companyId,
+                    fromMe: true,
+                    createdAt: {
+                      [Op.between]: [fiveMinutesAgo, fiveMinutesLater]
+                    }
+                  },
+                  order: [["createdAt", "DESC"]],
+                  limit: 10
+                });
+                
+                logger.debug({ 
+                  whatsappId, 
+                  messageId: receiptData.messageId,
+                  attempt: attempt + 1,
+                  foundRecentMessages: recentMessagesByTime.length,
+                  recentWids: recentMessagesByTime.map(m => m.wid)
+                }, '🔍 Searched for recent messages by timestamp as fallback');
+                
+                // Se encontrou apenas uma mensagem no intervalo de tempo, usar ela
+                if (recentMessagesByTime.length === 1) {
+                  const singleMessage = await Message.findOne({
+                    where: { id: recentMessagesByTime[0].id },
+                    include: [
+                      "contact",
+                      {
+                        model: (await import("../../models/Ticket")).default,
+                        as: "ticket",
+                        include: [
+                          {
+                            model: (await import("../../models/Contact")).default,
+                            attributes: [
+                              "id",
+                              "name",
+                              "number",
+                              "email",
+                              "profilePicUrl",
+                              "acceptAudioMessage",
+                              "active",
+                              "urlPicture",
+                              "companyId"
+                            ],
+                            include: ["extraInfo", "tags"]
+                          },
+                          {
+                            model: (await import("../../models/Queue")).default,
+                            attributes: ["id", "name", "color"]
+                          },
+                          {
+                            model: (await import("../../models/Whatsapp")).default,
+                            attributes: ["id", "name", "groupAsTicket"]
+                          },
+                          {
+                            model: (await import("../../models/User")).default,
+                            attributes: ["id", "name"]
+                          },
+                          {
+                            model: (await import("../../models/Tag")).default,
+                            as: "tags",
+                            attributes: ["id", "name", "color"]
+                          }
+                        ]
+                      },
+                      {
+                        model: Message,
+                        as: "quotedMsg",
+                        include: ["contact"]
+                      }
+                    ]
+                  });
+                  
+                  if (singleMessage) {
+                    logger.info({ 
+                      whatsappId, 
+                      messageId: receiptData.messageId,
+                      foundByTimestamp: true,
+                      messageDbId: singleMessage.id,
+                      messageWid: singleMessage.wid
+                    }, '✅ Message found by timestamp fallback');
+                    return singleMessage;
+                  }
+                }
+              }
+            }
+            
+            return null;
+          };
+          
+          // Tentar encontrar a mensagem com retry
+          // Aumentar retries e delay para grupos (processamento pode demorar mais)
+          const isGroup = receiptData.remoteJid?.endsWith("@g.us") || receiptData.remoteJid?.includes("@lid");
+          const remoteIsLid = receiptData.remoteJid?.includes("@lid");
+          
+          // Para mensagens antigas, usar busca mais ampla mas com menos retries
+          const receiptTimestamp = receiptData.timestamp ? new Date(receiptData.timestamp * 1000) : new Date();
+          const now = new Date();
+          const hoursSinceReceipt = (now.getTime() - receiptTimestamp.getTime()) / (1000 * 60 * 60);
+          const isOldMessage = hoursSinceReceipt > 24;
+          
+          const maxRetries = isOldMessage ? 3 : (isGroup ? 10 : 8);
+          const delayMs = isOldMessage ? 500 : (isGroup ? 2000 : 1500);
+          
+          let messageToUpdate = await findMessageWithRetry(maxRetries, delayMs);
+          
+          // Se não encontrou e é mensagem antiga com @lid, tentar busca mais ampla (sem filtro de remoteJid)
+          if (!messageToUpdate && isOldMessage && remoteIsLid) {
+            logger.info({
+              whatsappId,
+              messageId: messageIdTrimmed,
+              hoursSinceReceipt
+            }, '🔍 Mensagem antiga não encontrada, tentando busca ampla (sem filtro de remoteJid)');
+            
+            // messageIdTrimmed já foi validado no início, reutilizar
+            messageToUpdate = await Message.findOne({
+              where: {
+                [Op.or]: [
+                  { wid: messageIdTrimmed },
+                  { wid: receiptData.messageId } // Fallback
+                ],
+                companyId: companyId
+                // Sem filtro de remoteJid para mensagens antigas com @lid
+              },
+              order: [["createdAt", "DESC"]],
+              include: [
+                "contact",
+                {
+                  model: (await import("../../models/Ticket")).default,
+                  as: "ticket",
+                  include: [
+                    {
+                      model: (await import("../../models/Contact")).default,
+                      attributes: [
+                        "id", "name", "number", "email", "profilePicUrl", "acceptAudioMessage", "active", "urlPicture", "companyId"
+                      ],
+                      include: ["extraInfo", "tags"]
+                    },
+                    { model: (await import("../../models/Queue")).default, attributes: ["id", "name", "color"] },
+                    { model: (await import("../../models/Whatsapp")).default, attributes: ["id", "name", "groupAsTicket"] },
+                    { model: (await import("../../models/User")).default, attributes: ["id", "name"] },
+                    { model: (await import("../../models/Tag")).default, as: "tags", attributes: ["id", "name", "color"] }
+                  ]
+                },
+                { model: Message, as: "quotedMsg", include: ["contact"] }
+              ]
+            });
+          }
+          
+          if (!messageToUpdate) {
+            logger.warn({ 
+              whatsappId, 
+              messageId: messageIdTrimmed,
+              companyId,
+              remoteJid: receiptData.remoteJid,
+              originalMessageId: receiptData.messageId
+            }, '⚠️ Message not found for receipt update after all retries - message may not be saved yet or messageId mismatch');
+            return;
+          }
+          
+          // Só atualizar se o novo ack for maior que o atual
+          if (messageToUpdate.ack >= receiptData.ack) {
+            logger.debug({ 
+              whatsappId, 
+              messageId: receiptData.messageId,
+              currentAck: messageToUpdate.ack,
+              newAck: receiptData.ack 
+            }, '⚠️ Message ack already equal or higher, skipping update');
+            return;
+          }
+          
+          // Atualizar o ack da mensagem
+          const oldAck = messageToUpdate.ack;
+          await messageToUpdate.update({ ack: receiptData.ack });
+          
+          // Recarregar a mensagem com todos os relacionamentos para enviar ao frontend
+          await messageToUpdate.reload({
+            include: [
+              "contact",
+              {
+                model: (await import("../../models/Ticket")).default,
+                as: "ticket",
+                include: [
+                  {
+                    model: (await import("../../models/Contact")).default,
+                    attributes: [
+                      "id",
+                      "name",
+                      "number",
+                      "email",
+                      "profilePicUrl",
+                      "acceptAudioMessage",
+                      "active",
+                      "urlPicture",
+                      "companyId"
+                    ],
+                    include: ["extraInfo", "tags"]
+                  },
+                  {
+                    model: (await import("../../models/Queue")).default,
+                    attributes: ["id", "name", "color"]
+                  },
+                  {
+                    model: (await import("../../models/Whatsapp")).default,
+                    attributes: ["id", "name", "groupAsTicket"]
+                  },
+                  {
+                    model: (await import("../../models/User")).default,
+                    attributes: ["id", "name"]
+                  },
+                  {
+                    model: (await import("../../models/Tag")).default,
+                    as: "tags",
+                    attributes: ["id", "name", "color"]
+                  }
+                ]
+              },
+              {
+                model: Message,
+                as: "quotedMsg",
+                include: ["contact"]
+              }
+            ]
+          });
+          
+          logger.info({ 
+            whatsappId, 
+            messageId: messageIdTrimmed,
+            messageDbId: messageToUpdate.id,
+            oldAck: oldAck,
+            newAck: receiptData.ack,
+            ticketId: messageToUpdate.ticketId
+          }, '✅ Message ack updated successfully');
+          
+          // Emitir evento Socket.IO para atualizar o frontend
+          io.of(String(companyId)).emit(`company-${companyId}-appMessage`, {
+            action: "update",
+            message: messageToUpdate
+          });
+          
+          logger.debug({ 
+            whatsappId, 
+            messageId: messageIdTrimmed,
+            ticketId: messageToUpdate.ticketId,
+            ack: receiptData.ack
+          }, '📤 Socket.IO event emitted to frontend');
+          
+        } catch (error: any) {
+          Sentry.captureException(error);
+          logger.error({ 
+            error: error?.message || error,
+            stack: error?.stack,
+            whatsappId, 
+            companyId,
+            messageId: receiptData?.messageId,
+            messageIdTrimmed: receiptData?.messageId?.trim()
+          }, '❌ Error processing Receipt event');
+        }
+      });
+      
+      logger.info({ whatsappId, companyId }, 'Receipt event listener configured');
+    }
 
     logger.info({ whatsappId, companyId }, 'Provider message listener configured');
   } catch (error) {

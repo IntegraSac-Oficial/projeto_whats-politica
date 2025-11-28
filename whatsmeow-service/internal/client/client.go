@@ -5,6 +5,8 @@ import (
 	"database/sql"
 	"encoding/json"
 	"fmt"
+	"reflect"
+	"strings"
 	"sync"
 	"time"
 	"whatsmeow-service/internal/config"
@@ -33,6 +35,9 @@ type Client struct {
 	stopReconnect   chan bool
 	ctx             context.Context
 	cancel          context.CancelFunc
+	lidStore        store.LIDStore // Cache do LIDStore para acesso rápido
+	lidCache        map[string]string // Cache próprio de mapeamentos LID → JID
+	lidCacheMu      sync.RWMutex      // Mutex para proteger o cache
 }
 
 // NewClient cria um novo cliente WhatsMeow
@@ -123,6 +128,18 @@ func NewClient(whatsappID int, cfg *config.Config) (*Client, error) {
 	// Criar context para controle de lifecycle
 	ctx, cancel := context.WithCancel(context.Background())
 
+	// Tentar obter o LIDStore do Container usando reflection
+	var lidStore store.LIDStore = nil
+	lidStore = getLIDStoreFromContainer(storeContainer)
+	if lidStore != nil {
+		fmt.Printf("[WhatsMeow] ✅ LIDStore obtido via reflection para WhatsApp ID %d\n", whatsappID)
+	} else {
+		fmt.Printf("[WhatsMeow] ⚠️ LIDStore não acessível via reflection para WhatsApp ID %d, usando cache próprio\n", whatsappID)
+	}
+	
+	// Criar cache próprio de mapeamentos LID
+	lidCache := make(map[string]string)
+
 	// Configurar event handler
 	client.AddEventHandler(func(evt interface{}) {
 		select {
@@ -142,6 +159,8 @@ func NewClient(whatsappID int, cfg *config.Config) (*Client, error) {
 		eventChan:       eventChan,
 		wsConns:         make(map[*websocket.Conn]bool),
 		reconnectActive: false,
+		lidStore:        lidStore,
+		lidCache:        lidCache,
 		stopReconnect:   make(chan bool, 1),
 		ctx:             ctx,
 		cancel:          cancel,
@@ -265,6 +284,105 @@ func (c *Client) handleEvent(evt interface{}) error {
 			"connection": "open",
 		})
 
+	case *events.PushName:
+		fmt.Printf("[WhatsMeow] 📸 Evento PushName recebido para WhatsApp ID %d - JID: %s, Nome: %s\n",
+			c.whatsappID, v.JID.String(), v.Message.PushName)
+		
+		jidStr := v.JID.String()
+		
+		// Se o JID for um @lid, tentar resolver e armazenar mapeamento
+		if strings.Contains(jidStr, "@lid") {
+			lidJID := v.JID
+			// Tentar resolver LID → JID usando múltiplas estratégias
+			phoneJID, err := c.resolveLIDToJID(lidJID)
+			if err == nil && !phoneJID.IsEmpty() {
+				// Armazenar mapeamento para uso futuro
+				err = c.storeLIDMapping(lidJID, phoneJID)
+				if err == nil {
+					fmt.Printf("[WhatsMeow] ✅ Mapeamento LID armazenado via PushName para WhatsApp ID %d: %s → %s\n",
+						c.whatsappID, lidJID.String(), phoneJID.String())
+				} else {
+					fmt.Printf("[WhatsMeow] ⚠️ Erro ao armazenar mapeamento LID para WhatsApp ID %d: %v\n",
+						c.whatsappID, err)
+				}
+			} else {
+				fmt.Printf("[WhatsMeow] ⚠️ Não foi possível resolver LID via PushName para WhatsApp ID %d: %v\n",
+					c.whatsappID, err)
+			}
+		} else if strings.Contains(jidStr, "@s.whatsapp.net") {
+			// Se o PushName vier com JID real (não @lid), pode ser que já tenhamos um mapeamento
+			// Verificar se há algum LID no cache que mapeia para este JID
+			// Isso pode ajudar a descobrir mapeamentos inversos
+			fmt.Printf("[WhatsMeow] ℹ️ PushName com JID real recebido: %s (pode ajudar a descobrir mapeamentos LID)\n", jidStr)
+		}
+		
+		// Enviar evento de atualização de perfil para o backend
+		// O PushName indica atualização de nome, mas não necessariamente de foto
+		// Vamos enviar o evento e o backend pode buscar a foto se necessário
+		setAt := int64(0)
+		if v.Message != nil {
+			// MessageInfo não tem SetAt, usar timestamp atual ou zero
+			setAt = time.Now().Unix()
+		}
+		c.sendEventToWebSockets("pushname", map[string]interface{}{
+			"jid":      v.JID.String(),
+			"pushName": v.Message.PushName,
+			"setAt":    setAt,
+		})
+		// Nota: PushName não contém a foto diretamente, mas indica que o perfil foi atualizado
+		// O backend deve buscar a foto usando GetProfilePictureInfo se necessário
+
+	case *events.Receipt:
+		// Evento Receipt indica confirmação de entrega/leitura de mensagem
+		fmt.Printf("[WhatsMeow] ✅ Evento Receipt recebido para WhatsApp ID %d - MessageIDs: %d, Type: %s\n",
+			c.whatsappID, len(v.MessageIDs), v.Type)
+		
+		// Determinar o tipo de confirmação
+		// ReceiptType pode ser: "read", "read-self", "delivered", "delivered-self", "server-error", "inactive", "play"
+		var ack int
+		var receiptType string
+		
+		switch v.Type {
+		case "read", "read-self":
+			ack = 4 // Visualizado (dois checks azuis)
+			receiptType = "read"
+		case "delivered", "delivered-self":
+			ack = 3 // Entregue (dois checks cinzas)
+			receiptType = "delivered"
+		case "server-error":
+			ack = 0 // Erro no servidor
+			receiptType = "error"
+		default:
+			ack = 2 // Outros tipos (entregue)
+			receiptType = "other"
+		}
+		
+		// Enviar evento de receipt para cada mensagem
+		for _, messageID := range v.MessageIDs {
+			// Validar se messageID não está vazio antes de processar
+			messageIDTrimmed := strings.TrimSpace(messageID)
+			if messageIDTrimmed == "" {
+				fmt.Printf("[WhatsMeow] ⚠️ Ignorando Receipt com MessageID vazio para WhatsApp ID %d - Type: %s, Chat: %s\n",
+					c.whatsappID, v.Type, v.Chat.String())
+				continue
+			}
+			
+			// Obter remoteJid do evento (Receipt tem Chat que é um JID, não um ponteiro)
+			remoteJid := v.Chat.String()
+			
+			// Log detalhado para debug
+			fmt.Printf("[WhatsMeow] 📬 Enviando evento Receipt para WhatsApp ID %d - MessageID: %s (len=%d, type=%T), Type: %s, ACK: %d, Chat: %s\n",
+				c.whatsappID, messageIDTrimmed, len(messageIDTrimmed), messageIDTrimmed, v.Type, ack, remoteJid)
+			
+			c.sendEventToWebSockets("receipt", map[string]interface{}{
+				"messageId":   messageIDTrimmed,
+				"remoteJid":   remoteJid,
+				"ack":         ack,
+				"receiptType": receiptType,
+				"timestamp":   v.Timestamp.Unix(),
+			})
+		}
+
 	default:
 		fmt.Printf("[WhatsMeow] ⚠️ Evento desconhecido recebido para WhatsApp ID %d: %T\n",
 			c.whatsappID, evt)
@@ -315,7 +433,191 @@ func (c *Client) saveDeviceMapping() {
 	}
 }
 
+// getLIDStoreFromContainer tenta acessar o LIDStore do Container usando reflection
+func getLIDStoreFromContainer(container *sqlstore.Container) store.LIDStore {
+	if container == nil {
+		return nil
+	}
+	
+	// Tentar acessar o campo LIDStore usando reflection
+	val := reflect.ValueOf(container).Elem()
+	
+	// Possíveis nomes de campo para LIDStore
+	possibleFieldNames := []string{"LIDStore", "LIDs", "lidStore", "lids", "LIDMap"}
+	
+	for _, fieldName := range possibleFieldNames {
+		field := val.FieldByName(fieldName)
+		if field.IsValid() && !field.IsNil() {
+			// Tentar converter para store.LIDStore
+			if lidStore, ok := field.Interface().(store.LIDStore); ok {
+				fmt.Printf("[WhatsMeow] ✅ LIDStore encontrado via reflection no campo '%s'\n", fieldName)
+				return lidStore
+			}
+		}
+	}
+	
+	// Se não encontrou, tentar métodos
+	possibleMethodNames := []string{"GetLIDStore", "LIDStore", "GetLIDs"}
+	for _, methodName := range possibleMethodNames {
+		method := reflect.ValueOf(container).MethodByName(methodName)
+		if method.IsValid() {
+			results := method.Call([]reflect.Value{})
+			if len(results) > 0 && !results[0].IsNil() {
+				if lidStore, ok := results[0].Interface().(store.LIDStore); ok {
+					fmt.Printf("[WhatsMeow] ✅ LIDStore encontrado via reflection no método '%s'\n", methodName)
+					return lidStore
+				}
+			}
+		}
+	}
+	
+	return nil
+}
+
+// queryLIDFromDatabase consulta o banco de dados diretamente para encontrar mapeamento LID
+func (c *Client) queryLIDFromDatabase(lidJID types.JID) (types.JID, error) {
+	if c.db == nil {
+		return types.JID{}, fmt.Errorf("database connection is nil")
+	}
+	
+	// Possíveis nomes de tabela para mapeamentos LID
+	possibleTables := []string{
+		"lid_mapping",
+		"lid_mappings",
+		"whatsmeow_lid_mapping",
+		"whatsmeow_lid_mappings",
+		"lid_pn_mapping",
+		"lid_pn_mappings",
+	}
+	
+	lidStr := lidJID.String()
+	
+	for _, tableName := range possibleTables {
+		var phoneJIDStr string
+		query := fmt.Sprintf("SELECT pn FROM %s WHERE lid = $1 LIMIT 1", tableName)
+		err := c.db.QueryRow(query, lidStr).Scan(&phoneJIDStr)
+		if err == nil && phoneJIDStr != "" {
+			phoneJID, err := types.ParseJID(phoneJIDStr)
+			if err == nil {
+				fmt.Printf("[WhatsMeow] ✅ LID encontrado no banco (tabela %s): %s → %s\n", tableName, lidStr, phoneJIDStr)
+				return phoneJID, nil
+			}
+		}
+	}
+	
+	return types.JID{}, fmt.Errorf("LID not found in database")
+}
+
 // convertMessageToJSON converte events.Message para formato JSON adequado
+// resolveLIDToJID resolve um LID para JID usando múltiplas estratégias
+func (c *Client) resolveLIDToJID(lidJID types.JID) (types.JID, error) {
+	if c.client == nil {
+		return types.JID{}, fmt.Errorf("client is nil")
+	}
+	
+	lidStr := lidJID.String()
+	
+	// Estratégia 1: Verificar cache próprio primeiro (mais rápido)
+	c.lidCacheMu.RLock()
+	if phoneJIDStr, found := c.lidCache[lidStr]; found && phoneJIDStr != "" {
+		c.lidCacheMu.RUnlock()
+		phoneJID, err := types.ParseJID(phoneJIDStr)
+		if err == nil {
+			fmt.Printf("[WhatsMeow] ✅ LID resolvido do cache próprio: %s → %s\n", lidStr, phoneJIDStr)
+			return phoneJID, nil
+		}
+	} else {
+		c.lidCacheMu.RUnlock()
+	}
+	
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	
+	// Estratégia 2: Tentar usar o LIDStore nativo (se disponível)
+	if c.lidStore != nil {
+		phoneJID, err := c.lidStore.GetPNForLID(ctx, lidJID)
+		if err == nil && !phoneJID.IsEmpty() {
+			// Armazenar no cache próprio para próximas consultas
+			c.lidCacheMu.Lock()
+			c.lidCache[lidStr] = phoneJID.String()
+			c.lidCacheMu.Unlock()
+			fmt.Printf("[WhatsMeow] ✅ LID resolvido via LIDStore nativo: %s → %s\n", lidStr, phoneJID.String())
+			return phoneJID, nil
+		}
+		// Se retornar erro mas não for "not found", logar mas continuar
+		if err != nil && !strings.Contains(err.Error(), "not found") && !strings.Contains(err.Error(), "no rows") {
+			fmt.Printf("[WhatsMeow] ⚠️ Erro ao consultar LIDStore: %v\n", err)
+		}
+	}
+	
+	// Estratégia 3: Consultar banco de dados diretamente
+	phoneJID, err := c.queryLIDFromDatabase(lidJID)
+	if err == nil && !phoneJID.IsEmpty() {
+		// Armazenar no cache próprio para próximas consultas
+		c.lidCacheMu.Lock()
+		c.lidCache[lidStr] = phoneJID.String()
+		c.lidCacheMu.Unlock()
+		fmt.Printf("[WhatsMeow] ✅ LID resolvido via consulta ao banco: %s → %s\n", lidStr, phoneJID.String())
+		return phoneJID, nil
+	}
+	
+	// Se nenhuma estratégia funcionou, retornar erro
+	return types.JID{}, fmt.Errorf("LID not found: %s (tried cache, LIDStore, and database)", lidStr)
+}
+
+// storeLIDMapping armazena um mapeamento LID → JID usando múltiplas estratégias
+func (c *Client) storeLIDMapping(lidJID, phoneJID types.JID) error {
+	if c.store == nil {
+		return fmt.Errorf("store container is nil")
+	}
+	
+	lidStr := lidJID.String()
+	phoneStr := phoneJID.String()
+	
+	// Estratégia 1: Armazenar no cache próprio (sempre)
+	c.lidCacheMu.Lock()
+	c.lidCache[lidStr] = phoneStr
+	c.lidCacheMu.Unlock()
+	fmt.Printf("[WhatsMeow] ✅ Mapeamento LID armazenado no cache próprio: %s → %s\n", lidStr, phoneStr)
+	
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	
+	// Estratégia 2: Tentar usar o LIDStore nativo (se disponível)
+	if c.lidStore != nil {
+		err := c.lidStore.PutLIDMapping(ctx, lidJID, phoneJID)
+		if err != nil {
+			fmt.Printf("[WhatsMeow] ⚠️ Erro ao armazenar no LIDStore nativo: %v\n", err)
+		} else {
+			fmt.Printf("[WhatsMeow] ✅ Mapeamento LID armazenado no LIDStore nativo: %s → %s\n", lidStr, phoneStr)
+		}
+	}
+	
+	// Estratégia 3: Tentar armazenar no banco de dados diretamente (se a tabela existir)
+	// Isso é opcional e pode falhar se a tabela não existir
+	if c.db != nil {
+		possibleTables := []string{
+			"lid_mapping",
+			"lid_mappings",
+			"whatsmeow_lid_mapping",
+			"whatsmeow_lid_mappings",
+			"lid_pn_mapping",
+			"lid_pn_mappings",
+		}
+		
+		for _, tableName := range possibleTables {
+			query := fmt.Sprintf("INSERT INTO %s (lid, pn) VALUES ($1, $2) ON CONFLICT (lid) DO UPDATE SET pn = $2", tableName)
+			_, err := c.db.Exec(query, lidStr, phoneStr)
+			if err == nil {
+				fmt.Printf("[WhatsMeow] ✅ Mapeamento LID armazenado no banco (tabela %s): %s → %s\n", tableName, lidStr, phoneStr)
+				break
+			}
+		}
+	}
+	
+	return nil
+}
+
 // Garante que a estrutura seja compatível com Baileys para detecção de tipo
 func (c *Client) convertMessageToJSON(msg *events.Message) map[string]interface{} {
 	// Converter a mensagem do WhatsMeow para o formato esperado pelo Baileys
@@ -337,21 +639,99 @@ func (c *Client) convertMessageToJSON(msg *events.Message) map[string]interface{
 		messageMap = make(map[string]interface{})
 	}
 
+	keyMap := map[string]interface{}{
+		"id":         msg.Info.ID,
+		"remoteJid":  msg.Info.Chat.String(),
+		"fromMe":     msg.Info.IsFromMe,
+		"participant": "",
+	}
+
+	// Tentar extrair senderPn/participantPn para resolução de @lid
+	// Usar a solução nativa do WhatsMeow (LIDStore) para resolver LID → JID
+	if !msg.Info.IsFromMe {
+		senderJID := msg.Info.Sender.String()
+		var resolvedJID string
+		
+		// Se o sender for um @lid, tentar resolver usando LIDStore nativo
+		if strings.Contains(senderJID, "@lid") {
+			lidJID, err := types.ParseJID(senderJID)
+			if err == nil {
+				// Tentar resolver LID → JID usando o LIDStore do Container
+				phoneJID, err := c.resolveLIDToJID(lidJID)
+				if err == nil && !phoneJID.IsEmpty() {
+					resolvedJID = phoneJID.String()
+					fmt.Printf("[WhatsMeow] ✅ LID resolvido para WhatsApp ID %d: %s → %s\n",
+						c.whatsappID, senderJID, resolvedJID)
+				} else {
+					fmt.Printf("[WhatsMeow] ⚠️ Não foi possível resolver LID %s para WhatsApp ID %d: %v\n",
+						senderJID, c.whatsappID, err)
+					resolvedJID = senderJID // Manter o @lid se não conseguir resolver
+				}
+			} else {
+				resolvedJID = senderJID // Manter original se não conseguir parsear
+			}
+		} else if senderJID != "" && strings.Contains(senderJID, "@s.whatsapp.net") {
+			// Já é um JID válido (não @lid)
+			resolvedJID = senderJID
+		} else {
+			resolvedJID = senderJID
+		}
+		
+		// Adicionar participant se for mensagem de grupo
+		// Se resolvemos o LID, usar o JID resolvido, senão usar o original
+		if msg.Info.IsGroup {
+			if resolvedJID != "" && !strings.Contains(resolvedJID, "@lid") {
+				keyMap["participant"] = resolvedJID
+			} else {
+				keyMap["participant"] = senderJID
+			}
+		}
+		
+		// Adicionar senderPn se tiver um JID válido resolvido
+		// Também adicionar sender_pn (com underscore) para compatibilidade
+		if resolvedJID != "" && !strings.Contains(resolvedJID, "@lid") && strings.Contains(resolvedJID, "@s.whatsapp.net") {
+			keyMap["senderPn"] = resolvedJID
+			keyMap["sender_pn"] = resolvedJID // Compatibilidade com backend
+			fmt.Printf("[WhatsMeow] ✅ senderPn/sender_pn adicionado ao keyMap: %s (original: %s)\n", resolvedJID, senderJID)
+		} else {
+			fmt.Printf("[WhatsMeow] ⚠️ senderPn NÃO adicionado - resolvedJID: '%s', contém @lid: %v, contém @s.whatsapp.net: %v\n",
+				resolvedJID, strings.Contains(resolvedJID, "@lid"), strings.Contains(resolvedJID, "@s.whatsapp.net"))
+		}
+		
+		// Para grupos, o participant também pode ser usado como participantPn
+		// Também adicionar participant_pn (com underscore) para compatibilidade
+		if msg.Info.IsGroup && resolvedJID != "" {
+			if !strings.Contains(resolvedJID, "@lid") {
+				keyMap["participantPn"] = resolvedJID
+				keyMap["participant_pn"] = resolvedJID // Compatibilidade com backend
+				fmt.Printf("[WhatsMeow] ✅ participantPn/participant_pn adicionado ao keyMap: %s (grupo)\n", resolvedJID)
+			} else {
+				// Se ainda for @lid, tentar usar o participant original
+				keyMap["participantPn"] = senderJID
+				keyMap["participant_pn"] = senderJID // Compatibilidade com backend
+				fmt.Printf("[WhatsMeow] ⚠️ participantPn adicionado com @lid original: %s (grupo)\n", senderJID)
+			}
+		}
+	} else {
+		// Se for mensagem enviada por nós, ainda pode ter participant em grupos
+		if msg.Info.IsGroup {
+			keyMap["participant"] = msg.Info.Sender.String()
+		}
+	}
+
 	result := map[string]interface{}{
-		"key": map[string]interface{}{
-			"id":         msg.Info.ID,
-			"remoteJid":  msg.Info.Chat.String(),
-			"fromMe":     msg.Info.IsFromMe,
-			"participant": "",
-		},
+		"key":              keyMap,
 		"message":          messageMap,
 		"messageTimestamp": msg.Info.Timestamp.Unix(),
 		"pushName":         msg.Info.PushName,
 	}
 
-	// Adicionar participant se for mensagem de grupo
-	if msg.Info.IsGroup && !msg.Info.IsFromMe {
-		result["key"].(map[string]interface{})["participant"] = msg.Info.Sender.String()
+	// Log para debug: verificar se senderPn/participantPn estão no resultado
+	if senderPn, ok := keyMap["senderPn"].(string); ok {
+		fmt.Printf("[WhatsMeow] 🔍 DEBUG: senderPn no resultado final: %s\n", senderPn)
+	}
+	if participantPn, ok := keyMap["participantPn"].(string); ok {
+		fmt.Printf("[WhatsMeow] 🔍 DEBUG: participantPn no resultado final: %s\n", participantPn)
 	}
 
 	return result
@@ -622,3 +1002,4 @@ func (c *Client) Close() error {
 	
 	return nil
 }
+

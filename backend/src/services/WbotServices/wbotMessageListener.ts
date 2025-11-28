@@ -1403,19 +1403,41 @@ const verifyContact = async (
   } catch {}
   let profilePicUrl: string = "";
 
-  if (isGroupParticipant) {
+  // JID (@s.whatsapp.net) para chavear contato e salvar LID em coluna própria
+  let resolvedJid = msgContact.id;
+  
+  // Verificar se é grupo antes de tentar buscar foto (depois de declarar resolvedJid)
+  const isGroup = msgContact.id?.includes("@g.us") || resolvedJid?.includes("@g.us");
+
+  if (isGroupParticipant || isGroup) {
+    // Para participantes de grupo ou grupos, usar foto padrão
+    // Grupos não têm foto de perfil no mesmo formato que contatos individuais
     profilePicUrl = `${process.env.FRONTEND_URL}/nopicture.png`;
   } else {
     try {
-      profilePicUrl = await getProfilePicUrl(wbot, msgContact.id, companyId);
+      // Verificar se usa WhatsMeow provider
+      const Whatsapp = (await import("../../models/Whatsapp")).default;
+      const whatsapp = await Whatsapp.findOne({
+        where: { id: wbot.id, companyId }
+      });
+      
+      const useProvider = whatsapp?.channel === "whatsapp" && 
+                         (whatsapp?.provider === "whatsmeow");
+      
+      if (useProvider && whatsapp?.id) {
+        // Usar GetProfilePicUrl do serviço que tem suporte a WhatsMeow
+        const GetProfilePicUrl = (await import("./GetProfilePicUrl")).default;
+        const number = msgContact.id.replace(/@.*$/, '').replace(/\D/g, '');
+        profilePicUrl = await GetProfilePicUrl(number, companyId);
+      } else {
+        // Usar função local para Baileys
+        profilePicUrl = await getProfilePicUrl(wbot, msgContact.id, companyId);
+      }
     } catch (e) {
       Sentry.captureException(e);
       profilePicUrl = `${process.env.FRONTEND_URL}/nopicture.png`;
     }
   }
-
-  // JID (@s.whatsapp.net) para chavear contato e salvar LID em coluna própria
-  let resolvedJid = msgContact.id;
   let resolvedNumber = msgContact.id.replace(/\D/g, "");
   let lid: string | undefined;
 
@@ -3594,8 +3616,53 @@ const handleMessage = async (
   companyId: number,
   isImported: boolean = false
 ): Promise<void> => {
+  const messageId = msg?.key?.id || "UNKNOWN";
+  const remoteJid = msg?.key?.remoteJid || "";
+  const isGroup = remoteJid?.endsWith("@g.us");
+  
+  logger.info({ 
+    messageId,
+    remoteJid,
+    fromMe: msg?.key?.fromMe,
+    isGroup,
+    whatsappId: wbot?.id,
+    companyId,
+    hasMessage: !!msg?.message,
+    messageType: Object.keys(msg?.message || {})
+  }, '📨 handleMessage START');
+  
   if (!msg || !msg.key) {
-    logger.error(`Mensagem inválida recebida: ${JSON.stringify(msg)}`);
+    logger.error({ 
+      messageId,
+      remoteJid,
+      whatsappId: wbot?.id,
+      companyId,
+      msg: JSON.stringify(msg)
+    }, '❌ Mensagem inválida recebida - sem key');
+    return;
+  }
+  
+  if (!msg.key.id) {
+    logger.error({ 
+      remoteJid,
+      whatsappId: wbot?.id,
+      companyId,
+      key: JSON.stringify(msg.key)
+    }, '❌ Mensagem inválida recebida - sem key.id');
+    return;
+  }
+
+  // Ignorar mensagens de broadcast/newsletter/status
+  // remoteJid já foi declarado acima, reutilizar
+  if (
+    remoteJid === "status@broadcast" ||
+    remoteJid.endsWith("@newsletter") ||
+    remoteJid.endsWith("@broadcast")
+  ) {
+    logger.debug({ 
+      messageId: msg.key.id,
+      remoteJid
+    }, '⏭️ Ignoring broadcast/newsletter/status message in handleMessage');
     return;
   }
 
@@ -4378,6 +4445,26 @@ const handleMessage = async (
     const isGroup = msg.key.remoteJid?.endsWith("@g.us");
 
     const whatsapp = await ShowWhatsAppService(wbot.id!, companyId);
+    
+    // Validação crítica: whatsapp deve existir
+    if (!whatsapp || !whatsapp.id) {
+      logger.error({ 
+        wbotId: wbot.id,
+        companyId,
+        messageId: msg.key.id,
+        remoteJid: msg.key.remoteJid
+      }, '❌ ERRO CRÍTICO: whatsapp não encontrado - não é possível processar mensagem');
+      throw new Error(`WhatsApp não encontrado para wbot.id=${wbot.id} e companyId=${companyId}`);
+    }
+    
+    logger.debug({ 
+      whatsappId: whatsapp.id,
+      whatsappName: whatsapp.name,
+      allowGroup: whatsapp.allowGroup,
+      groupAsTicket: whatsapp.groupAsTicket,
+      isGroup,
+      remoteJid: msg.key.remoteJid
+    }, '✅ WhatsApp encontrado');
 
     try {
       logger.debug(
@@ -4405,7 +4492,26 @@ const handleMessage = async (
 
     if (isGroup) {
       try {
-        const grupoMeta = await getGroupMetadata(wbot, msg.key.remoteJid);
+        logger.debug({ 
+          whatsappId: wbot.id,
+          remoteJid: msg.key.remoteJid 
+        }, '🔍 Buscando metadados do grupo...');
+        
+        // Tentar buscar metadados com timeout para não travar
+        const grupoMetaPromise = getGroupMetadata(wbot, msg.key.remoteJid);
+        const timeoutPromise = new Promise((_, reject) => 
+          setTimeout(() => reject(new Error('Timeout ao buscar metadados do grupo')), 10000)
+        );
+        
+        const grupoMeta = await Promise.race([grupoMetaPromise, timeoutPromise]) as any;
+        
+        logger.debug({ 
+          whatsappId: wbot.id,
+          remoteJid: msg.key.remoteJid,
+          groupId: grupoMeta?.id,
+          subject: grupoMeta?.subject
+        }, '✅ Metadados do grupo obtidos com sucesso');
+        
         const msgGroupContact = {
           id: grupoMeta.id,
           name: grupoMeta.subject
@@ -4417,22 +4523,37 @@ const handleMessage = async (
           false,
           msg
         );
-      } catch (groupError) {
-        logger.error(
-          `Não foi possível obter metadados do grupo após várias tentativas: ${groupError.message}`
-        );
+      } catch (groupError: any) {
+        // Não logar como erro crítico - apenas aviso
+        logger.warn({ 
+          error: groupError?.message || groupError,
+          whatsappId: wbot.id,
+          remoteJid: msg.key.remoteJid
+        }, '⚠️ Não foi possível obter metadados do grupo, usando fallback (não crítico)');
+        
+        // Fallback: criar contato do grupo sem metadados
+        // IMPORTANTE: Continuar processamento mesmo sem metadados
         const groupId = msg.key.remoteJid;
         const msgGroupContact = {
           id: groupId,
           name: groupId.split("@")[0]
         };
-        groupContact = await verifyContact(
-          msgGroupContact,
-          wbot,
-          companyId,
-          false,
-          msg
-        );
+        try {
+          groupContact = await verifyContact(
+            msgGroupContact,
+            wbot,
+            companyId,
+            false,
+            msg
+          );
+        } catch (verifyError: any) {
+          logger.warn({ 
+            error: verifyError?.message || verifyError,
+            whatsappId: wbot.id,
+            remoteJid: msg.key.remoteJid
+          }, '⚠️ Erro ao verificar contato do grupo no fallback, continuando sem groupContact');
+          // Continuar mesmo sem groupContact - o ticket será criado com o contato individual
+        }
       }
     }
 
@@ -4450,6 +4571,67 @@ const handleMessage = async (
         ? { persist: false, fallbackContact: groupContact }
         : undefined
     );
+
+    // Validação crítica: contact deve existir
+    if (!contact || !contact.id) {
+      logger.error({ 
+        whatsappId: wbot.id,
+        companyId,
+        messageId: msg.key.id,
+        remoteJid: msg.key.remoteJid,
+        isGroup,
+        msgContactId: msgContact.id,
+        msgContactName: msgContact.name
+      }, '❌ ERRO CRÍTICO: verifyContact retornou null/undefined - não é possível criar ticket');
+      throw new Error(`verifyContact retornou null/undefined para msgContact.id=${msgContact.id}`);
+    }
+
+    logger.info({ 
+      whatsappId: wbot.id,
+      companyId,
+      contactId: contact.id,
+      contactNumber: contact.number,
+      contactName: contact.name,
+      isGroup,
+      groupContactId: groupContact?.id
+    }, '✅ Contact verificado com sucesso');
+
+    // IMPORTANTE: Se for grupo e não temos groupContact, criar agora
+    // Isso garante que o ticket será criado corretamente para grupos
+    if (isGroup && !groupContact) {
+      try {
+        logger.warn({ 
+          whatsappId: wbot.id,
+          remoteJid: msg.key.remoteJid
+        }, '⚠️ Grupo sem groupContact, tentando criar contato do grupo novamente');
+        
+        const groupId = msg.key.remoteJid;
+        const msgGroupContact = {
+          id: groupId,
+          name: groupId.split("@")[0]
+        };
+        groupContact = await verifyContact(
+          msgGroupContact,
+          wbot,
+          companyId,
+          false,
+          msg
+        );
+        
+        logger.info({ 
+          whatsappId: wbot.id,
+          remoteJid: msg.key.remoteJid,
+          groupContactId: groupContact?.id
+        }, '✅ Contato do grupo criado com sucesso no fallback final');
+      } catch (finalError: any) {
+        logger.error({ 
+          error: finalError?.message || finalError,
+          whatsappId: wbot.id,
+          remoteJid: msg.key.remoteJid
+        }, '❌ Erro crítico: Não foi possível criar contato do grupo - ticket pode não ser criado corretamente');
+        // Continuar mesmo assim - o ticket será criado com o contato individual
+      }
+    }
 
     if (skipPersistForParticipant && msgContact.isGroupParticipant) {
       const fallbackNumber =
@@ -4482,8 +4664,9 @@ const handleMessage = async (
 
     const settings = await CompaniesSettings.findOne({
       where: { companyId }
-    });
-    const enableLGPD = settings.enableLGPD === "enabled";
+    }) || {}; // Garantir que settings nunca seja null
+    
+    const enableLGPD = settings?.enableLGPD === "enabled";
 
     const contactLocks =
       (global as any).__wbotContactLocks || new Map<string, Mutex>();
@@ -4494,37 +4677,94 @@ const handleMessage = async (
     if (!contactLocks.has(lockKey)) contactLocks.set(lockKey, new Mutex());
     const mutex = contactLocks.get(lockKey);
 
+    // Validação crítica antes de criar ticket
+    if (!contact || !contact.id) {
+      logger.error({ 
+        whatsappId: wbot.id,
+        companyId,
+        messageId: msg.key.id,
+        remoteJid: msg.key.remoteJid
+      }, '❌ ERRO CRÍTICO: contact é null/undefined antes de criar ticket');
+      throw new Error('contact é obrigatório para criar ticket');
+    }
+
+    if (!whatsapp || !whatsapp.id) {
+      logger.error({ 
+        whatsappId: wbot.id,
+        companyId,
+        messageId: msg.key.id
+      }, '❌ ERRO CRÍTICO: whatsapp é null/undefined antes de criar ticket');
+      throw new Error('whatsapp é obrigatório para criar ticket');
+    }
+
+    logger.info({ 
+      whatsappId: whatsapp.id,
+      companyId,
+      contactId: contact.id,
+      contactNumber: contact.number,
+      isGroup,
+      groupContactId: groupContact?.id,
+      groupAsTicket: whatsapp.groupAsTicket,
+      allowGroup: whatsapp.allowGroup
+    }, '🎫 Iniciando criação/busca de ticket');
+
     const ticket = await mutex.runExclusive(async () => {
       try {
-        logger.debug(
-          `[WPP][TICKET][create] start contactId=${contact?.id} number=${
-            contact?.number
+        logger.info(
+          `[WPP][TICKET][create] start contactId=${contact.id} number=${
+            contact.number
           } isGroup=${isGroup} groupContactId=${
             groupContact?.id || "-"
-          } whatsappId=${whatsapp?.id} fromMe=${msg?.key?.fromMe}`
+          } whatsappId=${whatsapp.id} fromMe=${msg?.key?.fromMe}`
         );
       } catch {}
-      const result = await FindOrCreateTicketService(
-        contact,
-        whatsapp,
-        unreadMessages,
-        companyId,
-        queueId,
-        userId,
-        groupContact,
-        "whatsapp",
-        isImported,
-        false,
-        settings
-      );
+      
       try {
-        logger.debug(
-          `[WPP][TICKET][create] ok ticketId=${result?.id} isGroup=${
-            result?.isGroup
-          } queueId=${result?.queueId || "-"} userId=${result?.userId || "-"}`
+        const result = await FindOrCreateTicketService(
+          contact,
+          whatsapp,
+          unreadMessages,
+          companyId,
+          queueId,
+          userId,
+          groupContact, // Pode ser null/undefined, mas o serviço deve lidar com isso
+          "whatsapp",
+          isImported,
+          false,
+          settings || {} // Garantir que settings nunca seja null
         );
-      } catch {}
-      return result;
+        
+        if (!result || !result.id) {
+          logger.error({ 
+            whatsappId: whatsapp.id,
+            companyId,
+            contactId: contact.id,
+            isGroup
+          }, '❌ ERRO CRÍTICO: FindOrCreateTicketService retornou null/undefined');
+          throw new Error('FindOrCreateTicketService retornou null/undefined');
+        }
+        
+        logger.info(
+          `[WPP][TICKET][create] ✅ SUCESSO ticketId=${result.id} isGroup=${
+            result.isGroup
+          } queueId=${result.queueId || "-"} userId=${result.userId || "-"} status=${result.status}`
+        );
+        return result;
+      } catch (ticketError: any) {
+        logger.error({ 
+          error: ticketError?.message || ticketError,
+          stack: ticketError?.stack,
+          errorName: ticketError?.name,
+          errorCode: ticketError?.code,
+          whatsappId: whatsapp?.id,
+          companyId,
+          isGroup,
+          contactId: contact?.id,
+          groupContactId: groupContact?.id,
+          settingsExists: !!settings
+        }, '❌ Erro crítico ao criar/encontrar ticket - mensagem não será processada');
+        throw ticketError; // Re-lançar - sem ticket não podemos processar a mensagem
+      }
     });
 
     const hasMediaBeforeDownload =
@@ -5437,10 +5677,20 @@ const handleMessage = async (
     }
 
     await ticket.reload();
-  } catch (error) {
+  } catch (error: any) {
     Sentry.captureException(error);
-    logger.error(error);
-    logger.error("Erro ao processar mensagem do WhatsApp");
+    logger.error({ 
+      error: error?.message || error,
+      stack: error?.stack,
+      errorName: error?.name,
+      errorCode: error?.code,
+      messageId: msg?.key?.id,
+      remoteJid: msg?.key?.remoteJid,
+      fromMe: msg?.key?.fromMe,
+      isGroup: msg?.key?.remoteJid?.endsWith("@g.us"),
+      whatsappId: wbot?.id,
+      companyId
+    }, "❌ Erro ao processar mensagem do WhatsApp");
   }
 };
 

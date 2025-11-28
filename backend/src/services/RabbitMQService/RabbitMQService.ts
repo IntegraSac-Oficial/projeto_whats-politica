@@ -91,10 +91,26 @@ setInterval(() => {
 
 class RabbitMQService {
   public async processIncomingMessage(messageData: MessageData): Promise<void> {
+    logger.debug(
+      {
+        messageId: messageData.id || messageData.messageId,
+        whatsappId: messageData.whatsappId,
+        companyId: messageData.companyId,
+        contactId: messageData.contactId,
+        ticketId: messageData.ticketId,
+        isGroup: messageData.isGroup,
+        hasOriginalMessage: !!messageData.originalMessage,
+        remoteJid: messageData.originalMessage?.key?.remoteJid
+      },
+      "🔄 RabbitMQService.processIncomingMessage START"
+    );
+    
     try {
+      let whatsapp: Whatsapp | null = null;
+
       if (!messageData.companyId) {
         if (messageData.whatsappId) {
-          const whatsapp = await Whatsapp.findByPk(messageData.whatsappId);
+          whatsapp = await Whatsapp.findByPk(messageData.whatsappId);
           if (whatsapp) {
             messageData.companyId = whatsapp.companyId;
           } else {
@@ -103,6 +119,23 @@ class RabbitMQService {
         } else {
           return;
         }
+      } else if (messageData.whatsappId) {
+        whatsapp = await Whatsapp.findByPk(messageData.whatsappId);
+      }
+
+      const provider = whatsapp?.provider?.toLowerCase?.() || "";
+      if (provider === "whatsmeow") {
+        logger.debug(
+          {
+            messageId: messageData.id || messageData.messageId,
+            whatsappId: messageData.whatsappId,
+            companyId: messageData.companyId,
+            isGroup: messageData.isGroup,
+            remoteJid: messageData.originalMessage?.key?.remoteJid
+          },
+          "⏭️ RabbitMQService: Ignorando mensagem porque o provider é WhatsMeow (já processado pelo listener do provider)"
+        );
+        return;
       }
 
       const messageId = messageData.messageId || messageData.id;
@@ -226,10 +259,23 @@ class RabbitMQService {
     } catch (err) {
       Sentry.captureException(err);
       logger.error(
-        `Erro ao processar mensagem recebida: ${
+        {
+          error: err?.message || err,
+          stack: err?.stack,
+          errorName: err?.name,
+          errorCode: err?.code,
+          messageId: messageData.id || messageData.messageId,
+          whatsappId: messageData.whatsappId,
+          companyId: messageData.companyId,
+          contactId: messageData.contactId,
+          ticketId: messageData.ticketId,
+          isGroup: messageData.isGroup,
+          hasOriginalMessage: !!messageData.originalMessage,
+          remoteJid: messageData.originalMessage?.key?.remoteJid
+        },
+        `❌ Erro ao processar mensagem recebida (RabbitMQService.processIncomingMessage): ${
           messageData.id || messageData.messageId
-        }`,
-        err.message
+        }`
       );
     }
   }
@@ -605,19 +651,36 @@ class RabbitMQService {
         }
       }
 
-      logger.error(
-        `Não foi possível processar mensagem sem contactId ou ticketId: ${
-          messageData.messageId || messageData.id
-        }`
-      );
+      logger.error({
+        messageId: messageData.messageId || messageData.id,
+        whatsappId: messageData.whatsappId,
+        companyId: messageData.companyId,
+        contactId: messageData.contactId,
+        ticketId: messageData.ticketId,
+        isGroup: messageData.isGroup,
+        hasOriginalMessage: !!messageData.originalMessage,
+        remoteJid: messageData.originalMessage?.key?.remoteJid
+      }, `❌ Não foi possível processar mensagem sem contactId ou ticketId: ${
+        messageData.messageId || messageData.id
+      }`);
     } catch (err) {
       Sentry.captureException(err);
-      logger.error(
-        `Erro ao processar mensagem recebida: ${
-          messageData.id || messageData.messageId
-        }`,
-        err.message
-      );
+      logger.error({
+        error: err?.message || err,
+        stack: err?.stack,
+        errorName: err?.name,
+        errorCode: err?.code,
+        messageId: messageData.id || messageData.messageId,
+        whatsappId: messageData.whatsappId,
+        companyId: messageData.companyId,
+        contactId: messageData.contactId,
+        ticketId: messageData.ticketId,
+        isGroup: messageData.isGroup,
+        hasOriginalMessage: !!messageData.originalMessage,
+        remoteJid: messageData.originalMessage?.key?.remoteJid
+      }, `❌ Erro ao processar mensagem recebida (RabbitMQService.processIncomingMessageInternal): ${
+        messageData.id || messageData.messageId
+      }`);
     }
   }
 

@@ -295,6 +295,42 @@ export class WhatsMeowProvider implements IWhatsAppProvider {
     throw new Error('Message must have text or media');
   }
 
+  async sendReaction(
+    whatsappId: number,
+    messageKey: {
+      id: string;
+      remoteJid: string;
+      participant?: string;
+    },
+    reaction: string
+  ): Promise<IWhatsAppMessage> {
+    try {
+      const payload = {
+        messageKey: {
+          id: messageKey.id,
+          remoteJid: messageKey.remoteJid,
+          participant: messageKey.participant || ""
+        },
+        reaction: reaction || ""
+      };
+
+      const response = await this.apiClient.post(
+        `/api/v1/sessions/${whatsappId}/send-reaction`,
+        payload,
+        {
+          headers: {
+            'X-API-Key': this.apiKey
+          }
+        }
+      );
+      
+      return this.convertToIWhatsAppMessage(response.data);
+    } catch (error: any) {
+      logger.error({ error: error.response?.data || error.message, whatsappId, messageKey }, 'Failed to send reaction');
+      throw new Error(`Failed to send reaction: ${error.response?.data?.error || error.message}`);
+    }
+  }
+
   onMessage(whatsappId: number, callback: (message: IWhatsAppMessage) => void | Promise<void>): void {
     this.eventEmitter.on(`message:${whatsappId}`, callback);
     
@@ -323,6 +359,7 @@ export class WhatsMeowProvider implements IWhatsAppProvider {
   removeAllListeners(whatsappId: number): void {
     this.eventEmitter.removeAllListeners(`message:${whatsappId}`);
     this.eventEmitter.removeAllListeners(`connection:${whatsappId}`);
+    this.eventEmitter.removeAllListeners(`pushname:${whatsappId}`);
   }
 
   isSessionActive(whatsappId: number): boolean {
@@ -348,6 +385,42 @@ export class WhatsMeowProvider implements IWhatsAppProvider {
     } catch (error: any) {
       logger.error({ error: error.response?.data || error.message, whatsappId }, 'Failed to get session info');
       return { platform: 'whatsmeow' };
+    }
+  }
+
+  async getContactPicture(
+    whatsappId: number,
+    jid: string
+  ): Promise<{ exists: boolean; url?: string }> {
+    logger.info({ whatsappId, jid }, '📸 WhatsMeowProvider: Buscando foto de perfil');
+    try {
+      const response = await this.apiClient.get(
+        `/api/v1/sessions/${whatsappId}/contact-picture`,
+        {
+          params: { jid },
+          headers: {
+            'X-API-Key': this.apiKey
+          }
+        }
+      );
+      
+      if (response.data && response.data.exists && response.data.url) {
+        logger.info({ whatsappId, jid, url: response.data.url }, '✅ Foto de perfil encontrada via WhatsMeow');
+        return {
+          exists: true,
+          url: response.data.url
+        };
+      } else {
+        logger.debug({ whatsappId, jid }, 'Foto de perfil não encontrada');
+        return { exists: false };
+      }
+    } catch (error: any) {
+      logger.error({ 
+        error: error.response?.data || error.message, 
+        whatsappId, 
+        jid 
+      }, 'Erro ao buscar foto de perfil via WhatsMeow');
+      return { exists: false };
     }
   }
 
@@ -424,6 +497,37 @@ export class WhatsMeowProvider implements IWhatsAppProvider {
             };
             logger.info({ whatsappId, qr: !!update.qr }, '📷 WhatsMeowProvider: Emitting qrcode event');
             this.eventEmitter.emit(`connection:${whatsappId}`, update);
+          } else if (event.type === 'pushname') {
+            // Evento PushName indica atualização de perfil (nome ou foto)
+            logger.info({ 
+              whatsappId, 
+              jid: event.data.jid, 
+              pushName: event.data.pushName 
+            }, '📸 WhatsMeowProvider: PushName event received');
+            
+            // Emitir evento para que o backend possa buscar a foto se necessário
+            this.eventEmitter.emit(`pushname:${whatsappId}`, {
+              jid: event.data.jid,
+              pushName: event.data.pushName,
+              setAt: event.data.setAt
+            });
+          } else if (event.type === 'receipt') {
+            // Evento Receipt indica confirmação de entrega/leitura
+            logger.info({ 
+              whatsappId, 
+              messageId: event.data.messageId,
+              ack: event.data.ack,
+              receiptType: event.data.receiptType
+            }, '✅ WhatsMeowProvider: Receipt event received');
+            
+            // Emitir evento de receipt para atualizar status da mensagem
+            this.eventEmitter.emit(`receipt:${whatsappId}`, {
+              messageId: event.data.messageId,
+              remoteJid: event.data.remoteJid,
+              ack: event.data.ack,
+              receiptType: event.data.receiptType,
+              timestamp: event.data.timestamp
+            });
           }
         } catch (error) {
           logger.error({ error, whatsappId, data: data.toString() }, 'Failed to parse WebSocket message');

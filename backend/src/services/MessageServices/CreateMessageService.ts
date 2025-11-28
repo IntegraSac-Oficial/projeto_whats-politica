@@ -1,4 +1,5 @@
 import { getIO } from "../../libs/socket";
+import logger from "../../utils/logger";
 import Contact from "../../models/Contact";
 import Message from "../../models/Message";
 import Queue from "../../models/Queue";
@@ -202,13 +203,48 @@ const CreateMessageService = async ({
 
   const io = getIO();
 
+  // Log detalhado antes de emitir
+  logger.info({
+    messageId: message.id,
+    wid: message.wid,
+    ticketId: message.ticketId,
+    fromMe: message.fromMe,
+    ticketImported: messageData?.ticketImported,
+    hasTicket: !!message.ticket,
+    hasContact: !!message.ticket?.contact,
+    companyId
+  }, '📡 CreateMessageService: Verificando se deve emitir Socket.IO');
+
   if (!messageData?.ticketImported) {
-    io.of(String(companyId)).emit(`company-${companyId}-appMessage`, {
-      action: "create",
-      message,
-      ticket: message.ticket,
-      contact: message.ticket.contact
-    });
+    try {
+      io.of(String(companyId)).emit(`company-${companyId}-appMessage`, {
+        action: "create",
+        message,
+        ticket: message.ticket,
+        contact: message.ticket.contact
+      });
+      
+      logger.info({
+        messageId: message.id,
+        wid: message.wid,
+        ticketId: message.ticketId,
+        fromMe: message.fromMe,
+        companyId,
+        eventEmitted: `company-${companyId}-appMessage`
+      }, '✅ Socket.IO emitido para frontend - mensagem deve aparecer');
+    } catch (emitError: any) {
+      logger.error({
+        error: emitError?.message || emitError,
+        stack: emitError?.stack,
+        messageId: message.id,
+        companyId
+      }, '❌ Erro ao emitir Socket.IO para frontend');
+    }
+  } else {
+    logger.debug({
+      messageId: message.id,
+      ticketImported: messageData.ticketImported
+    }, '⏭️ Mensagem não emitida via Socket.IO (ticketImported=true)');
   }
 
   return message;

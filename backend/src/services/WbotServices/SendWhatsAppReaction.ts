@@ -5,6 +5,7 @@ import GetTicketWbot from "../../helpers/GetTicketWbot";
 import Message from "../../models/Message";
 import Ticket from "../../models/Ticket";
 import logger from "../../utils/logger";
+import Whatsapp from "../../models/Whatsapp";
 
 interface Request {
   ticket: Ticket;
@@ -23,12 +24,6 @@ const SendWhatsAppReaction = async ({
   reaction
 }: Request): Promise<Response> => {
   try {
-    const wbot = await GetTicketWbot(ticket);
-
-    if (!wbot) {
-      throw new AppError("WhatsApp connection not found", 400);
-    }
-
     if (reaction && reaction.length > 2) {
       throw new AppError(
         "Invalid reaction emoji. Use a single emoji or empty string to remove.",
@@ -65,26 +60,68 @@ const SendWhatsAppReaction = async ({
       throw new AppError("Invalid message format or missing key", 400);
     }
 
-    let messageReaction;
+    // Verificar se deve usar provider (WhatsMeow)
+    if (!ticket.whatsappId) {
+      throw new AppError("ERR_WAPP_NOT_INITIALIZED", 400);
+    }
 
-    if (reaction === "") {
-      if (!message.reaction) {
-        throw new AppError("No reaction to remove", 400);
+    const whatsapp = await Whatsapp.findByPk(ticket.whatsappId);
+    if (!whatsapp) {
+      throw new AppError("ERR_WAPP_NOT_INITIALIZED", 400);
+    }
+
+    const useProvider = whatsapp?.channel === "whatsapp" && 
+                       whatsapp?.provider === "whatsmeow";
+
+    let messageReaction: any;
+
+    if (useProvider) {
+      // Usar WhatsMeow provider
+      const { WhatsAppServiceFactory } = await import("../WhatsappService/WhatsAppServiceFactory");
+      const provider = WhatsAppServiceFactory.getProvider(whatsapp);
+
+      if (reaction === "") {
+        if (!message.reaction) {
+          throw new AppError("No reaction to remove", 400);
+        }
       }
 
-      messageReaction = await wbot.sendMessage(messageKey.key.remoteJid, {
-        react: {
-          text: "",
-          key: messageKey.key
-        }
-      });
+      messageReaction = await provider.sendReaction(
+        whatsapp.id!,
+        {
+          id: messageKey.key.id,
+          remoteJid: messageKey.key.remoteJid,
+          participant: messageKey.key.participant
+        },
+        reaction || ""
+      );
     } else {
-      messageReaction = await wbot.sendMessage(messageKey.key.remoteJid, {
-        react: {
-          text: reaction,
-          key: messageKey.key
+      // Usar Baileys (wbot)
+      const wbot = await GetTicketWbot(ticket);
+
+      if (!wbot) {
+        throw new AppError("WhatsApp connection not found", 400);
+      }
+
+      if (reaction === "") {
+        if (!message.reaction) {
+          throw new AppError("No reaction to remove", 400);
         }
-      });
+
+        messageReaction = await wbot.sendMessage(messageKey.key.remoteJid, {
+          react: {
+            text: "",
+            key: messageKey.key
+          }
+        });
+      } else {
+        messageReaction = await wbot.sendMessage(messageKey.key.remoteJid, {
+          react: {
+            text: reaction,
+            key: messageKey.key
+          }
+        });
+      }
     }
 
     await message.update({

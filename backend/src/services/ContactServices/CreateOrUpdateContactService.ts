@@ -118,9 +118,45 @@ const updateContactImage = async (
       }
 
       try {
-        newProfilePicUrl = await getProfilePicUrl(wbot, contact);
+        // Verificar se usa WhatsMeow provider
+        const Whatsapp = (await import("../../models/Whatsapp")).default;
+        const whatsapp = await Whatsapp.findOne({
+          where: { id: contact.whatsappId || wbot?.id, companyId }
+        });
+        
+        const useProvider = whatsapp?.channel === "whatsapp" && 
+                           (whatsapp?.provider === "whatsmeow");
+        
+        if (useProvider && whatsapp?.id) {
+          // Usar endpoint do WhatsMeow
+          const { WhatsMeowProvider } = await import("../WhatsappService/providers/WhatsMeowProvider");
+          const provider = new WhatsMeowProvider();
+          
+          const pictureInfo = await provider.getContactPicture(whatsapp.id, remoteJid);
+          
+          if (pictureInfo && pictureInfo.exists && pictureInfo.url) {
+            logger.info({ 
+              whatsappId: whatsapp.id, 
+              jid: remoteJid,
+              url: pictureInfo.url 
+            }, '✅ Foto de perfil obtida via WhatsMeow em updateContactImage');
+            newProfilePicUrl = pictureInfo.url;
+          } else {
+            newProfilePicUrl = `${process.env.FRONTEND_URL}/nopicture.png`;
+          }
+        } else if (wbot) {
+          // Usar Baileys (comportamento original)
+          newProfilePicUrl = await getProfilePicUrl(wbot, contact);
+        } else {
+          newProfilePicUrl = `${process.env.FRONTEND_URL}/nopicture.png`;
+        }
       } catch (error) {
         Sentry.captureException(error);
+        logger.error({ 
+          error, 
+          whatsappId: contact.whatsappId || wbot?.id,
+          jid: remoteJid 
+        }, 'Erro ao buscar foto de perfil');
         if (hasValidImage) {
           return;
         }
@@ -252,6 +288,12 @@ const findOrCreateContact = async (request: Request): Promise<Contact> => {
     } else {
       throw error;
     }
+  }
+
+  // Se o contato não foi encontrado, criar um novo
+  if (!contact) {
+    contact = await Contact.create(defaults);
+    created = true;
   }
 
   if (!created) {

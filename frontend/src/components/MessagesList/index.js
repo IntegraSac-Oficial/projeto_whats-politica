@@ -1592,20 +1592,23 @@ const MessagesList = ({ isGroup, onDrop, whatsappId, queueId, channel }) => {
       return <Done fontSize="small" className={classes.ackIcons} />;
     } else if (message.ack === 2) {
       return <DoneAll fontSize="small" className={classes.ackIcons} />;
-    } else if (message.ack === 3 || message.ack === 4) {
+    } else if (message.ack === 3) {
+      // Mensagem entregue - dois checks cinza
       return (
         <DoneAll
           fontSize="small"
           className={
             message.mediaType === "audio"
               ? classes.ackPlayedIcon
-              : classes.ackDoneAllIcon
+              : classes.ackIcons
           }
         />
       );
-    } else if (message.ack === 5) {
+    } else if (message.ack === 4 || message.ack === 5) {
+      // Mensagem visualizada - dois checks azul
       return <DoneAll fontSize="small" className={classes.ackDoneAllIcon} />;
     }
+    return null;
   };
 
   const renderMessages = () => {

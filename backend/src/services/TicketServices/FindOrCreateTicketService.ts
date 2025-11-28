@@ -22,8 +22,17 @@ const FindOrCreateTicketService = async (
   isTransfered?: boolean,
   isCampaign: boolean = false
 ): Promise<Ticket> => {
+  // Validações críticas
+  if (!contact || !contact.id) {
+    throw new Error(`FindOrCreateTicketService: contact é obrigatório e deve ter id. contact=${JSON.stringify(contact)}`);
+  }
+  
+  if (!whatsapp || !whatsapp.id) {
+    throw new Error(`FindOrCreateTicketService: whatsapp é obrigatório e deve ter id. whatsapp=${JSON.stringify(whatsapp)}`);
+  }
+
   let openAsLGPD = false;
-  if (settings.enableLGPD) {
+  if (settings && settings.enableLGPD) {
     openAsLGPD =
       !isCampaign &&
       !isTransfered &&
@@ -34,7 +43,7 @@ const FindOrCreateTicketService = async (
           isNil(contact?.lgpdAcceptedAt)));
   }
 
-  const DirectTicketsToWallets = settings.DirectTicketsToWallets;
+  const DirectTicketsToWallets = settings?.DirectTicketsToWallets || false;
 
   let ticket = await Ticket.findOne({
     where: {
@@ -100,6 +109,7 @@ const FindOrCreateTicketService = async (
       contactId: groupContact ? groupContact.id : contact.id,
       status:
         !isImported &&
+        settings &&
         !isNil(settings.enableLGPD) &&
         openAsLGPD &&
         !groupContact
@@ -123,6 +133,7 @@ const FindOrCreateTicketService = async (
       if (wallets && wallets[0]?.id) {
         (ticketData.status =
           !isImported &&
+          settings &&
           !isNil(settings.enableLGPD) &&
           openAsLGPD &&
           !groupContact

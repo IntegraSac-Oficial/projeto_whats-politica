@@ -83,18 +83,37 @@ const SendWhatsAppMessage = async ({
 
   const contactNumber = await Contact.findByPk(ticket.contactId);
 
+  const buildDefaultJid = (): string =>
+    `${contactNumber.number}@${
+      ticket.isGroup ? "g.us" : "s.whatsapp.net"
+    }`;
+
   let number: string;
 
   if (
     contactNumber.remoteJid &&
     contactNumber.remoteJid !== "" &&
-    contactNumber.remoteJid.includes("@")
+    contactNumber.remoteJid.includes("@") &&
+    !contactNumber.remoteJid.includes("@lid")
   ) {
     number = contactNumber.remoteJid;
   } else {
-    number = `${contactNumber.number}@${
-      ticket.isGroup ? "g.us" : "s.whatsapp.net"
-    }`;
+    number = buildDefaultJid();
+
+    // Opcional: atualizar contato para usar o JID normalizado, evitando @lid futuros
+    try {
+      if (
+        contactNumber.remoteJid === null ||
+        contactNumber.remoteJid?.includes("@lid")
+      ) {
+        await contactNumber.update({ remoteJid: number });
+      }
+    } catch (updateError) {
+      logger.debug(
+        { contactId: contactNumber.id, error: updateError?.message },
+        "[SendWhatsAppMessage] Falha ao atualizar remoteJid normalizado (não crítico)"
+      );
+    }
   }
 
   if (quotedMsg) {
@@ -373,16 +392,35 @@ const SendWhatsAppMessage = async ({
         }, 'Construindo estrutura de mensagem (não veio do provider)');
       }
       
+      // IMPORTANTE: Garantir que remoteJid seja o número normalizado (não @lid)
+      // O número já foi normalizado acima, usar ele diretamente
+      const normalizedRemoteJid = number; // number já está no formato correto (ex: 120363404845642390@g.us)
+      
       sentMessage = {
         key: {
           id: providerMessage.key.id,
-          remoteJid: providerMessage.key.remoteJid,
+          remoteJid: normalizedRemoteJid, // Usar o número normalizado, não o que vem do provider
           fromMe: true, // Sempre true para mensagens enviadas
           participant: providerMessage.key.participant
         },
         message: messageStructure,
         messageTimestamp: providerMessage.messageTimestamp || Math.floor(Date.now() / 1000)
       } as WAMessage;
+      
+      logger.info({ 
+        whatsappId: whatsapp.id,
+        providerRemoteJid: providerMessage.key.remoteJid,
+        normalizedRemoteJid: normalizedRemoteJid,
+        number: number,
+        messageId: sentMessage.key.id,
+        sentMessageKey: sentMessage.key
+      }, '📤 Mensagem convertida - remoteJid normalizado para salvar');
+      
+      // Nos envios via provider, garantir que remoteJid use o número que estamos enviando
+      // (principalmente para grupos, onde o provider pode retornar @lid)
+      if (number) {
+        sentMessage.key.remoteJid = number;
+      }
       
       logger.debug({ 
         whatsappId: whatsapp.id,
@@ -522,6 +560,9 @@ const SendWhatsAppMessage = async ({
           logger.debug({ 
             whatsappId: whatsapp.id,
             wid: waMessage.key.id,
+            widLength: waMessage.key.id?.length,
+            widType: typeof waMessage.key.id,
+            remoteJid: waMessage.key.remoteJid,
             msgBody,
             msgType,
             hasMessage: !!waMessage.message,
@@ -537,13 +578,18 @@ const SendWhatsAppMessage = async ({
               companyId: ticket.companyId
             });
             
-            logger.info({ 
-              whatsappId: whatsapp.id, 
-              messageId: savedMessage.id, 
-              wid: waMessage.key.id,
-              body: savedMessage.body,
-              mediaType: savedMessage.mediaType
-            }, '✅ Mensagem enviada via WhatsMeow salva no banco');
+          logger.info({ 
+            whatsappId: whatsapp.id, 
+            messageId: savedMessage.id, 
+            wid: waMessage.key.id,
+            widInDb: savedMessage.wid,
+            remoteJid: waMessage.key.remoteJid,
+            remoteJidInDb: savedMessage.remoteJid,
+            fromMe: savedMessage.fromMe,
+            body: savedMessage.body,
+            mediaType: savedMessage.mediaType,
+            ticketId: savedMessage.ticketId
+          }, '✅ Mensagem enviada via WhatsMeow salva no banco - VERIFICAR wid e remoteJid');
           } catch (createError: any) {
             // Log detalhado do erro
             logger.error({ 

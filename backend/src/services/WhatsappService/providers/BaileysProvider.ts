@@ -324,5 +324,26 @@ export class BaileysProvider implements IWhatsAppProvider {
       pushName: msg.pushName
     } as WAMessage;
   }
+
+  async getContactPicture(
+    whatsappId: number,
+    jid: string
+  ): Promise<{ exists: boolean; url?: string }> {
+    // Baileys usa profilePictureUrl diretamente do wbot
+    try {
+      const wbot = getWbot(whatsappId);
+      if (wbot && wbot.profilePictureUrl) {
+        const url = await wbot.profilePictureUrl(jid, "image");
+        return {
+          exists: !!url,
+          url: url || undefined
+        };
+      }
+      return { exists: false };
+    } catch (error: any) {
+      logger.error({ error, whatsappId, jid }, 'Erro ao buscar foto de perfil via Baileys');
+      return { exists: false };
+    }
+  }
 }
 

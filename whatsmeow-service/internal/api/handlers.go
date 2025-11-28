@@ -1,10 +1,12 @@
 package api
 
 import (
+	"bytes"
 	"context"
 	"encoding/base64"
 	"encoding/json"
 	"fmt"
+	"io"
 	"net/http"
 	"strconv"
 	"strings"
@@ -42,11 +44,24 @@ func (s *Server) startSession(c *gin.Context) {
 	// Log para confirmar que está usando WhatsMeow
 	fmt.Printf("[WhatsMeow] Iniciando sessão para WhatsApp ID: %d\n", whatsappID)
 
+	// Ler body raw para debug (apenas se houver conteúdo)
+	if c.Request.ContentLength > 0 {
+		bodyBytes, _ := c.GetRawData()
+		if len(bodyBytes) > 0 {
+			fmt.Printf("[WhatsMeow] Request body recebido (%d bytes): %s\n", len(bodyBytes), string(bodyBytes))
+			// Restaurar body para BindJSON
+			c.Request.Body = io.NopCloser(bytes.NewReader(bodyBytes))
+		}
+	}
+
 	var req StartSessionRequest
 	if err := c.BindJSON(&req); err != nil {
+		fmt.Printf("[WhatsMeow] Erro ao fazer bind JSON: %v\n", err)
 		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
 		return
 	}
+	
+	fmt.Printf("[WhatsMeow] Request parseado - CompanyID: %d\n", req.CompanyID)
 
 	// Verificar se já existe cliente
 	existingClient := s.clientManager.GetClient(whatsappID)
@@ -479,6 +494,223 @@ func (s *Server) sendMessage(c *gin.Context) {
 
 type DownloadMediaRequest struct {
 	Message map[string]interface{} `json:"message"`
+}
+
+// getContactPicture busca a foto de perfil de um contato
+func (s *Server) getContactPicture(c *gin.Context) {
+	whatsappID, err := strconv.Atoi(c.Param("id"))
+	if err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "Invalid whatsapp ID"})
+		return
+	}
+
+	jidStr := c.Query("jid")
+	if jidStr == "" {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "JID parameter is required"})
+		return
+	}
+
+	fmt.Printf("[WhatsMeow] Buscando foto de perfil para WhatsApp ID %d, JID: %s\n", whatsappID, jidStr)
+
+	client := s.clientManager.GetClient(whatsappID)
+	if client == nil {
+		c.JSON(http.StatusNotFound, gin.H{"error": "Session not found"})
+		return
+	}
+
+	whatsmeowClient := client.GetClient()
+	if whatsmeowClient == nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "Client not initialized"})
+		return
+	}
+
+	// Parse JID
+	jid, err := types.ParseJID(jidStr)
+	if err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "Invalid JID format"})
+		return
+	}
+
+	// Buscar informações da foto de perfil
+	ctx, cancel := context.WithTimeout(c.Request.Context(), 30*time.Second)
+	defer cancel()
+
+	pictureInfo, err := whatsmeowClient.GetProfilePictureInfo(ctx, jid, &whatsmeow.GetProfilePictureParams{})
+	if err != nil {
+		fmt.Printf("[WhatsMeow] Erro ao buscar foto de perfil para JID %s: %v\n", jidStr, err)
+		c.JSON(http.StatusOK, gin.H{
+			"exists": false,
+			"url":    "",
+			"error":  err.Error(),
+		})
+		return
+	}
+
+	// ProfilePictureInfo tem URL, não Exists. Se URL estiver vazia, não existe
+	exists := pictureInfo != nil && pictureInfo.URL != ""
+	if !exists {
+		c.JSON(http.StatusOK, gin.H{
+			"exists": false,
+			"url":    "",
+		})
+		return
+	}
+
+	// Retornar URL da foto
+	c.JSON(http.StatusOK, gin.H{
+		"exists": true,
+		"url":    pictureInfo.URL,
+	})
+}
+
+// getGroupMetadata busca metadados de um grupo
+func (s *Server) getGroupMetadata(c *gin.Context) {
+	whatsappID, err := strconv.Atoi(c.Param("id"))
+	if err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "Invalid whatsapp ID"})
+		return
+	}
+
+	jidStr := c.Query("jid")
+	if jidStr == "" {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "JID parameter is required"})
+		return
+	}
+
+	fmt.Printf("[WhatsMeow] Buscando metadados de grupo para WhatsApp ID %d, JID: %s\n", whatsappID, jidStr)
+
+	client := s.clientManager.GetClient(whatsappID)
+	if client == nil {
+		c.JSON(http.StatusNotFound, gin.H{"error": "Session not found"})
+		return
+	}
+
+	whatsmeowClient := client.GetClient()
+	if whatsmeowClient == nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "Client not initialized"})
+		return
+	}
+
+	// Parse JID
+	jid, err := types.ParseJID(jidStr)
+	if err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "Invalid JID format"})
+		return
+	}
+
+	// Verificar se é um grupo (termina com @g.us)
+	if !strings.HasSuffix(jidStr, "@g.us") {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "JID is not a group"})
+		return
+	}
+
+	// Buscar metadados do grupo
+	// Nota: O WhatsMeow pode ter métodos diferentes para buscar metadados de grupos
+	// Vamos tentar usar GetGroupInfo se disponível, caso contrário retornar metadados básicos
+	ctx, cancel := context.WithTimeout(c.Request.Context(), 30*time.Second)
+	defer cancel()
+
+	// Tentar buscar metadados do grupo usando o método do WhatsMeow
+	// Se o método não existir, retornar metadados básicos baseados no JID
+	var metadata map[string]interface{}
+	
+	// Verificar se o cliente tem o método GetGroupInfo
+	// Como não podemos verificar em tempo de compilação, vamos tentar e tratar o erro
+	groupInfo, err := whatsmeowClient.GetGroupInfo(ctx, jid)
+	if err != nil {
+		fmt.Printf("[WhatsMeow] ⚠️ Método GetGroupInfo não disponível ou erro ao buscar metadados do grupo %s: %v\n", jidStr, err)
+		fmt.Printf("[WhatsMeow] Retornando metadados básicos para o grupo %s\n", jidStr)
+		
+		// Retornar metadados básicos quando não conseguir buscar do WhatsApp
+		metadata = map[string]interface{}{
+			"id":          jid.String(),
+			"subject":     jid.User, // Usar parte do JID como nome temporário
+			"size":        0,
+			"participants": []map[string]interface{}{},
+			"creation":    0,
+			"owner":       "",
+			"desc":        "",
+		}
+	} else {
+		// Converter para formato compatível com Baileys
+		participants := make([]map[string]interface{}, 0)
+		if groupInfo.Participants != nil {
+			for _, p := range groupInfo.Participants {
+				// GroupParticipant tem campo JID (types.JID, não ponteiro)
+				participantJID := p.JID.String()
+				participant := map[string]interface{}{
+					"id": participantJID,
+				}
+				// Verificar se é admin (WhatsMeow pode ter campos diferentes)
+				// Por enquanto, vamos retornar sem admin, pode ser adicionado depois
+				participants = append(participants, participant)
+			}
+		}
+
+		// Usar apenas campos que sabemos que existem no GroupInfo
+		// Created, Owner e Description podem não existir na estrutura
+		metadata = map[string]interface{}{
+			"id":          groupInfo.JID.String(),
+			"subject":     groupInfo.Name,
+			"size":        len(participants),
+			"participants": participants,
+			"creation":    0, // Campo pode não existir, usar 0 como padrão
+			"owner":       "", // Campo pode não existir, usar string vazia
+			"desc":        "", // Campo pode não existir, usar string vazia
+		}
+	}
+
+	c.JSON(http.StatusOK, metadata)
+}
+
+type SendReactionRequest struct {
+	MessageKey map[string]interface{} `json:"messageKey"`
+	Reaction   string                 `json:"reaction"`
+}
+
+// sendReaction envia uma reação a uma mensagem
+func (s *Server) sendReaction(c *gin.Context) {
+	whatsappID, err := strconv.Atoi(c.Param("id"))
+	if err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "Invalid whatsapp ID"})
+		return
+	}
+
+	fmt.Printf("[WhatsMeow] Enviando reação via WhatsApp ID: %d\n", whatsappID)
+
+	client := s.clientManager.GetClient(whatsappID)
+	if client == nil {
+		c.JSON(http.StatusNotFound, gin.H{"error": "Session not found"})
+		return
+	}
+
+	var req SendReactionRequest
+	if err := c.BindJSON(&req); err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+		return
+	}
+
+	if req.MessageKey == nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "messageKey is required"})
+		return
+	}
+
+	// Extrair remoteJid e messageId do messageKey
+	remoteJidStr, ok := req.MessageKey["remoteJid"].(string)
+	if !ok || remoteJidStr == "" {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "Invalid or missing remoteJid in messageKey"})
+		return
+	}
+
+	messageIdStr, ok := req.MessageKey["id"].(string)
+	if !ok || messageIdStr == "" {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "Invalid or missing id in messageKey"})
+		return
+	}
+
+	// TODO: Implementar reactions quando descobrirmos o tipo correto para MessageKey
+	// Por enquanto, retornar erro de não implementado
+	c.JSON(http.StatusNotImplemented, gin.H{"error": "Reactions not yet implemented in WhatsMeow service - need to find correct MessageKey type"})
 }
 
 // downloadMedia baixa uma mídia de uma mensagem

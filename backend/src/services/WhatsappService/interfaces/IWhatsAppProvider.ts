@@ -204,5 +204,16 @@ export interface IWhatsAppProvider {
     name?: string;
     platform?: string;
   }>;
+  
+  /**
+   * Obtém a foto de perfil de um contato
+   * @param whatsappId ID da instância WhatsApp
+   * @param jid JID do contato (ex: 5511999999999@s.whatsapp.net)
+   * @returns Informações da foto de perfil (exists, url)
+   */
+  getContactPicture(whatsappId: number, jid: string): Promise<{
+    exists: boolean;
+    url?: string;
+  }>;
 }
 
