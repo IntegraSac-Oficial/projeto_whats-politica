@@ -86,6 +86,10 @@ const SendWhatsAppReaction = async ({
         }
       }
 
+      if (!provider.sendReaction) {
+        throw new AppError("Provider does not support sendReaction", 400);
+      }
+      
       messageReaction = await provider.sendReaction(
         whatsapp.id!,
         {

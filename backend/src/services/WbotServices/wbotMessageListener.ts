@@ -2505,11 +2505,11 @@ const verifyQueue = async (
     chatbot = queues[0]?.chatbots.length > 1;
   }
 
-  const enableQueuePosition = settings.sendQueuePosition === "enabled";
+  const enableQueuePosition = settings?.sendQueuePosition === "enabled";
 
   if (queues.length === 1 && !chatbot) {
     const sendGreetingMessageOneQueues =
-      settings.sendGreetingMessageOneQueues === "enabled" || false;
+      settings?.sendGreetingMessageOneQueues === "enabled" || false;
 
     if (!msg.key.fromMe && !ticket.isGroup && queues[0].integrationId) {
       const integrations = await ShowQueueIntegrationService(
@@ -2682,7 +2682,7 @@ const verifyQueue = async (
 
     if (enableQueuePosition) {
       const qtd = count.count === 0 ? 1 : count.count;
-      const msgFila = `${settings.sendQueuePositionMessage} *${qtd}*`;
+      const msgFila = `${settings?.sendQueuePositionMessage || ""} *${qtd}*`;
       const bodyFila = formatBody(`${msgFila}`, ticket);
       const debouncedSentMessagePosicao = debounce(
         async () => {
@@ -4691,7 +4691,7 @@ const handleMessage = async (
 
     const settings = await CompaniesSettings.findOne({
       where: { companyId }
-    }) || {}; // Garantir que settings nunca seja null
+    });
     
     const enableLGPD = settings?.enableLGPD === "enabled";
 
@@ -5249,7 +5249,7 @@ const handleMessage = async (
               ticket.amountUsedBotQueues <= whatsapp.maxUseBotQueues) &&
             !isNil(settings?.lgpdMessage)
           ) {
-            if (!isNil(settings?.lgpdMessage) && settings.lgpdMessage !== "") {
+            if (!isNil(settings?.lgpdMessage) && settings?.lgpdMessage !== "") {
               const bodyMessageLGPD = formatBody(
                 `\u200e${settings?.lgpdMessage}`,
                 ticket
@@ -5371,22 +5371,22 @@ const handleMessage = async (
 
     let currentSchedule;
 
-    if (settings.scheduleType === "company") {
+    if (settings?.scheduleType === "company") {
       currentSchedule = await VerifyCurrentSchedule(companyId, 0, 0);
-    } else if (settings.scheduleType === "connection") {
+    } else if (settings?.scheduleType === "connection") {
       currentSchedule = await VerifyCurrentSchedule(companyId, 0, whatsapp.id);
     }
 
     try {
       if (
         !msg.key.fromMe &&
-        settings.scheduleType &&
+        settings?.scheduleType &&
         (!ticket.isGroup || whatsapp.groupAsTicket === "enabled") &&
         !["open", "group"].includes(ticket.status)
       ) {
         if (
-          (settings.scheduleType === "company" ||
-            settings.scheduleType === "connection") &&
+          (settings?.scheduleType === "company" ||
+            settings?.scheduleType === "connection") &&
           !isNil(currentSchedule) &&
           (!currentSchedule || currentSchedule.inActivity === false)
         ) {

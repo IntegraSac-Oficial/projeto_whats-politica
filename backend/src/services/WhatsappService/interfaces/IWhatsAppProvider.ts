@@ -215,5 +215,22 @@ export interface IWhatsAppProvider {
     exists: boolean;
     url?: string;
   }>;
+  
+  /**
+   * Envia uma reação a uma mensagem
+   * @param whatsappId ID da instância WhatsApp
+   * @param messageKey Chave da mensagem (id, remoteJid, participant)
+   * @param reaction Emoji da reação (ex: "👍") ou string vazia para remover
+   * @returns Mensagem de reação enviada
+   */
+  sendReaction?(
+    whatsappId: number,
+    messageKey: {
+      id?: string;
+      remoteJid: string;
+      participant?: string;
+    },
+    reaction: string
+  ): Promise<IWhatsAppMessage>;
 }
 
