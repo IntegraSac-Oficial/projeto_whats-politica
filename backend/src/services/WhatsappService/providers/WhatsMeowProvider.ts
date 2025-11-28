@@ -415,11 +415,35 @@ export class WhatsMeowProvider implements IWhatsAppProvider {
         return { exists: false };
       }
     } catch (error: any) {
-      logger.error({ 
-        error: error.response?.data || error.message, 
-        whatsappId, 
-        jid 
-      }, 'Erro ao buscar foto de perfil via WhatsMeow');
+      const errorMessage = error?.response?.data?.error || error?.message || String(error);
+      const isNotAuthorized = errorMessage?.includes("not-authorized") || errorMessage?.includes("401");
+      const isGroup = jid?.includes("@g.us");
+      
+      // Para grupos, "not-authorized" pode ser normal (alguns grupos não permitem ver foto)
+      if (isNotAuthorized && isGroup) {
+        logger.debug({ 
+          whatsappId, 
+          jid,
+          error: errorMessage
+        }, '⚠️ Foto de perfil do grupo não autorizada (pode ser normal)');
+        return { exists: false };
+      }
+      
+      // Para contatos individuais ou outros erros, logar como warning
+      if (isNotAuthorized) {
+        logger.warn({ 
+          whatsappId, 
+          jid,
+          error: errorMessage
+        }, '⚠️ Erro de autorização ao buscar foto de perfil via WhatsMeow');
+      } else {
+        logger.error({ 
+          error: errorMessage, 
+          whatsappId, 
+          jid 
+        }, 'Erro ao buscar foto de perfil via WhatsMeow');
+      }
+      
       return { exists: false };
     }
   }
@@ -511,6 +535,18 @@ export class WhatsMeowProvider implements IWhatsAppProvider {
               pushName: event.data.pushName,
               setAt: event.data.setAt
             });
+          } else if (event.type === 'groups.update') {
+            // Evento groups.update indica atualização de informações do grupo (incluindo foto)
+            logger.info({ 
+              whatsappId, 
+              groups: event.data?.length || 0
+            }, '👥 WhatsMeowProvider: groups.update event received');
+            
+            // Emitir evento para que o backend possa processar a atualização do grupo
+            // event.data deve ser um array de GroupMetadata
+            if (Array.isArray(event.data) && event.data.length > 0) {
+              this.eventEmitter.emit(`groups.update:${whatsappId}`, event.data);
+            }
           } else if (event.type === 'receipt') {
             // Evento Receipt indica confirmação de entrega/leitura
             logger.info({ 

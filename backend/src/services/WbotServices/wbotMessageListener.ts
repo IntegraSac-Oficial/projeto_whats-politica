@@ -1344,10 +1344,12 @@ const getProfilePicUrl = async (
     profilePicCache.set(cacheKey, { url: defaultPicUrl, timestamp: now });
     return defaultPicUrl;
   } catch (error) {
-    if (
-      (error as any)?.message &&
-      (error as any).message.includes("not-authorized")
-    ) {
+    const errorMessage = (error as any)?.message || String(error);
+    const isNotAuthorized = errorMessage.includes("not-authorized");
+    const isItemNotFound = errorMessage.includes("item-not-found");
+    const isGroup = jid.includes("@g.us");
+    
+    if (isNotAuthorized || isItemNotFound) {
       try {
         const number = jid.replace(/\D/g, "");
         const contactToUpdate = await Contact.findOne({
@@ -1359,18 +1361,29 @@ const getProfilePicUrl = async (
           });
         }
       } catch (updateError) {
-        logger.error(
-          `Erro ao atualizar lastProfilePictureAttempt para ${jid}: ${updateError.message}`
+        // Silenciar erro de atualização
+      }
+      
+      // Para grupos, "not-authorized" ou "item-not-found" pode ser normal
+      if (isGroup && (isNotAuthorized || isItemNotFound)) {
+        logger.debug(
+          `Foto de perfil do grupo ${jid} não disponível (${errorMessage}) - usando padrão`
+        );
+      } else if (isNotAuthorized || isItemNotFound) {
+        // Para contatos individuais, logar como warning
+        logger.warn(
+          `Foto de perfil não disponível para ${jid}: ${errorMessage}. Usando imagem padrão.`
         );
       }
+      
       profilePicCache.set(cacheKey, { url: defaultPicUrl, timestamp: now });
       return defaultPicUrl;
     }
+    
+    // Para outros erros, logar como warning (não error)
     try {
       logger.warn(
-        `Falha ao buscar foto de perfil para ${jid}: ${
-          (error as any)?.message
-        }. Usando imagem padrão.`
+        `Falha ao buscar foto de perfil para ${jid}: ${errorMessage}. Usando imagem padrão.`
       );
     } catch {}
     profilePicCache.set(cacheKey, { url: defaultPicUrl, timestamp: now });
@@ -1409,34 +1422,48 @@ const verifyContact = async (
   // Verificar se é grupo antes de tentar buscar foto (depois de declarar resolvedJid)
   const isGroup = msgContact.id?.includes("@g.us") || resolvedJid?.includes("@g.us");
 
-  if (isGroupParticipant || isGroup) {
-    // Para participantes de grupo ou grupos, usar foto padrão
-    // Grupos não têm foto de perfil no mesmo formato que contatos individuais
-    profilePicUrl = `${process.env.FRONTEND_URL}/nopicture.png`;
-  } else {
-    try {
-      // Verificar se usa WhatsMeow provider
-      const Whatsapp = (await import("../../models/Whatsapp")).default;
-      const whatsapp = await Whatsapp.findOne({
-        where: { id: wbot.id, companyId }
-      });
+  // Buscar foto de perfil - agora suporta grupos também (especialmente com WhatsMeow)
+  try {
+    // Verificar se usa WhatsMeow provider
+    const Whatsapp = (await import("../../models/Whatsapp")).default;
+    const whatsapp = await Whatsapp.findOne({
+      where: { id: wbot.id, companyId }
+    });
+    
+    const useProvider = whatsapp?.channel === "whatsapp" && 
+                       (whatsapp?.provider === "whatsmeow");
+    
+    if (useProvider && whatsapp?.id) {
+      // Usar GetProfilePicUrl do serviço que tem suporte a WhatsMeow (incluindo grupos)
+      const GetProfilePicUrl = (await import("./GetProfilePicUrl")).default;
+      const number = msgContact.id.replace(/@.*$/, '').replace(/\D/g, '');
       
-      const useProvider = whatsapp?.channel === "whatsapp" && 
-                         (whatsapp?.provider === "whatsmeow");
-      
-      if (useProvider && whatsapp?.id) {
-        // Usar GetProfilePicUrl do serviço que tem suporte a WhatsMeow
-        const GetProfilePicUrl = (await import("./GetProfilePicUrl")).default;
-        const number = msgContact.id.replace(/@.*$/, '').replace(/\D/g, '');
-        profilePicUrl = await GetProfilePicUrl(number, companyId);
+      // Para grupos, passar o remoteJid completo para GetProfilePicUrl
+      if (isGroup) {
+        const Contact = (await import("../../models/Contact")).default;
+        const contact = await Contact.findOne({
+          where: { remoteJid: msgContact.id, companyId }
+        });
+        profilePicUrl = await GetProfilePicUrl(number, companyId, contact || undefined);
       } else {
-        // Usar função local para Baileys
-        profilePicUrl = await getProfilePicUrl(wbot, msgContact.id, companyId);
+        profilePicUrl = await GetProfilePicUrl(number, companyId);
       }
-    } catch (e) {
-      Sentry.captureException(e);
-      profilePicUrl = `${process.env.FRONTEND_URL}/nopicture.png`;
+    } else if (isGroup) {
+      // Para Baileys, grupos ainda não têm suporte completo para foto
+      // Mas vamos tentar buscar mesmo assim
+      try {
+        profilePicUrl = await getProfilePicUrl(wbot, msgContact.id, companyId);
+      } catch (e) {
+        // Se falhar, usar foto padrão
+        profilePicUrl = `${process.env.FRONTEND_URL}/nopicture.png`;
+      }
+    } else {
+      // Usar função local para Baileys (contatos individuais)
+      profilePicUrl = await getProfilePicUrl(wbot, msgContact.id, companyId);
     }
+  } catch (e) {
+    Sentry.captureException(e);
+    profilePicUrl = `${process.env.FRONTEND_URL}/nopicture.png`;
   }
   let resolvedNumber = msgContact.id.replace(/\D/g, "");
   let lid: string | undefined;

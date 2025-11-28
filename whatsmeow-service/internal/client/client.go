@@ -383,6 +383,76 @@ func (c *Client) handleEvent(evt interface{}) error {
 			})
 		}
 
+	case *events.GroupInfo:
+		// Evento GroupInfo indica atualização de informações do grupo (incluindo foto)
+		fmt.Printf("[WhatsMeow] 👥 Evento GroupInfo recebido para WhatsApp ID %d - Grupo: %s\n",
+			c.whatsappID, v.JID.String())
+		
+		// Verificar se é realmente um grupo
+		if !strings.HasSuffix(v.JID.String(), "@g.us") {
+			fmt.Printf("[WhatsMeow] ⚠️ GroupInfo recebido para JID que não é grupo: %s\n", v.JID.String())
+			return nil
+		}
+		
+		// Buscar informações completas do grupo usando GetGroupInfo
+		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+		defer cancel()
+		
+		groupInfo, err := c.client.GetGroupInfo(ctx, v.JID)
+		if err != nil {
+			fmt.Printf("[WhatsMeow] ⚠️ Erro ao buscar GroupInfo para grupo %s: %v\n", v.JID.String(), err)
+			// Mesmo com erro, enviar evento básico com informações disponíveis
+			c.sendEventToWebSockets("groups.update", []map[string]interface{}{
+				{
+					"id":          v.JID.String(),
+					"subject":     v.JID.User, // Usar parte do JID como fallback
+					"size":        0,
+					"participants": []map[string]interface{}{},
+					"creation":    0,
+					"owner":       "",
+					"desc":        "",
+				},
+			})
+			return nil
+		}
+		
+		// Converter participantes para formato esperado pelo backend
+		participants := make([]map[string]interface{}, 0)
+		if groupInfo.Participants != nil {
+			for _, p := range groupInfo.Participants {
+				participants = append(participants, map[string]interface{}{
+					"id": p.JID.String(),
+				})
+			}
+		}
+		
+		// Enviar evento groups.update no formato esperado pelo backend (array de GroupMetadata)
+		groupMetadata := map[string]interface{}{
+			"id":          groupInfo.JID.String(),
+			"subject":     groupInfo.Name,
+			"size":        len(participants),
+			"participants": participants,
+			"creation":    0, // Campo pode não existir
+			"owner":       "", // Campo pode não existir
+			"desc":        "", // Campo pode não existir
+		}
+		
+		fmt.Printf("[WhatsMeow] 📤 Enviando evento groups.update para WhatsApp ID %d - Grupo: %s, Nome: %s, Participantes: %d\n",
+			c.whatsappID, groupInfo.JID.String(), groupInfo.Name, len(participants))
+		
+		c.sendEventToWebSockets("groups.update", []map[string]interface{}{groupMetadata})
+
+	case *events.Picture:
+		// Evento Picture indica mudança na foto de perfil (grupo ou contato)
+		fmt.Printf("[WhatsMeow] 📸 Evento Picture recebido para WhatsApp ID %d - JID: %s\n",
+			c.whatsappID, v.JID.String())
+		
+		// Foto foi atualizada, enviar evento para o backend buscar nova foto
+		fmt.Printf("[WhatsMeow] 🔄 Foto de perfil atualizada para JID %s - disparando evento para backend buscar\n", v.JID.String())
+		c.sendEventToWebSockets("picture.updated", map[string]interface{}{
+			"jid": v.JID.String(),
+		})
+
 	default:
 		fmt.Printf("[WhatsMeow] ⚠️ Evento desconhecido recebido para WhatsApp ID %d: %T\n",
 			c.whatsappID, evt)

@@ -27,29 +27,58 @@ const getProfilePicUrlWithRetry = async (
 ): Promise<string> => {
   const defaultPicUrl = `${process.env.FRONTEND_URL}/nopicture.png`;
 
-  const twentyFourHoursAgo = new Date();
-  twentyFourHoursAgo.setHours(twentyFourHoursAgo.getHours() - 24);
+  // Para grupos, SEMPRE tentar buscar foto (podem ser atualizadas a qualquer momento)
+  const isGroup = contact.remoteJid?.includes("@g.us");
+  
+  if (!isGroup) {
+    // Apenas para contatos individuais verificar lastProfilePictureAttempt
+    const twentyFourHoursAgo = new Date();
+    twentyFourHoursAgo.setHours(twentyFourHoursAgo.getHours() - 24);
 
-  if (
-    contact.lastProfilePictureAttempt &&
-    contact.lastProfilePictureAttempt > twentyFourHoursAgo
-  ) {
-    logger.warn(
-      `Tentativa de buscar foto para ${contact.remoteJid} pulada devido a falha recente.`
-    );
-    return defaultPicUrl;
+    if (
+      contact.lastProfilePictureAttempt &&
+      contact.lastProfilePictureAttempt > twentyFourHoursAgo
+    ) {
+      logger.warn(
+        `Tentativa de buscar foto para ${contact.remoteJid} pulada devido a falha recente.`
+      );
+      return defaultPicUrl;
+    }
   }
 
   try {
     const profileUrl = await wbot.profilePictureUrl(contact.remoteJid, "image");
     return profileUrl;
-  } catch (error) {
-    if (error.message && error.message.includes("not-authorized")) {
-      await contact.update({ lastProfilePictureAttempt: new Date() });
+  } catch (error: any) {
+    const errorMessage = error?.message || String(error);
+    const isNotAuthorized = errorMessage.includes("not-authorized");
+    const isItemNotFound = errorMessage.includes("item-not-found");
+    const isGroup = contact.remoteJid?.includes("@g.us");
+    
+    if (isNotAuthorized || isItemNotFound) {
+      // Só marcar falha para contatos individuais, não para grupos
+      if (!isGroup) {
+        await contact.update({ lastProfilePictureAttempt: new Date() });
+      }
+      
+      // Para grupos, "not-authorized" ou "item-not-found" pode ser normal
+      if (isGroup) {
+        logger.debug(
+          `Foto de perfil do grupo ${contact.remoteJid} não disponível (${errorMessage}) - usando padrão`
+        );
+      } else {
+        // Para contatos individuais, logar como warning
+        logger.warn(
+          `Foto de perfil não disponível para ${contact.remoteJid}: ${errorMessage}`
+        );
+      }
+    } else {
+      // Para outros erros, logar como warning
+      logger.warn(
+        `Erro ao buscar foto de perfil para ${contact.remoteJid}: ${errorMessage}`
+      );
     }
-    logger.error(
-      `Erro ao buscar foto de perfil para ${contact.remoteJid}: ${error.message}`
-    );
+    
     return defaultPicUrl;
   }
 };
@@ -75,23 +104,152 @@ const GetProfilePicUrl = async (
       const { WhatsMeowProvider } = await import("../WhatsappService/providers/WhatsMeowProvider");
       const provider = new WhatsMeowProvider();
       
-      const jid = contact?.remoteJid || `${number}@s.whatsapp.net`;
+      // Determinar JID correto: usar remoteJid do contato se disponível, ou construir baseado no tipo
+      let jid: string;
+      if (contact?.remoteJid) {
+        jid = contact.remoteJid;
+      } else if (contact?.isGroup) {
+        // Se for grupo mas não tiver remoteJid, construir com @g.us
+        jid = `${number}@g.us`;
+      } else {
+        // Contato individual padrão
+        jid = `${number}@s.whatsapp.net`;
+      }
+      
+      // Para grupos, ignorar lastProfilePictureAttempt e sempre tentar buscar
+      // (fotos de grupo podem ser atualizadas a qualquer momento)
+      const isGroup = contact?.isGroup || jid.includes("@g.us");
+      const shouldSkip = !isGroup && contact?.lastProfilePictureAttempt;
+      
+      if (shouldSkip) {
+        const twentyFourHoursAgo = new Date();
+        twentyFourHoursAgo.setHours(twentyFourHoursAgo.getHours() - 24);
+        if (contact.lastProfilePictureAttempt > twentyFourHoursAgo) {
+          logger.debug({ 
+            number, 
+            companyId, 
+            jid,
+            lastAttempt: contact.lastProfilePictureAttempt
+          }, '⏭️ Pulando busca de foto (tentativa recente para contato individual)');
+          return contact.profilePicUrl || `${process.env.FRONTEND_URL}/nopicture.png`;
+        }
+      }
+      
+      logger.info({ 
+        number, 
+        companyId, 
+        jid, 
+        isGroup,
+        hasLastAttempt: !!contact?.lastProfilePictureAttempt,
+        whatsappId: defaultWhatsapp.id
+      }, '🔍 Buscando foto de perfil via WhatsMeow');
+      
       const pictureInfo = await provider.getContactPicture(defaultWhatsapp.id, jid);
       
+      logger.info({ 
+        number, 
+        companyId, 
+        jid, 
+        isGroup,
+        exists: pictureInfo?.exists,
+        hasUrl: !!pictureInfo?.url,
+        urlPreview: pictureInfo?.url ? pictureInfo.url.substring(0, 50) + "..." : "N/A"
+      }, '📥 Resposta de getContactPicture recebida');
+      
       if (pictureInfo && pictureInfo.exists && pictureInfo.url) {
-        logger.info({ number, companyId, jid, url: pictureInfo.url }, '✅ Foto de perfil obtida via WhatsMeow');
+        logger.info({ 
+          number, 
+          companyId, 
+          jid, 
+          url: pictureInfo.url, 
+          isGroup 
+        }, '✅ Foto de perfil obtida via WhatsMeow');
+        
+        // Limpar lastProfilePictureAttempt quando conseguimos buscar com sucesso
+        if (contact) {
+          try {
+            await contact.update({ 
+              lastProfilePictureAttempt: null,
+              profilePicUrl: pictureInfo.url
+            });
+          } catch (updateError) {
+            logger.debug({ 
+              error: updateError,
+              contactId: contact.id 
+            }, '⚠️ Erro ao atualizar lastProfilePictureAttempt (não crítico)');
+          }
+        }
+        
         return pictureInfo.url;
       } else {
-        logger.debug({ number, companyId, jid }, 'Foto de perfil não encontrada via WhatsMeow');
+        logger.debug({ 
+          number, 
+          companyId, 
+          jid, 
+          isGroup,
+          exists: pictureInfo?.exists 
+        }, 'Foto de perfil não encontrada via WhatsMeow');
+        
+        // Para grupos, não marcar como falha (pode ser que a foto não esteja disponível ainda)
+        // Apenas marcar para contatos individuais
+        if (contact && !isGroup) {
+          try {
+            await contact.update({ lastProfilePictureAttempt: new Date() });
+          } catch (updateError) {
+            // Silenciar erro
+          }
+        }
+        
         return `${process.env.FRONTEND_URL}/nopicture.png`;
       }
-    } catch (error) {
-      logger.error({ 
-        error, 
-        number, 
-        companyId,
-        whatsappId: defaultWhatsapp.id 
-      }, 'Erro ao buscar foto de perfil via WhatsMeow');
+    } catch (error: any) {
+      const errorMessage = error?.response?.data?.error || error?.message || String(error);
+      const isNotAuthorized = errorMessage?.includes("not-authorized") || errorMessage?.includes("401");
+      const isItemNotFound = errorMessage?.includes("item-not-found") || errorMessage?.includes("404");
+      const isGroup = contact?.isGroup || (contact?.remoteJid?.includes("@g.us") ?? false);
+      
+      // Para grupos, "not-authorized" ou "item-not-found" pode ser normal
+      if ((isNotAuthorized || isItemNotFound) && isGroup) {
+        logger.debug({ 
+          number, 
+          companyId,
+          jid: contact?.remoteJid,
+          error: errorMessage
+        }, '⚠️ Foto de perfil do grupo não disponível (pode ser normal)');
+        // Não marcar como falha para grupos
+        return `${process.env.FRONTEND_URL}/nopicture.png`;
+      }
+      
+      // Para contatos individuais, marcar como tentativa falhada
+      if (contact && !isGroup) {
+        try {
+          await contact.update({ lastProfilePictureAttempt: new Date() });
+        } catch (updateError) {
+          // Silenciar erro
+        }
+      }
+      
+      // Para contatos individuais ou outros erros, logar como warning
+      if (isNotAuthorized || isItemNotFound) {
+        logger.warn({ 
+          number, 
+          companyId,
+          whatsappId: defaultWhatsapp.id,
+          jid: contact?.remoteJid,
+          error: errorMessage,
+          isGroup
+        }, '⚠️ Erro ao buscar foto de perfil via WhatsMeow');
+      } else {
+        logger.warn({ 
+          error: errorMessage, 
+          number, 
+          companyId,
+          whatsappId: defaultWhatsapp.id,
+          isGroup,
+          jid: contact?.remoteJid
+        }, '⚠️ Erro ao buscar foto de perfil via WhatsMeow');
+      }
+      
       return `${process.env.FRONTEND_URL}/nopicture.png`;
     }
   }
@@ -113,10 +271,29 @@ const GetProfilePicUrl = async (
       try {
         const profileUrl = await wbot.profilePictureUrl(jid, "image");
         return profileUrl;
-      } catch (error) {
-        logger.error(
-          `Erro ao buscar foto para novo contato ${jid}: ${error.message}`
-        );
+      } catch (error: any) {
+        const errorMessage = error?.message || String(error);
+        const isNotAuthorized = errorMessage.includes("not-authorized");
+        const isItemNotFound = errorMessage.includes("item-not-found");
+        const isGroup = jid.includes("@g.us");
+        
+        // Para grupos, "not-authorized" ou "item-not-found" pode ser normal
+        if (isGroup && (isNotAuthorized || isItemNotFound)) {
+          logger.debug(
+            `Foto de perfil do grupo ${jid} não disponível (${errorMessage}) - usando padrão`
+          );
+        } else if (isNotAuthorized || isItemNotFound) {
+          // Para contatos individuais, logar como warning
+          logger.warn(
+            `Foto de perfil não disponível para novo contato ${jid}: ${errorMessage}`
+          );
+        } else {
+          // Para outros erros, logar como warning
+          logger.warn(
+            `Erro ao buscar foto para novo contato ${jid}: ${errorMessage}`
+          );
+        }
+        
         return `${process.env.FRONTEND_URL}/nopicture.png`;
       }
     }

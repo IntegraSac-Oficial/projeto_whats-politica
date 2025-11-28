@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"reflect"
 	"strconv"
 	"strings"
 	"time"
@@ -535,20 +536,126 @@ func (s *Server) getContactPicture(c *gin.Context) {
 	ctx, cancel := context.WithTimeout(c.Request.Context(), 30*time.Second)
 	defer cancel()
 
-	pictureInfo, err := whatsmeowClient.GetProfilePictureInfo(ctx, jid, &whatsmeow.GetProfilePictureParams{})
+	isGroup := strings.HasSuffix(jidStr, "@g.us")
+	fmt.Printf("[WhatsMeow] 📸 Buscando foto de perfil para JID %s (grupo: %v, whatsappID: %d)\n", jidStr, isGroup, whatsappID)
+	
+	// Log detalhado da estrutura GetProfilePictureParams usando reflection
+	pictureParams := &whatsmeow.GetProfilePictureParams{}
+	t := reflect.TypeOf(*pictureParams)
+	fmt.Printf("[WhatsMeow] 🔍 Estrutura GetProfilePictureParams tem %d campos:\n", t.NumField())
+	for i := 0; i < t.NumField(); i++ {
+		field := t.Field(i)
+		value := reflect.ValueOf(*pictureParams).Field(i)
+		fmt.Printf("[WhatsMeow]   - %s (%s) = %v\n", field.Name, field.Type, value.Interface())
+	}
+	
+	// Tentar configurar parâmetros baseado no tipo (grupo vs usuário)
+	// Usar reflection para definir campos se existirem
+	paramsValue := reflect.ValueOf(pictureParams).Elem()
+	
+	// Tentar definir ExistingID se o campo existir
+	if existingIDField := paramsValue.FieldByName("ExistingID"); existingIDField.IsValid() && existingIDField.CanSet() {
+		existingIDField.SetString("") // String vazia para forçar busca da foto atual
+		fmt.Printf("[WhatsMeow] ✅ Campo ExistingID definido como string vazia\n")
+	}
+	
+	// Para grupos, tentar definir IsCommunity se o campo existir
+	if isGroup {
+		if isCommunityField := paramsValue.FieldByName("IsCommunity"); isCommunityField.IsValid() && isCommunityField.CanSet() {
+			// Tentar com false primeiro (grupos normais não são comunidades)
+			isCommunityField.SetBool(false)
+			fmt.Printf("[WhatsMeow] ✅ Campo IsCommunity definido como false (grupo normal)\n")
+		}
+	}
+	
+	// Log dos parâmetros finais antes da chamada
+	fmt.Printf("[WhatsMeow] 🔍 Parâmetros finais antes da chamada: %+v\n", pictureParams)
+	fmt.Printf("[WhatsMeow] 🔍 JID parseado: %+v (String: %s, Server: %s, User: %s)\n", 
+		jid, jid.String(), jid.Server, jid.User)
+	
+	// Chamar GetProfilePictureInfo
+	pictureInfo, err := whatsmeowClient.GetProfilePictureInfo(ctx, jid, pictureParams)
 	if err != nil {
-		fmt.Printf("[WhatsMeow] Erro ao buscar foto de perfil para JID %s: %v\n", jidStr, err)
-		c.JSON(http.StatusOK, gin.H{
-			"exists": false,
-			"url":    "",
-			"error":  err.Error(),
-		})
-		return
+		// Log detalhado do erro
+		errStr := err.Error()
+		errType := reflect.TypeOf(err).String()
+		fmt.Printf("[WhatsMeow] ❌ ERRO DETALHADO ao buscar foto de perfil:\n")
+		fmt.Printf("[WhatsMeow]   - Tipo do erro: %s\n", errType)
+		fmt.Printf("[WhatsMeow]   - Mensagem: %s\n", errStr)
+		fmt.Printf("[WhatsMeow]   - JID: %s\n", jidStr)
+		fmt.Printf("[WhatsMeow]   - É grupo: %v\n", isGroup)
+		
+		// Verificar se é erro de autorização (not-authorized)
+		isNotAuthorized := strings.Contains(errStr, "not-authorized") || 
+		                   strings.Contains(errStr, "401") ||
+		                   strings.Contains(errStr, "unauthorized") ||
+		                   strings.Contains(errStr, "forbidden") ||
+		                   strings.Contains(errStr, "403")
+		
+		// Para grupos, tentar novamente com IsCommunity: true se o erro for 401
+		// (alguns grupos podem ser tratados como comunidades)
+		if isNotAuthorized && isGroup {
+			fmt.Printf("[WhatsMeow] 🔄 Tentando novamente com IsCommunity: true (grupo pode ser comunidade)\n")
+			
+			// Tentar com IsCommunity: true
+			paramsValue := reflect.ValueOf(pictureParams).Elem()
+			if isCommunityField := paramsValue.FieldByName("IsCommunity"); isCommunityField.IsValid() && isCommunityField.CanSet() {
+				isCommunityField.SetBool(true)
+				fmt.Printf("[WhatsMeow] ✅ Campo IsCommunity alterado para true\n")
+				
+				// Tentar novamente
+				pictureInfo, err = whatsmeowClient.GetProfilePictureInfo(ctx, jid, pictureParams)
+				if err == nil {
+					fmt.Printf("[WhatsMeow] ✅ Sucesso na segunda tentativa com IsCommunity: true\n")
+					// Continuar com o fluxo normal abaixo
+				} else {
+					fmt.Printf("[WhatsMeow] ❌ Segunda tentativa também falhou: %v\n", err)
+					// Continuar com tratamento de erro abaixo
+				}
+			}
+		}
+		
+		// Se ainda houver erro após tentativas
+		if err != nil {
+			if isNotAuthorized && isGroup {
+				// Para grupos com erro de autorização após tentativas, retornar como se não existisse
+				fmt.Printf("[WhatsMeow] ⚠️ Foto de perfil do grupo %s não autorizada após tentativas (pode ser normal ou configuração de privacidade)\n", jidStr)
+				c.JSON(http.StatusOK, gin.H{
+					"exists": false,
+					"url":    "",
+					"error":  "not-authorized",
+				})
+				return
+			}
+			
+			// Para outros erros ou contatos individuais, logar e retornar erro
+			if isNotAuthorized {
+				fmt.Printf("[WhatsMeow] ⚠️ Erro de autorização ao buscar foto de perfil para JID %s: %v\n", jidStr, err)
+			} else {
+				fmt.Printf("[WhatsMeow] ❌ Erro ao buscar foto de perfil para JID %s: %v\n", jidStr, err)
+			}
+			
+			c.JSON(http.StatusOK, gin.H{
+				"exists": false,
+				"url":    "",
+				"error":  errStr,
+			})
+			return
+		}
 	}
 
 	// ProfilePictureInfo tem URL, não Exists. Se URL estiver vazia, não existe
 	exists := pictureInfo != nil && pictureInfo.URL != ""
+	
 	if !exists {
+		fmt.Printf("[WhatsMeow] ⚠️ Foto de perfil não encontrada para JID %s (URL vazia ou pictureInfo nil)\n", jidStr)
+		if pictureInfo == nil {
+			fmt.Printf("[WhatsMeow] ⚠️ pictureInfo é nil para JID %s\n", jidStr)
+		} else {
+			fmt.Printf("[WhatsMeow] ⚠️ pictureInfo.URL está vazia para JID %s\n", jidStr)
+			fmt.Printf("[WhatsMeow]   - Type: %s\n", pictureInfo.Type)
+			fmt.Printf("[WhatsMeow]   - ID: %s\n", pictureInfo.ID)
+		}
 		c.JSON(http.StatusOK, gin.H{
 			"exists": false,
 			"url":    "",
@@ -556,7 +663,19 @@ func (s *Server) getContactPicture(c *gin.Context) {
 		return
 	}
 
+	// Log detalhado da URL encontrada (sem expor completamente por segurança)
+	urlPreview := pictureInfo.URL
+	if len(urlPreview) > 100 {
+		urlPreview = urlPreview[:100] + "..."
+	}
+	fmt.Printf("[WhatsMeow] ✅ Foto de perfil encontrada para JID %s\n", jidStr)
+	fmt.Printf("[WhatsMeow]   - URL: %s\n", urlPreview)
+	fmt.Printf("[WhatsMeow]   - Type: %s\n", pictureInfo.Type)
+	fmt.Printf("[WhatsMeow]   - ID: %s\n", pictureInfo.ID)
+	fmt.Printf("[WhatsMeow]   - É grupo: %v\n", isGroup)
+
 	// Retornar URL da foto
+	// IMPORTANTE: A URL do WhatsApp pode expirar rapidamente, o backend deve fazer download imediatamente
 	c.JSON(http.StatusOK, gin.H{
 		"exists": true,
 		"url":    pictureInfo.URL,

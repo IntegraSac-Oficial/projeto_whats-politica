@@ -200,6 +200,371 @@ export async function setupProviderMessageListener(
           }
         } as any;
         
+        // Para grupos, verificar se a foto precisa ser atualizada (com cache inteligente)
+        const isGroup = message.key.remoteJid?.endsWith("@g.us");
+        const hasGetContactPicture = !!provider.getContactPicture;
+        
+        logger.info({ 
+          whatsappId, 
+          companyId,
+          remoteJid: message.key.remoteJid,
+          messageId: message.key.id,
+          isGroup,
+          hasGetContactPicture,
+          providerType: provider.constructor?.name,
+          providerHasGetContactPicture: typeof provider.getContactPicture === 'function',
+          willCheckPicture: isGroup && typeof provider.getContactPicture === 'function'
+        }, '🔍 Verificando se deve buscar foto do grupo');
+        
+        if (isGroup && typeof provider.getContactPicture === 'function') {
+          // Para grupos, SEMPRE verificar foto quando mensagens são recebidas
+          // (fotos podem ser atualizadas a qualquer momento)
+          logger.info({ 
+            whatsappId, 
+            companyId,
+            groupId: message.key.remoteJid,
+            messageId: message.key.id
+          }, '🔄 Mensagem de grupo recebida - verificando foto do grupo');
+          
+          // Buscar foto do grupo em background (não bloquear processamento da mensagem)
+          setImmediate(async () => {
+            try {
+              logger.info({ 
+                whatsappId, 
+                companyId,
+                groupId: message.key.remoteJid,
+                messageId: message.key.id
+              }, '🚀 Iniciando busca de foto do grupo em background (setImmediate)');
+              
+              const Contact = (await import("../../models/Contact")).default;
+              const GetProfilePicUrl = (await import("./GetProfilePicUrl")).default;
+              const CreateOrUpdateContactService = (await import("../ContactServices/CreateOrUpdateContactService")).default;
+              
+              const existingGroup = await Contact.findOne({
+                where: { remoteJid: message.key.remoteJid, companyId, isGroup: true }
+              });
+              
+              // Extrair número do grupo: remover @g.us e usar o que sobrar
+              // Para grupos, o número é a parte antes do @g.us
+              let number = message.key.remoteJid.replace("@g.us", "").replace(/\D/g, "");
+              
+              // Se ainda estiver vazio, tentar extrair de outra forma
+              if (!number || number === "") {
+                const beforeAt = message.key.remoteJid.split("@")[0];
+                number = beforeAt || message.key.remoteJid.replace(/[^0-9]/g, "");
+              }
+              
+              // Garantir que number não seja vazio
+              if (!number || number === "") {
+                logger.error({ 
+                  whatsappId, 
+                  companyId,
+                  groupId: message.key.remoteJid
+                }, '❌ Não foi possível extrair número do JID do grupo, abortando busca de foto');
+                return;
+              }
+              
+              logger.info({ 
+                whatsappId, 
+                companyId,
+                groupId: message.key.remoteJid,
+                number,
+                hasExistingGroup: !!existingGroup,
+                currentPicUrl: existingGroup?.profilePicUrl,
+                existingGroupId: existingGroup?.id,
+                existingGroupName: existingGroup?.name
+              }, '🔍 Iniciando busca de foto do grupo');
+              
+              // Limpar lastProfilePictureAttempt antes de tentar buscar (para grupos, sempre tentar)
+              if (existingGroup && existingGroup.lastProfilePictureAttempt) {
+                try {
+                  await existingGroup.update({ lastProfilePictureAttempt: null });
+                  logger.debug({ 
+                    whatsappId, 
+                    companyId,
+                    groupId: message.key.remoteJid
+                  }, '🧹 Limpando lastProfilePictureAttempt para tentar buscar foto novamente');
+                } catch (clearError) {
+                  logger.debug({ 
+                    error: clearError,
+                    groupId: message.key.remoteJid
+                  }, '⚠️ Erro ao limpar lastProfilePictureAttempt (não crítico)');
+                }
+              }
+              
+              const groupContact = existingGroup || { 
+                remoteJid: message.key.remoteJid,
+                isGroup: true
+              } as any;
+              
+              logger.info({ 
+                whatsappId, 
+                companyId,
+                groupId: message.key.remoteJid,
+                number,
+                remoteJid: groupContact.remoteJid,
+                hasGroupContact: !!groupContact,
+                groupContactIsGroup: groupContact?.isGroup
+              }, '📞 Buscando foto do grupo via WhatsMeow API diretamente');
+              
+              let profilePicUrl: string;
+              try {
+                // Usar o provider diretamente em vez de GetProfilePicUrl (que usa GetDefaultWhatsApp)
+                // Já temos o whatsappId disponível
+                const { WhatsMeowProvider } = await import("../WhatsappService/providers/WhatsMeowProvider");
+                const provider = new WhatsMeowProvider();
+                
+                logger.info({ 
+                  whatsappId, 
+                  companyId,
+                  groupId: message.key.remoteJid,
+                  jid: groupContact.remoteJid
+                }, '🔍 Chamando provider.getContactPicture diretamente');
+                
+                const pictureInfo = await provider.getContactPicture(whatsappId, groupContact.remoteJid);
+                
+                logger.info({ 
+                  whatsappId, 
+                  companyId,
+                  groupId: message.key.remoteJid,
+                  exists: pictureInfo?.exists,
+                  hasUrl: !!pictureInfo?.url,
+                  urlPreview: pictureInfo?.url ? pictureInfo.url.substring(0, 50) + "..." : "N/A"
+                }, '📥 Resposta de getContactPicture recebida');
+                
+                if (pictureInfo && pictureInfo.exists && pictureInfo.url) {
+                  profilePicUrl = pictureInfo.url;
+                  logger.info({ 
+                    whatsappId, 
+                    companyId,
+                    groupId: message.key.remoteJid,
+                    profilePicUrl: profilePicUrl.substring(0, 50) + "..."
+                  }, '✅ Foto de perfil obtida via WhatsMeow');
+                } else {
+                  // Se foto não foi encontrada, usar foto atual do grupo (se existir) ou nopicture
+                  profilePicUrl = existingGroup?.profilePicUrl || `${process.env.FRONTEND_URL}/nopicture.png`;
+                  logger.debug({ 
+                    whatsappId, 
+                    companyId,
+                    groupId: message.key.remoteJid,
+                    hasExistingPic: !!existingGroup?.profilePicUrl,
+                    usingExisting: !!existingGroup?.profilePicUrl
+                  }, '⚠️ Foto de perfil não encontrada via WhatsMeow - mantendo foto atual se existir');
+                  
+                  // Se não encontrou foto e já tem uma foto válida, NÃO atualizar
+                  if (existingGroup?.profilePicUrl && !existingGroup.profilePicUrl.includes("nopicture")) {
+                    logger.info({ 
+                      whatsappId, 
+                      companyId,
+                      groupId: message.key.remoteJid
+                    }, '⏭️ Mantendo foto atual do grupo (nova busca não encontrou foto)');
+                    // Não atualizar - manter foto atual
+                    return; // Sair sem atualizar
+                  }
+                }
+              } catch (getPicError: any) {
+                logger.error({ 
+                  whatsappId, 
+                  companyId,
+                  groupId: message.key.remoteJid,
+                  error: getPicError?.message || getPicError,
+                  stack: getPicError?.stack
+                }, '❌ Erro ao buscar foto do grupo via WhatsMeow');
+                
+                // Se erro na busca mas já tem foto válida, manter a atual
+                profilePicUrl = existingGroup?.profilePicUrl || `${process.env.FRONTEND_URL}/nopicture.png`;
+                
+                // Se já tem foto válida, não atualizar
+                if (existingGroup?.profilePicUrl && !existingGroup.profilePicUrl.includes("nopicture")) {
+                  logger.info({ 
+                    whatsappId, 
+                    companyId,
+                    groupId: message.key.remoteJid
+                  }, '⏭️ Mantendo foto atual do grupo (erro na busca mas já tem foto válida)');
+                  // Não atualizar - manter foto atual
+                  return; // Sair sem atualizar
+                }
+              }
+              
+              logger.info({ 
+                whatsappId, 
+                companyId,
+                groupId: message.key.remoteJid,
+                profilePicUrl,
+                hasUrl: !!profilePicUrl,
+                isNopicture: profilePicUrl?.includes("nopicture")
+              }, '📸 Resultado da busca de foto do grupo');
+              
+              // Para grupos, fazer download imediatamente se a URL for válida
+              let finalProfilePicUrl = profilePicUrl;
+              
+              if (profilePicUrl && !profilePicUrl.includes("nopicture") && !profilePicUrl.includes("public/company")) {
+                try {
+                  logger.info({ 
+                    whatsappId, 
+                    companyId,
+                    groupId: message.key.remoteJid,
+                    url: profilePicUrl.substring(0, 100) + "..."
+                  }, '⬇️ Fazendo download da foto do grupo para salvar localmente');
+                  
+                  const path = (await import("path")).default;
+                  const fs = (await import("fs")).default;
+                  const axios = (await import("axios")).default;
+                  
+                  const getPublicFolder = () => path.resolve(__dirname, "..", "..", "..", "public");
+                  const contactFolder = path.resolve(getPublicFolder(), `company${companyId}`, "contacts");
+                  
+                  // Criar pasta se não existir
+                  if (!fs.existsSync(contactFolder)) {
+                    fs.mkdirSync(contactFolder, { recursive: true });
+                    fs.chmodSync(contactFolder, 0o777);
+                  }
+                  
+                  // Fazer download da imagem
+                  const filename = `group_${existingGroup?.id || number}_${Date.now()}.jpeg`;
+                  const response = await axios.get(profilePicUrl, { responseType: "arraybuffer" });
+                  const filePath = path.join(contactFolder, filename);
+                  fs.writeFileSync(filePath, response.data);
+                  
+                  // Usar URL local em vez da URL do WhatsApp (que pode expirar)
+                  finalProfilePicUrl = `${process.env.FRONTEND_URL}/public/company${companyId}/contacts/${filename}`;
+                  
+                  logger.info({ 
+                    whatsappId, 
+                    companyId,
+                    groupId: message.key.remoteJid,
+                    filename,
+                    localUrl: finalProfilePicUrl
+                  }, '✅ Foto do grupo baixada e salva localmente');
+                } catch (downloadError: any) {
+                  logger.warn({ 
+                    whatsappId, 
+                    companyId,
+                    groupId: message.key.remoteJid,
+                    error: downloadError?.message || downloadError
+                  }, '⚠️ Erro ao fazer download da foto do grupo, usando URL original');
+                  // Continuar com a URL original se o download falhar
+                }
+              }
+              
+              // Atualizar grupo com nova foto (sempre, mesmo se for nopicture, para garantir sincronização)
+              if (finalProfilePicUrl) {
+                const oldPicUrl = existingGroup?.profilePicUrl;
+                const isDifferent = oldPicUrl !== finalProfilePicUrl;
+                
+                logger.info({ 
+                  whatsappId, 
+                  companyId,
+                  groupId: message.key.remoteJid,
+                  oldPicUrl,
+                  newPicUrl: finalProfilePicUrl,
+                  isDifferent
+                }, '🔄 Atualizando foto do grupo no banco de dados');
+                
+                // Validar number antes de chamar CreateOrUpdateContactService
+                if (!number || number === "") {
+                  logger.error({ 
+                    whatsappId, 
+                    companyId,
+                    groupId: message.key.remoteJid
+                  }, '❌ Number está vazio, não é possível atualizar contato do grupo');
+                  return;
+                }
+                
+                logger.info({ 
+                  whatsappId, 
+                  companyId,
+                  groupId: message.key.remoteJid,
+                  number,
+                  name: existingGroup?.name || number,
+                  profilePicUrl: finalProfilePicUrl
+                }, '💾 Chamando CreateOrUpdateContactService para atualizar grupo');
+                
+                try {
+                  const updatedContact = await CreateOrUpdateContactService({
+                    name: existingGroup?.name || number,
+                    number,
+                    isGroup: true,
+                    companyId,
+                    remoteJid: message.key.remoteJid,
+                    profilePicUrl: finalProfilePicUrl,
+                    whatsappId
+                  });
+                  
+                  logger.info({ 
+                    whatsappId, 
+                    companyId,
+                    groupId: message.key.remoteJid,
+                    contactId: updatedContact?.id,
+                    profilePicUrl: finalProfilePicUrl,
+                    savedProfilePicUrl: updatedContact?.profilePicUrl
+                  }, '💾 CreateOrUpdateContactService concluído');
+                  
+                  if (isDifferent && !finalProfilePicUrl.includes("nopicture")) {
+                    logger.info({ 
+                      whatsappId, 
+                      companyId,
+                      groupId: message.key.remoteJid,
+                      profilePicUrl: finalProfilePicUrl,
+                      contactId: updatedContact?.id
+                    }, '✅ Foto do grupo atualizada com sucesso após receber mensagem');
+                  } else if (finalProfilePicUrl.includes("nopicture")) {
+                    logger.debug({ 
+                      whatsappId, 
+                      companyId,
+                      groupId: message.key.remoteJid
+                    }, 'ℹ️ Foto do grupo não disponível (retornou nopicture)');
+                  } else {
+                    logger.debug({ 
+                      whatsappId, 
+                      companyId,
+                      groupId: message.key.remoteJid,
+                      oldPicUrl,
+                      newPicUrl: finalProfilePicUrl
+                    }, 'ℹ️ Foto do grupo não mudou');
+                  }
+                } catch (updateError: any) {
+                  logger.error({ 
+                    whatsappId, 
+                    companyId,
+                    groupId: message.key.remoteJid,
+                    error: updateError?.message || updateError,
+                    stack: updateError?.stack,
+                    number,
+                    profilePicUrl: finalProfilePicUrl
+                  }, '❌ Erro ao chamar CreateOrUpdateContactService para atualizar foto do grupo');
+                }
+              } else {
+                logger.warn({ 
+                  whatsappId, 
+                  companyId,
+                  groupId: message.key.remoteJid,
+                  finalProfilePicUrl
+                }, '⚠️ GetProfilePicUrl retornou URL vazia para o grupo');
+              }
+            } catch (picError: any) {
+              logger.error({ 
+                whatsappId, 
+                companyId,
+                groupId: message.key.remoteJid,
+                messageId: message.key.id,
+                error: picError?.message || picError,
+                errorName: picError?.name,
+                stack: picError?.stack,
+                errorString: String(picError)
+              }, '❌ Erro ao verificar/atualizar foto do grupo');
+            }
+          });
+        } else {
+          logger.debug({ 
+            whatsappId, 
+            companyId,
+            remoteJid: message.key.remoteJid,
+            isGroup,
+            hasGetContactPicture
+          }, '⏭️ Pulando verificação de foto (não é grupo ou provider não tem getContactPicture)');
+        }
+        
         // Processar mensagem usando a função existente handleMessage
         try {
           logger.info({ 
@@ -295,7 +660,32 @@ export async function setupProviderMessageListener(
               
               // Atualizar contato com a foto
               const CreateOrUpdateContactService = (await import("../ContactServices/CreateOrUpdateContactService")).default;
-              const number = pushNameData.jid.replace(/@.*$/, '').replace(/\D/g, '');
+              
+              // Extrair número do JID - tratar @lid e outros casos
+              let number = pushNameData.jid.replace(/@.*$/, '').replace(/\D/g, '');
+              
+              // Se number ficou vazio (ex: @lid), usar parte do JID como fallback
+              if (!number || number === '') {
+                // Para @lid, usar a parte numérica antes do @lid
+                const lidMatch = pushNameData.jid.match(/^(\d+)@lid$/);
+                if (lidMatch) {
+                  number = lidMatch[1];
+                } else {
+                  // Para outros casos, usar o que vier antes do @
+                  const beforeAt = pushNameData.jid.split('@')[0];
+                  number = beforeAt.replace(/\D/g, '') || pushNameData.jid.replace(/[^0-9]/g, '').substring(0, 15);
+                }
+              }
+              
+              // Garantir que number não seja vazio
+              if (!number || number === '') {
+                logger.warn({ 
+                  whatsappId, 
+                  companyId,
+                  jid: pushNameData.jid
+                }, '⚠️ Não foi possível extrair número do JID, pulando atualização');
+                return;
+              }
               
               await CreateOrUpdateContactService({
                 name: pushNameData.pushName || number,
@@ -332,6 +722,151 @@ export async function setupProviderMessageListener(
       });
       
       logger.info({ whatsappId, companyId }, 'PushName event listener configured');
+      
+      // Listener para eventos de groups.update (atualização de informações do grupo, incluindo foto)
+      eventEmitter.on(`groups.update:${whatsappId}`, async (groupsUpdate: any[]) => {
+        try {
+          logger.info({ 
+            whatsappId, 
+            companyId,
+            groupsCount: groupsUpdate?.length || 0
+          }, '👥 groups.update event received - updating group information');
+          
+          if (!Array.isArray(groupsUpdate) || groupsUpdate.length === 0) {
+            logger.warn({ whatsappId, companyId }, 'groups.update event received with empty or invalid data');
+            return;
+          }
+          
+          const CreateOrUpdateContactService = (await import("../ContactServices/CreateOrUpdateContactService")).default;
+          const GetProfilePicUrl = (await import("./GetProfilePicUrl")).default;
+          
+          // Processar cada grupo atualizado
+          for (const group of groupsUpdate) {
+            if (!group?.id) {
+              logger.warn({ whatsappId, companyId, group }, 'groups.update event received with invalid group data');
+              continue;
+            }
+            
+            const number = group.id.replace(/\D/g, "");
+            const nameGroup = group.subject || group.name || number;
+            
+            // Buscar foto de perfil do grupo usando GetProfilePicUrl
+            let profilePicUrl: string = "";
+            try {
+              // GetProfilePicUrl agora suporta grupos com WhatsMeow
+              const tempContact = { 
+                remoteJid: group.id,
+                isGroup: true
+              } as any;
+              
+              profilePicUrl = await GetProfilePicUrl(number, companyId, tempContact);
+              
+              // Se obteve URL do WhatsApp (não nopicture), fazer download imediatamente
+              // pois URLs do WhatsApp expiram rapidamente
+              if (profilePicUrl && 
+                  !profilePicUrl.includes("nopicture") && 
+                  !profilePicUrl.startsWith(process.env.FRONTEND_URL || "")) {
+                try {
+                  const path = (await import("path")).default;
+                  const fs = (await import("fs")).default;
+                  const axios = (await import("axios")).default;
+                  
+                  // Buscar contato existente para obter ID
+                  const Contact = (await import("../../models/Contact")).default;
+                  const existingContact = await Contact.findOne({
+                    where: { remoteJid: group.id, companyId }
+                  });
+                  
+                  if (existingContact) {
+                    const getPublicFolder = () => 
+                      path.resolve(__dirname, "..", "..", "..", "public");
+                    const contactFolder = path.resolve(
+                      getPublicFolder(),
+                      `company${companyId}`,
+                      "contacts"
+                    );
+                    
+                    // Criar pasta se não existir
+                    if (!fs.existsSync(contactFolder)) {
+                      fs.mkdirSync(contactFolder, { recursive: true });
+                      fs.chmodSync(contactFolder, 0o777);
+                    }
+                    
+                    const filename = `${existingContact.id}${Date.now()}.jpeg`;
+                    
+                    // Fazer download imediatamente
+                    const response = await axios.get(profilePicUrl, { responseType: "arraybuffer" });
+                    fs.writeFileSync(path.join(contactFolder, filename), response.data);
+                    
+                    // Usar URL local
+                    profilePicUrl = `${process.env.FRONTEND_URL}/public/company${companyId}/contacts/${filename}`;
+                    
+                    logger.info({ 
+                      whatsappId, 
+                      companyId,
+                      groupId: group.id,
+                      filename,
+                      localUrl: profilePicUrl
+                    }, '✅ Foto de perfil do grupo baixada e salva localmente via groups.update');
+                  }
+                } catch (downloadError: any) {
+                  logger.warn({ 
+                    whatsappId, 
+                    companyId,
+                    groupId: group.id,
+                    error: downloadError?.message || downloadError
+                  }, '⚠️ Erro ao baixar foto de perfil do grupo, usando URL do WhatsApp (pode expirar)');
+                  // Continuar com URL do WhatsApp mesmo (pode expirar)
+                }
+              }
+              
+              logger.info({ 
+                whatsappId, 
+                companyId,
+                groupId: group.id,
+                profilePicUrl 
+              }, '✅ Foto de perfil do grupo obtida via groups.update');
+            } catch (e: any) {
+              Sentry.captureException(e);
+              logger.warn({ 
+                whatsappId, 
+                companyId,
+                groupId: group.id,
+                error: e?.message || e
+              }, '⚠️ Erro ao buscar foto de perfil do grupo, usando padrão');
+              profilePicUrl = `${process.env.FRONTEND_URL}/nopicture.png`;
+            }
+            
+            // Atualizar contato do grupo
+            await CreateOrUpdateContactService({
+              name: nameGroup,
+              number,
+              isGroup: true,
+              companyId,
+              remoteJid: group.id,
+              profilePicUrl,
+              whatsappId
+            });
+            
+            logger.info({ 
+              whatsappId, 
+              companyId,
+              groupId: group.id,
+              name: nameGroup
+            }, '✅ Grupo atualizado com sucesso via groups.update');
+          }
+        } catch (error: any) {
+          Sentry.captureException(error);
+          logger.error({ 
+            error: error?.message || error,
+            stack: error?.stack,
+            whatsappId, 
+            companyId
+          }, '❌ Error processing groups.update event');
+        }
+      });
+      
+      logger.info({ whatsappId, companyId }, 'groups.update event listener configured');
       
       // Listener para eventos de Receipt (confirmações de entrega/leitura)
       eventEmitter.on(`receipt:${whatsappId}`, async (receiptData: { 
