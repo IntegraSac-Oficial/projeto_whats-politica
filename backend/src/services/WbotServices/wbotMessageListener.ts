@@ -1761,7 +1761,9 @@ export const verifyMediaMessage = async (
         fromMe: msg.key.fromMe,
         mediaType: getTypeMessage(msg),
         read: msg.key.fromMe,
-        quotedMsgId: quotedMsg?.id || msg.message?.reactionMessage?.key?.id,
+        // Mensagens de reação NÃO devem ter quotedMsgId
+        // Se for reação, não atribuir quotedMsgId (será processada por handleReactionMessage)
+        quotedMsgId: getTypeMessage(msg) === "reactionMessage" ? null : (quotedMsg?.id || null),
         ack: msg.status,
         companyId: companyId,
         remoteJid: msg.key.remoteJid,
@@ -2144,15 +2146,21 @@ export const verifyMessage = async (
     createdAtISO = new Date().toISOString();
   }
 
+  // Mensagens de reação NÃO devem ter quotedMsgId
+  // Reações são processadas por handleReactionMessage e não devem ser salvas como mensagens normais
+  const msgType = getTypeMessage(msg);
+  const isReactionMsg = msgType === "reactionMessage";
+  
   const messageData = {
     wid: msg.key.id,
     ticketId: ticket.id,
     contactId: msg.key.fromMe ? undefined : contact.id,
     body,
     fromMe: msg.key.fromMe,
-    mediaType: getTypeMessage(msg),
+    mediaType: msgType,
     read: msg.key.fromMe,
-    quotedMsgId: quotedMsg?.id,
+    // Mensagens de reação NÃO devem ter quotedMsgId
+    quotedMsgId: isReactionMsg ? null : quotedMsg?.id,
     ack:
       Number(String(msg.status).replace("PENDING", "2").replace("NaN", "1")) ||
       2,
@@ -2234,21 +2242,76 @@ const handleReactionMessage = async (
     const originalMessageId = msg.message.reactionMessage.key.id;
     const reaction = msg.message.reactionMessage.text || "";
 
+    logger.info({
+      originalMessageId,
+      reaction,
+      reactionMessageKey: msg.message.reactionMessage.key,
+      fromMe: msg.key.fromMe
+    }, '❤️ Processando mensagem de reação');
+
     if (originalMessageId) {
-      const originalMessage = await Message.findOne({
+      // Buscar mensagem original pelo wid (WhatsApp ID)
+      // A mensagem pode ter quotedMsgId, mas isso não afeta a busca
+      let originalMessage = await Message.findOne({
         where: { wid: originalMessageId },
         include: [
           {
             model: Ticket,
             as: "ticket",
+            where: { companyId: companyId },
             include: ["contact"]
           }
         ]
       });
 
+      // Se não encontrou, tentar busca mais ampla (pode ser mensagem antiga ou com ID diferente)
+      if (!originalMessage) {
+        logger.warn({
+          originalMessageId,
+          companyId
+        }, '⚠️ Mensagem original não encontrada na primeira busca, tentando busca ampla');
+        
+        // Tentar buscar sem filtro de companyId (caso seja mensagem compartilhada)
+        originalMessage = await Message.findOne({
+          where: { wid: originalMessageId },
+          include: [
+            {
+              model: Ticket,
+              as: "ticket",
+              include: ["contact"]
+            }
+          ]
+        });
+      }
+
       if (originalMessage) {
+        logger.info({
+          originalMessageId,
+          messageId: originalMessage.id,
+          reaction,
+          hasQuotedMsg: !!originalMessage.quotedMsgId,
+          quotedMsgLoaded: !!originalMessage.quotedMsg
+        }, '✅ Mensagem original encontrada, atualizando reação');
+
         await originalMessage.update({
           reaction: reaction
+        });
+
+        // Recarregar mensagem com todos os relacionamentos para enviar ao frontend
+        await originalMessage.reload({
+          include: [
+            "contact",
+            {
+              model: Ticket,
+              as: "ticket",
+              include: ["contact"]
+            },
+            {
+              model: Message,
+              as: "quotedMsg",
+              include: ["contact"]
+            }
+          ]
         });
 
         const io = getIO();
@@ -2267,11 +2330,30 @@ const handleReactionMessage = async (
           ticket
         });
 
+        logger.info({
+          originalMessageId,
+          messageId: originalMessage.id,
+          reaction
+        }, '✅ Reação processada e emitida com sucesso');
+
         return true;
+      } else {
+        logger.warn({
+          originalMessageId,
+          companyId
+        }, '⚠️ Mensagem original não encontrada para reação');
       }
+    } else {
+      logger.warn({
+        reactionMessage: msg.message.reactionMessage
+      }, '⚠️ Reação sem originalMessageId');
     }
   } catch (err) {
-    logger.error(`Error processing reaction message: ${err}`);
+    logger.error({
+      error: err.message,
+      stack: err.stack,
+      originalMessageId: msg.message?.reactionMessage?.key?.id
+    }, '❌ Erro ao processar mensagem de reação');
     Sentry.captureException(err);
   }
 

@@ -60,6 +60,15 @@ const SendWhatsAppReaction = async ({
       throw new AppError("Invalid message format or missing key", 400);
     }
 
+    // Log para debug: verificar se a mensagem tem quotedMsgId
+    logger.info({
+      messageId: message.id,
+      messageWid: message.wid,
+      quotedMsgId: message.quotedMsgId,
+      messageKeyId: messageKey.key.id,
+      reaction
+    }, '❤️ Enviando reação - verificando IDs');
+
     // Verificar se deve usar provider (WhatsMeow)
     if (!ticket.whatsappId) {
       throw new AppError("ERR_WAPP_NOT_INITIALIZED", 400);
@@ -131,6 +140,30 @@ const SendWhatsAppReaction = async ({
     await message.update({
       reaction
     });
+
+    // Recarregar mensagem com todos os relacionamentos (incluindo quotedMsg) para enviar ao frontend
+    await message.reload({
+      include: [
+        "contact",
+        {
+          model: Ticket,
+          as: "ticket",
+          include: ["contact"]
+        },
+        {
+          model: Message,
+          as: "quotedMsg",
+          include: ["contact"]
+        }
+      ]
+    });
+
+    logger.info({
+      messageId: message.id,
+      reaction,
+      hasQuotedMsg: !!message.quotedMsgId,
+      quotedMsgLoaded: !!message.quotedMsg
+    }, '✅ Reação enviada, mensagem recarregada com relacionamentos');
 
     return {
       messageReaction,

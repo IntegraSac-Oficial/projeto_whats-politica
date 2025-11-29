@@ -276,11 +276,89 @@ func (s *Server) sendMessage(c *gin.Context) {
 	var resp whatsmeow.SendResponse
 	var sentMessage *waE2E.Message // Armazenar mensagem enviada para incluir na resposta
 
+	// Processar quoted message se presente
+	var contextInfo *waE2E.ContextInfo
+	if req.Options != nil {
+		if quotedData, ok := req.Options["quoted"].(map[string]interface{}); ok {
+			fmt.Printf("[WhatsMeow] 📎 Processando mensagem citada (quoted) para WhatsApp ID %d\n", whatsappID)
+			
+			// Extrair informações da mensagem citada
+			var quotedKey map[string]interface{}
+			var quotedMessage map[string]interface{}
+			
+			if keyData, ok := quotedData["key"].(map[string]interface{}); ok {
+				quotedKey = keyData
+			}
+			if msgData, ok := quotedData["message"].(map[string]interface{}); ok {
+				quotedMessage = msgData
+			}
+			
+			// Extrair stanzaId (ID da mensagem citada)
+			var stanzaId string
+			if quotedKey != nil {
+				if id, ok := quotedKey["id"].(string); ok {
+					stanzaId = id
+					fmt.Printf("[WhatsMeow] 📎 StanzaId da mensagem citada: %s\n", stanzaId)
+				}
+			}
+			
+			// Construir ContextInfo
+			if stanzaId != "" && quotedMessage != nil {
+				contextInfo = &waE2E.ContextInfo{
+					StanzaID: &stanzaId,
+				}
+				
+				// Converter quotedMessage para waE2E.Message
+				// Serializar e deserializar para garantir formato correto
+				quotedMsgBytes, err := json.Marshal(quotedMessage)
+				if err == nil {
+					var quotedWaMsg waE2E.Message
+					if err := json.Unmarshal(quotedMsgBytes, &quotedWaMsg); err == nil {
+						contextInfo.QuotedMessage = &quotedWaMsg
+						fmt.Printf("[WhatsMeow] ✅ ContextInfo construído com sucesso para mensagem citada\n")
+					} else {
+						fmt.Printf("[WhatsMeow] ⚠️ Erro ao deserializar quotedMessage: %v\n", err)
+					}
+				} else {
+					fmt.Printf("[WhatsMeow] ⚠️ Erro ao serializar quotedMessage: %v\n", err)
+				}
+				
+				// Adicionar remoteJid e participant se disponíveis
+				if quotedKey != nil {
+					if remoteJid, ok := quotedKey["remoteJid"].(string); ok {
+						quotedJid, err := types.ParseJID(remoteJid)
+						if err == nil {
+							quotedJidStr := quotedJid.String()
+							contextInfo.Participant = &quotedJidStr
+						}
+					}
+					if participant, ok := quotedKey["participant"].(string); ok && participant != "" {
+						contextInfo.Participant = &participant
+					}
+				}
+			}
+		}
+	}
+
 	if text, ok := req.Message["text"].(string); ok {
 		// Criar mensagem de texto usando waE2E.Message
 		sentMessage = &waE2E.Message{
 			Conversation: &text,
 		}
+		
+		// Adicionar contextInfo se houver mensagem citada
+		if contextInfo != nil {
+			// Para mensagens de texto, precisamos usar ExtendedTextMessage para incluir contextInfo
+			extendedText := &waE2E.ExtendedTextMessage{
+				Text:       &text,
+				ContextInfo: contextInfo,
+			}
+			sentMessage = &waE2E.Message{
+				ExtendedTextMessage: extendedText,
+			}
+			fmt.Printf("[WhatsMeow] 📎 Mensagem de texto com quoted usando ExtendedTextMessage\n")
+		}
+		
 		var err error
 		resp, err = whatsmeowClient.SendMessage(ctx, jid, sentMessage)
 		if err != nil {
@@ -345,34 +423,46 @@ func (s *Server) sendMessage(c *gin.Context) {
 		// Criar mensagem com mídia
 		var waMsg *waE2E.Message
 		if strings.HasPrefix(mimetype, "image/") {
-			waMsg = &waE2E.Message{
-				ImageMessage: &waE2E.ImageMessage{
-					URL:           &uploadResp.URL,
-					DirectPath:    &uploadResp.DirectPath,
-					MediaKey:      uploadResp.MediaKey,
-					Mimetype:      &mimetype,
-					FileEncSHA256: uploadResp.FileEncSHA256,
-					FileSHA256:    uploadResp.FileSHA256,
-					FileLength:    &uploadResp.FileLength,
-				},
+			imageMsg := &waE2E.ImageMessage{
+				URL:           &uploadResp.URL,
+				DirectPath:    &uploadResp.DirectPath,
+				MediaKey:      uploadResp.MediaKey,
+				Mimetype:      &mimetype,
+				FileEncSHA256: uploadResp.FileEncSHA256,
+				FileSHA256:    uploadResp.FileSHA256,
+				FileLength:    &uploadResp.FileLength,
 			}
 			if caption != "" {
-				waMsg.ImageMessage.Caption = &caption
+				imageMsg.Caption = &caption
+			}
+			// Adicionar contextInfo se houver mensagem citada
+			if contextInfo != nil {
+				imageMsg.ContextInfo = contextInfo
+				fmt.Printf("[WhatsMeow] 📎 Mensagem de imagem com quoted\n")
+			}
+			waMsg = &waE2E.Message{
+				ImageMessage: imageMsg,
 			}
 		} else if strings.HasPrefix(mimetype, "video/") {
-			waMsg = &waE2E.Message{
-				VideoMessage: &waE2E.VideoMessage{
-					URL:           &uploadResp.URL,
-					DirectPath:    &uploadResp.DirectPath,
-					MediaKey:      uploadResp.MediaKey,
-					Mimetype:      &mimetype,
-					FileEncSHA256: uploadResp.FileEncSHA256,
-					FileSHA256:    uploadResp.FileSHA256,
-					FileLength:    &uploadResp.FileLength,
-				},
+			videoMsg := &waE2E.VideoMessage{
+				URL:           &uploadResp.URL,
+				DirectPath:    &uploadResp.DirectPath,
+				MediaKey:      uploadResp.MediaKey,
+				Mimetype:      &mimetype,
+				FileEncSHA256: uploadResp.FileEncSHA256,
+				FileSHA256:    uploadResp.FileSHA256,
+				FileLength:    &uploadResp.FileLength,
 			}
 			if caption != "" {
-				waMsg.VideoMessage.Caption = &caption
+				videoMsg.Caption = &caption
+			}
+			// Adicionar contextInfo se houver mensagem citada
+			if contextInfo != nil {
+				videoMsg.ContextInfo = contextInfo
+				fmt.Printf("[WhatsMeow] 📎 Mensagem de vídeo com quoted\n")
+			}
+			waMsg = &waE2E.Message{
+				VideoMessage: videoMsg,
 			}
 		} else if strings.HasPrefix(mimetype, "audio/") {
 			waMsg = &waE2E.Message{
@@ -388,20 +478,26 @@ func (s *Server) sendMessage(c *gin.Context) {
 			}
 		} else {
 			// Documento
-			waMsg = &waE2E.Message{
-				DocumentMessage: &waE2E.DocumentMessage{
-					URL:           &uploadResp.URL,
-					DirectPath:    &uploadResp.DirectPath,
-					MediaKey:      uploadResp.MediaKey,
-					Mimetype:      &mimetype,
-					FileEncSHA256: uploadResp.FileEncSHA256,
-					FileSHA256:    uploadResp.FileSHA256,
-					FileLength:    &uploadResp.FileLength,
-				},
+			docMsg := &waE2E.DocumentMessage{
+				URL:           &uploadResp.URL,
+				DirectPath:    &uploadResp.DirectPath,
+				MediaKey:      uploadResp.MediaKey,
+				Mimetype:      &mimetype,
+				FileEncSHA256: uploadResp.FileEncSHA256,
+				FileSHA256:    uploadResp.FileSHA256,
+				FileLength:    &uploadResp.FileLength,
 			}
 			// Filename pode ser adicionado via Title se necessário
 			if caption != "" {
-				waMsg.DocumentMessage.Caption = &caption
+				docMsg.Caption = &caption
+			}
+			// Adicionar contextInfo se houver mensagem citada
+			if contextInfo != nil {
+				docMsg.ContextInfo = contextInfo
+				fmt.Printf("[WhatsMeow] 📎 Mensagem de documento com quoted\n")
+			}
+			waMsg = &waE2E.Message{
+				DocumentMessage: docMsg,
 			}
 		}
 

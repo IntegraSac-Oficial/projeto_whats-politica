@@ -963,9 +963,27 @@ export const reaction = async (
       });
 
       const io = getIO();
+      
+      // Garantir que a mensagem tenha quotedMsg carregado antes de emitir
+      const messageToEmit = await Message.findByPk(updatedMessage.id, {
+        include: [
+          "contact",
+          {
+            model: Ticket,
+            as: "ticket",
+            include: ["contact"]
+          },
+          {
+            model: Message,
+            as: "quotedMsg",
+            include: ["contact"]
+          }
+        ]
+      });
+
       io.of(String(companyId)).emit(`company-${companyId}-appMessage`, {
         action: "update",
-        message: updatedMessage
+        message: messageToEmit || updatedMessage
       });
 
       io.of(String(companyId)).emit(`company-${companyId}-ticket`, {

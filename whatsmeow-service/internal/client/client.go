@@ -14,6 +14,7 @@ import (
 	"github.com/gorilla/websocket"
 	_ "github.com/lib/pq"
 	"go.mau.fi/whatsmeow"
+	"go.mau.fi/whatsmeow/proto/waE2E"
 	"go.mau.fi/whatsmeow/store"
 	"go.mau.fi/whatsmeow/store/sqlstore"
 	"go.mau.fi/whatsmeow/types"
@@ -239,8 +240,26 @@ func (c *Client) handleEvent(evt interface{}) error {
 
 	switch v := evt.(type) {
 	case *events.Message:
-		fmt.Printf("[WhatsMeow] 📨 Mensagem recebida para WhatsApp ID %d - Chat: %s, From: %t\n",
-			c.whatsappID, v.Info.Chat.String(), v.Info.IsFromMe)
+		// Verificar se é uma mensagem de reação ANTES de processar
+		isReaction := v.Message != nil && v.Message.ReactionMessage != nil
+		if isReaction {
+			fmt.Printf("[WhatsMeow] ❤️ REAÇÃO recebida para WhatsApp ID %d - Chat: %s, From: %t\n",
+				c.whatsappID, v.Info.Chat.String(), v.Info.IsFromMe)
+			if v.Message.ReactionMessage != nil {
+				reactionText := ""
+				if v.Message.ReactionMessage.Text != nil {
+					reactionText = *v.Message.ReactionMessage.Text
+				}
+				originalMsgId := ""
+				if v.Message.ReactionMessage.Key != nil && v.Message.ReactionMessage.Key.ID != nil {
+					originalMsgId = *v.Message.ReactionMessage.Key.ID
+				}
+				fmt.Printf("[WhatsMeow] ❤️ Reação: %s, Mensagem Original ID: %s\n", reactionText, originalMsgId)
+			}
+		} else {
+			fmt.Printf("[WhatsMeow] 📨 Mensagem recebida para WhatsApp ID %d - Chat: %s, From: %t\n",
+				c.whatsappID, v.Info.Chat.String(), v.Info.IsFromMe)
+		}
 		// Converter mensagem para formato serializável
 		messageData := c.convertMessageToJSON(v)
 		c.sendEventToWebSockets("message", messageData)
@@ -695,15 +714,59 @@ func (c *Client) convertMessageToJSON(msg *events.Message) map[string]interface{
 	var messageMap map[string]interface{}
 	
 	if msg.Message != nil {
+		// Verificar se é uma mensagem de reação
+		isReactionMessage := msg.Message.ReactionMessage != nil
+		
+		// Primeiro, verificar se há contextInfo na mensagem ANTES de serializar
+		// Isso garante que não perdemos informações durante a serialização
+		hasContextInfo := c.checkForContextInfo(msg.Message)
+		
+		if hasContextInfo {
+			fmt.Printf("[WhatsMeow] 🔍 Mensagem recebida TEM contextInfo (WhatsApp ID %d)\n", c.whatsappID)
+		}
+		
+		if isReactionMessage {
+			fmt.Printf("[WhatsMeow] ❤️ Processando mensagem de REAÇÃO (WhatsApp ID %d)\n", c.whatsappID)
+		}
+		
 		// Serializar para JSON e depois deserializar para map
 		// Isso garante que a estrutura seja compatível com o formato esperado
 		msgBytes, err := json.Marshal(msg.Message)
 		if err == nil {
 			json.Unmarshal(msgBytes, &messageMap)
+			
+			// Se for reação, garantir que a estrutura reactionMessage está correta
+			if isReactionMessage {
+				c.ensureReactionMessageStructure(msg.Message, messageMap)
+			}
+			
+			// Verificar se o contextInfo já está no messageMap após serialização
+			if hasContextInfo {
+				contextInfoInMap := false
+				for key, value := range messageMap {
+					if keyMap, ok := value.(map[string]interface{}); ok {
+						if _, hasCI := keyMap["contextInfo"]; hasCI {
+							contextInfoInMap = true
+							fmt.Printf("[WhatsMeow] ✅ ContextInfo já presente no messageMap em %s\n", key)
+							break
+						}
+					}
+				}
+				if !contextInfoInMap {
+					fmt.Printf("[WhatsMeow] ⚠️ ContextInfo não encontrado no messageMap após serialização, extraindo manualmente...\n")
+				}
+			}
 		} else {
 			// Se falhar, criar estrutura vazia
 			fmt.Printf("[WhatsMeow] ⚠️ Erro ao serializar mensagem para WhatsApp ID %d: %v\n", c.whatsappID, err)
 			messageMap = make(map[string]interface{})
+		}
+		
+		// Extrair contextInfo da mensagem e adicionar ao messageMap
+		// O contextInfo pode estar em diferentes tipos de mensagem (text, image, video, etc.)
+		// Sempre tentar extrair, mesmo que já esteja no map (para garantir formato correto)
+		if hasContextInfo {
+			c.extractAndAddContextInfo(msg.Message, messageMap)
 		}
 	} else {
 		messageMap = make(map[string]interface{})
@@ -805,6 +868,156 @@ func (c *Client) convertMessageToJSON(msg *events.Message) map[string]interface{
 	}
 
 	return result
+}
+
+// ensureReactionMessageStructure garante que a estrutura reactionMessage está no formato correto
+func (c *Client) ensureReactionMessageStructure(msg *waE2E.Message, messageMap map[string]interface{}) {
+	if msg.ReactionMessage == nil {
+		return
+	}
+	
+	fmt.Printf("[WhatsMeow] ❤️ Garantindo estrutura reactionMessage correta\n")
+	
+	// Construir estrutura reactionMessage no formato esperado pelo backend
+	reactionMsg := map[string]interface{}{}
+	
+	// Adicionar text (emoji da reação)
+	if msg.ReactionMessage.Text != nil {
+		reactionMsg["text"] = *msg.ReactionMessage.Text
+		fmt.Printf("[WhatsMeow] ❤️ Reação text: %s\n", *msg.ReactionMessage.Text)
+	} else {
+		reactionMsg["text"] = ""
+	}
+	
+	// Adicionar key com id da mensagem original
+	keyMap := map[string]interface{}{}
+	if msg.ReactionMessage.Key != nil {
+		// MessageKey tem campos: ID (*string), RemoteJID (*string), FromMe (*bool), Participant (*string)
+		key := msg.ReactionMessage.Key
+		
+		if key.ID != nil && *key.ID != "" {
+			keyMap["id"] = *key.ID
+			fmt.Printf("[WhatsMeow] ❤️ Mensagem original ID: %s\n", *key.ID)
+		}
+		if key.RemoteJID != nil && *key.RemoteJID != "" {
+			keyMap["remoteJid"] = *key.RemoteJID
+		}
+		if key.FromMe != nil {
+			keyMap["fromMe"] = *key.FromMe
+		}
+		if key.Participant != nil && *key.Participant != "" {
+			keyMap["participant"] = *key.Participant
+		}
+	}
+	
+	if len(keyMap) > 0 {
+		reactionMsg["key"] = keyMap
+	}
+	
+	// Adicionar ao messageMap
+	messageMap["reactionMessage"] = reactionMsg
+	fmt.Printf("[WhatsMeow] ✅ reactionMessage estruturado e adicionado ao messageMap\n")
+}
+
+// checkForContextInfo verifica se a mensagem tem contextInfo antes de processar
+func (c *Client) checkForContextInfo(msg *waE2E.Message) bool {
+	if msg == nil {
+		return false
+	}
+	
+	return (msg.ExtendedTextMessage != nil && msg.ExtendedTextMessage.ContextInfo != nil) ||
+		(msg.ImageMessage != nil && msg.ImageMessage.ContextInfo != nil) ||
+		(msg.VideoMessage != nil && msg.VideoMessage.ContextInfo != nil) ||
+		(msg.AudioMessage != nil && msg.AudioMessage.ContextInfo != nil) ||
+		(msg.DocumentMessage != nil && msg.DocumentMessage.ContextInfo != nil)
+}
+
+// extractAndAddContextInfo extrai contextInfo da mensagem e adiciona ao messageMap
+func (c *Client) extractAndAddContextInfo(msg *waE2E.Message, messageMap map[string]interface{}) {
+	if msg == nil {
+		return
+	}
+	
+	var contextInfo *waE2E.ContextInfo
+	var foundIn string
+	
+	// Verificar em diferentes tipos de mensagem onde contextInfo pode estar
+	if msg.ExtendedTextMessage != nil && msg.ExtendedTextMessage.ContextInfo != nil {
+		contextInfo = msg.ExtendedTextMessage.ContextInfo
+		foundIn = "ExtendedTextMessage"
+	} else if msg.ImageMessage != nil && msg.ImageMessage.ContextInfo != nil {
+		contextInfo = msg.ImageMessage.ContextInfo
+		foundIn = "ImageMessage"
+	} else if msg.VideoMessage != nil && msg.VideoMessage.ContextInfo != nil {
+		contextInfo = msg.VideoMessage.ContextInfo
+		foundIn = "VideoMessage"
+	} else if msg.AudioMessage != nil && msg.AudioMessage.ContextInfo != nil {
+		contextInfo = msg.AudioMessage.ContextInfo
+		foundIn = "AudioMessage"
+	} else if msg.DocumentMessage != nil && msg.DocumentMessage.ContextInfo != nil {
+		contextInfo = msg.DocumentMessage.ContextInfo
+		foundIn = "DocumentMessage"
+	} else if msg.Conversation != nil {
+		// Para mensagens de texto simples, o contextInfo pode não estar presente
+		// Mas vamos verificar se há algum contextInfo no nível da mensagem
+		// (geralmente não há para Conversation, mas verificamos por segurança)
+	}
+	
+	if contextInfo != nil {
+		fmt.Printf("[WhatsMeow] 📎 ContextInfo encontrado em %s para WhatsApp ID %d\n", foundIn, c.whatsappID)
+		// Serializar contextInfo para JSON e adicionar ao messageMap
+		contextInfoBytes, err := json.Marshal(contextInfo)
+		if err == nil {
+			var contextInfoMap map[string]interface{}
+			if err := json.Unmarshal(contextInfoBytes, &contextInfoMap); err == nil {
+				// Converter StanzaID (maiúsculo) para stanzaId (minúsculo) para compatibilidade com Baileys
+				if stanzaID, ok := contextInfoMap["stanzaID"].(string); ok {
+					contextInfoMap["stanzaId"] = stanzaID
+					delete(contextInfoMap, "stanzaID")
+					fmt.Printf("[WhatsMeow] 🔄 Convertido stanzaID -> stanzaId: %s\n", stanzaID)
+				}
+				// Adicionar contextInfo ao tipo de mensagem apropriado
+				// O backend espera contextInfo dentro do tipo de mensagem específico
+				if extendedText, ok := messageMap["extendedTextMessage"].(map[string]interface{}); ok {
+					extendedText["contextInfo"] = contextInfoMap
+					messageMap["extendedTextMessage"] = extendedText
+				} else if imageMsg, ok := messageMap["imageMessage"].(map[string]interface{}); ok {
+					imageMsg["contextInfo"] = contextInfoMap
+					messageMap["imageMessage"] = imageMsg
+				} else if videoMsg, ok := messageMap["videoMessage"].(map[string]interface{}); ok {
+					videoMsg["contextInfo"] = contextInfoMap
+					messageMap["videoMessage"] = videoMsg
+				} else if audioMsg, ok := messageMap["audioMessage"].(map[string]interface{}); ok {
+					audioMsg["contextInfo"] = contextInfoMap
+					messageMap["audioMessage"] = audioMsg
+				} else if docMsg, ok := messageMap["documentMessage"].(map[string]interface{}); ok {
+					docMsg["contextInfo"] = contextInfoMap
+					messageMap["documentMessage"] = docMsg
+				} else if conversation, ok := messageMap["conversation"].(string); ok {
+					// Para mensagens de texto simples, converter para ExtendedTextMessage com contextInfo
+					extendedTextMsg := map[string]interface{}{
+						"text":        conversation,
+						"contextInfo": contextInfoMap,
+					}
+					delete(messageMap, "conversation")
+					messageMap["extendedTextMessage"] = extendedTextMsg
+					fmt.Printf("[WhatsMeow] 📎 Mensagem de texto simples convertida para ExtendedTextMessage com contextInfo\n")
+				}
+				
+				// Log para debug
+				if stanzaId := contextInfo.StanzaID; stanzaId != nil {
+					fmt.Printf("[WhatsMeow] 📎 ContextInfo extraído e adicionado ao messageMap - StanzaID: %s\n", *stanzaId)
+				} else {
+					fmt.Printf("[WhatsMeow] ⚠️ ContextInfo encontrado mas StanzaID está vazio\n")
+				}
+			} else {
+				fmt.Printf("[WhatsMeow] ⚠️ Erro ao serializar contextInfo para JSON\n")
+			}
+		} else {
+			// Log quando não encontra contextInfo - pode ser útil para debug
+			fmt.Printf("[WhatsMeow] ℹ️ Nenhum contextInfo encontrado na mensagem (WhatsApp ID %d)\n", c.whatsappID)
+		}
+	}
 }
 
 // startAutoReconnect inicia reconexão automática com backoff exponencial
