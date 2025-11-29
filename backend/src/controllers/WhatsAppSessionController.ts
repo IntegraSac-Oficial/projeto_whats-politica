@@ -7,6 +7,7 @@ import DeleteBaileysService from "../services/BaileysServices/DeleteBaileysServi
 import Whatsapp from "../models/Whatsapp";
 import { unsubscribeApp } from "../services/FacebookServices/graphAPI";
 import logger from "../utils/logger";
+import { WhatsAppServiceFactory } from "../services/WhatsappService/WhatsAppServiceFactory";
 
 const store = async (req: Request, res: Response): Promise<Response> => {
   const { whatsappId } = req.params;
@@ -84,12 +85,60 @@ const remove = async (req: Request, res: Response): Promise<Response> => {
   }
 
   if (whatsapp.channel === "whatsapp") {
-    await DeleteBaileysService(whatsappId);
+    // Verificar se é WhatsMeow ou Baileys
+    const normalizedProvider = (!whatsapp.provider || whatsapp.provider === 'beta' || whatsapp.provider === 'stable') 
+      ? 'baileys' 
+      : whatsapp.provider.toLowerCase();
+    
+    const isWhatsMeow = normalizedProvider === 'whatsmeow';
 
-    const wbot = getWbot(whatsapp.id);
+    if (isWhatsMeow) {
+      // Desconectar WhatsMeow usando o provider
+      try {
+        logger.info({ whatsappId, provider: 'whatsmeow' }, 'Desconectando sessão WhatsMeow');
+        const provider = WhatsAppServiceFactory.getProvider(whatsapp);
+        await provider.stopSession(whatsapp.id, true); // true = logout completo
+        
+        logger.info({ whatsappId }, 'Sessão WhatsMeow desconectada com sucesso');
+      } catch (error) {
+        logger.error(
+          {
+            error: error.message,
+            whatsappId,
+            provider: 'whatsmeow'
+          },
+          'Erro ao desconectar sessão WhatsMeow'
+        );
+        // Continuar mesmo se houver erro para atualizar o status
+      }
+    } else {
+      // Desconectar Baileys (código original)
+      await DeleteBaileysService(whatsappId);
 
-    wbot.logout();
-    wbot.ws.close();
+      const wbot = getWbot(whatsapp.id);
+      if (wbot) {
+        wbot.logout();
+        wbot.ws.close();
+      }
+    }
+
+    // Atualizar status no banco de dados
+    const updatedWhatsapp = await whatsapp.update({
+      status: "DISCONNECTED",
+      session: "",
+      qrcode: ""
+    });
+
+    // Emitir evento Socket.IO para atualizar o frontend
+    io.of(String(companyId)).emit(`company-${companyId}-whatsapp`, {
+      action: "update",
+      whatsapp: updatedWhatsapp
+    });
+
+    return res.status(200).json({
+      message: "Session disconnected.",
+      whatsapp: updatedWhatsapp
+    });
   }
 
   return res.status(200).json({ message: "Session disconnected." });
