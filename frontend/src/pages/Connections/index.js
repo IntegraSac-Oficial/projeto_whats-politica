@@ -1478,9 +1478,12 @@ const Connections = () => {
   };
 
   const isDeleteAction = confirmModalInfo.action === "delete";
+  // Permitir exclusão mesmo sem outras conexões disponíveis
+  // O backend vai automaticamente setar as referências como NULL
   const disableDeleteConfirm =
     isDeleteAction &&
-    (transferOptions.length === 0 || !confirmModalInfo.transferWhatsappId);
+    transferOptions.length > 0 &&
+    !confirmModalInfo.transferWhatsappId;
 
   return (
     <MainContainer>
@@ -1519,8 +1522,13 @@ const Connections = () => {
                 </FormHelperText>
               </FormControl>
             ) : (
-              <Typography variant="body2" color="error">
+              <Typography variant="body2" color="textSecondary">
                 {i18n.t("connections.confirmationModal.transferUnavailable")}
+                <br />
+                <small>
+                  {i18n.t("connections.confirmationModal.noTransferNeeded") || 
+                   "As referências serão mantidas, mas sem conexão associada."}
+                </small>
               </Typography>
             )}
           </Box>

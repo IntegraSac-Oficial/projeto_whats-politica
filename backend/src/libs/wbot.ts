@@ -3,6 +3,7 @@ import makeWASocket, {
   Browsers,
   DisconnectReason,
   makeCacheableSignalKeyStore,
+  makeInMemoryStore,
   WAMessage,
   WAMessageKey,
   WASocket,
@@ -128,6 +129,8 @@ const loggerBaileys = pino({
           (args.find(a => typeof a === "string") as string) ||
           "";
         const errName = first?.err?.name || first?.error?.name;
+        
+        // Suprimir erros de descriptografia
         const isDecryptFail =
           /failed to decrypt message/i.test(msgStr) ||
           errName === "PreKeyError";
@@ -142,6 +145,18 @@ const loggerBaileys = pino({
               "Mensagem não pôde ser descriptografada (PreKey). Um retry automático será solicitado pelo Baileys."
             );
           }
+          return;
+        }
+        
+        // Suprimir erros 428 (Connection Closed) após erro 515
+        // Esses erros são esperados quando conexão é fechada e Baileys tenta processar mensagens
+        const isConnectionClosedError =
+          /Connection Closed/i.test(msgStr) ||
+          /unexpected error in 'processing message'/i.test(msgStr) ||
+          (first?.output?.statusCode === 428) ||
+          (first?.output?.payload?.statusCode === 428);
+        if (isConnectionClosedError) {
+          // Suprimir silenciosamente - é esperado quando conexão fecha
           return;
         }
       } catch {
@@ -349,32 +364,44 @@ export const initWASocket = async (whatsapp: Whatsapp): Promise<Session> => {
         let wsocket: Session = null;
         const { state, saveCreds } = await useMultiFileAuthState(whatsapp);
 
-        let waVersionToUse: WAVersion | undefined = undefined;
-        try {
-          const fetchedVersionData = await fetchLatestWaWebVersion({});
-          if (fetchedVersionData && fetchedVersionData.version) {
-            waVersionToUse = fetchedVersionData.version;
-            logger.info(
-              `Usando a versão mais recente: ${waVersionToUse.join(".")}`
-            );
-          }
-        } catch (e) {
-          logger.warn(
-            `Falha ao buscar a versão mais recente: ${e.message}. Usando fallback.`
-          );
-        }
+        let waVersionToUse: WAVersion | undefined;
 
-        if (!waVersionToUse && process.env.WA_WSOCKETVERSION) {
+        if (process.env.WA_WSOCKETVERSION) {
           try {
-            waVersionToUse = JSON.parse(process.env.WA_WSOCKETVERSION);
-            logger.info(
-              `Usando a versão WA_WSOCKETVERSION do env: ${waVersionToUse.join(
-                "."
-              )}`
-            );
+            const parsed = JSON.parse(
+              process.env.WA_WSOCKETVERSION
+            ) as number[];
+            if (Array.isArray(parsed) && parsed.length >= 3) {
+              waVersionToUse = parsed as WAVersion;
+              logger.info(
+                `Usando a versão WA_WSOCKETVERSION do env: ${waVersionToUse.join(
+                  "."
+                )}`
+              );
+            } else {
+              logger.warn(
+                `WA_WSOCKETVERSION inválida no env: valor precisa ser um array JSON com 3 números`
+              );
+            }
           } catch (e) {
             logger.warn(
-              `Falha ao analisar WA_WSOCKETVERSION: ${e.message}. Usando padrão.`
+              `Falha ao analisar WA_WSOCKETVERSION: ${e.message}. Tentando versão mais recente.`
+            );
+          }
+        }
+
+        if (!waVersionToUse) {
+          try {
+            const fetchedVersionData = await fetchLatestWaWebVersion({});
+            if (fetchedVersionData && fetchedVersionData.version) {
+              waVersionToUse = fetchedVersionData.version;
+              logger.info(
+                `Usando a versão mais recente: ${waVersionToUse.join(".")}`
+              );
+            }
+          } catch (e) {
+            logger.warn(
+              `Falha ao buscar a versão mais recente: ${e.message}. Usando versão padrão do Baileys.`
             );
           }
         }
@@ -415,123 +442,52 @@ export const initWASocket = async (whatsapp: Whatsapp): Promise<Session> => {
           defaultQueryTimeoutMs: 60_000,
           msgRetryCounterMap,
           markOnlineOnConnect: false,
-          retryRequestDelayMs: 1_000,
+          retryRequestDelayMs: 500,
           emitOwnEvents: true,
           fireInitQueries: true,
-          transactionOpts: { maxCommitRetries: 15, delayBetweenTriesMs: 5_000 },
-          connectTimeoutMs: 45_000,
+          transactionOpts: { maxCommitRetries: 10, delayBetweenTriesMs: 3000 },
+          connectTimeoutMs: 25_000,
           getMessage: async key => {
-            const messageKey = key as WAMessageKey;
-            const messageId = messageKey?.id;
-
-            if (!messageId) {
-              return undefined;
-            }
-
             try {
-              const cachedMessage = msgDB.get(messageKey);
-              if (cachedMessage) {
-                return cachedMessage as any;
-              }
-            } catch (cacheErr) {
-              logger.debug(
-                {
-                  err: cacheErr,
-                  action: "getMessage-cache-read",
-                  messageId,
-                  remoteJid: messageKey?.remoteJid
-                },
-                "[WPP][getMessage] Falha ao recuperar mensagem do cache"
-              );
-            }
+              const cached = msgDB.get(key as any);
+              if (cached) return cached as any;
+            } catch {}
 
-            const store = (wsocket as Session | undefined)?.store as
-              | Store
-              | undefined;
-            if (store?.loadMessage && messageKey.remoteJid) {
-              try {
-                const stored = (await store.loadMessage(
-                  messageKey.remoteJid,
-                  messageId,
-                  undefined
-                )) as WAMessage | undefined;
-
-                if (stored?.message) {
-                  try {
-                    msgDB.save(stored);
-                  } catch (cacheSaveErr) {
-                    logger.debug(
-                      {
-                        err: cacheSaveErr,
-                        action: "getMessage-cache-write",
-                        messageId,
-                        remoteJid: messageKey.remoteJid
-                      },
-                      "[WPP][getMessage] Falha ao persistir mensagem no cache"
-                    );
-                  }
-
-                  return stored.message as any;
-                }
-              } catch (storeErr) {
-                logger.warn(
-                  {
-                    err: storeErr,
-                    action: "getMessage-store-load",
-                    messageId,
-                    remoteJid: messageKey.remoteJid
-                  },
-                  "[WPP][getMessage] Falha ao carregar mensagem do store"
-                );
-              }
-            }
-
-            return undefined;
+            return undefined as any;
           }
         });
 
-        wsocket.authState = state;
+        const store = makeInMemoryStore({
+          logger: loggerBaileys
+        });
 
-        const refreshSessionIdentity = () => {
-          try {
-            const creds = (wsocket.authState || state).creds;
-            const meContact: any = creds?.me || (wsocket as WASocket).user;
-            const rawId = (meContact?.id as string | undefined) || undefined;
-            const meJid =
-              (meContact?.jid as string | undefined) ||
-              (rawId ? jidNormalizedUser(rawId) : undefined);
-            const meLid = meContact?.lid as string | undefined;
+        store.bind(wsocket.ev);
+        wsocket.store = store;
 
-            wsocket.accountJid = meJid;
-
-            const accountLid =
-              ((creds?.account as any)?.lid as string | undefined) || meLid;
-            wsocket.accountLid = accountLid || undefined;
-
-            try {
-              logger.debug(
-                `[WPP][LID][socket] me.id=${rawId || "-"} me.jid=${
-                  meJid || "-"
-                } me.lid=${meLid || "-"} account.lid=${
-                  (creds?.account as any)?.lid || "-"
-                } ownJid=${wsocket.accountJid || "-"} ownLid=${
-                  wsocket.accountLid || "-"
-                }`
-              );
-            } catch {}
-          } catch (identityErr) {
-            try {
-              logger.warn(
-                {
-                  err: identityErr
-                },
-                "[WPP][LID][socket] Falha ao sincronizar identidade"
-              );
-            } catch {}
+        // Interceptar erros de stream ANTES que o Baileys tente processar mensagens
+        // Isso previne erro 428 ao pausar processamento quando detecta erro 515
+        try {
+          if (wsocket.ws) {
+            // Listener para erros de stream (erro 515, 401, etc)
+            wsocket.ws.on('error', (error: any) => {
+              try {
+                const errorCode = error?.attrs?.code || error?.code;
+                if (errorCode === 515 || errorCode === '515') {
+                  // Pausar processamento imediatamente quando detecta erro 515
+                  (wsocket as any).__paused = true;
+                  wsocket.ev.removeAllListeners("messages.upsert");
+                  wsocket.ev.removeAllListeners("messages.update");
+                  wsocket.ev.removeAllListeners("message-receipt.update");
+                  logger.debug(`[WPP][STREAM][${name}] Pausado processamento devido a erro 515 no stream`);
+                }
+              } catch (e) {
+                logger.debug(`[WPP][STREAM][${name}] Erro ao processar erro de stream: ${e?.message || e}`);
+              }
+            });
           }
-        };
-
-        refreshSessionIdentity();
+        } catch (e) {
+          logger.debug(`[WPP][STREAM][${name}] Erro ao configurar listener de stream: ${e?.message || e}`);
+        }
 
         setTimeout(async () => {
           const wpp = await Whatsapp.findByPk(whatsapp.id);
@@ -689,6 +645,27 @@ Tipo da mensagem : ${getTypeMessage(msg)}
               close: "Desconectado"
             };
 
+            // Verificar se há erro 515 (restartRequired) antes de processar
+            // Isso previne erro 428 ao tentar processar mensagens com conexão fechada
+            if (lastDisconnect?.error) {
+              const error = lastDisconnect.error as Boom<any>;
+              const statusCode = error?.output?.statusCode;
+              if (statusCode === DisconnectReason.restartRequired || statusCode === 515) {
+                // Pausar processamento de mensagens imediatamente para evitar erro 428
+                try {
+                  if (wsocket) {
+                    (wsocket as any).__paused = true;
+                    wsocket.ev.removeAllListeners("messages.upsert");
+                    wsocket.ev.removeAllListeners("messages.update");
+                    wsocket.ev.removeAllListeners("message-receipt.update");
+                    logger.debug(`[WPP][CONN][${name}] Pausado processamento de mensagens devido a erro 515`);
+                  }
+                } catch (e) {
+                  logger.debug(`[WPP][CONN][${name}] Erro ao pausar processamento: ${e?.message || e}`);
+                }
+              }
+            }
+
             if (connection === "open") {
               const currentStatusDisplay =
                 connectionStatusMap[connection] || connection;
@@ -707,8 +684,6 @@ Tipo da mensagem : ${getTypeMessage(msg)}
                       )[0]
                     : "-"
               });
-
-              refreshSessionIdentity();
 
               try {
                 await saveCreds();
@@ -743,6 +718,19 @@ Tipo da mensagem : ${getTypeMessage(msg)}
                 return;
               }
               handlingDisconnect.add(id);
+              
+              // Remover listeners de mensagens imediatamente para evitar erro 428
+              try {
+                if (wsocket) {
+                  wsocket.ev.removeAllListeners("messages.upsert");
+                  wsocket.ev.removeAllListeners("messages.update");
+                  wsocket.ev.removeAllListeners("message-receipt.update");
+                  logger.debug(`[WPP][CONN][${name}] Removidos listeners de mensagens para evitar erro 428`);
+                }
+              } catch (e) {
+                logger.debug(`[WPP][CONN][${name}] Erro ao remover listeners: ${e?.message || e}`);
+              }
+              
               try {
                 const lastDisconnectError = lastDisconnect?.error as Boom<any>;
                 let reasonMessage = "Causa desconhecida";
@@ -912,20 +900,7 @@ Tipo da mensagem : ${getTypeMessage(msg)}
             }
           }
         );
-        wsocket.ev.on("creds.update", async () => {
-          try {
-            await saveCreds();
-          } finally {
-            refreshSessionIdentity();
-          }
-        });
-
-        try {
-          const storeAny: any = (wsocket as any)?.store;
-          if (storeAny?.bind && typeof storeAny.bind === "function") {
-            storeAny.bind(wsocket.ev);
-          }
-        } catch {}
+        wsocket.ev.on("creds.update", saveCreds);
 
         try {
           wsocket.ev.on("chats.upsert", (chats: any) => {

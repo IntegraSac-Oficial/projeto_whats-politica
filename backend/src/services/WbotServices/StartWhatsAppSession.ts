@@ -63,9 +63,11 @@ export const StartWhatsAppSession = async (
       logger.info({ whatsappId: whatsapp.id, companyId }, '🔧 WhatsMeow: Registrando listener de conexão');
       
       // Função para atualizar status e emitir evento
-      const updateStatusAndEmit = async (newStatus: string, qrcode?: string) => {
+      const updateStatusAndEmit = async (newStatus: string, qrcode?: string, clearQrcode: boolean = false) => {
         const updateData: any = { status: newStatus };
-        if (qrcode) {
+        if (clearQrcode) {
+          updateData.qrcode = "";
+        } else if (qrcode !== undefined) {
           updateData.qrcode = qrcode;
         }
         await whatsapp.update(updateData);
@@ -90,7 +92,8 @@ export const StartWhatsAppSession = async (
         // Atualizar status no banco
         if (update.connection === 'open') {
           logger.info({ whatsappId: whatsapp.id, statusBefore: whatsapp.status }, '✅ WhatsMeow: Updating status to CONNECTED');
-          await updateStatusAndEmit('CONNECTED');
+          // Limpar qrcode quando conectar para fechar o modal automaticamente
+          await updateStatusAndEmit('CONNECTED', undefined, true);
           logger.info({ whatsappId: whatsapp.id, statusAfter: whatsapp.status }, '✅ WhatsMeow: Status updated successfully');
         } else if (update.connection === 'close') {
           logger.info({ whatsappId: whatsapp.id }, '❌ WhatsMeow: Updating status to DISCONNECTED');
@@ -115,7 +118,8 @@ export const StartWhatsAppSession = async (
           if (dbWhatsapp && dbWhatsapp.status === 'OPENING') {
             if (currentStatus === 'CONNECTED') {
               logger.info({ whatsappId: whatsapp.id }, '🔄 WhatsMeow: Status check fallback - updating to CONNECTED');
-              await updateStatusAndEmit('CONNECTED');
+              // Limpar qrcode quando conectar para fechar o modal automaticamente
+              await updateStatusAndEmit('CONNECTED', undefined, true);
               clearInterval(statusCheckInterval);
             } else if (currentStatus === 'DISCONNECTED' || currentStatus === 'PENDING') {
               logger.info({ whatsappId: whatsapp.id }, '🔄 WhatsMeow: Status check fallback - updating to DISCONNECTED');
@@ -141,7 +145,9 @@ export const StartWhatsAppSession = async (
     } else {
       // Para Baileys e outros canais, usar comportamento original
       const wbot = await initWASocket(whatsapp);
-      if (wbot.id) {
+      if (wbot && wbot.id) {
+        // Aguardar conexão estar realmente aberta antes de configurar listeners
+        // O initWASocket resolve quando connection === "open"
         wbotMessageListener(wbot, companyId);
         wbotMonitor(wbot, whatsapp, companyId);
       }

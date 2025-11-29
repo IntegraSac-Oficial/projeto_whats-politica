@@ -6102,6 +6102,17 @@ const wbotMessageListener = (wbot: Session, companyId: number): void => {
     if ((wbot as any).__paused) {
       return;
     }
+    
+    // Verificar se conexão está fechada antes de processar mensagens
+    try {
+      if (wbot.ws && (wbot.ws.readyState === 2 || wbot.ws.readyState === 3)) {
+        // Conexão está fechando (2) ou fechada (3)
+        logger.debug('⏭️ Ignorando mensagens - conexão está fechada ou fechando');
+        return;
+      }
+    } catch (e) {
+      // Se não conseguir verificar, continuar (pode ser que ws não esteja disponível)
+    }
     try {
       messageUpsert?.messages?.forEach(m => {
         let t: any = "unknown";
@@ -6194,8 +6205,20 @@ const wbotMessageListener = (wbot: Session, companyId: number): void => {
 
       if (message.key.remoteJid?.endsWith("@g.us")) {
         try {
-          handleMsgAck(message, 2, companyId);
-        } catch {}
+          // Verificar se conexão ainda está aberta antes de enviar ACK
+          if (wbot.ws && wbot.ws.readyState === 1) {
+            handleMsgAck(message, 2, companyId);
+          } else {
+            logger.debug('⏭️ Pulando ACK - conexão não está aberta');
+          }
+        } catch (err) {
+          // Ignorar erros de ACK se conexão estiver fechada
+          if (err?.message?.includes('Connection Closed') || err?.message?.includes('428')) {
+            logger.debug('⏭️ Erro ao enviar ACK - conexão fechada (ignorando)');
+          } else {
+            logger.error(`Erro ao enviar ACK: ${err?.message || err}`);
+          }
+        }
       }
     });
   });
