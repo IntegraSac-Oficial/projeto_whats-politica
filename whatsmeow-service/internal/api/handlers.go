@@ -795,7 +795,7 @@ func (s *Server) sendReaction(c *gin.Context) {
 		return
 	}
 
-	fmt.Printf("[WhatsMeow] Enviando reação via WhatsApp ID: %d\n", whatsappID)
+	fmt.Printf("[WhatsMeow] 🔄 Enviando reação via WhatsApp ID: %d\n", whatsappID)
 
 	client := s.clientManager.GetClient(whatsappID)
 	if client == nil {
@@ -805,6 +805,7 @@ func (s *Server) sendReaction(c *gin.Context) {
 
 	var req SendReactionRequest
 	if err := c.BindJSON(&req); err != nil {
+		fmt.Printf("[WhatsMeow] ❌ Erro ao fazer bind JSON: %v\n", err)
 		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
 		return
 	}
@@ -814,7 +815,7 @@ func (s *Server) sendReaction(c *gin.Context) {
 		return
 	}
 
-	// Extrair remoteJid e messageId do messageKey
+	// Extrair remoteJid, messageId e participant do messageKey
 	remoteJidStr, ok := req.MessageKey["remoteJid"].(string)
 	if !ok || remoteJidStr == "" {
 		c.JSON(http.StatusBadRequest, gin.H{"error": "Invalid or missing remoteJid in messageKey"})
@@ -827,9 +828,106 @@ func (s *Server) sendReaction(c *gin.Context) {
 		return
 	}
 
-	// TODO: Implementar reactions quando descobrirmos o tipo correto para MessageKey
-	// Por enquanto, retornar erro de não implementado
-	c.JSON(http.StatusNotImplemented, gin.H{"error": "Reactions not yet implemented in WhatsMeow service - need to find correct MessageKey type"})
+	// Extrair participant (opcional, usado para grupos)
+	participantStr, _ := req.MessageKey["participant"].(string)
+
+	// Validar reaction (pode ser emoji ou string vazia para remover)
+	reaction := req.Reaction
+	if reaction == "" {
+		fmt.Printf("[WhatsMeow] 🔄 Removendo reação da mensagem\n")
+	} else {
+		fmt.Printf("[WhatsMeow] 🔄 Enviando reação: %s\n", reaction)
+	}
+
+	// Converter remoteJid string para types.JID
+	jid, err := types.ParseJID(remoteJidStr)
+	if err != nil {
+		fmt.Printf("[WhatsMeow] ❌ Erro ao parsear JID: %v\n", err)
+		c.JSON(http.StatusBadRequest, gin.H{"error": fmt.Sprintf("Invalid remoteJid: %v", err)})
+		return
+	}
+
+	// Converter messageId string para types.MessageID
+	messageID := types.MessageID(messageIdStr)
+
+	// Determinar senderJID corretamente
+	// Para grupos: usar participant como sender (remetente da mensagem original)
+	// Para chats individuais: usar o próprio jid como sender
+	var senderJID types.JID
+	if participantStr != "" && participantStr != "null" {
+		// É grupo, usar participant como sender
+		senderJID, err = types.ParseJID(participantStr)
+		if err != nil {
+			fmt.Printf("[WhatsMeow] ⚠️ Erro ao parsear participant JID: %v, usando jid como sender\n", err)
+			senderJID = jid
+		} else {
+			fmt.Printf("[WhatsMeow] 📍 Grupo detectado - usando participant como sender: %s\n", senderJID.String())
+		}
+	} else {
+		// Chat individual, usar o próprio jid como sender
+		senderJID = jid
+		fmt.Printf("[WhatsMeow] 📍 Chat individual - usando jid como sender: %s\n", senderJID.String())
+	}
+
+	fmt.Printf("[WhatsMeow] 🔍 Parâmetros da reação:\n")
+	fmt.Printf("[WhatsMeow]   - Chat JID: %s\n", jid.String())
+	fmt.Printf("[WhatsMeow]   - Sender JID: %s\n", senderJID.String())
+	fmt.Printf("[WhatsMeow]   - MessageID: %s\n", messageID)
+	fmt.Printf("[WhatsMeow]   - Reaction: %s\n", reaction)
+	if participantStr != "" && participantStr != "null" {
+		fmt.Printf("[WhatsMeow]   - Participant: %s\n", participantStr)
+	}
+
+	// Obter cliente WhatsMeow
+	whatsmeowClient := client.GetClient()
+	if whatsmeowClient == nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "Client not initialized"})
+		return
+	}
+
+	// Criar contexto com timeout
+	ctx, cancel := context.WithTimeout(c.Request.Context(), 30*time.Second)
+	defer cancel()
+
+	// Usar BuildReaction para construir a mensagem de reação
+	// BuildReaction(chat types.JID, sender types.JID, id types.MessageID, reaction string)
+	// chat: JID do chat (grupo ou individual)
+	// sender: JID do remetente da mensagem original (participant em grupos, jid em individuais)
+	reactionMessage := whatsmeowClient.BuildReaction(jid, senderJID, messageID, reaction)
+
+	// Enviar mensagem de reação
+	resp, err := whatsmeowClient.SendMessage(ctx, jid, reactionMessage)
+	if err != nil {
+		fmt.Printf("[WhatsMeow] ❌ Erro ao enviar reação: %v\n", err)
+		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
+		return
+	}
+
+	fmt.Printf("[WhatsMeow] ✅ Reação enviada com sucesso!\n")
+	fmt.Printf("[WhatsMeow]   - ID: %s\n", resp.ID)
+	fmt.Printf("[WhatsMeow]   - Timestamp: %v\n", resp.Timestamp)
+
+	// Retornar resposta no mesmo formato que sendMessage para compatibilidade
+	// A resposta deve seguir o formato IWhatsAppMessage
+	responseData := gin.H{
+		"key": gin.H{
+			"id":        resp.ID,
+			"remoteJid": jid.String(),
+			"fromMe":    true,
+		},
+		"message": gin.H{
+			"reactionMessage": gin.H{
+				"text":       reaction,
+				"key": gin.H{
+					"id":        messageID,
+					"remoteJid": jid.String(),
+				},
+			},
+		},
+		"messageTimestamp": resp.Timestamp.Unix(),
+	}
+
+	c.JSON(http.StatusOK, responseData)
 }
 
 // downloadMedia baixa uma mídia de uma mensagem

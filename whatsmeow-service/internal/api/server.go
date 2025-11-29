@@ -69,7 +69,7 @@ func (s *Server) setupRoutes() {
 		messages.POST("/download-media", s.downloadMedia)
 		messages.GET("/contact-picture", s.getContactPicture)
 		messages.GET("/group-metadata", s.getGroupMetadata)
-		// messages.POST("/send-reaction", s.sendReaction) // TODO: Implementar quando descobrirmos o tipo correto
+		messages.POST("/send-reaction", s.sendReaction)
 	}
 	
 	// WebSocket route
