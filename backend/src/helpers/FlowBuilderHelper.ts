@@ -162,6 +162,22 @@ export const resumeFlowExecution = async ({
       return false;
     }
 
+    // Verificar se o ticket ainda está elegível para execução de fluxo
+    // O bot só deve executar quando o ticket está em "pending" (aguardando)
+    if (ticket.status !== "pending") {
+      logger.info(`[resumeFlowExecution] Ticket ${ticket.id} não está mais em status "pending" (status atual: ${ticket.status}). Cancelando retomada do fluxo.`);
+      
+      // Limpar timer do Message Buffer se existir
+      const { MessageBufferScheduler } = await import("../services/FlowBuilderService/MessageBufferScheduler");
+      MessageBufferScheduler.clear(ticket.id);
+      
+      // Atualizar status da execução para "cancelled"
+      pausedExecution.status = "cancelled";
+      await pausedExecution.save();
+      
+      return false;
+    }
+
     logger.info(`Found paused execution ${pausedExecution.id} for ticket ${ticket.id}, resuming...`);
     
     // Resume execution with user input

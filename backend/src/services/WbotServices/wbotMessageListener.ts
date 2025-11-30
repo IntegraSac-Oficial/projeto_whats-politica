@@ -1370,8 +1370,8 @@ const getProfilePicUrl = async (
           `Foto de perfil do grupo ${jid} não disponível (${errorMessage}) - usando padrão`
         );
       } else if (isNotAuthorized || isItemNotFound) {
-        // Para contatos individuais, logar como warning
-        logger.warn(
+        // Para contatos individuais, reduzir log level para debug (é comportamento normal do WhatsApp)
+        logger.debug(
           `Foto de perfil não disponível para ${jid}: ${errorMessage}. Usando imagem padrão.`
         );
       }
@@ -2266,12 +2266,12 @@ const handleReactionMessage = async (
 
       // Se não encontrou, tentar busca mais ampla (pode ser mensagem antiga ou com ID diferente)
       if (!originalMessage) {
-        logger.warn({
+        logger.debug({
           originalMessageId,
           companyId
         }, '⚠️ Mensagem original não encontrada na primeira busca, tentando busca ampla');
         
-        // Tentar buscar sem filtro de companyId (caso seja mensagem compartilhada)
+        // Estratégia 1: Tentar buscar sem filtro de companyId (caso seja mensagem compartilhada)
         originalMessage = await Message.findOne({
           where: { wid: originalMessageId },
           include: [
@@ -2282,6 +2282,37 @@ const handleReactionMessage = async (
             }
           ]
         });
+
+        // Estratégia 2: Se ainda não encontrou, tentar buscar por remoteJid + timestamp aproximado
+        if (!originalMessage && msg.message.reactionMessage.key.remoteJid) {
+          const remoteJid = msg.message.reactionMessage.key.remoteJid;
+          const reactionTimestamp = msg.messageTimestamp ? Number(msg.messageTimestamp) * 1000 : null;
+          
+          // Buscar mensagens próximas ao timestamp da reação (dentro de 1 hora antes ou depois)
+          if (reactionTimestamp) {
+            const oneHourBefore = new Date(reactionTimestamp - 3600000);
+            const oneHourAfter = new Date(reactionTimestamp + 3600000);
+            
+            originalMessage = await Message.findOne({
+              where: {
+                [Op.and]: [
+                  { companyId: companyId },
+                  { remoteJid: remoteJid },
+                  { createdAt: { [Op.gte]: oneHourBefore, [Op.lte]: oneHourAfter } }
+                ]
+              },
+              include: [
+                {
+                  model: Ticket,
+                  as: "ticket",
+                  where: { companyId: companyId },
+                  include: ["contact"]
+                }
+              ],
+              order: [["createdAt", "DESC"]]
+            });
+          }
+        }
       }
 
       if (originalMessage) {
@@ -2338,10 +2369,12 @@ const handleReactionMessage = async (
 
         return true;
       } else {
-        logger.warn({
+        // Reduzir log level para debug - é situação esperada em alguns casos
+        logger.debug({
           originalMessageId,
-          companyId
-        }, '⚠️ Mensagem original não encontrada para reação');
+          companyId,
+          remoteJid: msg.message.reactionMessage.key.remoteJid
+        }, '⚠️ Mensagem original não encontrada para reação após todas as tentativas');
       }
     } else {
       logger.warn({

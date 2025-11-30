@@ -67,8 +67,8 @@ const getProfilePicUrlWithRetry = async (
           `Foto de perfil do grupo ${contact.remoteJid} não disponível (${errorMessage}) - usando padrão`
         );
       } else {
-        // Para contatos individuais, logar como warning
-        logger.warn(
+        // Para contatos individuais, reduzir log level para debug (é comportamento normal do WhatsApp)
+        logger.debug(
           `Foto de perfil não disponível para ${contact.remoteJid}: ${errorMessage}`
         );
       }
@@ -229,16 +229,16 @@ const GetProfilePicUrl = async (
         }
       }
       
-      // Para contatos individuais ou outros erros, logar como warning
+      // Para contatos individuais ou outros erros, reduzir log level para debug quando for not-authorized ou item-not-found
       if (isNotAuthorized || isItemNotFound) {
-        logger.warn({ 
+        logger.debug({ 
           number, 
           companyId,
           whatsappId: defaultWhatsapp.id,
           jid: contact?.remoteJid,
           error: errorMessage,
           isGroup
-        }, '⚠️ Erro ao buscar foto de perfil via WhatsMeow');
+        }, '⚠️ Foto de perfil não disponível via WhatsMeow (comportamento normal)');
       } else {
         logger.warn({ 
           error: errorMessage, 

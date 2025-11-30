@@ -455,11 +455,49 @@ export const testIAAgent = async (req: Request, res: Response): Promise<Response
     };
 
     // Criar variáveis de teste incluindo a mensagem do usuário
+    // IMPORTANTE: testMessage sempre tem prioridade sobre variables para garantir que a mensagem de teste seja usada
+    // Primeiro, criar um objeto base com variables (se existir), mas REMOVER mensagem_usuario, message e userInput
+    // para evitar conflitos
+    const baseVariables = { ...(variables || {}) };
+    
+    // Remover variáveis que serão sobrescritas pelo testMessage
+    delete baseVariables.mensagem_usuario;
+    delete baseVariables.message;
+    delete baseVariables.userInput;
+    
+    // Depois, adicionar testMessage com PRIORIDADE MÁXIMA
+    // Se testMessage estiver vazio, usar string vazia (não usar valor de variables)
     const testVariables = {
-      ...(variables || {}),
-      message: testMessage || "", // A mensagem de teste será substituída no template {{message}}
-      userInput: testMessage || "" // Compatibilidade com {{userInput}}
+      ...baseVariables,
+      // Estas variáveis têm PRIORIDADE MÁXIMA e sempre usam testMessage (mesmo que vazio)
+      message: testMessage !== undefined && testMessage !== null ? String(testMessage) : "",
+      userInput: testMessage !== undefined && testMessage !== null ? String(testMessage) : "",
+      mensagem_usuario: testMessage !== undefined && testMessage !== null ? String(testMessage) : ""
     };
+    
+    logger.info(`[TestIAAgent] ========== VARIÁVEIS DE TESTE ==========`);
+    logger.info(`[TestIAAgent] testMessage recebido: '${testMessage}'`);
+    logger.info(`[TestIAAgent] variables recebidas do frontend: ${JSON.stringify(baseVariables)}`);
+    logger.info(`[TestIAAgent] testVariables finais (após aplicar testMessage): ${JSON.stringify({
+      ...testVariables,
+      // Não logar valores sensíveis se houver
+      mensagem_usuario: testVariables.mensagem_usuario?.substring(0, 100) || 'vazio',
+      message: testVariables.message?.substring(0, 100) || 'vazio',
+      userInput: testVariables.userInput?.substring(0, 100) || 'vazio'
+    })}`);
+    logger.info(`[TestIAAgent] userPromptTemplate: '${userPromptTemplate}'`);
+    logger.info(`[TestIAAgent] Verificando se mensagem_usuario será substituído corretamente...`);
+    
+    // Verificar se o template contém a variável
+    if (userPromptTemplate && userPromptTemplate.includes('{{mensagem_usuario}}')) {
+      logger.info(`[TestIAAgent] ✅ Template contém {{mensagem_usuario}}, valor será: '${testVariables.mensagem_usuario}'`);
+    } else if (userPromptTemplate && userPromptTemplate.includes('{{message}}')) {
+      logger.info(`[TestIAAgent] ✅ Template contém {{message}}, valor será: '${testVariables.message}'`);
+    } else if (userPromptTemplate && userPromptTemplate.includes('{{userInput}}')) {
+      logger.info(`[TestIAAgent] ✅ Template contém {{userInput}}, valor será: '${testVariables.userInput}'`);
+    } else {
+      logger.warn(`[TestIAAgent] ⚠️ Template não contém nenhuma variável conhecida. Template: '${userPromptTemplate}'`);
+    }
 
     // Execute the IA Agent request with memory support if enabled
     const result = await IAAgentNodeExecutor.execute(
@@ -552,12 +590,49 @@ export const testClassifier = async (req: Request, res: Response): Promise<Respo
     };
 
     // Criar variáveis de teste incluindo a mensagem do usuário
+    // IMPORTANTE: testPrompt sempre tem prioridade sobre variables para garantir que a mensagem de teste seja usada
+    // Primeiro, criar um objeto base com variables (se existir), mas REMOVER mensagem_usuario, message e userInput
+    // para evitar conflitos
+    const baseVariables = { ...(variables || {}) };
+    
+    // Remover variáveis que serão sobrescritas pelo testPrompt
+    delete baseVariables.mensagem_usuario;
+    delete baseVariables.message;
+    delete baseVariables.userInput;
+    
+    // Depois, adicionar testPrompt com PRIORIDADE MÁXIMA
+    // Se testPrompt estiver vazio, usar string vazia (não usar valor de variables)
     const testVariables = {
-      ...(variables || {}),
-      message: testPrompt || "", // A mensagem de teste será substituída no template {{message}}
-      userInput: testPrompt || "", // Compatibilidade com {{userInput}}
-      mensagem_usuario: testPrompt || "" // Compatibilidade com {{mensagem_usuario}}
+      ...baseVariables,
+      // Estas variáveis têm PRIORIDADE MÁXIMA e sempre usam testPrompt (mesmo que vazio)
+      message: testPrompt !== undefined && testPrompt !== null ? String(testPrompt) : "",
+      userInput: testPrompt !== undefined && testPrompt !== null ? String(testPrompt) : "",
+      mensagem_usuario: testPrompt !== undefined && testPrompt !== null ? String(testPrompt) : ""
     };
+    
+    logger.info(`[TestClassifier] ========== VARIÁVEIS DE TESTE ==========`);
+    logger.info(`[TestClassifier] testPrompt recebido: '${testPrompt}'`);
+    logger.info(`[TestClassifier] variables recebidas do frontend: ${JSON.stringify(baseVariables)}`);
+    logger.info(`[TestClassifier] testVariables finais (após aplicar testPrompt): ${JSON.stringify({
+      ...testVariables,
+      // Não logar valores sensíveis se houver
+      mensagem_usuario: testVariables.mensagem_usuario?.substring(0, 100) || 'vazio',
+      message: testVariables.message?.substring(0, 100) || 'vazio',
+      userInput: testVariables.userInput?.substring(0, 100) || 'vazio'
+    })}`);
+    logger.info(`[TestClassifier] userPromptTemplate: '${userPromptTemplate}'`);
+    logger.info(`[TestClassifier] Verificando se mensagem_usuario será substituído corretamente...`);
+    
+    // Verificar se o template contém a variável
+    if (userPromptTemplate && userPromptTemplate.includes('{{mensagem_usuario}}')) {
+      logger.info(`[TestClassifier] ✅ Template contém {{mensagem_usuario}}, valor será: '${testVariables.mensagem_usuario}'`);
+    } else if (userPromptTemplate && userPromptTemplate.includes('{{message}}')) {
+      logger.info(`[TestClassifier] ✅ Template contém {{message}}, valor será: '${testVariables.message}'`);
+    } else if (userPromptTemplate && userPromptTemplate.includes('{{userInput}}')) {
+      logger.info(`[TestClassifier] ✅ Template contém {{userInput}}, valor será: '${testVariables.userInput}'`);
+    } else {
+      logger.warn(`[TestClassifier] ⚠️ Template não contém nenhuma variável conhecida. Template: '${userPromptTemplate}'`);
+    }
 
     // Execute the Classifier request
     const result = await ClassifierNodeExecutor.execute(

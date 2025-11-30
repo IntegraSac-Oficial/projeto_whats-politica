@@ -40,6 +40,8 @@ const useAuth = () => {
       (response) => response,
       async (error) => {
         const originalRequest = error.config || {};
+        
+        // Tenta refresh quando recebe 403 (token inválido)
         if (error?.response?.status === 403 && !originalRequest._retry) {
           originalRequest._retry = true;
           try {
@@ -53,11 +55,39 @@ const useAuth = () => {
             // Falha no refresh, continua para o fluxo de logout
           }
         }
-        if (error?.response?.status === 401) {
-          localStorage.removeItem("token");
-          api.defaults.headers.Authorization = undefined;
-          setIsAuth(false);
+        
+        // Tenta refresh quando recebe 401 (token expirado)
+        // Isso evita logout automático quando o token expira
+        if (error?.response?.status === 401 && !originalRequest._retry) {
+          // Verifica se é erro de token expirado (ERR_TOKEN_EXPIRED ou ERR_SESSION_EXPIRED)
+          const isTokenError = 
+            error?.response?.data?.error === "ERR_TOKEN_EXPIRED" ||
+            error?.response?.data?.error === "ERR_SESSION_EXPIRED";
+          
+          if (isTokenError) {
+            originalRequest._retry = true;
+            try {
+              const { data } = await api.post("/auth/refresh_token");
+              if (data && data.token) {
+                localStorage.setItem("token", JSON.stringify(data.token));
+                api.defaults.headers.Authorization = `Bearer ${data.token}`;
+                // Retenta a requisição original com o novo token
+                return api(originalRequest);
+              }
+            } catch (refreshError) {
+              // Se refresh falhar, desloga o usuário
+              localStorage.removeItem("token");
+              api.defaults.headers.Authorization = undefined;
+              setIsAuth(false);
+            }
+          } else {
+            // Se não for erro de token, desloga normalmente
+            localStorage.removeItem("token");
+            api.defaults.headers.Authorization = undefined;
+            setIsAuth(false);
+          }
         }
+        
         return Promise.reject(error);
       }
     );

@@ -55,8 +55,8 @@ const getProfilePicUrl = async (
           `Foto de perfil do grupo ${contact.remoteJid} não disponível (${errorMessage}) - usando padrão`
         );
       } else {
-        // Para contatos individuais, logar como warning
-        logger.warn(
+        // Para contatos individuais, reduzir log level para debug (é comportamento normal do WhatsApp)
+        logger.debug(
           `Foto de perfil não disponível para ${contact.remoteJid}: ${errorMessage}. Usando imagem padrão.`
         );
       }
@@ -242,7 +242,7 @@ const updateContactImage = async (
             error: errorMessage
           }, 'Foto de perfil do grupo não disponível - usando padrão');
         } else if (isNotAuthorized || isItemNotFound) {
-          logger.warn({ 
+          logger.debug({ 
             whatsappId: contact.whatsappId || wbot?.id,
             jid: remoteJid,
             error: errorMessage

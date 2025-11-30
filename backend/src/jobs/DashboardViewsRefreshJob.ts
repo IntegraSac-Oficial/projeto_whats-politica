@@ -137,7 +137,7 @@ const findActiveCompaniesWithRetry = async (
       const connected = await checkDatabaseConnection();
       if (!connected) throw new Error("DB not connected");
       const companies = await Company.findAll({
-        where: { status: { [Op.not]: "disabled" } },
+        where: { status: true }, // status é boolean: true = ativa, false = desabilitada
         attributes: ["id"]
       });
       return companies;

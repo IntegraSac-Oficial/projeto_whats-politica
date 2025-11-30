@@ -1,4 +1,4 @@
-import { verify } from "jsonwebtoken";
+import { verify, TokenExpiredError, JsonWebTokenError } from "jsonwebtoken";
 import { Request, Response, NextFunction } from "express";
 
 import AppError from "../errors/AppError";
@@ -47,7 +47,15 @@ const isAuth = async (req: Request, res: Response, next: NextFunction): Promise<
   } catch (err: any) {
     if (err.message === "ERR_SESSION_EXPIRED" && err.statusCode === 401) {
       throw new AppError(err.message, 401);
+    } else if (err.name === "TokenExpiredError") {
+      throw new AppError("ERR_TOKEN_EXPIRED", 401);
+    } else if (err.name === "JsonWebTokenError") {
+      throw new AppError(
+        "Invalid token. We'll try to assign a new one on next request",
+        403
+      );
     } else {
+      // Outros erros (banco de dados, etc.) - relançar com código apropriado
       throw new AppError(
         "Invalid token. We'll try to assign a new one on next request",
         403

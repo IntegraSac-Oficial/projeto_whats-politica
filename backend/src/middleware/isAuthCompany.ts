@@ -24,7 +24,13 @@ const isAuthCompany = async (
     if (getToken !== token) {
       throw new AppError("ERR_SESSION_EXPIRED", 401);
     }
-  } catch (err) {
+  } catch (err: any) {
+    // Se for erro de banco de dados ou conexão, relançar com código apropriado
+    if (err?.name === 'SequelizeDatabaseError' || err?.name === 'SequelizeConnectionError') {
+      throw new AppError("ERR_DATABASE_ERROR", 500);
+    }
+    
+    // Se for erro de token, lançar erro de autenticação
     throw new AppError(
       "Invalid token. We'll try to assign a new one on next request",
       403

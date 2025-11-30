@@ -63,16 +63,64 @@ export class ClassifierNodeExecutor {
       logger.info(`[Classifier] Saídas configuradas: ${outputs.length}`);
 
       // 1. Interpolar variáveis nos prompts
+      logger.info(`[Classifier] ========== INTERPOLAÇÃO DE VARIÁVEIS ==========`);
+      logger.info(`[Classifier] Variáveis disponíveis: ${JSON.stringify(Object.keys(variables))}`);
+      logger.info(`[Classifier] Valores das variáveis principais:`, {
+        mensagem_usuario: variables.mensagem_usuario,
+        message: variables.message,
+        userInput: variables.userInput
+      });
+      logger.info(`[Classifier] userPromptTemplate original: '${userPromptTemplate || "{{message}}"}'`);
+      
       const processedSystemPrompt = this.replaceVariables(systemPrompt, variables);
-      const processedUserPrompt = this.replaceVariables(userPromptTemplate || "{{message}}", variables);
+      
+      // Verificar se o template contém QUALQUER variável (padrão {{...}})
+      // O template deve aceitar qualquer variável, não apenas as 3 conhecidas
+      const templateHasAnyVariable = userPromptTemplate && /\{\{[^}]+\}\}/.test(userPromptTemplate);
+      
+      let processedUserPrompt: string;
+      
+      // Se o template NÃO contém NENHUMA variável (texto estático) E temos mensagem_usuario/message/userInput nas variáveis,
+      // significa que estamos em modo de TESTE e o usuário quer usar a mensagem de teste diretamente
+      // IMPORTANTE: Em produção, a variável "message" sempre existe, mas só entramos em modo teste
+      // se o template for realmente texto estático (sem variáveis)
+      if (!templateHasAnyVariable && (variables.mensagem_usuario || variables.message || variables.userInput)) {
+        // Usar diretamente a mensagem de teste (prioridade: mensagem_usuario > message > userInput)
+        processedUserPrompt = variables.mensagem_usuario || variables.message || variables.userInput || "";
+        logger.info(`[Classifier] 🔄 MODO TESTE DETECTADO: Template não contém variáveis (texto estático), usando mensagem de teste diretamente`);
+        logger.info(`[Classifier] Mensagem de teste usada: '${processedUserPrompt}'`);
+      } else {
+        // Processar normalmente com substituição de variáveis
+        // O replaceVariables processa QUALQUER variável que esteja no objeto variables
+        processedUserPrompt = this.replaceVariables(userPromptTemplate || "{{message}}", variables);
+        logger.info(`[Classifier] Template processado normalmente com substituição de variáveis`);
+        if (templateHasAnyVariable) {
+          logger.info(`[Classifier] Template contém variável(is) - processando todas as variáveis disponíveis`);
+        }
+      }
 
-      logger.info(`[Classifier] System prompt processado: ${processedSystemPrompt.substring(0, 100)}...`);
-      logger.info(`[Classifier] User prompt processado: ${processedUserPrompt.substring(0, 100)}...`);
+      logger.info(`[Classifier] System prompt processado: ${processedSystemPrompt.substring(0, 200)}...`);
+      logger.info(`[Classifier] User prompt processado: '${processedUserPrompt}'`);
+      logger.info(`[Classifier] User prompt processado (primeiros 200 chars): ${processedUserPrompt.substring(0, 200)}...`);
+      
+      // Verificar se a substituição funcionou (apenas se não estivermos em modo teste)
+      if (templateHasAnyVariable && processedUserPrompt.includes('{{')) {
+        logger.warn(`[Classifier] ⚠️ ATENÇÃO: Ainda há placeholders não substituídos no userPrompt: '${processedUserPrompt}'`);
+        logger.warn(`[Classifier] Isso pode indicar que a variável não foi encontrada ou está com nome diferente.`);
+        logger.warn(`[Classifier] Variáveis disponíveis: ${JSON.stringify(Object.keys(variables))}`);
+      }
 
       // 2. Preparar o prompt de classificação
       const outputOptions = outputs.map(output => `${output.value}: ${output.label}`).join('\n');
       const outputValues = outputs.map(o => o.value).join(', ');
-      const classificationPrompt = `${processedSystemPrompt}\n\nOpções de classificação disponíveis:\n${outputOptions}\n\nTexto para classificar: ${processedUserPrompt}\n\nResponda APENAS com o valor da classificação (${outputValues}).`;
+      const classificationPrompt = `${processedSystemPrompt}\n\nOpções de classificação disponíveis:\n${outputOptions}\n\nTexto para classificar: ${processedUserPrompt}\n\nIMPORTANTE: Responda APENAS com o valor exato da classificação, sem pontuação ou espaços extras. Valores válidos: ${outputValues}`;
+      
+      logger.info(`[Classifier] ========== PROMPT DE CLASSIFICAÇÃO ==========`);
+      logger.info(`[Classifier] System Prompt: ${processedSystemPrompt.substring(0, 200)}...`);
+      logger.info(`[Classifier] User Prompt: ${processedUserPrompt.substring(0, 200)}...`);
+      logger.info(`[Classifier] Output Options:\n${outputOptions}`);
+      logger.info(`[Classifier] Output Values: ${outputValues}`);
+      logger.info(`[Classifier] Prompt completo (primeiros 500 chars): ${classificationPrompt.substring(0, 500)}...`);
 
       // 3. Preparar a chamada para a API de IA
       let apiEndpoint = '';
@@ -280,74 +328,116 @@ export class ClassifierNodeExecutor {
         assistantResponse = "[Resposta vazia da API - nenhum texto retornado]";
       }
 
-      // 7. Processar a classificação
-      const classification = assistantResponse.trim().toLowerCase();
-      logger.info(`[Classifier] Resposta da IA: '${assistantResponse}'`);
-      logger.info(`[Classifier] Classificação processada: '${classification}'`);
-      logger.info(`[Classifier] Saídas disponíveis: ${JSON.stringify(outputs.map(o => ({value: o.value, label: o.label})))}`);
+      // 7. Processar a classificação - remover pontuação e espaços extras
+      let classification = assistantResponse.trim();
+      
+      // Remover pontuação comum no final (., !, ?, etc)
+      classification = classification.replace(/[.,!?;:]+$/, '').trim();
+      
+      // Converter para lowercase para comparação
+      const classificationLower = classification.toLowerCase();
+      
+      logger.info(`[Classifier] ========== PROCESSAMENTO DE CLASSIFICAÇÃO ==========`);
+      logger.info(`[Classifier] Resposta original da IA: '${assistantResponse}'`);
+      logger.info(`[Classifier] Classificação após limpeza: '${classification}'`);
+      logger.info(`[Classifier] Classificação em lowercase: '${classificationLower}'`);
+      logger.info(`[Classifier] Saídas disponíveis: ${JSON.stringify(outputs.map(o => ({id: o.id, value: o.value, label: o.label})))}`);
 
       // 8. Encontrar a saída correspondente com lógica melhorada
+      // IMPORTANTE: Verificar na ordem de prioridade, mas evitar que "outro" seja sempre escolhido
       let matchedOutput = null;
       let matchType = '';
       
-      // Primeiro: correspondência exata com o valor (case insensitive)
-      matchedOutput = outputs.find(output => 
-        output.value.toLowerCase().trim() === classification
-      );
+      // Primeiro: correspondência exata com o valor (case insensitive) - MAIS PRIORITÁRIO
+      matchedOutput = outputs.find(output => {
+        const outputValueLower = output.value.toLowerCase().trim();
+        const exactMatch = outputValueLower === classificationLower;
+        if (exactMatch) {
+          logger.info(`[Classifier] ✅ Match exato por valor: '${output.value}' === '${classification}'`);
+        }
+        return exactMatch;
+      });
       
       if (matchedOutput) {
         matchType = 'valor exato';
-        logger.info(`[Classifier] Correspondência exata encontrada por valor: '${matchedOutput.value}'`);
+        logger.info(`[Classifier] ✅ Correspondência EXATA encontrada por valor: '${matchedOutput.value}'`);
       } else {
         // Segundo: correspondência exata com o label (case insensitive)
-        matchedOutput = outputs.find(output => 
-          output.label.toLowerCase().trim() === classification
-        );
+        matchedOutput = outputs.find(output => {
+          const outputLabelLower = output.label.toLowerCase().trim();
+          const exactMatch = outputLabelLower === classificationLower;
+          if (exactMatch) {
+            logger.info(`[Classifier] ✅ Match exato por label: '${output.label}' === '${classification}'`);
+          }
+          return exactMatch;
+        });
         
         if (matchedOutput) {
           matchType = 'label exato';
-          logger.info(`[Classifier] Correspondência exata encontrada por label: '${matchedOutput.label}'`);
+          logger.info(`[Classifier] ✅ Correspondência EXATA encontrada por label: '${matchedOutput.label}'`);
         } else {
-          // Terceiro: verificar se a resposta contém algum dos valores ou labels
-          matchedOutput = outputs.find(output => {
-            const valueInResponse = classification.includes(output.value.toLowerCase().trim());
-            const labelInResponse = classification.includes(output.label.toLowerCase().trim());
-            return valueInResponse || labelInResponse;
-          });
+          // Terceiro: verificar se algum valor/label está contido na resposta
+          // IMPORTANTE: Verificar na ordem dos outputs (não usar find que retorna o primeiro)
+          // e priorizar matches mais longos para evitar que "outro" seja sempre escolhido
+          let bestMatch: { output: typeof outputs[0], score: number } | null = null;
           
-          if (matchedOutput) {
-            matchType = 'contém na resposta';
-            logger.info(`[Classifier] Correspondência por conteúdo encontrada: '${matchedOutput.value}' (${matchedOutput.label})`);
-          } else {
-            // Quarto: verificar se algum valor/label está contido na resposta (busca mais ampla)
-            matchedOutput = outputs.find(output => {
-              const valueLower = output.value.toLowerCase().trim();
-              const labelLower = output.label.toLowerCase().trim();
-              const responseContainsValue = valueLower.length > 2 && classification.includes(valueLower);
-              const responseContainsLabel = labelLower.length > 2 && classification.includes(labelLower);
-              return responseContainsValue || responseContainsLabel;
-            });
+          for (const output of outputs) {
+            const valueLower = output.value.toLowerCase().trim();
+            const labelLower = output.label.toLowerCase().trim();
             
-            if (matchedOutput) {
-              matchType = 'busca ampla';
-              logger.info(`[Classifier] Correspondência ampla encontrada: '${matchedOutput.value}' (${matchedOutput.label})`);
-            } else {
-              // Quinto: busca por palavras-chave individuais
-              const words = classification.split(/\s+/).filter(word => word.length > 2);
-              logger.info(`[Classifier] Tentando correspondência por palavras-chave: ${JSON.stringify(words)}`);
+            // Score baseado no tamanho do match (matches maiores têm prioridade)
+            let score = 0;
+            
+            // Verificar se o valor está na resposta
+            if (classificationLower.includes(valueLower)) {
+              score = valueLower.length; // Score baseado no tamanho
+              logger.info(`[Classifier] 🔍 Valor '${valueLower}' encontrado na resposta (score: ${score})`);
+            }
+            
+            // Verificar se o label está na resposta
+            if (classificationLower.includes(labelLower)) {
+              score = Math.max(score, labelLower.length); // Usar o maior score
+              logger.info(`[Classifier] 🔍 Label '${labelLower}' encontrado na resposta (score: ${score})`);
+            }
+            
+            // Verificar se a resposta está contida no valor/label (match reverso)
+            if (valueLower.includes(classificationLower) && classificationLower.length > 2) {
+              score = Math.max(score, classificationLower.length * 2); // Match reverso tem score maior
+              logger.info(`[Classifier] 🔍 Resposta '${classificationLower}' contida no valor '${valueLower}' (score: ${score})`);
+            }
+            
+            if (labelLower.includes(classificationLower) && classificationLower.length > 2) {
+              score = Math.max(score, classificationLower.length * 2);
+              logger.info(`[Classifier] 🔍 Resposta '${classificationLower}' contida no label '${labelLower}' (score: ${score})`);
+            }
+            
+            if (score > 0 && (!bestMatch || score > bestMatch.score)) {
+              bestMatch = { output, score };
+            }
+          }
+          
+          if (bestMatch) {
+            matchedOutput = bestMatch.output;
+            matchType = 'contém na resposta (melhor match)';
+            logger.info(`[Classifier] ✅ Correspondência por conteúdo encontrada: '${matchedOutput.value}' (${matchedOutput.label}) com score ${bestMatch.score}`);
+          } else {
+            // Quarto: busca por palavras-chave individuais (apenas se não encontrou nada)
+            const words = classificationLower.split(/[\s,.;:!?]+/).filter(word => word.length > 2);
+            logger.info(`[Classifier] Tentando correspondência por palavras-chave: ${JSON.stringify(words)}`);
+            
+            for (const word of words) {
+              matchedOutput = outputs.find(output => {
+                const valueLower = output.value.toLowerCase().trim();
+                const labelLower = output.label.toLowerCase().trim();
+                const valueMatch = valueLower === word || valueLower.includes(word) || word.includes(valueLower);
+                const labelMatch = labelLower === word || labelLower.includes(word) || word.includes(labelLower);
+                return valueMatch || labelMatch;
+              });
               
-              for (const word of words) {
-                matchedOutput = outputs.find(output => {
-                  const valueMatch = output.value.toLowerCase().includes(word) || word.includes(output.value.toLowerCase());
-                  const labelMatch = output.label.toLowerCase().includes(word) || word.includes(output.label.toLowerCase());
-                  return valueMatch || labelMatch;
-                });
-                
-                if (matchedOutput) {
-                  matchType = `palavra-chave: '${word}'`;
-                  logger.info(`[Classifier] Correspondência por palavra-chave '${word}' encontrada: '${matchedOutput.value}' (${matchedOutput.label})`);
-                  break;
-                }
+              if (matchedOutput) {
+                matchType = `palavra-chave: '${word}'`;
+                logger.info(`[Classifier] ✅ Correspondência por palavra-chave '${word}' encontrada: '${matchedOutput.value}' (${matchedOutput.label})`);
+                break;
               }
             }
           }
@@ -356,15 +446,21 @@ export class ClassifierNodeExecutor {
 
       // 9. Se não encontrou correspondência, tentar fallback inteligente
       if (!matchedOutput) {
-        logger.warn(`[Classifier] NENHUMA correspondência encontrada para '${classification}'. Detalhes:`);
-        logger.warn(`[Classifier] - Resposta original: '${assistantResponse}'`);
+        logger.warn(`[Classifier] ⚠️ NENHUMA correspondência encontrada para '${classification}'. Detalhes:`);
+        logger.warn(`[Classifier] - Resposta original da IA: '${assistantResponse}'`);
         logger.warn(`[Classifier] - Classificação processada: '${classification}'`);
-        logger.warn(`[Classifier] - Saídas disponíveis: ${JSON.stringify(outputs)}`);
+        logger.warn(`[Classifier] - Classificação em lowercase: '${classificationLower}'`);
+        logger.warn(`[Classifier] - Saídas disponíveis: ${JSON.stringify(outputs.map(o => ({id: o.id, value: o.value, label: o.label})))}`);
         
         // Fallback inteligente: tentar fazer correspondência baseada no userPrompt original
         // quando a resposta da IA está vazia ou não corresponde
         let fallbackOutput = null;
-        let fallbackType = 'fallback - primeira saída';
+        let fallbackType = 'fallback - última saída (geralmente "outro")';
+        
+        // IMPORTANTE: Se há uma saída chamada "outro", ela deve ser usada apenas como último recurso
+        // Priorizar outras saídas primeiro
+        const otherOutputs = outputs.filter(o => o.value.toLowerCase() !== 'outro' && o.label.toLowerCase() !== 'outro');
+        const outroOutput = outputs.find(o => o.value.toLowerCase() === 'outro' || o.label.toLowerCase() === 'outro');
         
         if (assistantResponse && assistantResponse.includes('[Resposta vazia')) {
           // Se a resposta está vazia, tentar análise semântica básica do userPrompt
@@ -372,12 +468,22 @@ export class ClassifierNodeExecutor {
           logger.info(`[Classifier] Tentando fallback inteligente baseado no userPrompt: '${userPromptLower}'`);
           
           // Buscar palavras-chave relacionadas a cada saída no userPrompt
-          for (const output of outputs) {
+          // Priorizar saídas que não sejam "outro"
+          for (const output of otherOutputs.length > 0 ? otherOutputs : outputs) {
             const valueLower = output.value.toLowerCase();
             const labelLower = output.label.toLowerCase();
             
+            // Verificar se o valor ou label aparece no userPrompt
+            if (userPromptLower.includes(valueLower) || userPromptLower.includes(labelLower)) {
+              fallbackOutput = output;
+              fallbackType = `fallback inteligente - '${valueLower}' encontrado no userPrompt`;
+              logger.info(`[Classifier] ✅ Fallback inteligente encontrado: '${output.value}' (${output.label})`);
+              break;
+            }
+            
             // Palavras-chave comuns para cada categoria (pode ser expandido)
             const keywords: Record<string, string[]> = {
+              'atendente': ['atendente', 'humano', 'pessoa', 'perdido', 'não entendo', 'confuso', 'ajuda humana', 'falar com alguém'],
               'financeiro': ['cobrança', 'fatura', 'pagamento', 'financeiro', 'dinheiro', 'valor', 'reembolso', 'conta', 'débito', 'crédito'],
               'vendas': ['produto', 'compra', 'venda', 'preço', 'orçamento', 'catálogo', 'demonstração', 'novo produto'],
               'suporte': ['problema', 'bug', 'erro', 'ajuda', 'suporte', 'configuração', 'login', 'sistema', 'acessar', 'conta']
@@ -396,10 +502,25 @@ export class ClassifierNodeExecutor {
           }
         }
         
-        // Se ainda não encontrou, usar primeira saída
+        // Se ainda não encontrou e há outras saídas além de "outro", usar a primeira delas
+        if (!fallbackOutput && otherOutputs.length > 0) {
+          fallbackOutput = otherOutputs[0];
+          fallbackType = 'fallback - primeira saída (não "outro")';
+          logger.warn(`[Classifier] Usando primeira saída (não "outro") como fallback: '${fallbackOutput.value}'`);
+        }
+        
+        // Se ainda não encontrou, usar "outro" como último recurso
+        if (!fallbackOutput && outroOutput) {
+          fallbackOutput = outroOutput;
+          fallbackType = 'fallback - saída "outro" (último recurso)';
+          logger.warn(`[Classifier] Usando saída "outro" como fallback final: '${fallbackOutput.value}'`);
+        }
+        
+        // Se ainda não encontrou (não há "outro"), usar primeira saída
         if (!fallbackOutput) {
           fallbackOutput = outputs[0];
-          logger.warn(`[Classifier] Usando primeira saída como fallback final: '${fallbackOutput.value}'`);
+          fallbackType = 'fallback - primeira saída disponível';
+          logger.warn(`[Classifier] Usando primeira saída disponível como fallback: '${fallbackOutput.value}'`);
         }
         
         return {
@@ -412,6 +533,7 @@ export class ClassifierNodeExecutor {
             debugInfo: {
               originalResponse: assistantResponse,
               processedClassification: classification,
+              processedClassificationLower: classificationLower,
               userPrompt: processedUserPrompt,
               availableOutputs: outputs
             }

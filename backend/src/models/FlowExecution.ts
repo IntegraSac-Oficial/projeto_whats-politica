@@ -58,8 +58,8 @@ class FlowExecution extends Model<FlowExecution> {
   variables: Record<string, any>;
 
   @Default("running")
-  @Column(DataType.ENUM("running", "paused", "completed", "failed"))
-  status: "running" | "paused" | "completed" | "failed";
+  @Column(DataType.ENUM("running", "paused", "completed", "failed", "cancelled"))
+  status: "running" | "paused" | "completed" | "failed" | "cancelled";
 
   @Column
   lastExecutedAt: Date | null;

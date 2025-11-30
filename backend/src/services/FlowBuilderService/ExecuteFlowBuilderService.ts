@@ -151,6 +151,23 @@ startSessionCleanup();
 /**
  * Deep clone utility function
  */
+/**
+ * Normaliza tipos de nodes para garantir compatibilidade
+ * Converte "callFlow" para "flow" (padrão TypeScript)
+ */
+function normalizeNodeTypes(nodes: any[]): any[] {
+  return nodes.map((node: any) => {
+    if (node.type === "callFlow") {
+      logger.info(`[CALL FLOW] Normalizando node ${node.id}: "callFlow" -> "flow"`);
+      return {
+        ...node,
+        type: "flow"
+      };
+    }
+    return node;
+  });
+}
+
 function deepClone<T>(obj: T): T {
   if (obj === null || typeof obj !== "object") {
     return obj;
@@ -319,18 +336,22 @@ class ExecuteFlowBuilderService {
     }
 
     const flow = this.flowBuilder.flow as any;
-    this.nodes = flow?.nodes || [];
+    const rawNodes = flow?.nodes || [];
+    
+    // Normalizar tipos de nodes para garantir compatibilidade
+    this.nodes = normalizeNodeTypes(rawNodes);
     this.connections = flow?.connections || [];
     
     logger.info(`Flow ${flowId} loaded with ${this.nodes.length} nodes`);
     
-    // Debug: Log callFlow nodes
+    // Debug: Log callFlow/flow nodes
     const callFlowNodes = this.nodes.filter(n => n.type === 'flow');
     if (callFlowNodes.length > 0) {
-      logger.info(`[CALL FLOW DEBUG] Found ${callFlowNodes.length} callFlow nodes in flow ${flowId}:`);
+      logger.info(`[CALL FLOW DEBUG] Found ${callFlowNodes.length} flow/callFlow nodes in flow ${flowId}:`);
       callFlowNodes.forEach(node => {
         logger.info(`[CALL FLOW DEBUG] Node ${node.id}:`, JSON.stringify({
           type: node.type,
+          id: node.id,
           data: node.data
         }, null, 2));
       });
@@ -594,7 +615,14 @@ class ExecuteFlowBuilderService {
     });
 
     try {
-      switch (node.type) {
+      // Normalizar "callFlow" para "flow" antes do switch (compatibilidade com frontend)
+      const nodeType = (node as any).type === "callFlow" ? "flow" : node.type;
+      if ((node as any).type === "callFlow") {
+        logger.info(`[CALL FLOW] Normalizando tipo de node ${(node as any).id} de "callFlow" para "flow"`);
+        (node as any).type = "flow";
+      }
+
+      switch (nodeType) {
         case "start":
           await this.executeStartNode(node as IStartNode);
           break;
@@ -659,11 +687,11 @@ class ExecuteFlowBuilderService {
           await this.executeEndNode(node as IEndNode);
           break;
         default:
-          logger.warn(`Node type ${node.type} not implemented yet`);
+          logger.warn(`Node type ${nodeType} not implemented yet`);
           // Don't continue automatically for unimplemented node types
           // This prevents fallback to first connection
-          logger.error(`Cannot continue execution: Node type ${node.type} is not implemented`);
-          throw new AppError(`Node type ${node.type} is not implemented`, 501);
+          logger.error(`Cannot continue execution: Node type ${nodeType} is not implemented`);
+          throw new AppError(`Node type ${nodeType} is not implemented`, 501);
       }
     } catch (error: any) {
       logger.error(`Error executing node ${node.id}: ${error?.message || String(error)}`);
@@ -4255,6 +4283,22 @@ class ExecuteFlowBuilderService {
         throw new AppError("Ticket or Contact not found", 404);
       }
       
+      // Verificar se o ticket ainda está elegível para execução de fluxo
+      // O bot só deve executar quando o ticket está em "pending" (aguardando)
+      if (ticket.status !== "pending") {
+        logger.info(`[RESUME] Ticket ${ticket.id} não está mais em status "pending" (status atual: ${ticket.status}). Cancelando retomada do fluxo.`);
+        
+        // Limpar timer do Message Buffer se existir
+        const { MessageBufferScheduler } = await import("./MessageBufferScheduler");
+        MessageBufferScheduler.clear(ticket.id);
+        
+        // Atualizar status da execução para "cancelled"
+        execution.status = "cancelled";
+        await execution.save();
+        
+        throw new AppError(`Ticket ${ticket.id} não está mais elegível para execução de fluxo (status: ${ticket.status})`, 400);
+      }
+      
       // Restore context
       this.initializeContext(ticket, contact, userInput, execution.flowBuilderId, execution.companyId);
       this.context.variables = execution.variables;
@@ -4649,7 +4693,10 @@ class ExecuteFlowBuilderService {
       }
 
       const flow = this.flowBuilder.flow as any;
-      this.nodes = flow?.nodes || [];
+      const rawNodes = flow?.nodes || [];
+      
+      // Normalizar tipos de nodes para garantir compatibilidade
+      this.nodes = normalizeNodeTypes(rawNodes);
       this.connections = flow?.connections || [];
 
       // Validate flow integrity before testing
@@ -4669,7 +4716,8 @@ class ExecuteFlowBuilderService {
       if (session && userInput) {
         // Restore state from session
         this.flowBuilder = session.flowBuilder;
-        this.nodes = session.nodes;
+        // Normalizar tipos de nodes ao restaurar da sessão
+        this.nodes = normalizeNodeTypes(session.nodes || []);
         this.connections = session.connections;
         this.context = { ...session.context };
         this.testPausedState = session.pausedState ? { ...session.pausedState } : null;

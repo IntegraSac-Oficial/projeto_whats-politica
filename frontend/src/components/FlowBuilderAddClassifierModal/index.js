@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useRef, memo } from 'react';
+import React, { useState, useEffect, useRef, memo, useMemo } from 'react';
 import {
   Button,
   Chip,
@@ -256,7 +256,7 @@ export default function FlowBuilderAddClassifierModal({
   const [tabValue, setTabValue] = useState(0);
   const [testLoading, setTestLoading] = useState(false);
   const [testResponse, setTestResponse] = useState(null);
-  const [testPrompt, setTestPrompt] = useState('Preciso falar com o departamento financeiro sobre uma cobrança');
+  const [testPrompt, setTestPrompt] = useState('');
   
   const [model, setModel] = useState('openai');
   const [modelName, setModelName] = useState('gpt-4o-mini');
@@ -298,6 +298,66 @@ Responda apenas com: vendas, suporte ou financeiro. Não adicione explicações 
   
   const [variablesTestValues, setVariablesTestValues] = useState({});
 
+  // Função para gerar mensagens de exemplo baseadas no label/value do output
+  const generateExampleMessage = (output) => {
+    const label = output.label?.toLowerCase() || '';
+    const value = output.value?.toLowerCase() || '';
+    
+    // Mapeamento de palavras-chave comuns para gerar mensagens de exemplo
+    const exampleTemplates = {
+      'vendas': 'Gostaria de conhecer os novos produtos da empresa',
+      'suporte': 'Estou com problemas para acessar minha conta',
+      'financeiro': 'Preciso falar sobre uma cobrança indevida na minha fatura',
+      'urgente': 'Preciso de ajuda urgente com um problema crítico',
+      'normal': 'Tenho uma dúvida sobre o funcionamento do sistema',
+      'baixa': 'Gostaria de obter mais informações sobre os serviços',
+      'sim': 'Sim, concordo com essa proposta',
+      'não': 'Não, não estou interessado nessa opção',
+      'aprovar': 'Aprovo essa solicitação',
+      'rejeitar': 'Rejeito essa solicitação',
+    };
+    
+    // Tentar encontrar um template baseado no value ou label
+    const key = value || label;
+    if (exampleTemplates[key]) {
+      return exampleTemplates[key];
+    }
+    
+    // Se não encontrar, gerar uma mensagem genérica baseada no label
+    if (label) {
+      return `Preciso de informações sobre ${label.toLowerCase()}`;
+    }
+    
+    // Fallback genérico
+    return 'Tenho uma dúvida que precisa ser classificada';
+  };
+
+  // Gerar exemplos de teste dinamicamente baseados nos outputs
+  const testExamples = useMemo(() => {
+    if (!outputs || outputs.length === 0) {
+      return [];
+    }
+    
+    return outputs.map(output => ({
+      label: output.label || output.value || 'Exemplo',
+      value: output.value || '',
+      exampleMessage: generateExampleMessage(output),
+      outputId: output.id
+    }));
+  }, [outputs]);
+
+  // Atualizar mensagem padrão quando outputs mudar (apenas se testPrompt estiver vazio)
+  useEffect(() => {
+    if (outputs && outputs.length > 0 && !testPrompt.trim()) {
+      const firstOutput = outputs[0];
+      if (firstOutput) {
+        const exampleMsg = generateExampleMessage(firstOutput);
+        setTestPrompt(exampleMsg);
+      }
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [outputs.length]); // Usar apenas outputs.length para evitar loops infinitos
+
   useEffect(() => {
     if (open === 'edit' && data) {
       setModel(data.data?.model || 'openai');
@@ -325,11 +385,20 @@ Responda apenas com: vendas, suporte ou financeiro. Não adicione explicações 
       setCustomEndpoint(data.data?.customEndpoint || '');
       setCustomHeaders(data.data?.customHeaders || '');
       setApiKey(data.data?.apiKey || '');
-      setOutputs(data.data?.outputs || [
+      const savedOutputs = data.data?.outputs || [
         { id: '1', label: 'Vendas', value: 'vendas' },
         { id: '2', label: 'Suporte', value: 'suporte' },
         { id: '3', label: 'Financeiro', value: 'financeiro' },
-      ]);
+      ];
+      setOutputs(savedOutputs);
+      
+      // Atualizar mensagem de teste baseada na primeira saída (apenas se não houver mensagem salva)
+      if (savedOutputs.length > 0 && !testPrompt) {
+        const firstOutput = savedOutputs[0];
+        const exampleMsg = generateExampleMessage(firstOutput);
+        setTestPrompt(exampleMsg);
+      }
+      
       setVariablesTestValues(data.data?.variablesTestValues || {});
       setActiveModal(true);
     } else if (open === 'create') {
@@ -358,11 +427,20 @@ Responda apenas com: vendas, suporte ou financeiro. Não adicione explicações 
       setCustomEndpoint('');
       setCustomHeaders('');
       setApiKey('');
-      setOutputs([
+      const defaultOutputs = [
         { id: '1', label: 'Vendas', value: 'vendas' },
         { id: '2', label: 'Suporte', value: 'suporte' },
         { id: '3', label: 'Financeiro', value: 'financeiro' },
-      ]);
+      ];
+      setOutputs(defaultOutputs);
+      
+      // Atualizar mensagem de teste baseada na primeira saída
+      if (defaultOutputs.length > 0) {
+        const firstOutput = defaultOutputs[0];
+        const exampleMsg = generateExampleMessage(firstOutput);
+        setTestPrompt(exampleMsg);
+      }
+      
       setVariablesTestValues({});
       setActiveModal(true);
     } else {
@@ -996,44 +1074,55 @@ Responda apenas com: vendas, suporte ou financeiro. Não adicione explicações 
               <Typography variant="subtitle2" style={{ marginBottom: 8, color: darkMode ? 'rgba(255, 255, 255, 0.9)' : '#1e293b' }}>
                 Exemplos de teste
               </Typography>
-              <div className={classes.chipContainer}>
-                <Chip
-                  label="Vendas"
-                  className={classes.chip}
-                  size="small"
-                  variant="outlined"
-                  onClick={() => setTestPrompt('Gostaria de conhecer os novos produtos da empresa')}
-                  style={{
-                    backgroundColor: darkMode ? 'rgba(255, 255, 255, 0.08)' : 'rgba(0, 0, 0, 0.04)',
-                    borderColor: darkMode ? 'rgba(255, 255, 255, 0.2)' : 'rgba(0, 0, 0, 0.2)',
-                    color: darkMode ? 'rgba(255, 255, 255, 0.9)' : '#1e293b',
-                  }}
-                />
-                <Chip
-                  label="Suporte"
-                  className={classes.chip}
-                  size="small"
-                  variant="outlined"
-                  onClick={() => setTestPrompt('Estou com problemas para acessar minha conta')}
-                  style={{
-                    backgroundColor: darkMode ? 'rgba(255, 255, 255, 0.08)' : 'rgba(0, 0, 0, 0.04)',
-                    borderColor: darkMode ? 'rgba(255, 255, 255, 0.2)' : 'rgba(0, 0, 0, 0.2)',
-                    color: darkMode ? 'rgba(255, 255, 255, 0.9)' : '#1e293b',
-                  }}
-                />
-                <Chip
-                  label="Financeiro"
-                  className={classes.chip}
-                  size="small"
-                  variant="outlined"
-                  onClick={() => setTestPrompt('Preciso falar sobre uma cobrança indevida na minha fatura')}
-                  style={{
-                    backgroundColor: darkMode ? 'rgba(255, 255, 255, 0.08)' : 'rgba(0, 0, 0, 0.04)',
-                    borderColor: darkMode ? 'rgba(255, 255, 255, 0.2)' : 'rgba(0, 0, 0, 0.2)',
-                    color: darkMode ? 'rgba(255, 255, 255, 0.9)' : '#1e293b',
-                  }}
-                />
-              </div>
+              {testExamples.length === 0 ? (
+                <Typography variant="body2" style={{ 
+                  color: darkMode ? 'rgba(255, 255, 255, 0.6)' : '#888',
+                  fontStyle: 'italic',
+                  marginBottom: 8
+                }}>
+                  Configure pelo menos uma saída na aba "Configuração" para ver exemplos de teste
+                </Typography>
+              ) : (
+                <div className={classes.chipContainer}>
+                  {testExamples.map((example, index) => (
+                    <Chip
+                      key={`example-${example.outputId}-${index}`}
+                      label={example.label}
+                      className={classes.chip}
+                      size="small"
+                      variant="outlined"
+                      onClick={() => setTestPrompt(example.exampleMessage)}
+                      style={{
+                        backgroundColor: testPrompt === example.exampleMessage
+                          ? (darkMode ? 'rgba(236, 72, 153, 0.2)' : 'rgba(236, 72, 153, 0.1)')
+                          : (darkMode ? 'rgba(255, 255, 255, 0.08)' : 'rgba(0, 0, 0, 0.04)'),
+                        borderColor: testPrompt === example.exampleMessage
+                          ? nodeCategoryColor
+                          : (darkMode ? 'rgba(255, 255, 255, 0.2)' : 'rgba(0, 0, 0, 0.2)'),
+                        color: darkMode ? 'rgba(255, 255, 255, 0.9)' : '#1e293b',
+                        borderWidth: testPrompt === example.exampleMessage ? '2px' : '1px',
+                        fontWeight: testPrompt === example.exampleMessage ? 600 : 400,
+                        cursor: 'pointer',
+                        transition: 'all 0.2s ease',
+                      }}
+                      onMouseEnter={(e) => {
+                        if (testPrompt !== example.exampleMessage) {
+                          e.currentTarget.style.backgroundColor = darkMode 
+                            ? 'rgba(255, 255, 255, 0.12)' 
+                            : 'rgba(0, 0, 0, 0.06)';
+                        }
+                      }}
+                      onMouseLeave={(e) => {
+                        if (testPrompt !== example.exampleMessage) {
+                          e.currentTarget.style.backgroundColor = darkMode 
+                            ? 'rgba(255, 255, 255, 0.08)' 
+                            : 'rgba(0, 0, 0, 0.04)';
+                        }
+                      }}
+                    />
+                  ))}
+                </div>
+              )}
 
               <TextField
                 label="Mensagem de Teste"
@@ -1129,34 +1218,92 @@ Responda apenas com: vendas, suporte ou financeiro. Não adicione explicações 
                       
                       {testResponse.outputs?.selectedOutput && (
                         <Box style={{ 
-                          padding: 12, 
-                          borderRadius: 8, 
+                          padding: 16, 
+                          borderRadius: 12, 
                           backgroundColor: darkMode ? 'rgba(34, 197, 94, 0.1)' : 'rgba(34, 197, 94, 0.05)',
-                          border: `1px solid ${darkMode ? 'rgba(34, 197, 94, 0.3)' : 'rgba(34, 197, 94, 0.2)'}`
+                          border: `2px solid ${darkMode ? 'rgba(34, 197, 94, 0.3)' : 'rgba(34, 197, 94, 0.2)'}`,
+                          marginTop: 12
                         }}>
                           <Typography variant="body2" style={{ 
                             fontWeight: 600, 
-                            marginBottom: 4,
-                            color: darkMode ? 'rgba(255, 255, 255, 0.9)' : '#1e293b'
+                            marginBottom: 8,
+                            color: darkMode ? 'rgba(255, 255, 255, 0.9)' : '#1e293b',
+                            display: 'flex',
+                            alignItems: 'center',
+                            gap: 8
                           }}>
-                            ✅ Saída Selecionada:
+                            <span style={{ fontSize: '20px' }}>✅</span>
+                            Saída Selecionada:
                           </Typography>
-                          <Typography variant="body2" style={{ color: darkMode ? 'rgba(255, 255, 255, 0.8)' : '#64748b' }}>
-                            <strong>Label:</strong> {testResponse.outputs.selectedLabel || 'N/A'}
-                          </Typography>
-                          <Typography variant="body2" style={{ color: darkMode ? 'rgba(255, 255, 255, 0.8)' : '#64748b' }}>
-                            <strong>Valor:</strong> {testResponse.outputs.selectedOutput || 'N/A'}
-                          </Typography>
-                          {testResponse.outputs.matchType && (
-                            <Typography variant="caption" style={{ 
-                              color: darkMode ? 'rgba(255, 255, 255, 0.6)' : '#64748b',
-                              fontStyle: 'italic',
-                              marginTop: 4,
-                              display: 'block'
-                            }}>
-                              Método de correspondência: {testResponse.outputs.matchType}
-                            </Typography>
-                          )}
+                          
+                          {/* Encontrar o output correspondente para mostrar informações completas */}
+                          {(() => {
+                            const selectedOutput = outputs.find(
+                              out => out.value === testResponse.outputs.selectedOutput || 
+                                     out.id === testResponse.outputs.selectedOutput
+                            );
+                            const displayLabel = testResponse.outputs.selectedLabel || selectedOutput?.label || testResponse.outputs.selectedOutput;
+                            const displayValue = testResponse.outputs.selectedOutput;
+                            
+                            return (
+                              <>
+                                <Box style={{
+                                  display: 'flex',
+                                  alignItems: 'center',
+                                  gap: 8,
+                                  marginBottom: 8,
+                                  padding: '8px 12px',
+                                  backgroundColor: darkMode ? 'rgba(34, 197, 94, 0.15)' : 'rgba(34, 197, 94, 0.08)',
+                                  borderRadius: 8,
+                                  border: `1px solid ${darkMode ? 'rgba(34, 197, 94, 0.3)' : 'rgba(34, 197, 94, 0.2)'}`
+                                }}>
+                                  <Chip
+                                    label={displayLabel}
+                                    size="small"
+                                    style={{
+                                      backgroundColor: nodeCategoryColor,
+                                      color: '#fff',
+                                      fontWeight: 600,
+                                      fontSize: '12px'
+                                    }}
+                                  />
+                                  <Typography variant="body2" style={{ 
+                                    color: darkMode ? 'rgba(255, 255, 255, 0.8)' : '#64748b',
+                                    fontFamily: 'monospace',
+                                    fontSize: '11px'
+                                  }}>
+                                    ({displayValue})
+                                  </Typography>
+                                </Box>
+                                
+                                <Typography variant="body2" style={{ 
+                                  color: darkMode ? 'rgba(255, 255, 255, 0.7)' : '#64748b',
+                                  fontSize: '12px',
+                                  marginBottom: 4
+                                }}>
+                                  <strong>Label:</strong> {displayLabel}
+                                </Typography>
+                                <Typography variant="body2" style={{ 
+                                  color: darkMode ? 'rgba(255, 255, 255, 0.7)' : '#64748b',
+                                  fontSize: '12px',
+                                  marginBottom: 4
+                                }}>
+                                  <strong>Valor:</strong> {displayValue}
+                                </Typography>
+                                {testResponse.outputs.matchType && (
+                                  <Typography variant="caption" style={{ 
+                                    color: darkMode ? 'rgba(255, 255, 255, 0.6)' : '#64748b',
+                                    fontStyle: 'italic',
+                                    marginTop: 4,
+                                    display: 'block',
+                                    fontSize: '11px'
+                                  }}>
+                                    Método de correspondência: {testResponse.outputs.matchType}
+                                  </Typography>
+                                )}
+                              </>
+                            );
+                          })()}
                         </Box>
                       )}
                     </>

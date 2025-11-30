@@ -63,6 +63,15 @@ export class IAAgentNodeExecutor {
       // Process prompts with variables
       const processedSystemPrompt = this.replaceVariables(systemPrompt || "", variables);
       
+      logger.info(`[IAAgent] ========== INTERPOLAÇÃO DE VARIÁVEIS ==========`);
+      logger.info(`[IAAgent] Variáveis disponíveis: ${JSON.stringify(Object.keys(variables))}`);
+      logger.info(`[IAAgent] Valores das variáveis principais:`, {
+        mensagem_usuario: variables.mensagem_usuario,
+        message: variables.message,
+        userInput: variables.userInput
+      });
+      logger.info(`[IAAgent] userPromptTemplate original: '${userPromptTemplate || "{{message}}"}'`);
+      
       // Process user prompt template
       // If template is empty or not provided, use {{message}} as default
       let userPromptTemplateProcessed = userPromptTemplate || "{{message}}";
@@ -70,18 +79,48 @@ export class IAAgentNodeExecutor {
       // Replace {{userInput}} with {{message}} for backward compatibility
       userPromptTemplateProcessed = userPromptTemplateProcessed.replace(/\{\{userInput\}\}/g, "{{message}}");
       
-      // If template doesn't contain {{message}} and is not empty, it means it's a hardcoded text
-      // In this case, use the template as-is (it will be processed for other variables like {{variavel}})
-      // Only if template is empty or undefined, use {{message}} as default
-      if (!userPromptTemplateProcessed || userPromptTemplateProcessed.trim() === "") {
-        userPromptTemplateProcessed = "{{message}}";
+      // Verificar se o template contém QUALQUER variável (padrão {{...}})
+      // O template deve aceitar qualquer variável, não apenas as 3 conhecidas
+      const templateHasAnyVariable = userPromptTemplateProcessed && /\{\{[^}]+\}\}/.test(userPromptTemplateProcessed);
+      
+      let processedUserPrompt: string;
+      
+      // Se o template NÃO contém NENHUMA variável (texto estático) E temos mensagem_usuario/message/userInput nas variáveis,
+      // significa que estamos em modo de TESTE e o usuário quer usar a mensagem de teste diretamente
+      // IMPORTANTE: Em produção, a variável "message" sempre existe, mas só entramos em modo teste
+      // se o template for realmente texto estático (sem variáveis)
+      if (!templateHasAnyVariable && (variables.mensagem_usuario || variables.message || variables.userInput)) {
+        // Usar diretamente a mensagem de teste (prioridade: mensagem_usuario > message > userInput)
+        processedUserPrompt = variables.mensagem_usuario || variables.message || variables.userInput || "";
+        logger.info(`[IAAgent] 🔄 MODO TESTE DETECTADO: Template não contém variáveis (texto estático), usando mensagem de teste diretamente`);
+        logger.info(`[IAAgent] Mensagem de teste usada: '${processedUserPrompt}'`);
+      } else {
+        // If template doesn't contain {{message}} and is not empty, it means it's a hardcoded text
+        // In this case, use the template as-is (it will be processed for other variables like {{variavel}})
+        // Only if template is empty or undefined, use {{message}} as default
+        if (!userPromptTemplateProcessed || userPromptTemplateProcessed.trim() === "") {
+          userPromptTemplateProcessed = "{{message}}";
+        }
+        
+        // Process the template with variables (this will replace {{message}}, {{variavel}}, etc.)
+        // O replaceVariables processa QUALQUER variável que esteja no objeto variables
+        processedUserPrompt = this.replaceVariables(userPromptTemplateProcessed, variables);
+        logger.info(`[IAAgent] Template processado normalmente com substituição de variáveis`);
+        if (templateHasAnyVariable) {
+          logger.info(`[IAAgent] Template contém variável(is) - processando todas as variáveis disponíveis`);
+        }
       }
       
-      // Process the template with variables (this will replace {{message}}, {{variavel}}, etc.)
-      const processedUserPrompt = this.replaceVariables(userPromptTemplateProcessed, variables);
-      
       // Log for debugging
-      logger.info(`User prompt template: "${userPromptTemplateProcessed}" -> Processed: "${processedUserPrompt}"`);
+      logger.info(`[IAAgent] User prompt template: "${userPromptTemplateProcessed}" -> Processed: "${processedUserPrompt}"`);
+      logger.info(`[IAAgent] User prompt processado (primeiros 200 chars): ${processedUserPrompt.substring(0, 200)}...`);
+      
+      // Verificar se a substituição funcionou (apenas se não estivermos em modo teste)
+      if (templateHasAnyVariable && processedUserPrompt.includes('{{')) {
+        logger.warn(`[IAAgent] ⚠️ ATENÇÃO: Ainda há placeholders não substituídos no userPrompt: '${processedUserPrompt}'`);
+        logger.warn(`[IAAgent] Isso pode indicar que a variável não foi encontrada ou está com nome diferente.`);
+        logger.warn(`[IAAgent] Variáveis disponíveis: ${JSON.stringify(Object.keys(variables))}`);
+      }
 
       logger.info(`Executing IA Agent (${model}/${modelName})`);
 
