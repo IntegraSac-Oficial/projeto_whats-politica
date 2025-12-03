@@ -231,10 +231,12 @@ class Whatsapp extends Model<Whatsapp> {
   queueImport: Queue;
 
   @ForeignKey(() => FlowBuilder)
+  @AllowNull(true)
   @Column
   flowIdWelcome: number;
 
   @ForeignKey(() => FlowBuilder)
+  @AllowNull(true)
   @Column
   flowIdNotPhrase: number;
 

@@ -573,6 +573,15 @@ const WhatsAppModal = ({ open, onClose, whatsAppId }) => {
       values.allowGroup = true;
     }
 
+    // Garantir que flowIdWelcome e flowIdNotPhrase sempre sejam enviados
+    // Se for null ou undefined, enviar explicitamente como null
+    const flowIdWelcomeValue = (flowIdWelcome !== null && flowIdWelcome !== undefined) 
+      ? Number(flowIdWelcome) 
+      : null;
+    const flowIdNotPhraseValue = (flowIdNotPhrase !== null && flowIdNotPhrase !== undefined) 
+      ? Number(flowIdNotPhrase) 
+      : null;
+
     const whatsappData = {
       ...values,
       queueIds: selectedQueueIds,
@@ -587,19 +596,26 @@ const WhatsAppModal = ({ open, onClose, whatsAppId }) => {
       token: autoToken ? autoToken : null,
       schedules,
       promptId: selectedPrompt ? selectedPrompt : null,
-      flowIdWelcome: flowIdWelcome !== null && flowIdWelcome !== undefined ? Number(flowIdWelcome) : null,
-      flowIdNotPhrase: flowIdNotPhrase !== null && flowIdNotPhrase !== undefined ? Number(flowIdNotPhrase) : null,
+      // Sempre incluir os campos, mesmo quando null, para garantir atualização no backend
+      flowIdWelcome: flowIdWelcomeValue,
+      flowIdNotPhrase: flowIdNotPhraseValue,
     };
     delete whatsappData["queues"];
     delete whatsappData["session"];
 
     console.log('💾 [WhatsAppModal] Salvando dados do WhatsApp:', {
-      flowIdWelcome: whatsappData.flowIdWelcome,
-      flowIdNotPhrase: whatsappData.flowIdNotPhrase,
-      flowIdWelcomeType: typeof whatsappData.flowIdWelcome,
-      flowIdNotPhraseType: typeof whatsappData.flowIdNotPhrase,
-      flowIdWelcomeOriginal: flowIdWelcome,
-      flowIdNotPhraseOriginal: flowIdNotPhrase
+      flowIdWelcome: {
+        original: flowIdWelcome,
+        tipoOriginal: typeof flowIdWelcome,
+        valorEnviado: whatsappData.flowIdWelcome,
+        tipoEnviado: typeof whatsappData.flowIdWelcome
+      },
+      flowIdNotPhrase: {
+        original: flowIdNotPhrase,
+        tipoOriginal: typeof flowIdNotPhrase,
+        valorEnviado: whatsappData.flowIdNotPhrase,
+        tipoEnviado: typeof whatsappData.flowIdNotPhrase
+      }
     });
 
     try {

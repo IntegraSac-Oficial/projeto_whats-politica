@@ -139,8 +139,8 @@ const UpdateWhatsAppService = async ({
   // console.log("GETTING WHATSAPP SHOW WHATSAPP 1", whatsappId, companyId)
   const whatsapp = await ShowWhatsAppService(whatsappId, companyId);
 
-
-  await whatsapp.update({
+  // Preparar objeto de atualização
+  const updateData: any = {
     name,
     status,
     session,
@@ -177,9 +177,30 @@ const UpdateWhatsAppService = async ({
     collectiveVacationMessage,
     collectiveVacationStart,
     queueIdImportMessages,
-    flowIdWelcome,
-    flowIdNotPhrase
-  });
+  };
+
+  // Tratar explicitamente flowIdWelcome e flowIdNotPhrase
+  // Se o campo foi enviado (mesmo que seja null), atualizar explicitamente
+  // Isso garante que null seja processado corretamente pelo Sequelize
+  if (flowIdWelcome !== undefined) {
+    updateData.flowIdWelcome = flowIdWelcome === null ? null : Number(flowIdWelcome);
+    console.log('🔧 [UpdateWhatsAppService] Atualizando flowIdWelcome:', {
+      valor: flowIdWelcome,
+      tipo: typeof flowIdWelcome,
+      valorFinal: updateData.flowIdWelcome
+    });
+  }
+
+  if (flowIdNotPhrase !== undefined) {
+    updateData.flowIdNotPhrase = flowIdNotPhrase === null ? null : Number(flowIdNotPhrase);
+    console.log('🔧 [UpdateWhatsAppService] Atualizando flowIdNotPhrase:', {
+      valor: flowIdNotPhrase,
+      tipo: typeof flowIdNotPhrase,
+      valorFinal: updateData.flowIdNotPhrase
+    });
+  }
+
+  await whatsapp.update(updateData);
 
   if (!requestQR) {
     await AssociateWhatsappQueue(whatsapp, queueIds);

@@ -384,6 +384,21 @@ export const update = async (
   const whatsappData = req.body;
   const { companyId } = req.user;
 
+  // Log para rastrear campos de fluxo quando presentes
+  if (whatsappData.flowIdWelcome !== undefined || whatsappData.flowIdNotPhrase !== undefined) {
+    console.log('📥 [WhatsAppController] Recebendo atualização de fluxos:', {
+      whatsappId,
+      flowIdWelcome: {
+        valor: whatsappData.flowIdWelcome,
+        tipo: typeof whatsappData.flowIdWelcome
+      },
+      flowIdNotPhrase: {
+        valor: whatsappData.flowIdNotPhrase,
+        tipo: typeof whatsappData.flowIdNotPhrase
+      }
+    });
+  }
+
   const { whatsapp, oldDefaultWhatsapp } = await UpdateWhatsAppService({
     whatsappData,
     whatsappId,
