@@ -2383,7 +2383,8 @@ class ExecuteFlowBuilderService {
         const ticketTraking = await FindOrCreateATicketTrakingService({
           ticketId: ticketToClose.id,
           companyId,
-          whatsappId: ticketToClose?.whatsappId || whatsappId
+          whatsappId: ticketToClose?.whatsappId || whatsappId,
+          userId: ticketToClose.userId || null
         });
 
         logger.info(`[END NODE] Ticket tracking found/created: ${ticketTraking.id}`);
