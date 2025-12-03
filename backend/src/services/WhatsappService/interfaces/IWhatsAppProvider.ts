@@ -30,6 +30,7 @@ export interface IWhatsAppMessage {
 export interface IConnectionUpdate {
   connection: 'connecting' | 'open' | 'close';
   qr?: string;
+  number?: string; // Número do telefone quando a conexão é estabelecida
   lastDisconnect?: {
     error?: any;
     date?: Date;

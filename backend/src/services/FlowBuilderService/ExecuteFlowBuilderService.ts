@@ -6,6 +6,10 @@ import Message from "../../models/Message";
 import SendWhatsAppMessage from "../WbotServices/SendWhatsAppMessage";
 import { getIO } from "../../libs/socket";
 import logger from "../../utils/logger";
+import moment from "moment";
+import CreateLogTicketService from "../TicketServices/CreateLogTicketService";
+import FindOrCreateATicketTrakingService from "../TicketServices/FindOrCreateATicketTrakingService";
+import UpdateTicketService from "../TicketServices/UpdateTicketService";
 import {
   TNodes,
   IStartNode,
@@ -2332,12 +2336,136 @@ class ExecuteFlowBuilderService {
 
   /**
    * Execute END node
+   * Closes the ticket and finalizes flow execution
    */
   private async executeEndNode(node: IEndNode): Promise<void> {
-    logger.info("Flow execution ended");
+    logger.info(`[END NODE] Flow execution ended - attempting to close ticket`);
+    logger.info(`[END NODE] Context: ticketId=${this.context.ticket?.id}, companyId=${this.context.companyId}, whatsappId=${this.context.ticket?.whatsappId}`);
     
-    // End node just marks the end of flow
-    // Ticket closing logic can be added here if needed
+    try {
+      const { ticket, companyId } = this.context;
+      
+      if (!ticket) {
+        logger.error("[END NODE] Cannot close ticket: ticket is missing in context");
+        return;
+      }
+
+      if (!companyId) {
+        logger.error("[END NODE] Cannot close ticket: companyId is missing in context");
+        return;
+      }
+
+      const whatsappId = ticket.whatsappId;
+      logger.info(`[END NODE] Looking for ticket: id=${ticket.id}, whatsappId=${whatsappId}, companyId=${companyId}`);
+
+      // Reload ticket to ensure we have the latest data
+      const ticketToClose = await Ticket.findOne({
+        where: { id: ticket.id, companyId }
+      });
+
+      if (!ticketToClose) {
+        logger.error(`[END NODE] Ticket ${ticket.id} not found for closing (companyId=${companyId})`);
+        return;
+      }
+
+      logger.info(`[END NODE] Ticket found: id=${ticketToClose.id}, status=${ticketToClose.status}, whatsappId=${ticketToClose.whatsappId}`);
+
+      // Check if ticket is already closed
+      if (ticketToClose.status === "closed") {
+        logger.info(`[END NODE] Ticket ${ticketToClose.id} is already closed, skipping closure process`);
+        return;
+      }
+
+      logger.info(`[END NODE] Starting ticket closure process for ticket ${ticketToClose.id}`);
+
+      // Update ticket tracking
+      try {
+        const ticketTraking = await FindOrCreateATicketTrakingService({
+          ticketId: ticketToClose.id,
+          companyId,
+          whatsappId: ticketToClose?.whatsappId || whatsappId
+        });
+
+        logger.info(`[END NODE] Ticket tracking found/created: ${ticketTraking.id}`);
+
+        await ticketTraking.update({
+          userId: ticketToClose.userId,
+          closedAt: moment().toDate(),
+          finishedAt: moment().toDate(),
+          whatsappId: ticketToClose?.whatsappId || whatsappId
+        });
+
+        logger.info(`[END NODE] Ticket tracking updated successfully`);
+      } catch (trackingError: any) {
+        logger.error(`[END NODE] Error updating ticket tracking: ${trackingError?.message || String(trackingError)}`);
+        // Continue with closure even if tracking fails
+      }
+
+      // Create log entry
+      try {
+        await CreateLogTicketService({
+          userId: ticketToClose.userId,
+          queueId: ticketToClose.queueId,
+          ticketId: ticketToClose.id,
+          type: "closed"
+        });
+        logger.info(`[END NODE] Log entry created successfully`);
+      } catch (logError: any) {
+        logger.error(`[END NODE] Error creating log entry: ${logError?.message || String(logError)}`);
+        // Continue with closure even if log creation fails
+      }
+
+      // Update ticket status using UpdateTicketService (handles all validations and events)
+      try {
+        const updateResult = await UpdateTicketService({
+          ticketData: {
+            status: "closed",
+            sendFarewellMessage: false // Don't send farewell message when closing from flow
+          },
+          ticketId: ticketToClose.id,
+          companyId: companyId
+        });
+
+        logger.info(`[END NODE] Ticket ${updateResult.ticket.id} status updated to: ${updateResult.ticket.status} (oldStatus: ${updateResult.oldStatus})`);
+
+        // Update flow-related fields separately
+        await ticketToClose.update({
+          lastFlowId: null,
+          dataWebhook: null,
+          hashFlowId: null
+        });
+
+        logger.info(`[END NODE] Flow-related fields cleared for ticket ${ticketToClose.id}`);
+      } catch (updateError: any) {
+        logger.error(`[END NODE] Error updating ticket status: ${updateError?.message || String(updateError)}`);
+        logger.error(`[END NODE] Update error stack: ${updateError?.stack || 'No stack trace'}`);
+        throw updateError; // Re-throw to be caught by outer catch
+      }
+
+      // Note: UpdateTicketService already emits socket events, but we'll keep this for additional events if needed
+      logger.info(`[END NODE] Socket events should have been emitted by UpdateTicketService`);
+
+      logger.info(`[END NODE] Ticket ${ticketToClose.id} closed successfully after end node execution`);
+
+      // Emit flow end event
+      try {
+        this.emitFlowEvent("flow:ended", {
+          flowId: this.context.flowId,
+          ticketId: ticketToClose.id,
+          contactId: this.context.contact.id
+        });
+        logger.info(`[END NODE] Flow end event emitted successfully`);
+      } catch (eventError: any) {
+        logger.error(`[END NODE] Error emitting flow end event: ${eventError?.message || String(eventError)}`);
+        // Continue even if event emission fails
+      }
+
+    } catch (error: any) {
+      logger.error(`[END NODE] Critical error closing ticket in end node: ${error?.message || String(error)}`);
+      logger.error(`[END NODE] Error stack: ${error?.stack || 'No stack trace'}`);
+      logger.error(`[END NODE] Error details:`, JSON.stringify(error, Object.getOwnPropertyNames(error)));
+      // Don't throw - we still want the flow to end even if ticket closing fails
+    }
   }
 
   /**

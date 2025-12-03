@@ -12,6 +12,21 @@ import moment from "moment";
 
 let interceptorsConfigured = false;
 
+// Controle de refresh para evitar múltiplas tentativas simultâneas
+let isRefreshing = false;
+let failedQueue = [];
+
+const processQueue = (error, token = null) => {
+  failedQueue.forEach(prom => {
+    if (error) {
+      prom.reject(error);
+    } else {
+      prom.resolve(token);
+    }
+  });
+  failedQueue = [];
+};
+
 const useAuth = () => {
   const history = useHistory();
 
@@ -20,6 +35,19 @@ const useAuth = () => {
   const [loading, setLoading] = useState(true);
   const [user, setUser] = useState({});
   const [socket, setSocket] = useState({});
+
+  // Função para fazer logout limpo
+  const forceLogout = useCallback(() => {
+    localStorage.removeItem("token");
+    localStorage.removeItem("cshow");
+    api.defaults.headers.Authorization = undefined;
+    setIsAuth(false);
+    setUser({});
+    // Redireciona para login apenas se não estiver já na página de login
+    if (window.location.pathname !== "/login") {
+      window.location.href = "/login";
+    }
+  }, []);
 
   useEffect(() => {
     if (interceptorsConfigured) return;
@@ -41,50 +69,54 @@ const useAuth = () => {
       async (error) => {
         const originalRequest = error.config || {};
         
-        // Tenta refresh quando recebe 403 (token inválido)
-        if (error?.response?.status === 403 && !originalRequest._retry) {
+        // Ignora erros de requisições de refresh para evitar loop
+        if (originalRequest.url === "/auth/refresh_token") {
+          return Promise.reject(error);
+        }
+
+        const status = error?.response?.status;
+        const isTokenError = 
+          error?.response?.data?.error === "ERR_TOKEN_EXPIRED" ||
+          error?.response?.data?.error === "ERR_SESSION_EXPIRED";
+        
+        // Tenta refresh quando recebe 401 ou 403 (token expirado/inválido)
+        if ((status === 401 || status === 403) && !originalRequest._retry) {
+          
+          // Se já está fazendo refresh, aguarda na fila
+          if (isRefreshing) {
+            return new Promise((resolve, reject) => {
+              failedQueue.push({ resolve, reject });
+            }).then(token => {
+              originalRequest.headers["Authorization"] = `Bearer ${token}`;
+              return api(originalRequest);
+            }).catch(err => {
+              return Promise.reject(err);
+            });
+          }
+
           originalRequest._retry = true;
+          isRefreshing = true;
+
           try {
             const { data } = await api.post("/auth/refresh_token");
-            if (data) {
+            if (data && data.token) {
               localStorage.setItem("token", JSON.stringify(data.token));
               api.defaults.headers.Authorization = `Bearer ${data.token}`;
+              
+              // Processa fila de requisições pendentes
+              processQueue(null, data.token);
+              
+              // Retenta a requisição original
+              originalRequest.headers["Authorization"] = `Bearer ${data.token}`;
+              return api(originalRequest);
             }
-            return api(originalRequest);
-          } catch (e) {
-            // Falha no refresh, continua para o fluxo de logout
-          }
-        }
-        
-        // Tenta refresh quando recebe 401 (token expirado)
-        // Isso evita logout automático quando o token expira
-        if (error?.response?.status === 401 && !originalRequest._retry) {
-          // Verifica se é erro de token expirado (ERR_TOKEN_EXPIRED ou ERR_SESSION_EXPIRED)
-          const isTokenError = 
-            error?.response?.data?.error === "ERR_TOKEN_EXPIRED" ||
-            error?.response?.data?.error === "ERR_SESSION_EXPIRED";
-          
-          if (isTokenError) {
-            originalRequest._retry = true;
-            try {
-              const { data } = await api.post("/auth/refresh_token");
-              if (data && data.token) {
-                localStorage.setItem("token", JSON.stringify(data.token));
-                api.defaults.headers.Authorization = `Bearer ${data.token}`;
-                // Retenta a requisição original com o novo token
-                return api(originalRequest);
-              }
-            } catch (refreshError) {
-              // Se refresh falhar, desloga o usuário
-              localStorage.removeItem("token");
-              api.defaults.headers.Authorization = undefined;
-              setIsAuth(false);
-            }
-          } else {
-            // Se não for erro de token, desloga normalmente
-            localStorage.removeItem("token");
-            api.defaults.headers.Authorization = undefined;
-            setIsAuth(false);
+          } catch (refreshError) {
+            // Refresh falhou - faz logout limpo
+            processQueue(refreshError, null);
+            forceLogout();
+            return Promise.reject(refreshError);
+          } finally {
+            isRefreshing = false;
           }
         }
         
@@ -99,7 +131,7 @@ const useAuth = () => {
       api.interceptors.response.eject(resId);
       interceptorsConfigured = false;
     };
-  }, []);
+  }, [forceLogout]);
 
   useEffect(() => {
     const token = localStorage.getItem("token");

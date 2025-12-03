@@ -181,6 +181,7 @@ export interface ITicketNode extends IBaseNode {
       name: string;
       queues: Array<ITicketNodeQueue>;
     };
+    stopFlowAfterTransfer?: boolean; // Se true, o fluxo para após transferir o ticket
   };
 }
 

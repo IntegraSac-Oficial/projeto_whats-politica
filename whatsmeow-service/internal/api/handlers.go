@@ -190,10 +190,15 @@ func (s *Server) getSessionInfo(c *gin.Context) {
 		return
 	}
 
+	// Obter número do telefone do próprio usuário conectado
+	// Usa método do Client que tenta Store primeiro, depois banco
+	phoneNumber := client.GetPhoneNumber()
+
 	info := map[string]interface{}{
 		"whatsappId": whatsappID,
 		"connected":  client.IsConnected(),
 		"platform":   "whatsmeow",
+		"number":     phoneNumber,
 	}
 
 	c.JSON(http.StatusOK, info)

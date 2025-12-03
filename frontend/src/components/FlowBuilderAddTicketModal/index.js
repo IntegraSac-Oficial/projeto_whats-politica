@@ -239,7 +239,7 @@ const FlowBuilderAddTicketModal = ({
           queueId: queue.id,
           userId: user ? user.id : null
         };
-        console.log('EDIT MODE - Calling onUpdate with:', updateData);
+        console.log('🎫 [Ticket Modal] EDIT MODE - Calling onUpdate with:', JSON.stringify(updateData, null, 2));
         onUpdate(updateData);
       }
     } else if (open === 'create') {
@@ -256,7 +256,7 @@ const FlowBuilderAddTicketModal = ({
           queueId: queue.id,
           userId: user ? user.id : null
         };
-        console.log('CREATE MODE - Calling onSave with:', saveData);
+        console.log('🎫 [Ticket Modal] CREATE MODE - Calling onSave with:', JSON.stringify(saveData, null, 2));
         onSave(saveData);
       }
     }
@@ -444,6 +444,7 @@ const FlowBuilderAddTicketModal = ({
                 </Select>
               </FormControl>
             </div>
+
            </Box>
         </DialogContent>
         <DialogActions

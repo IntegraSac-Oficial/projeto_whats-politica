@@ -63,12 +63,17 @@ export const StartWhatsAppSession = async (
       logger.info({ whatsappId: whatsapp.id, companyId }, '🔧 WhatsMeow: Registrando listener de conexão');
       
       // Função para atualizar status e emitir evento
-      const updateStatusAndEmit = async (newStatus: string, qrcode?: string, clearQrcode: boolean = false) => {
+      const updateStatusAndEmit = async (newStatus: string, qrcode?: string, clearQrcode: boolean = false, phoneNumber?: string) => {
         const updateData: any = { status: newStatus };
         if (clearQrcode) {
           updateData.qrcode = "";
         } else if (qrcode !== undefined) {
           updateData.qrcode = qrcode;
+        }
+        // Atualizar número do telefone se fornecido
+        if (phoneNumber !== undefined && phoneNumber !== "") {
+          updateData.number = phoneNumber;
+          logger.info({ whatsappId: whatsapp.id, phoneNumber }, '📱 WhatsMeow: Updating phone number');
         }
         await whatsapp.update(updateData);
         await whatsapp.reload();
@@ -86,15 +91,35 @@ export const StartWhatsAppSession = async (
           companyId,
           update,
           updateConnection: update?.connection,
-          updateQr: !!update?.qr
+          updateQr: !!update?.qr,
+          updateNumber: update?.number
         }, '📡 WhatsMeow: Connection update received - DETAILED');
         
         // Atualizar status no banco
         if (update.connection === 'open') {
-          logger.info({ whatsappId: whatsapp.id, statusBefore: whatsapp.status }, '✅ WhatsMeow: Updating status to CONNECTED');
+          logger.info({ whatsappId: whatsapp.id, statusBefore: whatsapp.status, number: update.number }, '✅ WhatsMeow: Updating status to CONNECTED');
+          
+          // Obter número do telefone - tentar do evento primeiro, depois via getSessionInfo
+          let phoneNumber = update.number;
+          
+          // Se o número não veio no evento, tentar obter via getSessionInfo
+          if (!phoneNumber || phoneNumber === "") {
+            try {
+              logger.info({ whatsappId: whatsapp.id }, '📱 WhatsMeow: Número não veio no evento, buscando via getSessionInfo');
+              const sessionInfo = await provider.getSessionInfo(whatsapp.id);
+              if (sessionInfo.number) {
+                phoneNumber = sessionInfo.number;
+                logger.info({ whatsappId: whatsapp.id, number: phoneNumber }, '📱 WhatsMeow: Número obtido via getSessionInfo');
+              }
+            } catch (error) {
+              logger.warn({ error, whatsappId: whatsapp.id }, '⚠️ WhatsMeow: Erro ao obter número via getSessionInfo');
+            }
+          }
+          
           // Limpar qrcode quando conectar para fechar o modal automaticamente
-          await updateStatusAndEmit('CONNECTED', undefined, true);
-          logger.info({ whatsappId: whatsapp.id, statusAfter: whatsapp.status }, '✅ WhatsMeow: Status updated successfully');
+          // Incluir número do telefone se disponível
+          await updateStatusAndEmit('CONNECTED', undefined, true, phoneNumber);
+          logger.info({ whatsappId: whatsapp.id, statusAfter: whatsapp.status, number: whatsapp.number }, '✅ WhatsMeow: Status updated successfully');
         } else if (update.connection === 'close') {
           logger.info({ whatsappId: whatsapp.id }, '❌ WhatsMeow: Updating status to DISCONNECTED');
           await updateStatusAndEmit('DISCONNECTED');
@@ -118,8 +143,23 @@ export const StartWhatsAppSession = async (
           if (dbWhatsapp && dbWhatsapp.status === 'OPENING') {
             if (currentStatus === 'CONNECTED') {
               logger.info({ whatsappId: whatsapp.id }, '🔄 WhatsMeow: Status check fallback - updating to CONNECTED');
+              
+              // Tentar obter número via getSessionInfo se ainda não tiver
+              let phoneNumber: string | undefined = undefined;
+              if (!dbWhatsapp.number || dbWhatsapp.number === "") {
+                try {
+                  const sessionInfo = await provider.getSessionInfo(whatsapp.id);
+                  if (sessionInfo.number) {
+                    phoneNumber = sessionInfo.number;
+                    logger.info({ whatsappId: whatsapp.id, number: phoneNumber }, '📱 WhatsMeow: Número obtido via getSessionInfo no fallback');
+                  }
+                } catch (error) {
+                  logger.warn({ error, whatsappId: whatsapp.id }, '⚠️ WhatsMeow: Erro ao obter número no fallback');
+                }
+              }
+              
               // Limpar qrcode quando conectar para fechar o modal automaticamente
-              await updateStatusAndEmit('CONNECTED', undefined, true);
+              await updateStatusAndEmit('CONNECTED', undefined, true, phoneNumber);
               clearInterval(statusCheckInterval);
             } else if (currentStatus === 'DISCONNECTED' || currentStatus === 'PENDING') {
               logger.info({ whatsappId: whatsapp.id }, '🔄 WhatsMeow: Status check fallback - updating to DISCONNECTED');

@@ -467,6 +467,14 @@ const getTypeMessage = (msg: proto.IWebMessageInfo): string | null => {
     return null;
   }
 
+  // Verificar tipos de sistema primeiro (não devem ser processados como mensagens normais)
+  if (msg.message?.senderKeyDistributionMessage) {
+    return "senderKeyDistributionMessage";
+  }
+  if (msg.message?.pinInChatMessage) {
+    return "pinInChatMessage";
+  }
+
   // Verificar tipos específicos primeiro
   if (msg.message?.viewOnceMessageV2) {
     return "viewOnceMessageV2";
@@ -784,6 +792,12 @@ export const getBodyMessage = (msg: proto.IWebMessageInfo): string | null => {
 
     if (type === undefined) logger.warn(JSON.stringify(msg));
 
+    // Tipos de sistema do WhatsApp - não devem ser processados como mensagens normais
+    // Retornar null silenciosamente para evitar warnings desnecessários
+    if (type === "senderKeyDistributionMessage" || type === "pinInChatMessage") {
+      return null;
+    }
+
     if (type === "templateMessage") {
       return getTemplateButtons(msg);
     }
@@ -887,19 +901,30 @@ export const getBodyMessage = (msg: proto.IWebMessageInfo): string | null => {
         msg.message?.listResponseMessage?.contextInfo?.externalAdReply?.title,
       templateMessage: "Template",
       lottieStickerMessage: "Lottie Sticker",
-      associatedChildMessage: null
+      associatedChildMessage: null,
+      // Tipos de sistema - retornar null silenciosamente
+      senderKeyDistributionMessage: null,
+      pinInChatMessage: null
     };
 
     const objKey = Object.keys(types).find(key => key === type);
 
     if (!objKey) {
-      logger.warn(
-        `#### Nao achou o type 152: ${type} ${JSON.stringify(msg.message)}`
-      );
-      Sentry.setExtra("Mensagem", { BodyMsg: msg.message, msg, type });
-      Sentry.captureException(
-        new Error("Novo Tipo de Mensagem em getTypeMessage")
-      );
+      // Reduzir ruído nos logs: apenas logar tipos realmente desconhecidos
+      // Tipos null ou undefined já foram tratados acima
+      if (type && type !== "null") {
+        logger.debug(
+          `Tipo de mensagem não mapeado: ${type} (ID: ${msg.key?.id || 'unknown'})`
+        );
+        // Apenas enviar para Sentry se for um tipo realmente novo e não esperado
+        // Tipos de sistema conhecidos não devem gerar exceções
+        if (type !== "senderKeyDistributionMessage" && type !== "pinInChatMessage") {
+          Sentry.setExtra("Mensagem", { BodyMsg: msg.message, msg, type });
+          Sentry.captureException(
+            new Error("Novo Tipo de Mensagem em getTypeMessage")
+          );
+        }
+      }
     }
     return types[type];
   } catch (error) {
@@ -910,29 +935,72 @@ export const getBodyMessage = (msg: proto.IWebMessageInfo): string | null => {
 };
 
 export const getQuotedMessage = (msg: proto.IWebMessageInfo) => {
-  const body = extractMessageContent(msg.message)[
-    Object.keys(msg?.message).values().next().value
-  ];
+  // Validação inicial
+  if (!msg || !msg.message) {
+    return null;
+  }
 
-  if (!body?.contextInfo?.quotedMessage) return;
+  // Extrair conteúdo da mensagem com validação
+  const messageContent = extractMessageContent(msg.message);
+  if (!messageContent || typeof messageContent !== 'object') {
+    return null;
+  }
+
+  // Tentar obter a primeira chave do conteúdo
+  const keys = Object.keys(messageContent);
+  if (keys.length === 0) {
+    return null;
+  }
+
+  const firstKey = keys[0];
+  const body = messageContent[firstKey];
+
+  if (!body?.contextInfo?.quotedMessage) {
+    return null;
+  }
+
+  // Extrair mensagem citada
+  const quotedMessageKeys = Object.keys(body.contextInfo.quotedMessage);
+  if (quotedMessageKeys.length === 0) {
+    return null;
+  }
+
+  const quotedFirstKey = quotedMessageKeys[0];
   const quoted = extractMessageContent(
-    body?.contextInfo?.quotedMessage[
-      Object.keys(body?.contextInfo?.quotedMessage).values().next().value
-    ]
+    body.contextInfo.quotedMessage[quotedFirstKey]
   );
 
   return quoted;
 };
 
 export const getQuotedMessageId = (msg: proto.IWebMessageInfo) => {
-  const body = extractMessageContent(msg.message)[
-    Object.keys(msg?.message).values().next().value
-  ];
-  let reaction = msg?.message?.reactionMessage
-    ? msg?.message?.reactionMessage?.key?.id
-    : "";
+  // Validação inicial
+  if (!msg || !msg.message) {
+    return null;
+  }
 
-  return reaction ? reaction : body?.contextInfo?.stanzaId;
+  // Verificar reação primeiro (mais comum e direto)
+  if (msg.message?.reactionMessage?.key?.id) {
+    return msg.message.reactionMessage.key.id;
+  }
+
+  // Extrair conteúdo da mensagem com validação
+  const messageContent = extractMessageContent(msg.message);
+  if (!messageContent || typeof messageContent !== 'object') {
+    return null;
+  }
+
+  // Tentar obter a primeira chave do conteúdo
+  const keys = Object.keys(messageContent);
+  if (keys.length === 0) {
+    return null;
+  }
+
+  const firstKey = keys[0];
+  const body = messageContent[firstKey];
+  
+  // Retornar stanzaId se disponível
+  return body?.contextInfo?.stanzaId || null;
 };
 
 const getMeSocket = (wbot: Session): IMe => {
@@ -2417,6 +2485,13 @@ const isValidMsg = (msg: proto.IWebMessageInfo): boolean => {
       return false;
     }
 
+    // Tipos de sistema do WhatsApp - não devem ser processados
+    // Retornar false silenciosamente para evitar warnings
+    if (msgType === "senderKeyDistributionMessage" || 
+        msgType === "pinInChatMessage") {
+      return false;
+    }
+
     if (msgType === "associatedChildMessage") {
       try {
         logger.debug(
@@ -2460,10 +2535,18 @@ const isValidMsg = (msg: proto.IWebMessageInfo): boolean => {
       msgType === "highlyStructuredMessage";
 
     if (!ifType) {
-      logger.warn(`#### Nao achou o type em isValidMsg: ${msgType}
-${JSON.stringify(msg?.message)}`);
-      Sentry.setExtra("Mensagem", { BodyMsg: msg.message, msg, msgType });
-      Sentry.captureException(new Error("Novo Tipo de Mensagem em isValidMsg"));
+      // Reduzir ruído nos logs: apenas logar tipos realmente desconhecidos
+      // Tipos de sistema conhecidos não devem gerar warnings
+      if (msgType && 
+          msgType !== "null" && 
+          msgType !== "senderKeyDistributionMessage" && 
+          msgType !== "pinInChatMessage") {
+        logger.debug(
+          `Tipo de mensagem não suportado em isValidMsg: ${msgType} (ID: ${msg.key?.id || 'unknown'})`
+        );
+        Sentry.setExtra("Mensagem", { BodyMsg: msg.message, msg, msgType });
+        Sentry.captureException(new Error("Novo Tipo de Mensagem em isValidMsg"));
+      }
     }
 
     return !!ifType;

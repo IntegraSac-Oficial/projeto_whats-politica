@@ -270,8 +270,39 @@ func (c *Client) handleEvent(evt interface{}) error {
 		c.stopAutoReconnect()
 		// Salvar mapeamento device quando conectar
 		c.saveDeviceMapping()
+		
+		// Obter número do telefone do próprio usuário conectado
+		var phoneNumber string = ""
+		if c.client != nil && c.client.Store != nil && c.client.Store.ID != nil {
+			deviceJID := c.client.Store.ID.User
+			fmt.Printf("[WhatsMeow] 🔍 Device JID do Store: %s para WhatsApp ID %d\n", deviceJID, c.whatsappID)
+			if deviceJID != "" {
+				// Extrair número do JID (remover @s.whatsapp.net ou similar)
+				// O JID pode ser no formato: "557592314744" ou "557592314744@s.whatsapp.net"
+				phoneNumber = strings.Split(deviceJID, "@")[0]
+				fmt.Printf("[WhatsMeow] 📱 Número do telefone extraído do Store: %s para WhatsApp ID %d\n", phoneNumber, c.whatsappID)
+			} else {
+				fmt.Printf("[WhatsMeow] ⚠️ Device JID vazio no Store para WhatsApp ID %d, tentando obter do banco\n", c.whatsappID)
+			}
+		} else {
+			fmt.Printf("[WhatsMeow] ⚠️ Store ou Store.ID é nil para WhatsApp ID %d, tentando obter do banco\n", c.whatsappID)
+		}
+		
+		// Se não conseguiu obter do Store, tentar do banco de dados
+		if phoneNumber == "" {
+			var deviceJID string
+			err := c.db.QueryRow("SELECT device_jid FROM whatsmeow_device_mapping WHERE whatsapp_id = $1", c.whatsappID).Scan(&deviceJID)
+			if err == nil && deviceJID != "" {
+				phoneNumber = strings.Split(deviceJID, "@")[0]
+				fmt.Printf("[WhatsMeow] 📱 Número do telefone obtido do banco: %s para WhatsApp ID %d\n", phoneNumber, c.whatsappID)
+			} else {
+				fmt.Printf("[WhatsMeow] ⚠️ Não foi possível obter número do banco para WhatsApp ID %d: %v\n", c.whatsappID, err)
+			}
+		}
+		
 		c.sendEventToWebSockets("connection", map[string]interface{}{
 			"connection": "open",
+			"number":     phoneNumber,
 		})
 
 	case *events.Disconnected:
@@ -299,8 +330,38 @@ func (c *Client) handleEvent(evt interface{}) error {
 		c.stopAutoReconnect()
 		// Salvar mapeamento device após pareamento bem-sucedido
 		c.saveDeviceMapping()
+		
+		// Obter número do telefone do próprio usuário conectado
+		var phoneNumber string = ""
+		if c.client != nil && c.client.Store != nil && c.client.Store.ID != nil {
+			deviceJID := c.client.Store.ID.User
+			fmt.Printf("[WhatsMeow] 🔍 Device JID do Store no PairSuccess: %s para WhatsApp ID %d\n", deviceJID, c.whatsappID)
+			if deviceJID != "" {
+				// Extrair número do JID (remover @s.whatsapp.net ou similar)
+				phoneNumber = strings.Split(deviceJID, "@")[0]
+				fmt.Printf("[WhatsMeow] 📱 Número do telefone extraído no PairSuccess: %s para WhatsApp ID %d\n", phoneNumber, c.whatsappID)
+			} else {
+				fmt.Printf("[WhatsMeow] ⚠️ Device JID vazio no Store no PairSuccess para WhatsApp ID %d, tentando obter do banco\n", c.whatsappID)
+			}
+		} else {
+			fmt.Printf("[WhatsMeow] ⚠️ Store ou Store.ID é nil no PairSuccess para WhatsApp ID %d, tentando obter do banco\n", c.whatsappID)
+		}
+		
+		// Se não conseguiu obter do Store, tentar do banco de dados
+		if phoneNumber == "" {
+			var deviceJID string
+			err := c.db.QueryRow("SELECT device_jid FROM whatsmeow_device_mapping WHERE whatsapp_id = $1", c.whatsappID).Scan(&deviceJID)
+			if err == nil && deviceJID != "" {
+				phoneNumber = strings.Split(deviceJID, "@")[0]
+				fmt.Printf("[WhatsMeow] 📱 Número do telefone obtido do banco no PairSuccess: %s para WhatsApp ID %d\n", phoneNumber, c.whatsappID)
+			} else {
+				fmt.Printf("[WhatsMeow] ⚠️ Não foi possível obter número do banco no PairSuccess para WhatsApp ID %d: %v\n", c.whatsappID, err)
+			}
+		}
+		
 		c.sendEventToWebSockets("connection", map[string]interface{}{
 			"connection": "open",
+			"number":     phoneNumber,
 		})
 
 	case *events.PushName:
@@ -1256,6 +1317,35 @@ func (c *Client) SendMessage(ctx context.Context, jid types.JID, message *events
 // GetClient retorna o cliente WhatsMeow subjacente
 func (c *Client) GetClient() *whatsmeow.Client {
 	return c.client
+}
+
+// GetPhoneNumber obtém o número do telefone do próprio usuário conectado
+// Tenta obter do Store primeiro, depois do banco de dados
+func (c *Client) GetPhoneNumber() string {
+	// Tentar obter do Store primeiro
+	if c.client != nil && c.client.Store != nil && c.client.Store.ID != nil {
+		deviceJID := c.client.Store.ID.User
+		if deviceJID != "" {
+			phoneNumber := strings.Split(deviceJID, "@")[0]
+			if phoneNumber != "" {
+				return phoneNumber
+			}
+		}
+	}
+	
+	// Se não conseguiu do Store, tentar do banco de dados
+	if c.db != nil {
+		var deviceJID string
+		err := c.db.QueryRow("SELECT device_jid FROM whatsmeow_device_mapping WHERE whatsapp_id = $1", c.whatsappID).Scan(&deviceJID)
+		if err == nil && deviceJID != "" {
+			phoneNumber := strings.Split(deviceJID, "@")[0]
+			if phoneNumber != "" {
+				return phoneNumber
+			}
+		}
+	}
+	
+	return ""
 }
 
 // Close fecha o cliente e libera recursos

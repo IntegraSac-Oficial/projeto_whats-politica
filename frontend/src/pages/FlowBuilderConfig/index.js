@@ -1309,6 +1309,11 @@ const newNodes = newNodesRaw.map(n => addGlobalHandlers(n, { setNodes, setEdges,
               updatedData = { ...node.data, ...dataToMerge };
               console.log('ðŸ"€ [FlowBuilderConfig] Updated data after merge:', updatedData);
               
+              // Log específico para ticket node
+              if (selectedNode?.type === 'ticket') {
+                console.log('🎫 [FlowBuilderConfig] TICKET node - dataToMerge:', dataToMerge);
+              }
+              
               if (selectedNode?.type === 'agendamento') {
                 console.log('ðŸ"… [FlowBuilderConfig] After merge - updatedData:', updatedData);
                 console.log('ðŸ"… [FlowBuilderConfig] After merge - updatedData.apiUrl:', updatedData.apiUrl);

@@ -1,4 +1,4 @@
-import { verify } from "jsonwebtoken";
+import { verify, TokenExpiredError, JsonWebTokenError } from "jsonwebtoken";
 import { Response as Res } from "express";
 
 import User from "../../models/User";
@@ -34,15 +34,32 @@ export const RefreshTokenService = async (
 
     if (user.tokenVersion !== tokenVersion) {
       res.clearCookie("jrt");
-      throw new AppError("ERR_SESSION_EXPIRED", 401);
+      throw new AppError("ERR_TOKEN_VERSION_INVALID", 401);
     }
 
     const newToken = createAccessToken(user);
     const refreshToken = createRefreshToken(user);
 
     return { user, newToken, refreshToken };
-  } catch (err) {
+  } catch (err: any) {
     res.clearCookie("jrt");
+    
+    // Erro já tratado (AppError)
+    if (err instanceof AppError) {
+      throw err;
+    }
+    
+    // Refresh token expirado
+    if (err instanceof TokenExpiredError) {
+      throw new AppError("ERR_REFRESH_TOKEN_EXPIRED", 401);
+    }
+    
+    // Refresh token inválido
+    if (err instanceof JsonWebTokenError) {
+      throw new AppError("ERR_REFRESH_TOKEN_INVALID", 401);
+    }
+    
+    // Outros erros (banco de dados, etc.)
     throw new AppError("ERR_SESSION_EXPIRED", 401);
   }
 };

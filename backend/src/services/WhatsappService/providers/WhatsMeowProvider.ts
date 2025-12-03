@@ -104,6 +104,12 @@ export class WhatsMeowProvider implements IWhatsAppProvider {
       this.disconnectWebSocket(whatsappId);
       logger.info({ whatsappId, isLogout }, 'WhatsMeow session stopped');
     } catch (error: any) {
+      // Se a sessão não existe (404), não é um erro crítico - apenas logar e continuar
+      if (error.response?.status === 404 || error.response?.data?.error === 'Session not found') {
+        logger.warn({ whatsappId, isLogout }, 'WhatsMeow session not found (already removed or never existed)');
+        this.disconnectWebSocket(whatsappId); // Garantir que WebSocket está desconectado
+        return; // Não lançar erro - sessão já foi removida ou não existe
+      }
       logger.error({ error: error.response?.data || error.message, whatsappId }, 'Failed to stop WhatsMeow session');
       throw new Error(`Failed to stop session: ${error.response?.data?.error || error.message}`);
     }
@@ -505,9 +511,10 @@ export class WhatsMeowProvider implements IWhatsAppProvider {
             const update: IConnectionUpdate = {
               connection: event.data.connection || 'connecting',
               qr: event.data.qr,
+              number: event.data.number, // Incluir número do telefone se disponível
               lastDisconnect: event.data.lastDisconnect
             };
-            logger.info({ whatsappId, update }, '🔌 WhatsMeowProvider: Emitting connection event');
+            logger.info({ whatsappId, update, number: event.data.number }, '🔌 WhatsMeowProvider: Emitting connection event');
             this.eventEmitter.emit(`connection:${whatsappId}`, update);
             
             // Se conectou, cancelar reconexão
