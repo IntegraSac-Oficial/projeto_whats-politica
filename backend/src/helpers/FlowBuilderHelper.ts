@@ -54,27 +54,39 @@ export const handleFlowExecution = async ({
       const whatsapp = await Whatsapp.findByPk(whatsappId);
       
       if (whatsapp) {
-        // If it's the first message, use welcome flow
-        if (isFirstMessage && whatsapp.flowIdWelcome) {
-          const welcomeFlow = await FlowBuilder.findByPk(whatsapp.flowIdWelcome);
-          if (welcomeFlow && welcomeFlow.active) {
-            flowToExecute = welcomeFlow;
-            shouldUseFallback = false; // Don't use fallback when we have a configured flow
-            logger.info(`Using welcome flow ${welcomeFlow.id} (${welcomeFlow.name}) from connection ${whatsappId}`);
-          } else if (welcomeFlow && !welcomeFlow.active) {
-            // Flow is configured but inactive - don't execute any flow
-            logger.info(`Welcome flow ${welcomeFlow.id} (${welcomeFlow.name}) is configured but inactive - not executing any flow`);
-            shouldUseFallback = false; // Don't use fallback when flow is explicitly configured but inactive
-            return false;
-          } else {
-            // Flow ID configured but flow doesn't exist
-            logger.warn(`Welcome flow ID ${whatsapp.flowIdWelcome} configured but flow not found`);
-            shouldUseFallback = false; // Don't use fallback when flow ID is invalid
+        // If it's the first message, check welcome flow configuration
+        if (isFirstMessage) {
+          // Verificar se flowIdWelcome foi explicitamente desmarcado (null)
+          if (whatsapp.flowIdWelcome === null) {
+            // Usuário desmarcou explicitamente o fluxo - NÃO usar fallback
+            shouldUseFallback = false;
+            logger.info(`Welcome flow explicitly disabled (null) for connection ${whatsappId} - not using fallback`);
             return false;
           }
-        } else if (isFirstMessage && !whatsapp.flowIdWelcome) {
-          // First message but no welcome flow configured - allow fallback
-          shouldUseFallback = true;
+          
+          // Se flowIdWelcome existe e não é null, tentar usar o fluxo configurado
+          if (whatsapp.flowIdWelcome) {
+            const welcomeFlow = await FlowBuilder.findByPk(whatsapp.flowIdWelcome);
+            if (welcomeFlow && welcomeFlow.active) {
+              flowToExecute = welcomeFlow;
+              shouldUseFallback = false; // Don't use fallback when we have a configured flow
+              logger.info(`Using welcome flow ${welcomeFlow.id} (${welcomeFlow.name}) from connection ${whatsappId}`);
+            } else if (welcomeFlow && !welcomeFlow.active) {
+              // Flow is configured but inactive - don't execute any flow
+              logger.info(`Welcome flow ${welcomeFlow.id} (${welcomeFlow.name}) is configured but inactive - not executing any flow`);
+              shouldUseFallback = false; // Don't use fallback when flow is explicitly configured but inactive
+              return false;
+            } else {
+              // Flow ID configured but flow doesn't exist
+              logger.warn(`Welcome flow ID ${whatsapp.flowIdWelcome} configured but flow not found`);
+              shouldUseFallback = false; // Don't use fallback when flow ID is invalid
+              return false;
+            }
+          } else {
+            // flowIdWelcome é undefined, 0, ou falsy - nunca foi configurado, pode usar fallback
+            shouldUseFallback = true;
+            logger.info(`No welcome flow configured for connection ${whatsappId} - fallback allowed`);
+          }
         }
       }
     }
