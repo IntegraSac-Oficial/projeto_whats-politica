@@ -1,8 +1,17 @@
 const { resolve } = require("path");
+const fs = require("fs");
+
+// Detecta automaticamente o caminho correto das migrations
+// Suporta tanto dist/database (produção/Docker) quanto dist/backend/src/database (dev local com rootDirs)
+const distBase = resolve(__dirname, "dist");
+const localDevPath = resolve(distBase, "backend", "src");
+const isLocalDev = fs.existsSync(localDevPath);
+
+const basePath = isLocalDev ? localDevPath : distBase;
 
 module.exports = {
-  "config": resolve(__dirname, "dist", "config", "database.js"),
-  "modules-path": resolve(__dirname, "dist", "models"),
-  "migrations-path": resolve(__dirname, "dist", "database", "migrations"),
-  "seeders-path": resolve(__dirname, "dist", "database", "seeds")
+  "config": resolve(basePath, "config", "database.js"),
+  "modules-path": resolve(basePath, "models"),
+  "migrations-path": resolve(basePath, "database", "migrations"),
+  "seeders-path": resolve(basePath, "database", "seeds")
 };

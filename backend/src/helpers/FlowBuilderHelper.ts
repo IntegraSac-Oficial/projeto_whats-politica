@@ -66,25 +66,25 @@ export const handleFlowExecution = async ({
           
           // Se flowIdWelcome existe e não é null, tentar usar o fluxo configurado
           if (whatsapp.flowIdWelcome) {
-            const welcomeFlow = await FlowBuilder.findByPk(whatsapp.flowIdWelcome);
-            if (welcomeFlow && welcomeFlow.active) {
-              flowToExecute = welcomeFlow;
-              shouldUseFallback = false; // Don't use fallback when we have a configured flow
-              logger.info(`Using welcome flow ${welcomeFlow.id} (${welcomeFlow.name}) from connection ${whatsappId}`);
-            } else if (welcomeFlow && !welcomeFlow.active) {
-              // Flow is configured but inactive - don't execute any flow
-              logger.info(`Welcome flow ${welcomeFlow.id} (${welcomeFlow.name}) is configured but inactive - not executing any flow`);
-              shouldUseFallback = false; // Don't use fallback when flow is explicitly configured but inactive
-              return false;
-            } else {
-              // Flow ID configured but flow doesn't exist
-              logger.warn(`Welcome flow ID ${whatsapp.flowIdWelcome} configured but flow not found`);
-              shouldUseFallback = false; // Don't use fallback when flow ID is invalid
-              return false;
-            }
+          const welcomeFlow = await FlowBuilder.findByPk(whatsapp.flowIdWelcome);
+          if (welcomeFlow && welcomeFlow.active) {
+            flowToExecute = welcomeFlow;
+            shouldUseFallback = false; // Don't use fallback when we have a configured flow
+            logger.info(`Using welcome flow ${welcomeFlow.id} (${welcomeFlow.name}) from connection ${whatsappId}`);
+          } else if (welcomeFlow && !welcomeFlow.active) {
+            // Flow is configured but inactive - don't execute any flow
+            logger.info(`Welcome flow ${welcomeFlow.id} (${welcomeFlow.name}) is configured but inactive - not executing any flow`);
+            shouldUseFallback = false; // Don't use fallback when flow is explicitly configured but inactive
+            return false;
+          } else {
+            // Flow ID configured but flow doesn't exist
+            logger.warn(`Welcome flow ID ${whatsapp.flowIdWelcome} configured but flow not found`);
+            shouldUseFallback = false; // Don't use fallback when flow ID is invalid
+            return false;
+          }
           } else {
             // flowIdWelcome é undefined, 0, ou falsy - nunca foi configurado, pode usar fallback
-            shouldUseFallback = true;
+          shouldUseFallback = true;
             logger.info(`No welcome flow configured for connection ${whatsappId} - fallback allowed`);
           }
         }
@@ -132,10 +132,17 @@ export const handleFlowExecution = async ({
 const shouldExecuteFlow = (ticket: Ticket): boolean => {
   // Don't execute flow if:
   // - Ticket is closed
+  // - Ticket has flowStopped = true (flow permanently disabled)
   // - Ticket has a user assigned (being attended)
   // - Ticket is already in a flow (TODO: add flow state tracking)
   
   if (ticket.status === "closed") {
+    return false;
+  }
+
+  // Check if flow was permanently stopped for this ticket
+  if (ticket.flowStopped) {
+    logger.info(`[shouldExecuteFlow] Flow is permanently stopped for ticket ${ticket.id}`);
     return false;
   }
 
@@ -171,6 +178,21 @@ export const resumeFlowExecution = async ({
 
     if (!pausedExecution) {
       logger.info(`No paused execution found for ticket ${ticket.id}`);
+      return false;
+    }
+
+    // Verificar se o fluxo foi permanentemente parado para este ticket
+    if (ticket.flowStopped) {
+      logger.info(`[resumeFlowExecution] Flow is permanently stopped for ticket ${ticket.id}. Cancelling resume.`);
+      
+      // Limpar timer do Message Buffer se existir
+      const { MessageBufferScheduler } = await import("../services/FlowBuilderService/MessageBufferScheduler");
+      MessageBufferScheduler.clear(ticket.id);
+      
+      // Atualizar status da execução para "cancelled"
+      pausedExecution.status = "cancelled";
+      await pausedExecution.save();
+      
       return false;
     }
 

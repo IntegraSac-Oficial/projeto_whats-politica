@@ -1,4 +1,4 @@
-﻿import React, { useState, useCallback, useRef, useEffect } from 'react';
+import React, { useState, useCallback, useRef, useEffect } from 'react';
 import {
   Box,
   Paper,
@@ -1268,6 +1268,12 @@ const newNodes = newNodesRaw.map(n => addGlobalHandlers(n, { setNodes, setEdges,
       console.log('ðŸ“… [FlowBuilderConfig] nodeData.setters:', nodeData.setters);
     }
     
+    if (selectedNode?.type === 'end') {
+      console.log('🛑 [FlowBuilderConfig] Processing END node data:');
+      console.log('🛑 [FlowBuilderConfig] nodeData.action:', nodeData.action);
+      console.log('🛑 [FlowBuilderConfig] nodeData:', nodeData);
+    }
+    
     if (selectedNode?.type === 'menu') {
       console.log('ðŸ” [FlowBuilderConfig] Processing MENU node data:');
       console.log('ðŸ” [FlowBuilderConfig] nodeData.data.message:', nodeData.data?.message);
@@ -1318,6 +1324,11 @@ const newNodes = newNodesRaw.map(n => addGlobalHandlers(n, { setNodes, setEdges,
                 console.log('ðŸ"… [FlowBuilderConfig] After merge - updatedData:', updatedData);
                 console.log('ðŸ"… [FlowBuilderConfig] After merge - updatedData.apiUrl:', updatedData.apiUrl);
                 console.log('ðŸ"… [FlowBuilderConfig] After merge - updatedData.operation:', updatedData.operation);
+              }
+              
+              if (selectedNode?.type === 'end') {
+                console.log('🛑 [FlowBuilderConfig] After merge - updatedData:', updatedData);
+                console.log('🛑 [FlowBuilderConfig] After merge - updatedData.action:', updatedData.action);
               }
               
               // Atualizar timestamp para forçar re-render de handles dinâmicos (classifier, menu, etc)

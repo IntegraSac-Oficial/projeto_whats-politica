@@ -361,9 +361,15 @@ export interface ICarteiraNode extends IBaseNode {
 }
 
 // END NODE
+export type TEndNodeAction = "close_ticket" | "stop_flow" | "stop_flow_and_close";
+
+export interface IEndNodeData {
+  action?: TEndNodeAction; // Default: "close_ticket" for backward compatibility
+}
+
 export interface IEndNode extends IBaseNode {
   type: "end";
-  data: {};
+  data: IEndNodeData;
 }
 
 // Adicionar interface para o novo node

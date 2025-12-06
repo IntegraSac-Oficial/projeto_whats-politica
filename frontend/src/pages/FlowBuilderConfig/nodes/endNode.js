@@ -1,7 +1,7 @@
 import React from 'react';
 import { Handle, Position } from 'reactflow';
 import { Paper, Typography, Box } from '@material-ui/core';
-import { Stop } from '@mui/icons-material';
+import { Stop, Block, PowerSettingsNew } from '@mui/icons-material';
 import { makeStyles, useTheme } from '@material-ui/core/styles';
 import { getNodeColorByCategory } from '../types';
 
@@ -47,13 +47,21 @@ const useStyles = makeStyles((theme) => ({
     minHeight: 30,
     display: 'flex',
     alignItems: 'center',
-    justifyContent: 'center'
+    justifyContent: 'center',
+    flexDirection: 'column',
+    gap: theme.spacing(0.5)
   },
   nodeLabel: {
     fontSize: 12,
     color: theme.palette.type === 'dark' ? 'rgba(255, 255, 255, 0.7)' : '#666',
     textAlign: 'center',
-    fontWeight: 500
+    fontWeight: 500,
+    display: 'flex',
+    alignItems: 'center',
+    gap: theme.spacing(0.5)
+  },
+  actionIcon: {
+    fontSize: 14
   },
   handle: {
     width: 12,
@@ -67,9 +75,19 @@ const useStyles = makeStyles((theme) => ({
   }
 }));
 
+const ACTION_LABELS = {
+  'close_ticket': { label: 'Encerrar ticket', icon: PowerSettingsNew },
+  'stop_flow': { label: 'Parar fluxo', icon: Stop },
+  'stop_flow_and_close': { label: 'Parar e encerrar', icon: Block }
+};
+
 const EndNode = ({ data, selected }) => {
   const classes = useStyles();
   const theme = useTheme();
+
+  const currentAction = data?.action || 'close_ticket';
+  const actionConfig = ACTION_LABELS[currentAction] || ACTION_LABELS['close_ticket'];
+  const ActionIcon = actionConfig.icon;
 
   return (
     <Paper 
@@ -87,7 +105,8 @@ const EndNode = ({ data, selected }) => {
       {/* Corpo do node */}
       <Box className={classes.nodeBody}>
         <Typography className={classes.nodeLabel}>
-          {data?.label || 'Final do fluxo'}
+          <ActionIcon className={classes.actionIcon} />
+          {actionConfig.label}
         </Typography>
       </Box>
 

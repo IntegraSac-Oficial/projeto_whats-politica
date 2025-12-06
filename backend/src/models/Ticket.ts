@@ -170,6 +170,10 @@ class Ticket extends Model<Ticket> {
 
   @Column
   typebotSessionTime: Date
+
+  @Default(false)
+  @Column
+  flowStopped: boolean
 }
 
 export default Ticket;

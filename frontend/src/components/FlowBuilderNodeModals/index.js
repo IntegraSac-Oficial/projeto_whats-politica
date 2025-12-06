@@ -16,6 +16,7 @@ import FlowBuilderSetVariableNodeModal from '../FlowBuilderSetVariableNodeModal'
 import FlowBuilderSingleBlockModal from '../FlowBuilderSingleBlockModal';
 import FlowBuilderAddCarteiraModal from '../FlowBuilderAddCarteiraModal';
 import FlowBuilderAddScheduleModal from '../FlowBuilderAddScheduleModal';
+import FlowBuilderAddEndModal from '../FlowBuilderAddEndModal';
 // import FlowBuilderStartNodeModal from '../FlowBuilderStartNodeModal';
 // import FlowBuilderActiveMessageModal from '../FlowBuilderActiveMessageModal';
 // import FlowBuilderAddMcpClientModal from '../FlowBuilderAddMcpClientModal';
@@ -332,6 +333,15 @@ export default function FlowBuilderNodeModals({
             close={onClose}
             variables={variables}
             setVariables={setVariables}
+          />
+        );
+      case 'end':
+        return (
+          <FlowBuilderAddEndModal
+            open={openType}
+            data={dataNode}
+            onUpdate={updateNode}
+            close={onClose}
           />
         );
       default:

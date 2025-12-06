@@ -263,6 +263,12 @@ class ExecuteFlowBuilderService {
         throw new AppError("Ticket or Contact not found", 404);
       }
 
+      // Verificar se o fluxo foi permanentemente parado para este ticket
+      if (ticket.flowStopped) {
+        logger.info(`[EXECUTE] Flow execution blocked: flow is permanently stopped for ticket ${ticket.id}`);
+        throw new AppError(`Flow is permanently stopped for ticket ${ticket.id}`, 400);
+      }
+
       // Initialize context
       this.initializeContext(ticket, contact, message, +flowId, companyId, variables);
       
@@ -2339,19 +2345,22 @@ class ExecuteFlowBuilderService {
    * Closes the ticket and finalizes flow execution
    */
   private async executeEndNode(node: IEndNode): Promise<void> {
-    logger.info(`[END NODE] Flow execution ended - attempting to close ticket`);
+    // Get action from node data (default to "close_ticket" for backward compatibility)
+    const action = node.data?.action || "close_ticket";
+    
+    logger.info(`[END NODE] Flow execution ended - action: ${action}`);
     logger.info(`[END NODE] Context: ticketId=${this.context.ticket?.id}, companyId=${this.context.companyId}, whatsappId=${this.context.ticket?.whatsappId}`);
     
     try {
       const { ticket, companyId } = this.context;
       
       if (!ticket) {
-        logger.error("[END NODE] Cannot close ticket: ticket is missing in context");
+        logger.error("[END NODE] Cannot process ticket: ticket is missing in context");
         return;
       }
 
       if (!companyId) {
-        logger.error("[END NODE] Cannot close ticket: companyId is missing in context");
+        logger.error("[END NODE] Cannot process ticket: companyId is missing in context");
         return;
       }
 
@@ -2359,113 +2368,117 @@ class ExecuteFlowBuilderService {
       logger.info(`[END NODE] Looking for ticket: id=${ticket.id}, whatsappId=${whatsappId}, companyId=${companyId}`);
 
       // Reload ticket to ensure we have the latest data
-      const ticketToClose = await Ticket.findOne({
+      const ticketToProcess = await Ticket.findOne({
         where: { id: ticket.id, companyId }
       });
 
-      if (!ticketToClose) {
-        logger.error(`[END NODE] Ticket ${ticket.id} not found for closing (companyId=${companyId})`);
+      if (!ticketToProcess) {
+        logger.error(`[END NODE] Ticket ${ticket.id} not found (companyId=${companyId})`);
         return;
       }
 
-      logger.info(`[END NODE] Ticket found: id=${ticketToClose.id}, status=${ticketToClose.status}, whatsappId=${ticketToClose.whatsappId}`);
+      logger.info(`[END NODE] Ticket found: id=${ticketToProcess.id}, status=${ticketToProcess.status}, whatsappId=${ticketToProcess.whatsappId}`);
 
-      // Check if ticket is already closed
-      if (ticketToClose.status === "closed") {
-        logger.info(`[END NODE] Ticket ${ticketToClose.id} is already closed, skipping closure process`);
-        return;
+      // Determine what to do based on action
+      const shouldStopFlow = action === "stop_flow" || action === "stop_flow_and_close";
+      const shouldCloseTicket = action === "close_ticket" || action === "stop_flow_and_close";
+
+      // Stop flow permanently if requested
+      if (shouldStopFlow) {
+        logger.info(`[END NODE] Stopping flow permanently for ticket ${ticketToProcess.id}`);
+        await ticketToProcess.update({ flowStopped: true });
+        logger.info(`[END NODE] Flow stopped permanently for ticket ${ticketToProcess.id}`);
       }
 
-      logger.info(`[END NODE] Starting ticket closure process for ticket ${ticketToClose.id}`);
+      // Close ticket if requested
+      if (shouldCloseTicket) {
+        // Check if ticket is already closed
+        if (ticketToProcess.status === "closed") {
+          logger.info(`[END NODE] Ticket ${ticketToProcess.id} is already closed, skipping closure process`);
+        } else {
+          logger.info(`[END NODE] Starting ticket closure process for ticket ${ticketToProcess.id}`);
 
-      // Update ticket tracking
-      try {
-        const ticketTraking = await FindOrCreateATicketTrakingService({
-          ticketId: ticketToClose.id,
-          companyId,
-          whatsappId: ticketToClose?.whatsappId || whatsappId,
-          userId: ticketToClose.userId || null
-        });
+          // Update ticket tracking
+          try {
+            const ticketTraking = await FindOrCreateATicketTrakingService({
+              ticketId: ticketToProcess.id,
+              companyId,
+              whatsappId: ticketToProcess?.whatsappId || whatsappId,
+              userId: ticketToProcess.userId || null
+            });
 
-        logger.info(`[END NODE] Ticket tracking found/created: ${ticketTraking.id}`);
+            logger.info(`[END NODE] Ticket tracking found/created: ${ticketTraking.id}`);
 
-        await ticketTraking.update({
-          userId: ticketToClose.userId,
-          closedAt: moment().toDate(),
-          finishedAt: moment().toDate(),
-          whatsappId: ticketToClose?.whatsappId || whatsappId
-        });
+            await ticketTraking.update({
+              userId: ticketToProcess.userId,
+              closedAt: moment().toDate(),
+              finishedAt: moment().toDate(),
+              whatsappId: ticketToProcess?.whatsappId || whatsappId
+            });
 
-        logger.info(`[END NODE] Ticket tracking updated successfully`);
-      } catch (trackingError: any) {
-        logger.error(`[END NODE] Error updating ticket tracking: ${trackingError?.message || String(trackingError)}`);
-        // Continue with closure even if tracking fails
+            logger.info(`[END NODE] Ticket tracking updated successfully`);
+          } catch (trackingError: any) {
+            logger.error(`[END NODE] Error updating ticket tracking: ${trackingError?.message || String(trackingError)}`);
+          }
+
+          // Create log entry
+          try {
+            await CreateLogTicketService({
+              userId: ticketToProcess.userId,
+              queueId: ticketToProcess.queueId,
+              ticketId: ticketToProcess.id,
+              type: "closed"
+            });
+            logger.info(`[END NODE] Log entry created successfully`);
+          } catch (logError: any) {
+            logger.error(`[END NODE] Error creating log entry: ${logError?.message || String(logError)}`);
+          }
+
+          // Update ticket status
+          try {
+            const updateResult = await UpdateTicketService({
+              ticketData: {
+                status: "closed",
+                sendFarewellMessage: false
+              },
+              ticketId: ticketToProcess.id,
+              companyId: companyId
+            });
+
+            logger.info(`[END NODE] Ticket ${updateResult.ticket.id} status updated to: ${updateResult.ticket.status} (oldStatus: ${updateResult.oldStatus})`);
+          } catch (updateError: any) {
+            logger.error(`[END NODE] Error updating ticket status: ${updateError?.message || String(updateError)}`);
+            throw updateError;
+          }
+        }
       }
 
-      // Create log entry
-      try {
-        await CreateLogTicketService({
-          userId: ticketToClose.userId,
-          queueId: ticketToClose.queueId,
-          ticketId: ticketToClose.id,
-          type: "closed"
-        });
-        logger.info(`[END NODE] Log entry created successfully`);
-      } catch (logError: any) {
-        logger.error(`[END NODE] Error creating log entry: ${logError?.message || String(logError)}`);
-        // Continue with closure even if log creation fails
-      }
+      // Clear flow-related fields
+      await ticketToProcess.update({
+        lastFlowId: null,
+        dataWebhook: null,
+        hashFlowId: null
+      });
+      logger.info(`[END NODE] Flow-related fields cleared for ticket ${ticketToProcess.id}`);
 
-      // Update ticket status using UpdateTicketService (handles all validations and events)
-      try {
-        const updateResult = await UpdateTicketService({
-          ticketData: {
-            status: "closed",
-            sendFarewellMessage: false // Don't send farewell message when closing from flow
-          },
-          ticketId: ticketToClose.id,
-          companyId: companyId
-        });
-
-        logger.info(`[END NODE] Ticket ${updateResult.ticket.id} status updated to: ${updateResult.ticket.status} (oldStatus: ${updateResult.oldStatus})`);
-
-        // Update flow-related fields separately
-        await ticketToClose.update({
-          lastFlowId: null,
-          dataWebhook: null,
-          hashFlowId: null
-        });
-
-        logger.info(`[END NODE] Flow-related fields cleared for ticket ${ticketToClose.id}`);
-      } catch (updateError: any) {
-        logger.error(`[END NODE] Error updating ticket status: ${updateError?.message || String(updateError)}`);
-        logger.error(`[END NODE] Update error stack: ${updateError?.stack || 'No stack trace'}`);
-        throw updateError; // Re-throw to be caught by outer catch
-      }
-
-      // Note: UpdateTicketService already emits socket events, but we'll keep this for additional events if needed
-      logger.info(`[END NODE] Socket events should have been emitted by UpdateTicketService`);
-
-      logger.info(`[END NODE] Ticket ${ticketToClose.id} closed successfully after end node execution`);
+      logger.info(`[END NODE] Ticket ${ticketToProcess.id} processed successfully (action: ${action})`);
 
       // Emit flow end event
       try {
         this.emitFlowEvent("flow:ended", {
           flowId: this.context.flowId,
-          ticketId: ticketToClose.id,
-          contactId: this.context.contact.id
+          ticketId: ticketToProcess.id,
+          contactId: this.context.contact.id,
+          action: action
         });
         logger.info(`[END NODE] Flow end event emitted successfully`);
       } catch (eventError: any) {
         logger.error(`[END NODE] Error emitting flow end event: ${eventError?.message || String(eventError)}`);
-        // Continue even if event emission fails
       }
 
     } catch (error: any) {
-      logger.error(`[END NODE] Critical error closing ticket in end node: ${error?.message || String(error)}`);
+      logger.error(`[END NODE] Critical error in end node: ${error?.message || String(error)}`);
       logger.error(`[END NODE] Error stack: ${error?.stack || 'No stack trace'}`);
-      logger.error(`[END NODE] Error details:`, JSON.stringify(error, Object.getOwnPropertyNames(error)));
-      // Don't throw - we still want the flow to end even if ticket closing fails
     }
   }
 
