@@ -449,6 +449,33 @@ const Connections = () => {
     [setWhatsApps, localWhatsApps]
   );
 
+  // Processar callback OAuth Meta
+  useEffect(() => {
+    const urlParams = new URLSearchParams(window.location.search);
+    const metaStatus = urlParams.get('meta');
+    
+    if (metaStatus === 'connected') {
+      toast.success('Meta API conectada com sucesso!');
+      // Limpar URL
+      window.history.replaceState({}, document.title, window.location.pathname);
+      // Recarregar conexões
+      const fetchWhatsApps = async () => {
+        try {
+          const { data } = await api.get("/whatsapp");
+          updateWhatsApps(data);
+        } catch (err) {
+          console.error("Erro ao recarregar conexões:", err);
+        }
+      };
+      fetchWhatsApps();
+    } else if (metaStatus === 'error') {
+      const error = urlParams.get('error');
+      toast.error(`Erro ao conectar Meta API: ${error || 'Erro desconhecido'}`);
+      window.history.replaceState({}, document.title, window.location.pathname);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
   useEffect(() => {
     setLocalWhatsApps(whatsApps);
   }, [whatsApps]);
@@ -782,6 +809,12 @@ const Connections = () => {
   const handleOpenQrModal = (whatsApp) => {
     setSelectedWhatsApp(whatsApp);
     setQrModalOpen(true);
+  };
+
+  const handleConnectMeta = async (whatsApp) => {
+    // Abrir modal de edição para conectar Meta
+    setSelectedWhatsApp(whatsApp);
+    setWhatsAppModalOpen(true);
   };
 
   const handleCloseQrModal = useCallback(() => {
@@ -1365,7 +1398,29 @@ const Connections = () => {
   const renderActionButtons = (whatsApp) => {
     return (
       <div className={classes.actionButtons}>
-        {whatsApp.status === "qrcode" && (
+        {whatsApp.status === "qrcode" && whatsApp.provider === "meta" && (
+          <Can
+            role={
+              user.profile === "user" && user.allowConnections === "enabled"
+                ? "admin"
+                : user.profile
+            }
+            perform="connections-page:addConnection"
+            yes={() => (
+              <Button
+                size="small"
+                variant="contained"
+                color="primary"
+                onClick={() => handleConnectMeta(whatsApp)}
+                className={classes.actionButton}
+                startIcon={<Facebook />}
+              >
+                Conectar Meta API
+              </Button>
+            )}
+          />
+        )}
+        {whatsApp.status === "qrcode" && whatsApp.provider !== "meta" && (
           <Can
             role={
               user.profile === "user" && user.allowConnections === "enabled"
@@ -1386,7 +1441,29 @@ const Connections = () => {
             )}
           />
         )}
-        {whatsApp.status === "DISCONNECTED" && (
+        {whatsApp.status === "DISCONNECTED" && whatsApp.provider === "meta" && (
+          <Can
+            role={
+              user.profile === "user" && user.allowConnections === "enabled"
+                ? "admin"
+                : user.profile
+            }
+            perform="connections-page:addConnection"
+            yes={() => (
+              <Button
+                size="small"
+                variant="contained"
+                color="primary"
+                onClick={() => handleConnectMeta(whatsApp)}
+                className={classes.actionButton}
+                startIcon={<Facebook />}
+              >
+                Conectar Meta API
+              </Button>
+            )}
+          />
+        )}
+        {whatsApp.status === "DISCONNECTED" && whatsApp.provider !== "meta" && (
           <Can
             role={
               user.profile === "user" && user.allowConnections === "enabled"

@@ -46,6 +46,9 @@ interface WhatsappData {
   queueIdImportMessages?: number;
   flowIdWelcome?: number;
   flowIdNotPhrase?: number;
+  // Meta API fields
+  metaAppId?: string;
+  metaAppSecret?: string;
 }
 
 interface Request {
@@ -109,7 +112,9 @@ const UpdateWhatsAppService = async ({
     collectiveVacationStart,
     queueIdImportMessages,
     flowIdWelcome,
-    flowIdNotPhrase
+    flowIdNotPhrase,
+    metaAppId,
+    metaAppSecret
   } = whatsappData;
 
   try {
@@ -198,6 +203,14 @@ const UpdateWhatsAppService = async ({
       tipo: typeof flowIdNotPhrase,
       valorFinal: updateData.flowIdNotPhrase
     });
+  }
+
+  // Meta API fields (apenas atualizar se fornecidos)
+  if (metaAppId !== undefined) {
+    updateData.metaAppId = metaAppId || null;
+  }
+  if (metaAppSecret !== undefined) {
+    updateData.metaAppSecret = metaAppSecret || null;
   }
 
   await whatsapp.update(updateData);

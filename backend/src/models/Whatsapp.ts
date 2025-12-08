@@ -245,6 +245,40 @@ class Whatsapp extends Model<Whatsapp> {
 
   @BelongsTo(() => FlowBuilder, "flowIdNotPhrase")
   flowBuilderNotPhrase: FlowBuilder;
+
+  // ========== CAMPOS META API ==========
+
+  @AllowNull(true)
+  @Column(DataType.TEXT)
+  metaAccessToken: string;
+
+  @AllowNull(true)
+  @Column(DataType.STRING(100))
+  metaPhoneNumberId: string;
+
+  @AllowNull(true)
+  @Column(DataType.STRING(100))
+  metaWabaId: string;
+
+  @AllowNull(true)
+  @Column(DataType.STRING(100))
+  metaAppId: string;
+
+  @AllowNull(true)
+  @Column(DataType.TEXT)
+  metaAppSecret: string;
+
+  @AllowNull(true)
+  @Column(DataType.STRING(255))
+  metaWebhookVerifyToken: string;
+
+  @AllowNull(true)
+  @Column(DataType.TEXT)
+  metaWebhookSecret: string;
+
+  @AllowNull(true)
+  @Column
+  metaTokenExpiresAt: Date;
 }
 
 export default Whatsapp;

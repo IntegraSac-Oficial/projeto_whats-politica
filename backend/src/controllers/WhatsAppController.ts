@@ -33,6 +33,7 @@ import { dataMessages } from "../libs/wbot";
 import { addLogs } from "../helpers/addLogs";
 import moment from "moment";
 import logger from "../utils/logger";
+import MetaOAuthService from "../services/MetaAPIServices/MetaOAuthService";
 
 interface WhatsappData {
   name: string;
@@ -742,5 +743,318 @@ Processo de importação interrompido manualmente pelo usuário em ${moment().fo
       .json({ message: "Importação interrompida com sucesso." });
   } catch (err) {
     return res.status(500).json({ error: err.message });
+  }
+};
+
+// ========== META API METHODS ==========
+
+/**
+ * Gera URL OAuth para conectar com Meta
+ */
+export const connectMeta = async (
+  req: Request,
+  res: Response
+): Promise<Response> => {
+  try {
+    const { whatsappId } = req.params;
+    const { companyId } = req.user;
+    const { appId, appSecret } = req.body; // Receber do frontend
+    
+    // Validar se appId e appSecret foram fornecidos
+    if (!appId || !appSecret) {
+      return res.status(400).json({ 
+        error: "App ID e App Secret são obrigatórios. Configure no frontend primeiro." 
+      });
+    }
+
+    // Salvar credenciais no Whatsapp antes de iniciar OAuth
+    const whatsapp = await Whatsapp.findByPk(whatsappId);
+    if (!whatsapp) {
+      return res.status(404).json({ error: "WhatsApp não encontrado" });
+    }
+
+    // Verificar se pertence à company
+    if (whatsapp.companyId !== companyId) {
+      return res.status(403).json({ error: "Acesso negado" });
+    }
+
+    // Salvar credenciais temporariamente (serão atualizadas no callback)
+    await whatsapp.update({
+      metaAppId: appId,
+      metaAppSecret: appSecret
+    });
+
+    const redirectUri = `${process.env.BACKEND_URL || process.env.FRONTEND_URL}/whatsapp/${whatsappId}/meta/callback`;
+
+    const oauthUrl = await MetaOAuthService.generateOAuthUrl(
+      parseInt(whatsappId),
+      redirectUri,
+      appId
+    );
+
+    return res.status(200).json({ oauthUrl, redirectUri });
+  } catch (error: any) {
+    logger.error({ error }, "Erro ao gerar URL OAuth Meta");
+    return res.status(400).json({ error: error.message });
+  }
+};
+
+/**
+ * Processa callback OAuth da Meta
+ */
+export const metaCallback = async (
+  req: Request,
+  res: Response
+): Promise<Response> => {
+  try {
+    const { whatsappId } = req.params;
+    const { code, state } = req.query;
+
+    if (!code) {
+      return res.status(400).json({ error: "Código OAuth não fornecido" });
+    }
+
+    // Buscar Whatsapp para obter credenciais
+    const whatsapp = await Whatsapp.findByPk(whatsappId);
+    if (!whatsapp) {
+      return res.status(404).json({ error: "WhatsApp não encontrado" });
+    }
+
+    if (!whatsapp.metaAppId || !whatsapp.metaAppSecret) {
+      const frontendUrl = `${process.env.FRONTEND_URL}/connections?meta=error&error=${encodeURIComponent("Credenciais Meta não configuradas")}`;
+      res.redirect(frontendUrl);
+      return;
+    }
+
+    const redirectUri = `${process.env.BACKEND_URL || process.env.FRONTEND_URL}/whatsapp/${whatsappId}/meta/callback`;
+
+    // Trocar código por token usando credenciais do Whatsapp
+    const tokenResponse = await MetaOAuthService.exchangeCodeForToken(
+      code as string,
+      redirectUri,
+      whatsapp.metaAppId,
+      whatsapp.metaAppSecret
+    );
+
+    // Obter token de longa duração
+    const longLivedToken = await MetaOAuthService.getLongLivedToken(
+      tokenResponse.access_token,
+      whatsapp.metaAppId,
+      whatsapp.metaAppSecret
+    );
+
+    // Obter WABAs disponíveis
+    const wabas = await MetaOAuthService.getWhatsAppBusinessAccounts(
+      longLivedToken.access_token
+    );
+
+    // Se tiver apenas uma WABA, configurar automaticamente
+    if (wabas.length === 1) {
+      const waba = wabas[0];
+      const phones = await MetaOAuthService.getPhoneNumbers(
+        waba.id,
+        longLivedToken.access_token
+      );
+
+      if (phones.length > 0) {
+        const phone = phones[0];
+        await MetaOAuthService.configureWhatsApp(parseInt(whatsappId), {
+          accessToken: longLivedToken.access_token,
+          phoneNumberId: phone.id,
+          wabaId: waba.id,
+          appId: whatsapp.metaAppId,
+          appSecret: whatsapp.metaAppSecret
+        });
+
+        // Iniciar sessão
+        await StartWhatsAppSession(whatsapp, whatsapp.companyId);
+
+        // Redirecionar para frontend
+        const frontendUrl = `${process.env.FRONTEND_URL}/connections?meta=connected`;
+        res.redirect(frontendUrl);
+        return;
+      }
+    }
+
+    // Se tiver múltiplas WABAs, retornar para seleção
+    return res.status(200).json({
+      message: "Selecione uma WABA e número de telefone",
+      wabas,
+      accessToken: longLivedToken.access_token
+    });
+  } catch (error: any) {
+    logger.error({ error }, "Erro ao processar callback OAuth Meta");
+    const frontendUrl = `${process.env.FRONTEND_URL}/connections?meta=error&error=${encodeURIComponent(error.message)}`;
+    res.redirect(frontendUrl);
+    return;
+  }
+};
+
+/**
+ * Lista WABAs disponíveis
+ */
+export const listMetaWabas = async (
+  req: Request,
+  res: Response
+): Promise<Response> => {
+  try {
+    const { accessToken } = req.query;
+
+    if (!accessToken) {
+      return res.status(400).json({ error: "Access token não fornecido" });
+    }
+
+    const wabas = await MetaOAuthService.getWhatsAppBusinessAccounts(
+      accessToken as string
+    );
+
+    return res.status(200).json(wabas);
+  } catch (error: any) {
+    logger.error({ error }, "Erro ao listar WABAs");
+    return res.status(400).json({ error: error.message });
+  }
+};
+
+/**
+ * Lista números de telefone de uma WABA
+ */
+export const listMetaPhoneNumbers = async (
+  req: Request,
+  res: Response
+): Promise<Response> => {
+  try {
+    const { wabaId } = req.params;
+    const { accessToken } = req.query;
+
+    if (!accessToken) {
+      return res.status(400).json({ error: "Access token não fornecido" });
+    }
+
+    const phones = await MetaOAuthService.getPhoneNumbers(
+      wabaId,
+      accessToken as string
+    );
+
+    return res.status(200).json(phones);
+  } catch (error: any) {
+    logger.error({ error }, "Erro ao listar números de telefone");
+    return res.status(400).json({ error: error.message });
+  }
+};
+
+/**
+ * Configura WhatsApp com credenciais Meta
+ */
+export const configureMetaApi = async (
+  req: Request,
+  res: Response
+): Promise<Response> => {
+  try {
+    const { whatsappId } = req.params;
+    const { accessToken, phoneNumberId, wabaId } = req.body;
+    const { companyId } = req.user;
+
+    if (!accessToken || !phoneNumberId || !wabaId) {
+      return res.status(400).json({
+        error: "accessToken, phoneNumberId e wabaId são obrigatórios"
+      });
+    }
+
+    // Buscar Whatsapp para obter credenciais
+    const whatsapp = await Whatsapp.findByPk(whatsappId);
+    if (!whatsapp) {
+      return res.status(404).json({ error: "WhatsApp não encontrado" });
+    }
+
+    if (whatsapp.companyId !== companyId) {
+      return res.status(403).json({ error: "Acesso negado" });
+    }
+
+    if (!whatsapp.metaAppId || !whatsapp.metaAppSecret) {
+      return res.status(400).json({
+        error: "App ID e App Secret não configurados. Configure no frontend primeiro."
+      });
+    }
+
+    const configuredWhatsapp = await MetaOAuthService.configureWhatsApp(
+      parseInt(whatsappId),
+      {
+        accessToken,
+        phoneNumberId,
+        wabaId,
+        appId: whatsapp.metaAppId,
+        appSecret: whatsapp.metaAppSecret
+      }
+    );
+
+    // Iniciar sessão
+    await StartWhatsAppSession(configuredWhatsapp, companyId);
+
+    // Configurar webhook na Meta
+    const webhookUrl = `${process.env.BACKEND_URL || process.env.FRONTEND_URL}/webhook/meta`;
+    await MetaOAuthService.subscribeWebhook(
+      wabaId,
+      accessToken,
+      webhookUrl,
+      configuredWhatsapp.metaWebhookVerifyToken || ""
+    );
+
+    const io = getIO();
+    io.of(String(companyId)).emit(`company-${companyId}-whatsappSession`, {
+      action: "update",
+      session: configuredWhatsapp
+    });
+
+    return res.status(200).json(configuredWhatsapp);
+  } catch (error: any) {
+    logger.error({ error }, "Erro ao configurar Meta API");
+    return res.status(400).json({ error: error.message });
+  }
+};
+
+/**
+ * Desconecta WhatsApp da Meta API
+ */
+export const disconnectMeta = async (
+  req: Request,
+  res: Response
+): Promise<Response> => {
+  try {
+    const { whatsappId } = req.params;
+    const { companyId } = req.user;
+
+    const whatsapp = await Whatsapp.findOne({
+      where: { id: whatsappId, companyId }
+    });
+
+    if (!whatsapp) {
+      return res.status(404).json({ error: "WhatsApp não encontrado" });
+    }
+
+    // Limpar credenciais Meta
+    await whatsapp.update({
+      provider: "baileys", // Voltar para provider padrão
+      metaAccessToken: null,
+      metaPhoneNumberId: null,
+      metaWabaId: null,
+      metaWebhookVerifyToken: null,
+      status: "DISCONNECTED"
+    });
+
+    // Parar sessão se estiver ativa
+    if (whatsapp.channel === "whatsapp") {
+      removeWbot(whatsapp.id);
+    }
+
+    const io = getIO();
+    io.of(String(companyId)).emit(`company-${companyId}-whatsappSession`, {
+      action: "update",
+      session: whatsapp
+    });
+
+    return res.status(200).json({ message: "Meta API desconectada com sucesso" });
+  } catch (error: any) {
+    logger.error({ error }, "Erro ao desconectar Meta API");
+    return res.status(400).json({ error: error.message });
   }
 };

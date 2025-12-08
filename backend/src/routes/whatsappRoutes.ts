@@ -79,4 +79,47 @@ whatsappRoutes.post(
   WhatsAppController.stopImport
 );
 
+// ========== META API ROUTES ==========
+
+// OAuth - Iniciar conexão Meta
+whatsappRoutes.post(
+  "/whatsapp/:whatsappId/meta/connect",
+  isAuth,
+  WhatsAppController.connectMeta
+);
+
+// OAuth - Callback (sem autenticação, chamado pela Meta)
+whatsappRoutes.get(
+  "/whatsapp/:whatsappId/meta/callback",
+  WhatsAppController.metaCallback
+);
+
+// Listar WABAs disponíveis
+whatsappRoutes.get(
+  "/whatsapp/meta/wabas",
+  isAuth,
+  WhatsAppController.listMetaWabas
+);
+
+// Listar números de telefone de uma WABA
+whatsappRoutes.get(
+  "/whatsapp/meta/wabas/:wabaId/phones",
+  isAuth,
+  WhatsAppController.listMetaPhoneNumbers
+);
+
+// Configurar WhatsApp com credenciais Meta
+whatsappRoutes.post(
+  "/whatsapp/:whatsappId/meta/configure",
+  isAuth,
+  WhatsAppController.configureMetaApi
+);
+
+// Desconectar Meta API
+whatsappRoutes.post(
+  "/whatsapp/:whatsappId/meta/disconnect",
+  isAuth,
+  WhatsAppController.disconnectMeta
+);
+
 export default whatsappRoutes;

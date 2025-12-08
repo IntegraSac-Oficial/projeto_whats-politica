@@ -6,11 +6,13 @@
 import { IWhatsAppProvider } from './interfaces/IWhatsAppProvider';
 import { BaileysProvider } from './providers/BaileysProvider';
 import { WhatsMeowProvider } from './providers/WhatsMeowProvider';
+import { MetaAPIProvider } from './providers/MetaAPIProvider';
 import Whatsapp from '../../models/Whatsapp';
 
 export class WhatsAppServiceFactory {
   private static baileysProviderInstance: BaileysProvider | null = null;
   private static whatsMeowProviderInstance: WhatsMeowProvider | null = null;
+  private static metaAPIProviderInstance: MetaAPIProvider | null = null;
 
   /**
    * Obtém o provider apropriado para uma instância WhatsApp
@@ -27,6 +29,15 @@ export class WhatsAppServiceFactory {
           this.whatsMeowProviderInstance = new WhatsMeowProvider();
         }
         return this.whatsMeowProviderInstance;
+      
+      case 'meta':
+      case 'metaapi':
+      case 'cloudapi':
+        // Singleton para MetaAPIProvider
+        if (!this.metaAPIProviderInstance) {
+          this.metaAPIProviderInstance = new MetaAPIProvider();
+        }
+        return this.metaAPIProviderInstance;
       
       case 'baileys':
       case 'stable':
@@ -45,6 +56,17 @@ export class WhatsAppServiceFactory {
   static clearInstances(): void {
     this.baileysProviderInstance = null;
     this.whatsMeowProviderInstance = null;
+    this.metaAPIProviderInstance = null;
+  }
+  
+  /**
+   * Obtém instância Meta diretamente (útil para webhooks)
+   */
+  static getMetaProvider(): MetaAPIProvider {
+    if (!this.metaAPIProviderInstance) {
+      this.metaAPIProviderInstance = new MetaAPIProvider();
+    }
+    return this.metaAPIProviderInstance;
   }
 }
 

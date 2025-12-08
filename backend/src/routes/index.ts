@@ -26,6 +26,7 @@ import chatRoutes from "./chatRoutes";
 import queueIntegrationRoutes from "./queueIntegrationRoutes";
 import chatBotRoutes from "./chatBotRoutes";
 import webHookRoutes from "./webHookRoutes";
+import metaWebhookRoutes from "./metaWebhookRoutes";
 import subScriptionRoutes from "./subScriptionRoutes";
 import invoiceRoutes from "./invoicesRoutes";
 import apiRoutes from "./apiRoutes";
@@ -71,6 +72,8 @@ routes.use(campaignSettingRoutes);
 routes.use(announcementRoutes);
 routes.use(chatRoutes);
 routes.use(chatBotRoutes);
+// Webhooks Meta devem ser registrados ANTES do middleware de autenticação
+routes.use("/webhook", metaWebhookRoutes);
 routes.use("/webhook", webHookRoutes);
 routes.use(subScriptionRoutes);
 routes.use(invoiceRoutes);

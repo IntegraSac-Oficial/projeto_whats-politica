@@ -30,12 +30,16 @@ import {
   IconButton,
   Button,
   Paper,
+  Accordion,
+  AccordionSummary,
+  AccordionDetails,
 } from "@material-ui/core";
 
 import {
   Autorenew,
   FileCopy,
   Settings as SettingsIcon,
+  ExpandMore as ExpandMoreIcon,
 } from "@material-ui/icons";
 
 import api from "../../services/api";
@@ -47,6 +51,9 @@ import SchedulesForm from "../SchedulesForm";
 import usePlans from "../../hooks/usePlans";
 import { AuthContext } from "../../context/Auth/AuthContext";
 import StandardModal from "../ui/StandardModal";
+import MetaConfigModal from "../MetaConfigModal";
+import { Alert } from "@material-ui/lab";
+import { Facebook } from "@material-ui/icons";
 
 const useStyles = makeStyles((theme) => ({
   root: {
@@ -196,6 +203,9 @@ const WhatsAppModal = ({ open, onClose, whatsAppId }) => {
     queueIdImportMessages: null,
     flowIdWelcome: null,
     flowIdNotPhrase: null,
+    // Meta API fields
+    metaAppId: "",
+    metaAppSecret: "",
   };
   const [whatsApp, setWhatsApp] = useState(initialState);
   const [selectedQueueIds, setSelectedQueueIds] = useState([]);
@@ -221,6 +231,14 @@ const WhatsAppModal = ({ open, onClose, whatsAppId }) => {
   const [flows, setFlows] = useState([]);
   const [flowIdWelcome, setFlowIdWelcome] = useState(null);
   const [flowIdNotPhrase, setFlowIdNotPhrase] = useState(null);
+  
+  // Meta API states
+  const [metaConfigModalOpen, setMetaConfigModalOpen] = useState(false);
+  const [metaAccessToken, setMetaAccessToken] = useState(null);
+  const [showAdvancedMeta, setShowAdvancedMeta] = useState(false);
+  const [metaAdvancedAccessToken, setMetaAdvancedAccessToken] = useState("");
+  const [metaAdvancedPhoneNumberId, setMetaAdvancedPhoneNumberId] = useState("");
+  const [metaAdvancedWabaId, setMetaAdvancedWabaId] = useState("");
 
   const [schedules, setSchedules] = useState([
     {
@@ -352,6 +370,27 @@ const WhatsAppModal = ({ open, onClose, whatsAppId }) => {
   const handleEnableImportMessage = async (e) => {
     setEnableImportMessage(e.target.checked);
   };
+
+  // Processar callback OAuth Meta (se retornou com múltiplas WABAs)
+  useEffect(() => {
+    const urlParams = new URLSearchParams(window.location.search);
+    const metaStatus = urlParams.get('meta');
+    
+    if (metaStatus === 'connected' && whatsAppId) {
+      // OAuth foi bem-sucedido e configurou automaticamente
+      toast.success('Meta API conectada com sucesso!');
+      // Limpar URL
+      window.history.replaceState({}, document.title, window.location.pathname);
+      // Recarregar dados
+      api.get(`whatsapp/${whatsAppId}?session=0`).then(({ data }) => {
+        setWhatsApp(data);
+      });
+    } else if (metaStatus === 'error') {
+      const error = urlParams.get('error');
+      toast.error(`Erro ao conectar Meta API: ${error || 'Erro desconhecido'}`);
+      window.history.replaceState({}, document.title, window.location.pathname);
+    }
+  }, [whatsAppId, toast]);
 
   useEffect(() => {
     const fetchSession = async () => {
@@ -599,6 +638,9 @@ const WhatsAppModal = ({ open, onClose, whatsAppId }) => {
       // Sempre incluir os campos, mesmo quando null, para garantir atualização no backend
       flowIdWelcome: flowIdWelcomeValue,
       flowIdNotPhrase: flowIdNotPhraseValue,
+      // Meta API fields (se preenchidos)
+      metaAppId: values.metaAppId || whatsApp?.metaAppId || null,
+      metaAppSecret: values.metaAppSecret || whatsApp?.metaAppSecret || null,
     };
     delete whatsappData["queues"];
     delete whatsappData["session"];
@@ -690,6 +732,122 @@ const WhatsAppModal = ({ open, onClose, whatsAppId }) => {
   const handleSaveSchedules = async (values) => {
     toast.success("Clique em salvar para registrar as alterações");
     setSchedules(values);
+  };
+
+  // ========== META API FUNCTIONS ==========
+
+  const handleConnectMeta = async (appId, appSecret) => {
+    try {
+      if (!appId || !appSecret) {
+        toast.error("App ID e App Secret são obrigatórios");
+        return;
+      }
+
+      // Se não tem whatsAppId, precisa salvar primeiro
+      if (!whatsAppId) {
+        toast.info("Por favor, salve a conexão primeiro clicando em 'Adicionar', depois clique novamente em 'Conectar com Meta API'");
+        return;
+      }
+
+      // Salvar App ID e Secret primeiro (se ainda não salvos)
+      if (!whatsApp.metaAppId || !whatsApp.metaAppSecret || 
+          whatsApp.metaAppId !== appId || whatsApp.metaAppSecret !== appSecret) {
+        try {
+          await api.put(`/whatsapp/${whatsAppId}`, {
+            metaAppId: appId,
+            metaAppSecret: appSecret
+          });
+          // Recarregar dados
+          const { data } = await api.get(`whatsapp/${whatsAppId}?session=0`);
+          setWhatsApp(data);
+        } catch (err) {
+          toastError(err);
+          return;
+        }
+      }
+
+      // Iniciar OAuth
+      const response = await api.post(`/whatsapp/${whatsAppId}/meta/connect`, {
+        appId: appId || whatsApp.metaAppId,
+        appSecret: appSecret || whatsApp.metaAppSecret
+      });
+      
+      const { oauthUrl } = response.data;
+      
+      // Abrir OAuth em nova janela ou redirecionar
+      window.location.href = oauthUrl;
+    } catch (error) {
+      const errorMsg = error.response?.data?.error || "Erro ao iniciar conexão com Meta API";
+      toastError(error);
+      console.error("Erro ao conectar Meta:", error);
+    }
+  };
+
+  const handleSaveAdvancedMeta = async (formValues) => {
+    try {
+      if (!whatsAppId) {
+        toast.error("Salve a conexão primeiro");
+        return;
+      }
+
+      if (!metaAdvancedAccessToken || !metaAdvancedPhoneNumberId || !metaAdvancedWabaId) {
+        toast.error("Preencha todos os campos: Access Token, Phone Number ID e WABA ID");
+        return;
+      }
+
+      // Verificar se App ID e Secret estão configurados (necessário para o backend)
+      const appId = formValues?.metaAppId || whatsApp?.metaAppId;
+      const appSecret = formValues?.metaAppSecret || whatsApp?.metaAppSecret;
+      
+      if (!appId || !appSecret) {
+        toast.error("Configure App ID e App Secret primeiro antes de usar a opção avançada");
+        return;
+      }
+
+      // Se não estão salvos, salvar primeiro
+      if (!whatsApp?.metaAppId || !whatsApp?.metaAppSecret) {
+        await api.put(`/whatsapp/${whatsAppId}`, {
+          metaAppId: appId,
+          metaAppSecret: appSecret
+        });
+      }
+
+      await api.post(`/whatsapp/${whatsAppId}/meta/configure`, {
+        accessToken: metaAdvancedAccessToken,
+        phoneNumberId: metaAdvancedPhoneNumberId,
+        wabaId: metaAdvancedWabaId
+      });
+
+      toast.success("Meta API configurada manualmente com sucesso!");
+      
+      // Recarregar dados
+      const { data } = await api.get(`whatsapp/${whatsAppId}?session=0`);
+      setWhatsApp(data);
+      setShowAdvancedMeta(false);
+      
+      // Limpar campos
+      setMetaAdvancedAccessToken("");
+      setMetaAdvancedPhoneNumberId("");
+      setMetaAdvancedWabaId("");
+    } catch (error) {
+      toastError(error);
+      console.error("Erro ao configurar Meta manualmente:", error);
+    }
+  };
+
+  const handleDisconnectMeta = async () => {
+    try {
+      await api.post(`/whatsapp/${whatsAppId}/meta/disconnect`);
+      toast.success("Meta API desconectada com sucesso");
+      
+      // Recarregar dados
+      const { data } = await api.get(`whatsapp/${whatsAppId}?session=0`);
+      setWhatsApp(data);
+    } catch (error) {
+      const errorMsg = error.response?.data?.error || "Erro ao desconectar Meta API";
+      toastError(error);
+      console.error("Erro ao desconectar Meta:", error);
+    }
   };
 
   const handleTabChange = (event, newValue) => {
@@ -900,10 +1058,189 @@ const WhatsAppModal = ({ open, onClose, whatsAppId }) => {
                     >
                       <MenuItem value={"baileys"}>Whaileys</MenuItem>
                       <MenuItem value={"whatsmeow"}>WhatsMeow</MenuItem>
+                      <MenuItem value={"meta"}>Meta API (Oficial)</MenuItem>
                     </Field>
                   </FormControl>
                 </Grid>
               </Grid>
+              
+              {/* Configuração Meta API */}
+              {values.provider === "meta" && (
+                <Box mt={2} p={2} border={1} borderColor="divider" borderRadius={1}>
+                  <Typography variant="h6" gutterBottom style={{ display: "flex", alignItems: "center", gap: 8 }}>
+                    <Facebook color="primary" />
+                    Configuração Meta API
+                  </Typography>
+                  
+                  {whatsAppId && whatsApp?.metaAccessToken ? (
+                    <Box>
+                      <Alert severity="success" style={{ marginBottom: 8 }}>
+                        ✅ Conectado à Meta API
+                      </Alert>
+                      <Typography variant="body2" color="textSecondary" gutterBottom>
+                        <strong>WABA ID:</strong> {whatsApp.metaWabaId || "N/A"}
+                      </Typography>
+                      <Typography variant="body2" color="textSecondary" gutterBottom>
+                        <strong>Phone Number ID:</strong> {whatsApp.metaPhoneNumberId || "N/A"}
+                      </Typography>
+                      <Button
+                        variant="outlined"
+                        color="error"
+                        onClick={handleDisconnectMeta}
+                        style={{ marginTop: 8 }}
+                        fullWidth
+                      >
+                        Desconectar Meta API
+                      </Button>
+                    </Box>
+                  ) : (
+                    <Box>
+                      <Typography variant="body2" color="textSecondary" gutterBottom>
+                        Configure suas credenciais do Facebook Developers para conectar com a Meta API oficial.
+                      </Typography>
+                      
+                      <Box mt={2}>
+                        <Field
+                          as={TextField}
+                          label="Meta App ID"
+                          name="metaAppId"
+                          value={values.metaAppId || whatsApp?.metaAppId || ""}
+                          variant="outlined"
+                          margin="dense"
+                          fullWidth
+                          size="small"
+                          helperText="Obtenha em: https://developers.facebook.com/apps/ → Configurações → Básico"
+                          className={classes.textField}
+                        />
+                      </Box>
+                      
+                      <Box mt={1}>
+                        <Field
+                          as={TextField}
+                          label="Meta App Secret"
+                          name="metaAppSecret"
+                          type="password"
+                          value={values.metaAppSecret || whatsApp?.metaAppSecret || ""}
+                          variant="outlined"
+                          margin="dense"
+                          fullWidth
+                          size="small"
+                          helperText="Obtenha em: Configurações → Básico → Chave secreta do aplicativo"
+                          className={classes.textField}
+                        />
+                      </Box>
+                      
+                      <Box mt={2}>
+                        <Button
+                          variant="contained"
+                          color="primary"
+                          onClick={() => handleConnectMeta(values.metaAppId || whatsApp?.metaAppId, values.metaAppSecret || whatsApp?.metaAppSecret)}
+                          fullWidth
+                          startIcon={<Facebook />}
+                          disabled={(!values.metaAppId && !whatsApp?.metaAppId) || (!values.metaAppSecret && !whatsApp?.metaAppSecret)}
+                        >
+                          Conectar com Meta API
+                        </Button>
+                        <Typography variant="caption" color="textSecondary" style={{ marginTop: 8, display: "block" }}>
+                          {!whatsAppId 
+                            ? "⚠️ Primeiro clique em 'Adicionar' para salvar a conexão, depois clique novamente em 'Conectar com Meta API'."
+                            : "Você será redirecionado para autorizar no Facebook."}
+                        </Typography>
+                      </Box>
+                      
+                      <Box mt={2}>
+                        <Accordion>
+                          <AccordionSummary
+                            expandIcon={<ExpandMoreIcon />}
+                            aria-controls="advanced-meta-content"
+                            id="advanced-meta-header"
+                          >
+                            <Typography variant="body2">
+                              <strong>Opção Avançada</strong> - Configuração Manual
+                            </Typography>
+                          </AccordionSummary>
+                          <AccordionDetails>
+                            <Box width="100%">
+                              <Typography variant="body2" color="textSecondary" gutterBottom>
+                                Se você já tem um Access Token, Phone Number ID e WABA ID, pode configurar manualmente:
+                              </Typography>
+                              
+                              <Box mt={2}>
+                                <TextField
+                                  label="Access Token"
+                                  value={metaAdvancedAccessToken}
+                                  onChange={(e) => setMetaAdvancedAccessToken(e.target.value)}
+                                  variant="outlined"
+                                  margin="dense"
+                                  fullWidth
+                                  size="small"
+                                  type="password"
+                                  helperText="Token de acesso da Meta API"
+                                />
+                              </Box>
+                              
+                              <Box mt={1}>
+                                <TextField
+                                  label="Phone Number ID"
+                                  value={metaAdvancedPhoneNumberId}
+                                  onChange={(e) => setMetaAdvancedPhoneNumberId(e.target.value)}
+                                  variant="outlined"
+                                  margin="dense"
+                                  fullWidth
+                                  size="small"
+                                  helperText="ID do número de telefone WhatsApp Business"
+                                />
+                              </Box>
+                              
+                              <Box mt={1}>
+                                <TextField
+                                  label="WABA ID"
+                                  value={metaAdvancedWabaId}
+                                  onChange={(e) => setMetaAdvancedWabaId(e.target.value)}
+                                  variant="outlined"
+                                  margin="dense"
+                                  fullWidth
+                                  size="small"
+                                  helperText="ID da WhatsApp Business Account"
+                                />
+                              </Box>
+                              
+                              <Box mt={2}>
+                                <Button
+                                  variant="outlined"
+                                  color="primary"
+                                  onClick={() => handleSaveAdvancedMeta(values)}
+                                  fullWidth
+                                  disabled={
+                                    !whatsAppId || 
+                                    !metaAdvancedAccessToken || 
+                                    !metaAdvancedPhoneNumberId || 
+                                    !metaAdvancedWabaId ||
+                                    (!values.metaAppId && !whatsApp?.metaAppId) ||
+                                    (!values.metaAppSecret && !whatsApp?.metaAppSecret)
+                                  }
+                                >
+                                  Salvar Configuração Manual
+                                </Button>
+                                {(!whatsAppId) && (
+                                  <Typography variant="caption" color="error" style={{ marginTop: 4, display: "block" }}>
+                                    Salve a conexão primeiro antes de configurar manualmente.
+                                  </Typography>
+                                )}
+                                {whatsAppId && ((!values.metaAppId && !whatsApp?.metaAppId) || (!values.metaAppSecret && !whatsApp?.metaAppSecret)) && (
+                                  <Typography variant="caption" color="error" style={{ marginTop: 4, display: "block" }}>
+                                    Configure App ID e App Secret acima antes de usar a opção avançada.
+                                  </Typography>
+                                )}
+                              </Box>
+                            </Box>
+                          </AccordionDetails>
+                        </Accordion>
+                      </Box>
+                    </Box>
+                  )}
+                </Box>
+              )}
               <Box className={classes.importMessage}>
                 <Box display="flex" flexWrap="wrap" alignItems="center" gap={1}>
                   <FormControlLabel
@@ -1756,6 +2093,7 @@ const WhatsAppModal = ({ open, onClose, whatsAppId }) => {
   };
 
   return (
+    <>
     <Formik
       initialValues={whatsApp}
       enableReinitialize={true}
@@ -1811,6 +2149,25 @@ const WhatsAppModal = ({ open, onClose, whatsAppId }) => {
         </StandardModal>
       )}
     </Formik>
+    
+    {/* Modal de seleção de WABA/Número (se múltiplas WABAs) - Fora do Formik */}
+    <MetaConfigModal
+      open={metaConfigModalOpen}
+      onClose={(success) => {
+        setMetaConfigModalOpen(false);
+        if (success) {
+          // Recarregar dados do WhatsApp
+          if (whatsAppId) {
+            api.get(`whatsapp/${whatsAppId}?session=0`).then(({ data }) => {
+              setWhatsApp(data);
+            });
+          }
+        }
+      }}
+      whatsappId={whatsAppId}
+      accessToken={metaAccessToken}
+    />
+  </>
   );
 };
 

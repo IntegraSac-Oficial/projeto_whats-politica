@@ -1,0 +1,144 @@
+/**
+ * Controller para webhooks da Meta WhatsApp Cloud API
+ */
+
+import { Request, Response } from "express";
+import logger from "../utils/logger";
+import MetaWebhookService from "../services/MetaAPIServices/MetaWebhookService";
+import metaApiConfig from "../config/metaApi";
+import crypto from "crypto";
+import Whatsapp from "../models/Whatsapp";
+
+class MetaWebhookController {
+  /**
+   * GET - Verificação do webhook (Meta chama isso para validar)
+   */
+  async verify(req: Request, res: Response): Promise<Response> {
+    try {
+      const mode = req.query["hub.mode"];
+      const token = req.query["hub.verify_token"];
+      const challenge = req.query["hub.challenge"];
+
+      logger.info({ mode, token: token ? "***" : "empty" }, "🔍 Meta Webhook: Verificação recebida");
+
+      // Verificar se é uma requisição de verificação válida
+      // Pode usar token global ou token específico do whatsapp
+      const { whatsappId } = req.params;
+      
+      let verifyToken = metaApiConfig.WEBHOOK_VERIFY_TOKEN;
+      
+      // Se tiver whatsappId, tentar buscar token específico
+      if (whatsappId) {
+        try {
+          const whatsapp = await Whatsapp.findByPk(whatsappId);
+          if (whatsapp?.metaWebhookVerifyToken) {
+            verifyToken = whatsapp.metaWebhookVerifyToken;
+          }
+        } catch (error) {
+          logger.warn({ error, whatsappId }, "⚠️ Meta Webhook: Erro ao buscar token específico, usando token global");
+        }
+      }
+
+      if (mode === "subscribe" && token === verifyToken) {
+        logger.info("✅ Meta Webhook: Verificação bem-sucedida");
+        return res.status(200).send(challenge);
+      }
+
+      logger.warn({ mode, token }, "❌ Meta Webhook: Verificação falhou");
+      return res.status(403).json({ error: "Verification failed" });
+    } catch (error) {
+      logger.error({ error }, "❌ Meta Webhook: Erro na verificação");
+      return res.status(500).json({ error: "Internal server error" });
+    }
+  }
+
+  /**
+   * POST - Recebimento de eventos (mensagens, status, etc.)
+   */
+  async receive(req: Request, res: Response): Promise<Response> {
+    try {
+      // Responder imediatamente com 200 (Meta requer resposta rápida)
+      // Processar em background
+      res.status(200).send("EVENT_RECEIVED");
+
+      const body = req.body;
+      
+      // Extrair phone_number_id para verificação de assinatura
+      const phoneNumberId = body.entry?.[0]?.changes?.[0]?.value?.metadata?.phone_number_id;
+      
+      // Verificar assinatura (opcional mas recomendado)
+      const signature = req.headers["x-hub-signature-256"] as string;
+      if (signature && !(await this.verifySignature(req, signature, phoneNumberId))) {
+        logger.warn("⚠️ Meta Webhook: Assinatura inválida");
+        return res.status(200).send("EVENT_RECEIVED"); // Ainda retorna 200 para não retry
+      }
+
+      logger.debug({ body: JSON.stringify(body).substring(0, 500) }, "📥 Meta Webhook: Evento recebido");
+
+      // Verificar se é evento do WhatsApp
+      if (body.object !== "whatsapp_business_account") {
+        logger.debug("📥 Meta Webhook: Evento não é do WhatsApp, ignorando");
+        return res.status(200).send("EVENT_RECEIVED");
+      }
+
+      // Processar cada entry
+      if (body.entry && Array.isArray(body.entry)) {
+        for (const entry of body.entry) {
+          await MetaWebhookService.processEntry(entry);
+        }
+      }
+
+      return res.status(200).send("EVENT_RECEIVED");
+    } catch (error) {
+      logger.error({ error }, "❌ Meta Webhook: Erro ao processar evento");
+      // Mesmo com erro, retornar 200 para evitar retries infinitos
+      return res.status(200).send("EVENT_RECEIVED");
+    }
+  }
+
+  /**
+   * Verifica assinatura do webhook
+   * Para multitenant: busca appSecret do Whatsapp identificado pelo phone_number_id
+   */
+  private async verifySignature(req: Request, signature: string, phoneNumberId?: string): Promise<boolean> {
+    try {
+      let appSecret: string | null = null;
+
+      // Se tiver phone_number_id, buscar appSecret do Whatsapp correspondente
+      if (phoneNumberId) {
+        const Whatsapp = require("../models/Whatsapp").default;
+        const whatsapp = await Whatsapp.findOne({
+          where: { metaPhoneNumberId: phoneNumberId }
+        });
+        appSecret = whatsapp?.metaAppSecret || null;
+      }
+
+      // Fallback para .env se não encontrou no Whatsapp
+      if (!appSecret) {
+        appSecret = process.env.META_APP_SECRET || null;
+      }
+
+      if (!appSecret) {
+        logger.warn("⚠️ META_APP_SECRET não configurado, pulando verificação de assinatura");
+        return true; // Permite passar se não configurado (para desenvolvimento)
+      }
+
+      const expectedSignature = crypto
+        .createHmac("sha256", appSecret)
+        .update(JSON.stringify(req.body))
+        .digest("hex");
+
+      const signatureHash = signature.split("=")[1];
+      return crypto.timingSafeEqual(
+        Buffer.from(expectedSignature),
+        Buffer.from(signatureHash)
+      );
+    } catch (error) {
+      logger.error({ error }, "Erro ao verificar assinatura");
+      return false;
+    }
+  }
+}
+
+export default new MetaWebhookController();
+
