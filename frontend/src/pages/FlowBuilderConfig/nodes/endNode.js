@@ -89,6 +89,9 @@ const EndNode = ({ data, selected }) => {
   const actionConfig = ACTION_LABELS[currentAction] || ACTION_LABELS['close_ticket'];
   const ActionIcon = actionConfig.icon;
 
+  // Use data.label if available (from header editing), otherwise use default title
+  const displayTitle = data?.label || 'Fim';
+
   return (
     <Paper 
       className={`${classes.nodeContainer} ${selected ? 'selected' : ''}`}
@@ -98,7 +101,7 @@ const EndNode = ({ data, selected }) => {
       <Box className={classes.nodeHeader}>
         <Stop className={classes.nodeIcon} />
         <Typography className={classes.nodeTitle}>
-          Fim
+          {displayTitle}
         </Typography>
       </Box>
 

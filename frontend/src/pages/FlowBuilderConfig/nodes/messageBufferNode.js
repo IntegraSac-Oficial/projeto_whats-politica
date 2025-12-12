@@ -3,35 +3,35 @@ import { Handle, Position } from 'reactflow';
 import { Paper, Typography, Box, Chip } from '@material-ui/core';
 import { Queue } from '@mui/icons-material';
 import { makeStyles, useTheme } from '@material-ui/core/styles';
-import { getNodeColorByCategory } from '../types';
 
-const nodeColor = getNodeColorByCategory('messageBuffer');
+// Cor da categoria IA (rosa) - sempre usada para o node
+const iaCategoryColor = '#EC4899';
 
 const useStyles = makeStyles((theme) => ({
   nodeContainer: {
     minWidth: 200,
     minHeight: 80,
-    border: `2px solid ${nodeColor}`,
+    border: `2px solid ${iaCategoryColor}`,
     borderRadius: 12,
     backgroundColor: theme.palette.type === 'dark' ? '#1e1e1e' : '#ffffff',
-    boxShadow: `0 4px 12px ${nodeColor}26`,
+    boxShadow: `0 4px 12px ${iaCategoryColor}26`,
     transition: 'all 0.2s ease',
     position: 'relative',
     zIndex: 1,
     '&:hover': {
-      boxShadow: `0 6px 20px ${nodeColor}40`,
+      boxShadow: `0 6px 20px ${iaCategoryColor}40`,
       transform: 'translateY(-2px)'
     },
     '&.selected': {
-      borderColor: nodeColor,
-      boxShadow: `0 0 0 3px ${nodeColor}50`
+      borderColor: iaCategoryColor,
+      boxShadow: `0 0 0 3px ${iaCategoryColor}50`
     }
   },
   nodeHeader: {
     display: 'flex',
     alignItems: 'center',
     padding: theme.spacing(1, 1.5),
-    backgroundColor: nodeColor,
+    backgroundColor: iaCategoryColor,
     borderRadius: '10px 10px 0 0',
     color: 'white'
   },
@@ -57,8 +57,8 @@ const useStyles = makeStyles((theme) => ({
   configBox: {
     fontSize: 14,
     fontWeight: 'bold',
-    color: nodeColor,
-    backgroundColor: `${nodeColor}15`,
+    color: iaCategoryColor,
+    backgroundColor: `${iaCategoryColor}15`,
     padding: theme.spacing(1),
     borderRadius: 6,
     textAlign: 'center',
@@ -67,8 +67,8 @@ const useStyles = makeStyles((theme) => ({
   infoChip: {
     fontSize: 10,
     height: 20,
-    backgroundColor: `${nodeColor}15`,
-    color: nodeColor,
+    backgroundColor: `${iaCategoryColor}15`,
+    color: iaCategoryColor,
     marginBottom: theme.spacing(0.5),
     '& .MuiChip-label': {
       padding: '0 6px'
@@ -85,6 +85,9 @@ const useStyles = makeStyles((theme) => ({
 const MessageBufferNode = ({ data, selected, isConnectable }) => {
   const classes = useStyles();
   const theme = useTheme();
+  
+  // Cor da categoria IA (rosa) - sempre usada para o node
+  const currentNodeColor = iaCategoryColor;
   
   // Extrair dados do nó
   const nodeData = data.data || data;
@@ -126,9 +129,28 @@ const MessageBufferNode = ({ data, selected, isConnectable }) => {
     <Paper 
       className={`${classes.nodeContainer} ${selected ? 'selected' : ''}`}
       elevation={0}
+      style={{
+        border: `2px solid ${currentNodeColor}`,
+        boxShadow: selected 
+          ? `0 0 0 3px ${currentNodeColor}50` 
+          : `0 4px 12px ${currentNodeColor}26`,
+      }}
+      onMouseEnter={(e) => {
+        if (!selected) {
+          e.currentTarget.style.boxShadow = `0 6px 20px ${currentNodeColor}40`;
+        }
+      }}
+      onMouseLeave={(e) => {
+        if (!selected) {
+          e.currentTarget.style.boxShadow = `0 4px 12px ${currentNodeColor}26`;
+        }
+      }}
     >
       {/* Header */}
-      <Box className={classes.nodeHeader}>
+      <Box 
+        className={classes.nodeHeader}
+        style={{ backgroundColor: currentNodeColor }}
+      >
         <Queue className={classes.nodeIcon} />
         <Typography className={classes.nodeTitle}>
           {label}
@@ -166,7 +188,7 @@ const MessageBufferNode = ({ data, selected, isConnectable }) => {
           width: 10,
           height: 10,
           backgroundColor: theme.palette.type === 'dark' ? '#fff' : '#000',
-          border: `3px solid ${nodeColor}`,
+          border: `3px solid ${currentNodeColor}`,
           top: -12,
           left: '50%',
           transform: 'translateX(-50%)',
@@ -184,7 +206,7 @@ const MessageBufferNode = ({ data, selected, isConnectable }) => {
           width: 10,
           height: 10,
           backgroundColor: theme.palette.type === 'dark' ? '#fff' : '#000',
-          border: `3px solid ${nodeColor}`,
+          border: `3px solid ${currentNodeColor}`,
           bottom: -12,
           left: '50%',
           transform: 'translateX(-50%)',

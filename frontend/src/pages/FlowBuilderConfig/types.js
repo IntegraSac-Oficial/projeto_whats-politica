@@ -55,8 +55,9 @@ export const NodeHandlePositions = {
 export const CategoryColors = {
   BUBBLE: "#10B981",      // Verde - Balões (start, singleBlock, input, menu, dynamicMenu)
   ACTION: "#EF4444",      // Vermelho - Ações (ticket, tag, lane, end)
-  LOGIC: "#F59E0B",       // Laranja - Lógica (if, randomizer, interval, setVariable, classifier)
-  INTEGRATION: "#06B6D4", // Ciano - Integrações (sql, http, mcpClient, iaAgent, asaas, agendamento)
+  LOGIC: "#F59E0B",       // Laranja - Lógica (if, randomizer, interval, setVariable)
+  IA: "#EC4899",          // Rosa - Inteligência Artificial (messageBuffer, classifier, iaAgent)
+  INTEGRATION: "#06B6D4", // Ciano - Integrações (sql, http, mcpClient, asaas, agendamento, callFlow)
   ADVANCED: "#6366F1",    // Índigo - Avançados (carteira, schedule)
   DEFAULT: "#757575"       // Cinza - Padrão
 };
@@ -72,11 +73,15 @@ export const getNodeColorByCategory = (nodeType) => {
     return CategoryColors.ACTION;
   }
   // Lógica
-  if (['if', 'randomizer', 'interval', 'messageBuffer', 'setVariable', 'classifier'].includes(nodeType)) {
+  if (['if', 'randomizer', 'interval', 'setVariable'].includes(nodeType)) {
     return CategoryColors.LOGIC;
   }
+  // IA
+  if (['messageBuffer', 'classifier', 'iaAgent'].includes(nodeType)) {
+    return CategoryColors.IA;
+  }
   // Integrações
-  if (['sql', 'http', 'mcpClient', 'iaAgent', 'asaas', 'agendamento', 'callFlow'].includes(nodeType)) {
+  if (['sql', 'http', 'mcpClient', 'asaas', 'agendamento', 'callFlow'].includes(nodeType)) {
     return CategoryColors.INTEGRATION;
   }
   // Avançados

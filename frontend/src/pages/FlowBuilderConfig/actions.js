@@ -45,7 +45,7 @@ export const actions = [
   },
   {
     icon: <Stop />,
-    name: 'Fim',
+    name: 'Finalizar',
     type: 'end',
     category: 'basic',
     description: 'Ponto de saída do fluxo',
@@ -214,7 +214,7 @@ export const actions = [
   // NODES DE SISTEMA
   {
     icon: <ConfirmationNumber />,
-    name: 'Ticket',
+    name: 'Departamento',
     type: 'ticket',
     category: 'system',
     description: 'Criação de ticket',

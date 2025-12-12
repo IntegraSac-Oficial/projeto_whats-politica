@@ -259,3 +259,6 @@ const MetaConfigModal = ({ open, onClose, whatsappId, accessToken }) => {
 
 export default MetaConfigModal;
 
+
+
+

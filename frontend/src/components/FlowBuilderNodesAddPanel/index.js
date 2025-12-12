@@ -371,14 +371,13 @@ const BUBBLE_NODES = ['start', 'singleBlock', 'input', 'menu', 'dynamicMenu'];
 const ACTION_NODES = ['ticket', 'tag', 'lane', 'end'];
 const INPUT_NODES = [];
 const LOGIC_NODES = [
-  'messageBuffer',
   'if',
   'randomizer',
   'interval',
   'setVariable',
 ];
 const INTEGRATION_NODES = ['sql', 'http', 'agendamento', 'callFlow'];
-const IA_NODES = ['classifier', 'iaAgent'];
+const IA_NODES = ['messageBuffer', 'classifier', 'iaAgent'];
 const ADVANCED_NODES = ['carteira', 'schedule'];
 
 export default function FlowBuilderNodesAddPanel({
@@ -648,10 +647,10 @@ function getNodeName(type) {
     start: 'Início',
     singleBlock: 'Mensagem',
     message: 'Texto',
-    ticket: 'Ticket',
+    ticket: 'Departamento',
     tag: 'Tag',
     lane: 'Kanbam',
-    end: 'Fim',
+    end: 'Finalizar',
     input: 'Entrada',
     menu: 'Menu',
     dynamicMenu: 'Menu Dinâmico',

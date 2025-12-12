@@ -372,3 +372,6 @@ Backend (Node.js)
 **Status:** 📋 Pronto para desenvolvimento  
 **Última atualização:** Janeiro 2025
 
+
+
+

@@ -477,7 +477,7 @@ const ContactDrawer = ({
   const { user } = useContext(AuthContext);
   const [copiedInfoId, setCopiedInfoId] = useState(null);
   const [expandedInfoId, setExpandedInfoId] = useState(null);
-  
+
   // Estados para carteira
   const [walletMenuAnchor, setWalletMenuAnchor] = useState(null);
   const [users, setUsers] = useState([]);
@@ -524,7 +524,7 @@ const ContactDrawer = ({
           // Encontrar o usuário responsável
           const user = userList.find(u => u.id === walletId);
           setResponsibleUser(user || null);
-        } else {
+      } else {
           setResponsibleUser(null);
           // Buscar lista de usuários mesmo sem wallet
           setLoadingUsers(true);
@@ -937,11 +937,11 @@ const ContactDrawer = ({
 
         {contact && (
           <>
-            <ContactModal
-              open={modalOpen}
-              onClose={() => setModalOpen(false)}
-              contactId={contact.id}
-            />
+          <ContactModal
+            open={modalOpen}
+            onClose={() => setModalOpen(false)}
+            contactId={contact.id}
+          />
             
             {/* Menu de seleção de carteira */}
             <Menu

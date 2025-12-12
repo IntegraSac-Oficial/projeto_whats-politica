@@ -310,3 +310,6 @@ Se tiver problemas com localhost:
 3. Certifique-se de que está usando o App ID correto
 4. Verifique se o app está em modo "Desenvolvimento" ou "Produção" (alguns recursos mudam)
 
+
+
+

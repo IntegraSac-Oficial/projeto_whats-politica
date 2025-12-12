@@ -156,7 +156,16 @@ const useStyles = makeStyles((theme) => ({
 }));
 
 const MODEL_OPTIONS = {
-  openai: ['gpt-4o', 'gpt-4o-mini', 'gpt-4-turbo', 'gpt-3.5-turbo'],
+  openai: [
+    // Modelos GPT-5 (mais recentes)
+    'gpt-5.1',          // GPT-5.1 (mais avançado para codificação e agentes)
+    'gpt-5-mini',       // GPT-5 mini (rápido e econômico)
+    'gpt-5-nano',      // GPT-5 nano (mais rápido e econômico)
+    // Modelos GPT-4
+    'gpt-4o',           // GPT-4o (multimodal)
+    'gpt-4o-mini',      // GPT-4o mini (versão rápida e econômica)
+    'gpt-4-turbo'       // GPT-4 Turbo (otimizado para desempenho)
+  ],
   anthropic: ['claude-3-5-sonnet-20241022', 'claude-3-5-haiku-20241022', 'claude-3-opus-20240229'],
   gemini: [
     'gemini-3.0-pro',        // Mais recente e poderoso (nov 2025)
@@ -166,7 +175,21 @@ const MODEL_OPTIONS = {
     'gemini-1.5-pro',        // Versão 1.5 Pro (legado)
     'gemini-1.5-flash'       // Versão 1.5 Flash (legado)
   ],
-  groq: ['llama-3.1-70b-versatile', 'llama-3.1-8b-instant', 'mixtral-8x7b-32768'],
+  groq: [
+    // Modelos Llama 4 (mais recentes)
+    'meta-llama/llama-4-maverick-17b-128e-instruct',  // Llama 4 Maverick 17B (multimodal, 128K tokens) - MAIS RECENTE
+    'meta-llama/llama-guard-4-12b',                   // Llama Guard 4 12B (moderação de conteúdo)
+    // Modelos Llama 3.3 e 3.1
+    'llama-3.3-70b-versatile',          // Llama 3.3 70B (versátil e poderoso)
+    'llama-3.1-8b-instant',            // Llama 3.1 8B (rápido)
+    // Modelos Llama legado (mantidos para compatibilidade)
+    'llama3-8b-8192',                  // Llama 3 8B (formato antigo)
+    // Modelos especializados
+    'openai/gpt-oss-120b',             // GPT OSS 120B (código aberto, 120B parâmetros)
+    'openai/gpt-oss-20b',              // GPT OSS 20B (versão menor, 20B parâmetros)
+    // Modelos Gemma
+    'gemma-7b-it'                      // Gemma 7B
+  ],
   ollama: ['llama3', 'mistral', 'codellama'],
   custom: ['custom-model'],
 };

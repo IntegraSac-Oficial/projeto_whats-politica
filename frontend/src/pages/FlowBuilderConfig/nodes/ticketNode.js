@@ -112,7 +112,7 @@ const TicketNode = ({ data, selected }) => {
       <Box className={classes.nodeHeader}>
         <ConfirmationNumber className={classes.nodeIcon} />
         <Typography className={classes.nodeTitle}>
-          {label || 'Transferir Ticket'}
+          {label || 'Departamento'}
         </Typography>
       </Box>
 

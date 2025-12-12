@@ -350,10 +350,6 @@ const addGlobalHandlers = (node, { setNodes, setEdges, debouncedAutoSave, edges,
           toast.warning('Apenas um nó de início é permitido');
           return nds;
         }
-        if (original.type === 'end') {
-          toast.warning('Apenas um nó de fim é permitido');
-          return nds;
-        }
         const newNode = {
           ...original,
           id: `${original.type}-${Date.now()}`,
@@ -817,19 +813,11 @@ const FlowBuilderConfigContent = () => {
     const newNodes = copiedNodes.map(node => {
       const newId = `${node.type}_${Date.now()}_${Math.random().toString(36).substr(2, 9)}`;
       
-      // Verificar se Ã© nÃ³ start ou end (sÃ³ pode ter um de cada)
+      // Verificar se Ã© nÃ³ start (sÃ³ pode ter um)
       if (node.type === 'start') {
         const hasStart = nodes.some(n => n.type === 'start');
         if (hasStart) {
           toast.warning('Só pode existir um nó de início');
-          return null;
-        }
-      }
-      
-      if (node.type === 'end') {
-        const hasEnd = nodes.some(n => n.type === 'end');
-        if (hasEnd) {
-          toast.warning('Só pode existir um nó de fim');
           return null;
         }
       }
@@ -1027,7 +1015,7 @@ const FlowBuilderConfigContent = () => {
 
       // Validar tipos de conexÃ£o
       if (sourceNode.type === 'end') {
-        toast.warning('Nós de fim não podem ter conexões de saída');
+        toast.warning('Nós finalizadores não podem ter conexões de saída');
         return;
       }
 
@@ -1110,19 +1098,11 @@ const FlowBuilderConfigContent = () => {
 
       console.log('onDrop - position:', position);
 
-      // ValidaÃ§Ã£o: apenas um nÃ³ start e end permitido
+      // ValidaÃ§Ã£o: apenas um nÃ³ start permitido
       if (type === 'start') {
         const hasStart = nodes.some(node => node.type === 'start');
         if (hasStart) {
           toast.warning('Apenas um nó de início é permitido por fluxo');
-          return;
-        }
-      }
-
-      if (type === 'end') {
-        const hasEnd = nodes.some(node => node.type === 'end');
-        if (hasEnd) {
-          toast.warning('Apenas um nó de fim é permitido por fluxo');
           return;
         }
       }

@@ -207,7 +207,7 @@ export class IAAgentNodeExecutor {
 
       // Preparar mensagens com histórico se memória estiver habilitada
       const useMemory = enableMemory && memoryMessages.length > 0;
-      
+
       switch (model) {
         case "openai":
           response = await this.executeOpenAI({
@@ -413,11 +413,11 @@ export class IAAgentNodeExecutor {
       if (typeof config.conversationHistory[0] === 'string') {
         // Old format: array of strings
         (config.conversationHistory as string[]).forEach((msg, index) => {
-          messages.push({
-            role: index % 2 === 0 ? "user" : "assistant",
-            content: msg
-          });
-        });
+      messages.push({
+        role: index % 2 === 0 ? "user" : "assistant",
+        content: msg
+      });
+    });
       } else {
         // New format: array of objects with role and content
         (config.conversationHistory as Array<{role: string; content: string}>).forEach((msg) => {
@@ -539,10 +539,10 @@ export class IAAgentNodeExecutor {
 
     const requestBody: any = {
       contents,
-      generationConfig: {
-        temperature: config.temperature || 0.7,
+        generationConfig: {
+          temperature: config.temperature || 0.7,
         maxOutputTokens: config.maxTokens || 2000
-      }
+        }
     };
 
     // Adicionar system instruction se disponível

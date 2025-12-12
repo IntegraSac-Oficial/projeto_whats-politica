@@ -25,8 +25,10 @@ import {
   FiInfo
 } from 'react-icons/fi';
 import { makeStyles, useTheme } from '@material-ui/core/styles';
-import { getNodeColorByCategory } from '../../pages/FlowBuilderConfig/types';
 import VariableSelector from './VariableSelector';
+
+// Cor da categoria IA (rosa) - sempre usada para o node
+const iaCategoryColor = '#EC4899';
 
 const useStyles = makeStyles((theme) => ({
   dialogContent: {
@@ -97,7 +99,8 @@ export default function FlowBuilderAddMessageBufferModal({
   const classes = useStyles();
   const theme = useTheme();
   
-  const nodeCategoryColor = getNodeColorByCategory('messageBuffer');
+  // Cor da categoria IA (rosa) - sempre usada para o node
+  const nodeCategoryColor = iaCategoryColor;
   const darkMode = theme.palette.type === 'dark';
   
   const sanitizeVariableName = (value = '') => value.replace(/[{}]/g, '').trim();
