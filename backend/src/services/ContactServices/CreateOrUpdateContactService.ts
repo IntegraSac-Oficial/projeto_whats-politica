@@ -441,14 +441,32 @@ const findOrCreateContact = async (request: Request): Promise<Contact> => {
     wbot
   } = request;
 
+  // Validação inicial: garantir que rawNumber existe
+  if (!rawNumber || rawNumber === null || rawNumber === undefined || (typeof rawNumber === 'string' && rawNumber.trim() === "")) {
+    logger.error({ 
+      request: { 
+        name: request.name,
+        number: request.number,
+        isGroup: request.isGroup,
+        companyId: request.companyId,
+        whatsappId: request.whatsappId,
+        remoteJid: request.remoteJid,
+        wbot: request.wbot ? 'present' : 'undefined' 
+      },
+      rawNumber,
+      companyId 
+    }, '❌ Erro: rawNumber está null, undefined ou vazio no CreateOrUpdateContactService');
+    throw new Error(`Invalid number: rawNumber is required but received "${rawNumber}"`);
+  }
+
   // Para grupos, usar o número diretamente (já vem sem @g.us)
   // Para contatos individuais, remover caracteres não numéricos
-  let number = isGroup ? rawNumber : rawNumber.replace(/[^0-9]/g, "");
+  let number = isGroup ? String(rawNumber).trim() : String(rawNumber).replace(/[^0-9]/g, "");
   
-  // Validação: garantir que number não seja vazio ou null
+  // Validação: garantir que number não seja vazio ou null após processamento
   if (!number || number === "" || number === null || number === undefined) {
     // Tentar extrair do remoteJid se disponível
-    if (remoteJid) {
+    if (remoteJid && remoteJid !== "") {
       if (isGroup) {
         number = remoteJid.replace("@g.us", "").replace(/\D/g, "");
       } else {
@@ -458,28 +476,68 @@ const findOrCreateContact = async (request: Request): Promise<Contact> => {
     
     // Se ainda estiver vazio, usar o name como fallback (pode conter números)
     if (!number || number === "") {
-      number = (name || "").replace(/\D/g, "") || rawNumber.replace(/\D/g, "");
+      const nameNumbers = (name || "").replace(/\D/g, "");
+      const rawNumbers = String(rawNumber || "").replace(/\D/g, "");
+      number = nameNumbers || rawNumbers;
     }
     
     // Último recurso: gerar um número baseado no timestamp
-    if (!number || number === "") {
+    if (!number || number === "" || number === null || number === undefined) {
       logger.error({ 
         rawNumber, 
         remoteJid, 
         name, 
         isGroup, 
-        companyId 
+        companyId,
+        request: {
+          name: request.name,
+          number: request.number,
+          isGroup: request.isGroup
+        }
       }, '❌ Não foi possível extrair número válido para contato');
       throw new Error(`Invalid number: cannot extract number from rawNumber="${rawNumber}", remoteJid="${remoteJid}", name="${name}"`);
     }
+  }
+
+  // Garantir que number seja uma string válida e não null
+  number = String(number).trim();
+  if (!number || number === "" || number === null || number === undefined) {
+    logger.error({ 
+      rawNumber, 
+      remoteJid, 
+      name, 
+      isGroup, 
+      companyId,
+      processedNumber: number
+    }, '❌ Erro: number está inválido após todo o processamento');
+    throw new Error(`Invalid number: final processed number is invalid. rawNumber="${rawNumber}", remoteJid="${remoteJid}", name="${name}"`);
   }
   
   const io = getIO();
   let shouldUpdateImage = false;
 
+  // Validação final antes de criar whereClause e defaults
+  if (!number || number === null || number === undefined || number === "") {
+    logger.error({ 
+      rawNumber, 
+      remoteJid, 
+      name, 
+      isGroup, 
+      companyId,
+      processedNumber: number,
+      request: {
+        name: request.name,
+        number: request.number,
+        isGroup: request.isGroup
+      }
+    }, '❌ Erro CRÍTICO: number está inválido antes de criar whereClause');
+    throw new Error(`Invalid number: number is required but received "${number}" after processing`);
+  }
+
   const whereClause = { number, companyId };
   const defaults: any = {
-    name,
+    name: name || number, // Usar number como fallback se name não existir
+    number: number, // Garantir que number está presente
     email,
     isGroup,
     companyId,
@@ -489,6 +547,17 @@ const findOrCreateContact = async (request: Request): Promise<Contact> => {
     whatsappId,
     ...(request.lid ? { lid: request.lid } : {})
   };
+
+  // Validação final dos defaults antes de criar contato
+  if (!defaults.number || defaults.number === null || defaults.number === undefined || defaults.number === "") {
+    logger.error({ 
+      defaults,
+      number,
+      rawNumber,
+      companyId
+    }, '❌ Erro CRÍTICO: defaults.number está inválido antes de criar contato');
+    throw new Error(`Invalid number in defaults: defaults.number is required but received "${defaults.number}"`);
+  }
 
   let contact: Contact;
   let created: boolean;

@@ -7,7 +7,8 @@ import {
   IWhatsAppProvider,
   IWhatsAppMessage,
   IConnectionUpdate,
-  ISendMessageOptions
+  ISendMessageOptions,
+  IGroupMetadata
 } from '../interfaces/IWhatsAppProvider';
 import {
   getWbot,
@@ -344,6 +345,127 @@ export class BaileysProvider implements IWhatsAppProvider {
       logger.error({ error, whatsappId, jid }, 'Erro ao buscar foto de perfil via Baileys');
       return { exists: false };
     }
+  }
+
+  // ========== Gerenciamento de Grupos ==========
+
+  async getGroupMetadata(whatsappId: number, groupId: string): Promise<IGroupMetadata> {
+    const wbot = getWbot(whatsappId);
+    const metadata = await wbot.groupMetadata(groupId);
+    return {
+      id: metadata.id,
+      subject: metadata.subject || "",
+      desc: metadata.desc,
+      participants: (metadata.participants || []).map(p => ({
+        id: p.id,
+        admin: p.admin as 'admin' | 'superadmin' | undefined
+      })),
+      creation: metadata.creation,
+      owner: metadata.owner,
+      size: metadata.size
+    };
+  }
+
+  async createGroup(whatsappId: number, subject: string, participants: string[]): Promise<IGroupMetadata> {
+    const wbot = getWbot(whatsappId);
+    const metadata = await wbot.groupCreate(subject, participants);
+    return {
+      id: metadata.id,
+      subject: metadata.subject || "",
+      desc: metadata.desc,
+      participants: (metadata.participants || []).map(p => ({
+        id: p.id,
+        admin: p.admin as 'admin' | 'superadmin' | undefined
+      })),
+      creation: metadata.creation,
+      owner: metadata.owner,
+      size: metadata.size
+    };
+  }
+
+  async updateGroupParticipants(
+    whatsappId: number,
+    groupId: string,
+    participants: string[],
+    action: 'add' | 'remove' | 'promote' | 'demote'
+  ): Promise<any> {
+    const wbot = getWbot(whatsappId);
+    return await wbot.groupParticipantsUpdate(groupId, participants, action as any);
+  }
+
+  async updateGroupSubject(whatsappId: number, groupId: string, subject: string): Promise<void> {
+    const wbot = getWbot(whatsappId);
+    await wbot.groupUpdateSubject(groupId, subject);
+  }
+
+  async updateGroupDescription(whatsappId: number, groupId: string, description: string): Promise<void> {
+    const wbot = getWbot(whatsappId);
+    await wbot.groupUpdateDescription(groupId, description);
+  }
+
+  async listGroups(whatsappId: number): Promise<IGroupMetadata[]> {
+    const wbot = getWbot(whatsappId);
+    const groups = await wbot.groupFetchAllParticipating();
+    const groupsList = Object.values(groups);
+    return groupsList.map(metadata => ({
+      id: metadata.id,
+      subject: metadata.subject || "",
+      desc: metadata.desc,
+      participants: (metadata.participants || []).map(p => ({
+        id: p.id,
+        admin: p.admin as 'admin' | 'superadmin' | undefined
+      })),
+      creation: metadata.creation,
+      owner: metadata.owner,
+      size: metadata.size
+    }));
+  }
+
+  async leaveGroup(whatsappId: number, groupId: string): Promise<void> {
+    const wbot = getWbot(whatsappId);
+    await wbot.groupLeave(groupId);
+  }
+
+  async getGroupInviteCode(whatsappId: number, groupId: string): Promise<string> {
+    const wbot = getWbot(whatsappId);
+    return await wbot.groupInviteCode(groupId);
+  }
+
+  async revokeGroupInvite(whatsappId: number, groupId: string): Promise<string> {
+    const wbot = getWbot(whatsappId);
+    return await wbot.groupRevokeInvite(groupId);
+  }
+
+  async getGroupInviteInfo(whatsappId: number, inviteCode: string): Promise<IGroupMetadata> {
+    const wbot = getWbot(whatsappId);
+    const metadata = await wbot.groupGetInviteInfo(inviteCode);
+    return {
+      id: metadata.id,
+      subject: metadata.subject || "",
+      desc: metadata.desc,
+      participants: (metadata.participants || []).map(p => ({
+        id: p.id,
+        admin: p.admin as 'admin' | 'superadmin' | undefined
+      })),
+      creation: metadata.creation,
+      owner: metadata.owner,
+      size: metadata.size
+    };
+  }
+
+  async updateGroupPicture(whatsappId: number, groupId: string, imageBuffer: Buffer): Promise<void> {
+    const wbot = getWbot(whatsappId);
+    await wbot.updateProfilePicture(groupId, imageBuffer);
+  }
+
+  async updateGroupSettings(whatsappId: number, groupId: string, setting: string): Promise<void> {
+    const wbot = getWbot(whatsappId);
+    await wbot.groupSettingUpdate(groupId, setting as any);
+  }
+
+  async toggleGroupEphemeral(whatsappId: number, groupId: string, duration: number): Promise<void> {
+    const wbot = getWbot(whatsappId);
+    await wbot.groupToggleEphemeral(groupId, duration);
   }
 }
 

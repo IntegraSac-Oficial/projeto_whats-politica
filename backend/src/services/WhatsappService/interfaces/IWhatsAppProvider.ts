@@ -45,6 +45,22 @@ export interface ISendMessageOptions {
 }
 
 /**
+ * Interface para metadados de grupo
+ */
+export interface IGroupMetadata {
+  id: string; // JID completo (ex: 120363404845642390@g.us)
+  subject: string; // Nome do grupo
+  desc?: string; // Descrição do grupo
+  participants: Array<{
+    id: string; // JID do participante
+    admin?: 'admin' | 'superadmin'; // Tipo de admin (se aplicável)
+  }>;
+  creation?: number; // Timestamp de criação
+  owner?: string; // JID do dono do grupo
+  size?: number; // Número de participantes
+}
+
+/**
  * Interface principal para providers de WhatsApp
  * Todos os providers (Baileys, WhatsMeow, etc.) devem implementar esta interface
  */
@@ -133,6 +149,19 @@ export interface IWhatsAppProvider {
       caption?: string;
     },
     options?: ISendMessageOptions
+  ): Promise<IWhatsAppMessage>;
+
+  /**
+   * Envia sticker (quando suportado pelo provider).
+   * - Para WhatsMeow, usa endpoint dedicado (/send-sticker).
+   */
+  sendStickerMessage?(
+    whatsappId: number,
+    to: string,
+    sticker: {
+      url?: string;
+      base64?: string;
+    }
   ): Promise<IWhatsAppMessage>;
   
   /**
@@ -233,5 +262,263 @@ export interface IWhatsAppProvider {
     },
     reaction: string
   ): Promise<IWhatsAppMessage>;
+
+  // ========== Mensagens Interativas e Especiais ==========
+
+  /**
+   * Envia uma enquete (poll)
+   * @param whatsappId ID da instância WhatsApp
+   * @param to JID do destinatário
+   * @param poll Dados da enquete
+   * @returns Mensagem enviada
+   */
+  sendPollMessage?(
+    whatsappId: number,
+    to: string,
+    poll: {
+      name: string;
+      values: string[];
+      selectableCount?: number;
+    }
+  ): Promise<IWhatsAppMessage>;
+
+  /**
+   * Envia mensagem com botões interativos
+   * @param whatsappId ID da instância WhatsApp
+   * @param to JID do destinatário
+   * @param buttons Dados dos botões
+   * @returns Mensagem enviada
+   */
+  sendInteractiveButtons?(
+    whatsappId: number,
+    to: string,
+    buttons: {
+      text: string;
+      footer?: string;
+      buttons: Array<{id: string; displayText: string}>;
+    }
+  ): Promise<IWhatsAppMessage>;
+
+  /**
+   * Envia mensagem com lista interativa
+   * @param whatsappId ID da instância WhatsApp
+   * @param to JID do destinatário
+   * @param list Dados da lista
+   * @returns Mensagem enviada
+   */
+  sendInteractiveList?(
+    whatsappId: number,
+    to: string,
+    list: {
+      text: string;
+      footer?: string;
+      title: string;
+      buttonText: string;
+      sections: Array<{
+        title: string;
+        rows: Array<{id: string; title: string; description?: string}>;
+      }>;
+    }
+  ): Promise<IWhatsAppMessage>;
+
+  /**
+   * Envia mensagem de status/stories
+   * @param whatsappId ID da instância WhatsApp
+   * @param status Dados do status
+   * @returns Mensagem enviada
+   */
+  sendStatusMessage?(
+    whatsappId: number,
+    status: {
+      text?: string;
+      image?: { url: string };
+      caption?: string;
+      textArgb?: number;
+      backgroundArgb?: number;
+      font?: number;
+    }
+  ): Promise<IWhatsAppMessage>;
+
+  /**
+   * Envia mensagem de localização
+   * @param whatsappId ID da instância WhatsApp
+   * @param to JID do destinatário
+   * @param location Dados da localização
+   * @returns Mensagem enviada
+   */
+  sendLocationMessage?(
+    whatsappId: number,
+    to: string,
+    location: {
+      latitude: number;
+      longitude: number;
+      name?: string;
+      address?: string;
+    }
+  ): Promise<IWhatsAppMessage>;
+
+  /**
+   * Verifica se um número está no WhatsApp
+   * @param whatsappId ID da instância WhatsApp
+   * @param number Número a verificar (sem @s.whatsapp.net)
+   * @returns Informações sobre o número
+   */
+  checkNumber?(
+    whatsappId: number,
+    number: string
+  ): Promise<{exists: boolean; jid: string}>;
+
+  // ========== Gerenciamento de Grupos ==========
+
+  /**
+   * Obtém metadados de um grupo
+   * @param whatsappId ID da instância WhatsApp
+   * @param groupId JID do grupo (ex: 120363404845642390@g.us)
+   * @returns Metadados do grupo
+   */
+  getGroupMetadata?(
+    whatsappId: number,
+    groupId: string
+  ): Promise<IGroupMetadata>;
+
+  /**
+   * Cria um novo grupo
+   * @param whatsappId ID da instância WhatsApp
+   * @param subject Nome do grupo
+   * @param participants Array de JIDs dos participantes (ex: ["5585999999999@s.whatsapp.net"])
+   * @returns Metadados do grupo criado
+   */
+  createGroup?(
+    whatsappId: number,
+    subject: string,
+    participants: string[]
+  ): Promise<IGroupMetadata>;
+
+  /**
+   * Atualiza participantes do grupo (adicionar, remover, promover, rebaixar)
+   * @param whatsappId ID da instância WhatsApp
+   * @param groupId JID do grupo
+   * @param participants Array de JIDs dos participantes
+   * @param action Ação a executar: 'add', 'remove', 'promote', 'demote'
+   * @returns Resultado da operação
+   */
+  updateGroupParticipants?(
+    whatsappId: number,
+    groupId: string,
+    participants: string[],
+    action: 'add' | 'remove' | 'promote' | 'demote'
+  ): Promise<any>;
+
+  /**
+   * Atualiza o nome do grupo
+   * @param whatsappId ID da instância WhatsApp
+   * @param groupId JID do grupo
+   * @param subject Novo nome do grupo
+   */
+  updateGroupSubject?(
+    whatsappId: number,
+    groupId: string,
+    subject: string
+  ): Promise<void>;
+
+  /**
+   * Atualiza a descrição do grupo
+   * @param whatsappId ID da instância WhatsApp
+   * @param groupId JID do grupo
+   * @param description Nova descrição (pode ser vazia para remover)
+   */
+  updateGroupDescription?(
+    whatsappId: number,
+    groupId: string,
+    description: string
+  ): Promise<void>;
+
+  /**
+   * Lista todos os grupos dos quais o usuário participa
+   * @param whatsappId ID da instância WhatsApp
+   * @returns Array de metadados dos grupos
+   */
+  listGroups?(
+    whatsappId: number
+  ): Promise<IGroupMetadata[]>;
+
+  /**
+   * Sai de um grupo
+   * @param whatsappId ID da instância WhatsApp
+   * @param groupId JID do grupo
+   */
+  leaveGroup?(
+    whatsappId: number,
+    groupId: string
+  ): Promise<void>;
+
+  /**
+   * Obtém o código de convite do grupo
+   * @param whatsappId ID da instância WhatsApp
+   * @param groupId JID do grupo
+   * @returns Código de convite
+   */
+  getGroupInviteCode?(
+    whatsappId: number,
+    groupId: string
+  ): Promise<string>;
+
+  /**
+   * Revoga o código de convite atual e gera um novo
+   * @param whatsappId ID da instância WhatsApp
+   * @param groupId JID do grupo
+   * @returns Novo código de convite
+   */
+  revokeGroupInvite?(
+    whatsappId: number,
+    groupId: string
+  ): Promise<string>;
+
+  /**
+   * Obtém informações de um grupo através do código de convite
+   * @param whatsappId ID da instância WhatsApp
+   * @param inviteCode Código de convite do grupo
+   * @returns Metadados do grupo
+   */
+  getGroupInviteInfo?(
+    whatsappId: number,
+    inviteCode: string
+  ): Promise<IGroupMetadata>;
+
+  /**
+   * Atualiza foto de perfil do grupo
+   * @param whatsappId ID da instância WhatsApp
+   * @param groupId JID do grupo
+   * @param imageBuffer Buffer da imagem
+   */
+  updateGroupPicture?(
+    whatsappId: number,
+    groupId: string,
+    imageBuffer: Buffer
+  ): Promise<void>;
+
+  /**
+   * Atualiza configurações do grupo (anúncios, bloqueio)
+   * @param whatsappId ID da instância WhatsApp
+   * @param groupId JID do grupo
+   * @param setting Configuração: 'announcement', 'not_announcement', 'locked', 'unlocked'
+   */
+  updateGroupSettings?(
+    whatsappId: number,
+    groupId: string,
+    setting: string
+  ): Promise<void>;
+
+  /**
+   * Ativa/desativa mensagens temporárias no grupo
+   * @param whatsappId ID da instância WhatsApp
+   * @param groupId JID do grupo
+   * @param duration Duração em segundos (0 = desabilitar, 86400 = 1 dia, 604800 = 7 dias, 7776000 = 90 dias)
+   */
+  toggleGroupEphemeral?(
+    whatsappId: number,
+    groupId: string,
+    duration: number
+  ): Promise<void>;
 }
 

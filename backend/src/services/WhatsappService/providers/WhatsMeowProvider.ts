@@ -279,6 +279,45 @@ export class WhatsMeowProvider implements IWhatsAppProvider {
     }
   }
 
+  async sendStickerMessage(
+    whatsappId: number,
+    to: string,
+    sticker: {
+      url?: string;
+      base64?: string;
+    }
+  ): Promise<IWhatsAppMessage> {
+    logger.info(
+      { whatsappId, to, hasUrl: !!sticker.url, hasBase64: !!sticker.base64 },
+      "🎨 WhatsMeowProvider: Enviando sticker via WhatsMeow"
+    );
+    try {
+      const payload = {
+        to,
+        url: sticker.url,
+        base64: sticker.base64
+      };
+
+      const response = await this.apiClient.post(
+        `/api/v1/sessions/${whatsappId}/send-sticker`,
+        payload,
+        {
+          headers: {
+            "X-API-Key": this.apiKey
+          }
+        }
+      );
+
+      return this.convertToIWhatsAppMessage(response.data);
+    } catch (error: any) {
+      logger.error(
+        { error: error.response?.data || error.message, whatsappId, to },
+        "Failed to send sticker"
+      );
+      throw new Error(`Failed to send sticker: ${error.response?.data?.error || error.message}`);
+    }
+  }
+
   async sendMessage(
     whatsappId: number,
     to: string,
@@ -334,6 +373,376 @@ export class WhatsMeowProvider implements IWhatsAppProvider {
     } catch (error: any) {
       logger.error({ error: error.response?.data || error.message, whatsappId, messageKey }, 'Failed to send reaction');
       throw new Error(`Failed to send reaction: ${error.response?.data?.error || error.message}`);
+    }
+  }
+
+  // ========== Mensagens Interativas e Especiais ==========
+
+  async sendPollMessage(
+    whatsappId: number,
+    to: string,
+    poll: {
+      name: string;
+      values: string[];
+      selectableCount?: number;
+    }
+  ): Promise<IWhatsAppMessage> {
+    logger.info({ whatsappId, to, pollName: poll.name, optionsCount: poll.values.length }, '📊 WhatsMeowProvider: Enviando enquete via WhatsMeow');
+    try {
+      const payload = {
+        to,
+        poll: {
+          name: poll.name,
+          values: poll.values,
+          selectableCount: poll.selectableCount || 1
+        }
+      };
+
+      const response = await this.apiClient.post(
+        `/api/v1/sessions/${whatsappId}/send-poll`,
+        payload,
+        {
+          headers: {
+            'X-API-Key': this.apiKey
+          }
+        }
+      );
+      
+      return this.convertToIWhatsAppMessage(response.data);
+    } catch (error: any) {
+      logger.error({ error: error.response?.data || error.message, whatsappId, to, poll }, 'Failed to send poll');
+      throw new Error(`Failed to send poll: ${error.response?.data?.error || error.message}`);
+    }
+  }
+
+  async sendInteractiveButtons(
+    whatsappId: number,
+    to: string,
+    buttons: {
+      text: string;
+      footer?: string;
+      buttons: Array<{id: string; displayText: string}>;
+    }
+  ): Promise<IWhatsAppMessage> {
+    logger.info({ whatsappId, to, buttonsCount: buttons.buttons.length }, '🔘 WhatsMeowProvider: Enviando botões interativos via WhatsMeow');
+    try {
+      const payload = {
+        to,
+        text: buttons.text,
+        footer: buttons.footer,
+        buttons: buttons.buttons.map(btn => ({
+          id: btn.id,
+          displayText: btn.displayText
+        }))
+      };
+
+      const response = await this.apiClient.post(
+        `/api/v1/sessions/${whatsappId}/send-buttons`,
+        payload,
+        {
+          headers: {
+            'X-API-Key': this.apiKey
+          }
+        }
+      );
+      
+      return this.convertToIWhatsAppMessage(response.data);
+    } catch (error: any) {
+      const statusCode = error.response?.status;
+      const errorMessage = error.response?.data?.error || error.message || 'Unknown error';
+      
+      // Se for 501 (NotImplemented), o WhatsMeow não suporta - fazer fallback
+      if (statusCode === 501) {
+        logger.warn({ 
+          statusCode, 
+          error: errorMessage, 
+          whatsappId, 
+          to 
+        }, '⚠️ Botões interativos não suportados pelo WhatsMeow (501), será usado fallback para Baileys');
+        const notImplementedError: any = new Error('Interactive buttons not implemented by WhatsMeow');
+        notImplementedError.statusCode = 501;
+        notImplementedError.isNotImplemented = true;
+        throw notImplementedError;
+      }
+      
+      // Se for 404, pode ser que o serviço Go não esteja rodando ou a rota não existe
+      if (statusCode === 404) {
+        logger.warn({ 
+          statusCode, 
+          error: errorMessage, 
+          whatsappId, 
+          to,
+          apiBaseUrl: this.apiBaseUrl
+        }, '⚠️ Endpoint de botões não encontrado no WhatsMeow (404), tentando fallback para Baileys');
+        const notFoundError: any = new Error('Interactive buttons endpoint not found in WhatsMeow service');
+        notFoundError.statusCode = 404;
+        notFoundError.isNotImplemented = true;
+        throw notFoundError;
+      }
+
+      // Se for 405 (Method Not Allowed), o WhatsApp rejeitou a mensagem
+      // Pode ser que botões não sejam suportados para este tipo de conta
+      if (statusCode === 405) {
+        logger.warn({ 
+          statusCode, 
+          error: errorMessage, 
+          whatsappId, 
+          to 
+        }, '⚠️ WhatsApp rejeitou botões (405), pode não ser suportado para esta conta. Tentando fallback para Baileys');
+        const notAllowedError: any = new Error('WhatsApp rejected interactive buttons (405). May not be supported for this account type.');
+        notAllowedError.statusCode = 405;
+        notAllowedError.isNotImplemented = true;
+        throw notAllowedError;
+      }
+      
+      // Se for erro de conexão (serviço não disponível)
+      if (error.code === 'ECONNREFUSED' || error.code === 'ETIMEDOUT' || error.message?.includes('Network Error')) {
+        logger.warn({ 
+          error: errorMessage, 
+          errorCode: error.code,
+          whatsappId, 
+          to,
+          apiBaseUrl: this.apiBaseUrl
+        }, '⚠️ Serviço WhatsMeow não disponível, tentando fallback para Baileys');
+        const serviceUnavailableError: any = new Error('WhatsMeow service is not available');
+        serviceUnavailableError.statusCode = 503;
+        serviceUnavailableError.isNotImplemented = true;
+        throw serviceUnavailableError;
+      }
+      
+      logger.error({ 
+        statusCode,
+        error: errorMessage, 
+        errorCode: error.code,
+        whatsappId, 
+        to, 
+        buttons 
+      }, 'Failed to send interactive buttons');
+      throw new Error(`Failed to send interactive buttons: ${errorMessage}`);
+    }
+  }
+
+  async sendInteractiveList(
+    whatsappId: number,
+    to: string,
+    list: {
+      text: string;
+      footer?: string;
+      title: string;
+      buttonText: string;
+      sections: Array<{
+        title: string;
+        rows: Array<{id: string; title: string; description?: string}>;
+      }>;
+    }
+  ): Promise<IWhatsAppMessage> {
+    logger.info({ whatsappId, to, sectionsCount: list.sections.length }, '📋 WhatsMeowProvider: Enviando lista interativa via WhatsMeow');
+    try {
+      const payload = {
+        to,
+        text: list.text,
+        footer: list.footer,
+        title: list.title,
+        buttonText: list.buttonText,
+        sections: list.sections.map(section => ({
+          title: section.title,
+          rows: section.rows.map(row => ({
+            id: row.id,
+            title: row.title,
+            description: row.description
+          }))
+        }))
+      };
+
+      const response = await this.apiClient.post(
+        `/api/v1/sessions/${whatsappId}/send-list`,
+        payload,
+        {
+          headers: {
+            'X-API-Key': this.apiKey
+          },
+          validateStatus: (status) => {
+            // Aceitar 501 (NotImplemented) como status válido para permitir fallback
+            return status >= 200 && status < 500 || status === 501;
+          }
+        }
+      );
+      
+      // Se retornar 501, lançar erro especial para fallback
+      if (response.status === 501) {
+        const notImplementedError: any = new Error('Interactive lists not implemented by WhatsMeow');
+        notImplementedError.statusCode = 501;
+        notImplementedError.isNotImplemented = true;
+        throw notImplementedError;
+      }
+      
+      return this.convertToIWhatsAppMessage(response.data);
+    } catch (error: any) {
+      const statusCode = error.response?.status;
+      const errorMessage = error.response?.data?.error || error.message || 'Unknown error';
+      
+      // Se for 501 (NotImplemented), o WhatsMeow não suporta - fazer fallback
+      if (statusCode === 501) {
+        logger.warn({ 
+          statusCode, 
+          error: errorMessage, 
+          whatsappId, 
+          to 
+        }, '⚠️ Listas interativas não suportadas pelo WhatsMeow (501), será usado fallback para Baileys');
+        const notImplementedError: any = new Error('Interactive lists not implemented by WhatsMeow');
+        notImplementedError.statusCode = 501;
+        notImplementedError.isNotImplemented = true;
+        throw notImplementedError;
+      }
+      
+      // Se for 404, pode ser que o serviço Go não esteja rodando ou a rota não existe
+      if (statusCode === 404) {
+        logger.warn({ 
+          statusCode, 
+          error: errorMessage, 
+          whatsappId, 
+          to,
+          apiBaseUrl: this.apiBaseUrl
+        }, '⚠️ Endpoint de listas não encontrado no WhatsMeow (404), tentando fallback para Baileys');
+        const notFoundError: any = new Error('Interactive lists endpoint not found in WhatsMeow service');
+        notFoundError.statusCode = 404;
+        notFoundError.isNotImplemented = true;
+        throw notFoundError;
+      }
+      
+      // Se for erro de conexão (serviço não disponível)
+      if (error.code === 'ECONNREFUSED' || error.code === 'ETIMEDOUT' || error.message?.includes('Network Error')) {
+        logger.warn({ 
+          error: errorMessage, 
+          errorCode: error.code,
+          whatsappId, 
+          to,
+          apiBaseUrl: this.apiBaseUrl
+        }, '⚠️ Serviço WhatsMeow não disponível, tentando fallback para Baileys');
+        const serviceUnavailableError: any = new Error('WhatsMeow service is not available');
+        serviceUnavailableError.statusCode = 503;
+        serviceUnavailableError.isNotImplemented = true;
+        throw serviceUnavailableError;
+      }
+      
+      logger.error({ 
+        statusCode,
+        error: errorMessage, 
+        errorCode: error.code,
+        whatsappId, 
+        to, 
+        list 
+      }, 'Failed to send interactive list');
+      throw new Error(`Failed to send interactive list: ${errorMessage}`);
+    }
+  }
+
+  async sendStatusMessage(
+    whatsappId: number,
+    status: {
+      text?: string;
+      image?: { url: string };
+      caption?: string;
+      textArgb?: number;
+      backgroundArgb?: number;
+      font?: number;
+    }
+  ): Promise<IWhatsAppMessage> {
+    logger.info({ whatsappId, hasText: !!status.text, hasImage: !!status.image }, '📸 WhatsMeowProvider: Enviando status via WhatsMeow');
+    try {
+      const payload: any = {};
+
+      if (status.image) {
+        payload.image = {
+          url: status.image.url,
+          caption: status.caption || ""
+        };
+      } else if (status.text) {
+        payload.text = status.text;
+        if (status.textArgb !== undefined) payload.textArgb = status.textArgb;
+        if (status.backgroundArgb !== undefined) payload.backgroundArgb = status.backgroundArgb;
+        if (status.font !== undefined) payload.font = status.font;
+      } else {
+        throw new Error('Status must have text or image');
+      }
+
+      const response = await this.apiClient.post(
+        `/api/v1/sessions/${whatsappId}/send-status`,
+        payload,
+        {
+          headers: {
+            'X-API-Key': this.apiKey
+          }
+        }
+      );
+      
+      return this.convertToIWhatsAppMessage(response.data);
+    } catch (error: any) {
+      logger.error({ error: error.response?.data || error.message, whatsappId, status }, 'Failed to send status');
+      throw new Error(`Failed to send status: ${error.response?.data?.error || error.message}`);
+    }
+  }
+
+  async sendLocationMessage(
+    whatsappId: number,
+    to: string,
+    location: {
+      latitude: number;
+      longitude: number;
+      name?: string;
+      address?: string;
+    }
+  ): Promise<IWhatsAppMessage> {
+    logger.info({ whatsappId, to, latitude: location.latitude, longitude: location.longitude }, '📍 WhatsMeowProvider: Enviando localização via WhatsMeow');
+    try {
+      const payload = {
+        to,
+        latitude: location.latitude,
+        longitude: location.longitude,
+        name: location.name,
+        address: location.address
+      };
+
+      const response = await this.apiClient.post(
+        `/api/v1/sessions/${whatsappId}/send-location`,
+        payload,
+        {
+          headers: {
+            'X-API-Key': this.apiKey
+          }
+        }
+      );
+      
+      return this.convertToIWhatsAppMessage(response.data);
+    } catch (error: any) {
+      logger.error({ error: error.response?.data || error.message, whatsappId, to, location }, 'Failed to send location');
+      throw new Error(`Failed to send location: ${error.response?.data?.error || error.message}`);
+    }
+  }
+
+  async checkNumber(
+    whatsappId: number,
+    number: string
+  ): Promise<{exists: boolean; jid: string}> {
+    logger.info({ whatsappId, number }, '🔍 WhatsMeowProvider: Verificando número via WhatsMeow');
+    try {
+      const response = await this.apiClient.post(
+        `/api/v1/sessions/${whatsappId}/check-number`,
+        { number },
+        {
+          headers: {
+            'X-API-Key': this.apiKey
+          }
+        }
+      );
+      
+      return {
+        exists: response.data.exists || false,
+        jid: response.data.jid || `${number}@s.whatsapp.net`
+      };
+    } catch (error: any) {
+      logger.error({ error: error.response?.data || error.message, whatsappId, number }, 'Failed to check number');
+      throw new Error(`Failed to check number: ${error.response?.data?.error || error.message}`);
     }
   }
 

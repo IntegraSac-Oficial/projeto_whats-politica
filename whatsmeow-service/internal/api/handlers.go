@@ -3,6 +3,7 @@ package api
 import (
 	"bytes"
 	"context"
+	"crypto/rand"
 	"encoding/base64"
 	"encoding/json"
 	"fmt"
@@ -1305,4 +1306,834 @@ func decodeBase64Field(m map[string]interface{}, keys ...string) []byte {
 		}
 	}
 	return nil
+}
+
+// sendPollMessage envia uma enquete
+func (s *Server) sendPollMessage(c *gin.Context) {
+	whatsappID, err := strconv.Atoi(c.Param("id"))
+	if err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "Invalid whatsapp ID"})
+		return
+	}
+
+	fmt.Printf("[WhatsMeow] 📊 Enviando enquete via WhatsApp ID: %d\n", whatsappID)
+
+	client := s.clientManager.GetClient(whatsappID)
+	if client == nil {
+		fmt.Printf("[WhatsMeow] ❌ Cliente não encontrado para WhatsApp ID: %d\n", whatsappID)
+		fmt.Printf("[WhatsMeow] 📋 Clientes disponíveis no manager:\n")
+		// Tentar listar clientes disponíveis (se possível)
+		c.JSON(http.StatusNotFound, gin.H{
+			"error": "Session not found",
+			"whatsappId": whatsappID,
+			"message": "A sessao do WhatsApp nao esta disponivel. Certifique-se de que a sessao foi iniciada e esta conectada.",
+		})
+		return
+	}
+
+	fmt.Printf("[WhatsMeow] ✅ Cliente encontrado para WhatsApp ID: %d\n", whatsappID)
+
+	var req struct {
+		To   string `json:"to"`
+		Poll struct {
+			Name           string   `json:"name"`
+			Values         []string `json:"values"`
+			SelectableCount int    `json:"selectableCount"`
+		} `json:"poll"`
+	}
+
+	if err := c.BindJSON(&req); err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+		return
+	}
+
+	fmt.Printf("[WhatsMeow] 📊 Dados recebidos - To: %s, Poll Name: %s, Options: %d\n", req.To, req.Poll.Name, len(req.Poll.Values))
+
+	jid, err := types.ParseJID(req.To)
+	if err != nil {
+		fmt.Printf("[WhatsMeow] ❌ Erro ao parsear JID '%s': %v\n", req.To, err)
+		c.JSON(http.StatusBadRequest, gin.H{"error": "Invalid JID: " + err.Error()})
+		return
+	}
+
+	fmt.Printf("[WhatsMeow] 📊 JID parseado: %s\n", jid.String())
+
+	whatsmeowClient := client.GetClient()
+	if whatsmeowClient == nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "Client not initialized"})
+		return
+	}
+
+	ctx, cancel := context.WithTimeout(c.Request.Context(), 60*time.Second)
+	defer cancel()
+
+	// Criar mensagem de enquete
+	selectableCount := uint32(req.Poll.SelectableCount)
+	if selectableCount == 0 {
+		selectableCount = 1
+	}
+
+	// Converter opções para o formato correto
+	options := make([]*waE2E.PollCreationMessage_Option, 0, len(req.Poll.Values))
+	for _, value := range req.Poll.Values {
+		optionName := value
+		options = append(options, &waE2E.PollCreationMessage_Option{
+			OptionName: &optionName,
+		})
+	}
+
+	// WhatsApp exige MessageSecret/MessageContextInfo em mensagens de enquete em versões recentes do protocolo.
+	// Sem isso, o envio pode "parecer" sucesso (ACK=2) mas não ser entregue ao destinatário.
+	msgSecret := make([]byte, 32)
+	if _, err := rand.Read(msgSecret); err != nil {
+		fmt.Printf("[WhatsMeow] ⚠️ Falha ao gerar MessageSecret para enquete: %v\n", err)
+		msgSecret = nil
+	} else {
+		fmt.Printf("[WhatsMeow] 🔐 MessageSecret gerado para enquete (len=%d)\n", len(msgSecret))
+	}
+
+	pollMsg := &waE2E.Message{
+		PollCreationMessage: &waE2E.PollCreationMessage{
+			Name:                   &req.Poll.Name,
+			SelectableOptionsCount: &selectableCount,
+			Options:                options,
+		},
+	}
+
+	// Tentar anexar message secret em locais suportados pelo protobuf gerado.
+	// Alguns builds têm MessageContextInfo em waE2E.Message; outros têm MessageSecret direto no PollCreationMessage.
+	// Fazemos ambos quando possível.
+	if msgSecret != nil {
+		// Option 1: PollCreationMessage.MessageSecret (se existir)
+		// (campo pode não existir em todas as versões do protobuf)
+		func() {
+			defer func() { _ = recover() }()
+			// usar reflexão evita falha de build se o campo não existir
+			// mas como o struct é gerado, set via reflection com nome exato
+			// NOTE: se o campo não existir, panic é recuperado e ignorado
+			v := reflect.ValueOf(pollMsg.PollCreationMessage).Elem()
+			f := v.FieldByName("MessageSecret")
+			if f.IsValid() && f.CanSet() && f.Kind() == reflect.Slice {
+				f.SetBytes(msgSecret)
+				fmt.Printf("[WhatsMeow] 🔐 MessageSecret aplicado em PollCreationMessage.MessageSecret\n")
+			}
+		}()
+
+		// Option 2: Message.MessageContextInfo.MessageSecret (se existir)
+		func() {
+			defer func() { _ = recover() }()
+			mv := reflect.ValueOf(pollMsg).Elem()
+			mciField := mv.FieldByName("MessageContextInfo")
+			if mciField.IsValid() {
+				// criar instancia do tipo correto
+				mciType := mciField.Type()
+				if mciType.Kind() == reflect.Ptr && mciType.Elem().Kind() == reflect.Struct {
+					mci := reflect.New(mciType.Elem())
+					sec := mci.Elem().FieldByName("MessageSecret")
+					if sec.IsValid() && sec.CanSet() && sec.Kind() == reflect.Slice {
+						sec.SetBytes(msgSecret)
+						mciField.Set(mci)
+						fmt.Printf("[WhatsMeow] 🔐 MessageSecret aplicado em MessageContextInfo.MessageSecret\n")
+					}
+				}
+			}
+		}()
+	}
+
+	fmt.Printf("[WhatsMeow] 📊 Enviando enquete para %s - Nome: %s, Opções: %d, Selectable: %d\n", 
+		jid.String(), req.Poll.Name, len(req.Poll.Values), selectableCount)
+
+	resp, err := whatsmeowClient.SendMessage(ctx, jid, pollMsg)
+	if err != nil {
+		fmt.Printf("[WhatsMeow] ❌ Erro ao enviar enquete: %v\n", err)
+		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
+		return
+	}
+
+	fmt.Printf("[WhatsMeow] ✅ Enquete enviada com sucesso! ID: %s, Timestamp: %d, JID: %s\n", 
+		resp.ID, resp.Timestamp.Unix(), jid.String())
+
+	responseData := gin.H{
+		"key": gin.H{
+			"id":        resp.ID,
+			"remoteJid": jid.String(),
+			"fromMe":    true,
+		},
+		"message": gin.H{
+			"pollCreationMessage": gin.H{
+				"name": req.Poll.Name,
+				"options": req.Poll.Values,
+			},
+		},
+		"messageTimestamp": resp.Timestamp.Unix(),
+	}
+
+	c.JSON(http.StatusOK, responseData)
+}
+
+// sendButtonsMessage envia uma mensagem com botões interativos
+func (s *Server) sendButtonsMessage(c *gin.Context) {
+	whatsappID, err := strconv.Atoi(c.Param("id"))
+	if err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "Invalid whatsapp ID"})
+		return
+	}
+
+	fmt.Printf("[WhatsMeow] 🔘 Enviando botões interativos via WhatsApp ID: %d\n", whatsappID)
+
+	client := s.clientManager.GetClient(whatsappID)
+	if client == nil {
+		c.JSON(http.StatusNotFound, gin.H{"error": "Session not found"})
+		return
+	}
+
+	var req struct {
+		To      string   `json:"to"`
+		Text    string   `json:"text"`
+		Footer  string   `json:"footer,omitempty"`
+		Buttons []struct {
+			ID          string `json:"id"`
+			DisplayText string `json:"displayText"`
+		} `json:"buttons"`
+	}
+
+	if err := c.BindJSON(&req); err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+		return
+	}
+
+	// Validações
+	if len(req.Buttons) < 1 {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "Must have at least 1 button"})
+		return
+	}
+
+	if len(req.Buttons) > 3 {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "Can have maximum 3 buttons"})
+		return
+	}
+
+	jid, err := types.ParseJID(req.To)
+	if err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "Invalid JID"})
+		return
+	}
+
+	whatsmeowClient := client.GetClient()
+	if whatsmeowClient == nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "Client not initialized"})
+		return
+	}
+
+	ctx, cancel := context.WithTimeout(c.Request.Context(), 60*time.Second)
+	defer cancel()
+
+	// Criar mensagem com botões interativos
+	// WhatsApp usa ButtonsMessage no protocolo waE2E
+	// Nota: Botões podem não funcionar em números pessoais, apenas Business API
+	
+	bodyText := req.Text
+	footerText := req.Footer
+	
+	fmt.Printf("[WhatsMeow] 🔘 Preparando botões: texto='%s', footer='%s', buttons=%d\n", bodyText, footerText, len(req.Buttons))
+	
+	// Criar lista de botões - usar a estrutura do protocolo WhatsApp
+	buttonsList := make([]*waE2E.ButtonsMessage_Button, 0, len(req.Buttons))
+	for i, btn := range req.Buttons {
+		btnID := btn.ID
+		displayText := btn.DisplayText
+		buttonType := waE2E.ButtonsMessage_Button_RESPONSE
+		
+		fmt.Printf("[WhatsMeow] 🔘 Botão %d: ID='%s', Text='%s'\n", i+1, btnID, displayText)
+		
+		buttonsList = append(buttonsList, &waE2E.ButtonsMessage_Button{
+			ButtonID:   &btnID,
+			ButtonText: &waE2E.ButtonsMessage_Button_ButtonText{
+				DisplayText: &displayText,
+			},
+			Type: &buttonType,
+		})
+	}
+
+	// Criar ButtonsMessage
+	buttonsMsg := &waE2E.ButtonsMessage{
+		ContentText: &bodyText,
+		Buttons:     buttonsList,
+	}
+	
+	if footerText != "" {
+		buttonsMsg.FooterText = &footerText
+	}
+
+	// Criar mensagem com ButtonsMessage
+	msg := &waE2E.Message{
+		ButtonsMessage: buttonsMsg,
+	}
+
+	fmt.Printf("[WhatsMeow] 🔘 Enviando mensagem com botões para %s\n", jid.String())
+	resp, err := whatsmeowClient.SendMessage(ctx, jid, msg)
+	if err != nil {
+		fmt.Printf("[WhatsMeow] ❌ Erro ao enviar botões: %v\n", err)
+		fmt.Printf("[WhatsMeow] ⚠️ Tentando fallback: enviar como texto formatado\n")
+		
+		// Fallback: enviar como mensagem de texto formatado
+		// Isso é necessário porque o WhatsApp bloqueou ButtonsMessage para contas não-Business
+		textMessage := bodyText + "\n\n"
+		for i, btn := range req.Buttons {
+			textMessage += fmt.Sprintf("*%d.* %s\n", i+1, btn.DisplayText)
+		}
+		if footerText != "" {
+			textMessage += "\n_" + footerText + "_"
+		}
+		
+		textMsg := &waE2E.Message{
+			Conversation: &textMessage,
+		}
+		
+		resp, err = whatsmeowClient.SendMessage(ctx, jid, textMsg)
+		if err != nil {
+			fmt.Printf("[WhatsMeow] ❌ Erro no fallback de texto: %v\n", err)
+			c.JSON(http.StatusInternalServerError, gin.H{
+				"error": err.Error(),
+				"message": "Erro ao enviar botões. Botões interativos não são suportados pelo WhatsApp para contas não-Business. O fallback de texto também falhou.",
+			})
+			return
+		}
+		
+		fmt.Printf("[WhatsMeow] ✅ Fallback de texto enviado com sucesso! ID: %s\n", resp.ID)
+		
+		responseData := gin.H{
+			"key": gin.H{
+				"id":        resp.ID,
+				"remoteJid": jid.String(),
+				"fromMe":    true,
+			},
+			"message": gin.H{
+				"conversation": textMessage,
+			},
+			"messageTimestamp": resp.Timestamp.Unix(),
+			"fallback": true,
+			"note": "ButtonsMessage não suportado pelo WhatsApp. Enviado como texto formatado.",
+		}
+		
+		c.JSON(http.StatusOK, responseData)
+		return
+	}
+
+	fmt.Printf("[WhatsMeow] ✅ Botões enviados com sucesso! ID: %s\n", resp.ID)
+
+	responseData := gin.H{
+		"key": gin.H{
+			"id":        resp.ID,
+			"remoteJid": jid.String(),
+			"fromMe":    true,
+		},
+		"message": gin.H{
+			"buttonsMessage": gin.H{
+				"contentText": req.Text,
+				"footerText":  req.Footer,
+				"buttons":     req.Buttons,
+			},
+		},
+		"messageTimestamp": resp.Timestamp.Unix(),
+	}
+
+	c.JSON(http.StatusOK, responseData)
+}
+
+// sendListMessage envia uma mensagem com lista interativa
+func (s *Server) sendListMessage(c *gin.Context) {
+	whatsappID, err := strconv.Atoi(c.Param("id"))
+	if err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "Invalid whatsapp ID"})
+		return
+	}
+
+	fmt.Printf("[WhatsMeow] 📋 Enviando lista interativa via WhatsApp ID: %d\n", whatsappID)
+
+	client := s.clientManager.GetClient(whatsappID)
+	if client == nil {
+		c.JSON(http.StatusNotFound, gin.H{"error": "Session not found"})
+		return
+	}
+
+	var req struct {
+		To        string `json:"to"`
+		Text      string `json:"text"`
+		Footer    string `json:"footer,omitempty"`
+		Title     string `json:"title,omitempty"`
+		ButtonText string `json:"buttonText"`
+		Sections  []struct {
+			Title string `json:"title"`
+			Rows  []struct {
+				ID          string `json:"id"`
+				Title       string `json:"title"`
+				Description string `json:"description,omitempty"`
+			} `json:"rows"`
+		} `json:"sections"`
+	}
+
+	if err := c.BindJSON(&req); err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+		return
+	}
+
+	// Validações
+	if len(req.Sections) < 1 {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "Must have at least 1 section"})
+		return
+	}
+
+	jid, err := types.ParseJID(req.To)
+	if err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "Invalid JID"})
+		return
+	}
+
+	whatsmeowClient := client.GetClient()
+	if whatsmeowClient == nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "Client not initialized"})
+		return
+	}
+
+	ctx, cancel := context.WithTimeout(c.Request.Context(), 60*time.Second)
+	defer cancel()
+
+	// O WhatsApp bloqueou ListMessage para contas não-Business
+	// Enviamos diretamente como texto formatado
+	fmt.Printf("[WhatsMeow] 📋 Enviando lista como texto formatado (ListMessage bloqueado pelo WhatsApp)\n")
+
+	textMessage := req.Text + "\n"
+	if req.Title != "" {
+		textMessage = "*" + req.Title + "*\n\n" + req.Text + "\n"
+	}
+	
+	itemNum := 1
+	for _, section := range req.Sections {
+		textMessage += "\n*" + section.Title + "*\n"
+		for _, row := range section.Rows {
+			textMessage += fmt.Sprintf("  %d. %s", itemNum, row.Title)
+			if row.Description != "" {
+				textMessage += " - _" + row.Description + "_"
+			}
+			textMessage += "\n"
+			itemNum++
+		}
+	}
+
+	if req.Footer != "" {
+		textMessage += "\n_" + req.Footer + "_"
+	}
+
+	textMsg := &waE2E.Message{
+		Conversation: &textMessage,
+	}
+
+	resp, err := whatsmeowClient.SendMessage(ctx, jid, textMsg)
+	if err != nil {
+		fmt.Printf("[WhatsMeow] ❌ Erro ao enviar lista como texto: %v\n", err)
+		c.JSON(http.StatusInternalServerError, gin.H{
+			"error": err.Error(),
+			"message": "Erro ao enviar lista como texto formatado.",
+		})
+		return
+	}
+
+	fmt.Printf("[WhatsMeow] ✅ Lista enviada como texto! ID: %s\n", resp.ID)
+
+	responseData := gin.H{
+		"key": gin.H{
+			"id":        resp.ID,
+			"remoteJid": jid.String(),
+			"fromMe":    true,
+		},
+		"message": gin.H{
+			"conversation": textMessage,
+		},
+		"messageTimestamp": resp.Timestamp.Unix(),
+		"fallback": true,
+		"note": "ListMessage não suportado pelo WhatsApp. Enviado como texto formatado.",
+	}
+
+	c.JSON(http.StatusOK, responseData)
+}
+
+// sendStatusMessage envia uma mensagem de status/story
+func (s *Server) sendStatusMessage(c *gin.Context) {
+	whatsappID, err := strconv.Atoi(c.Param("id"))
+	if err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "Invalid whatsapp ID"})
+		return
+	}
+
+	fmt.Printf("[WhatsMeow] 📸 Enviando status via WhatsApp ID: %d\n", whatsappID)
+
+	client := s.clientManager.GetClient(whatsappID)
+	if client == nil {
+		c.JSON(http.StatusNotFound, gin.H{"error": "Session not found"})
+		return
+	}
+
+	var req struct {
+		Text          string `json:"text,omitempty"`
+		Image         struct {
+			URL     string `json:"url,omitempty"`
+			Caption string `json:"caption,omitempty"`
+		} `json:"image,omitempty"`
+		TextArgb      int `json:"textArgb,omitempty"`
+		BackgroundArgb int `json:"backgroundArgb,omitempty"`
+		Font          int `json:"font,omitempty"`
+	}
+
+	if err := c.BindJSON(&req); err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+		return
+	}
+
+	whatsmeowClient := client.GetClient()
+	if whatsmeowClient == nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "Client not initialized"})
+		return
+	}
+
+	ctx, cancel := context.WithTimeout(c.Request.Context(), 60*time.Second)
+	defer cancel()
+
+	// Status é enviado para "status@broadcast"
+	statusJID, _ := types.ParseJID("status@broadcast")
+
+	var statusMsg *waE2E.Message
+
+	if req.Image.URL != "" {
+		// Status com mídia
+		// Fazer download da mídia e upload
+		// Por enquanto, retornar erro informando que precisa implementar
+		c.JSON(http.StatusNotImplemented, gin.H{"error": "Status with media not yet implemented"})
+		return
+	} else if req.Text != "" {
+		// Status de texto
+		statusMsg = &waE2E.Message{
+			Conversation: &req.Text,
+		}
+	} else {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "Status must have text or image"})
+		return
+	}
+
+	resp, err := whatsmeowClient.SendMessage(ctx, statusJID, statusMsg)
+	if err != nil {
+		fmt.Printf("[WhatsMeow] ❌ Erro ao enviar status: %v\n", err)
+		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
+		return
+	}
+
+	fmt.Printf("[WhatsMeow] ✅ Status enviado com sucesso! ID: %s\n", resp.ID)
+
+	responseData := gin.H{
+		"key": gin.H{
+			"id":        resp.ID,
+			"remoteJid": statusJID.String(),
+			"fromMe":    true,
+		},
+		"message": gin.H{
+			"conversation": req.Text,
+		},
+		"messageTimestamp": resp.Timestamp.Unix(),
+	}
+
+	c.JSON(http.StatusOK, responseData)
+}
+
+// sendLocationMessage envia uma mensagem de localização
+func (s *Server) sendLocationMessage(c *gin.Context) {
+	whatsappID, err := strconv.Atoi(c.Param("id"))
+	if err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "Invalid whatsapp ID"})
+		return
+	}
+
+	fmt.Printf("[WhatsMeow] 📍 Enviando localização via WhatsApp ID: %d\n", whatsappID)
+
+	client := s.clientManager.GetClient(whatsappID)
+	if client == nil {
+		c.JSON(http.StatusNotFound, gin.H{"error": "Session not found"})
+		return
+	}
+
+	var req struct {
+		To        string  `json:"to"`
+		Latitude  float64 `json:"latitude"`
+		Longitude float64 `json:"longitude"`
+		Name      string  `json:"name,omitempty"`
+		Address   string  `json:"address,omitempty"`
+	}
+
+	if err := c.BindJSON(&req); err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+		return
+	}
+
+	jid, err := types.ParseJID(req.To)
+	if err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "Invalid JID"})
+		return
+	}
+
+	whatsmeowClient := client.GetClient()
+	if whatsmeowClient == nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "Client not initialized"})
+		return
+	}
+
+	ctx, cancel := context.WithTimeout(c.Request.Context(), 60*time.Second)
+	defer cancel()
+
+	// Criar mensagem de localização
+	locationMsg := &waE2E.LocationMessage{
+		DegreesLatitude:  &req.Latitude,
+		DegreesLongitude: &req.Longitude,
+	}
+
+	if req.Name != "" {
+		locationMsg.Name = &req.Name
+	}
+
+	if req.Address != "" {
+		locationMsg.Address = &req.Address
+	}
+
+	msg := &waE2E.Message{
+		LocationMessage: locationMsg,
+	}
+
+	resp, err := whatsmeowClient.SendMessage(ctx, jid, msg)
+	if err != nil {
+		fmt.Printf("[WhatsMeow] ❌ Erro ao enviar localização: %v\n", err)
+		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
+		return
+	}
+
+	fmt.Printf("[WhatsMeow] ✅ Localização enviada com sucesso! ID: %s\n", resp.ID)
+
+	responseData := gin.H{
+		"key": gin.H{
+			"id":        resp.ID,
+			"remoteJid": jid.String(),
+			"fromMe":    true,
+		},
+		"message": gin.H{
+			"locationMessage": gin.H{
+				"degreesLatitude":  req.Latitude,
+				"degreesLongitude": req.Longitude,
+				"name":             req.Name,
+				"address":          req.Address,
+			},
+		},
+		"messageTimestamp": resp.Timestamp.Unix(),
+	}
+
+	c.JSON(http.StatusOK, responseData)
+}
+
+// sendStickerMessage envia uma mensagem de sticker
+func (s *Server) sendStickerMessage(c *gin.Context) {
+	whatsappID, err := strconv.Atoi(c.Param("id"))
+	if err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "Invalid whatsapp ID"})
+		return
+	}
+
+	fmt.Printf("[WhatsMeow] 🎨 Enviando sticker via WhatsApp ID: %d\n", whatsappID)
+
+	client := s.clientManager.GetClient(whatsappID)
+	if client == nil {
+		c.JSON(http.StatusNotFound, gin.H{"error": "Session not found"})
+		return
+	}
+
+	var req struct {
+		To     string `json:"to"`
+		URL    string `json:"url,omitempty"`
+		Base64 string `json:"base64,omitempty"`
+	}
+
+	if err := c.BindJSON(&req); err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+		return
+	}
+
+	jid, err := types.ParseJID(req.To)
+	if err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "Invalid JID"})
+		return
+	}
+
+	whatsmeowClient := client.GetClient()
+	if whatsmeowClient == nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "Client not initialized"})
+		return
+	}
+
+	ctx, cancel := context.WithTimeout(c.Request.Context(), 60*time.Second)
+	defer cancel()
+
+	var stickerBytes []byte
+	var mimetype string = "image/webp"
+
+	if req.Base64 != "" {
+		// Decodificar base64
+		parts := strings.Split(req.Base64, ",")
+		if len(parts) == 2 {
+			stickerBytes, err = base64.StdEncoding.DecodeString(parts[1])
+		} else {
+			stickerBytes, err = base64.StdEncoding.DecodeString(req.Base64)
+		}
+		if err != nil {
+			c.JSON(http.StatusBadRequest, gin.H{"error": "Failed to decode base64: " + err.Error()})
+			return
+		}
+	} else if req.URL != "" {
+		// Fazer download da URL
+		resp, err := http.Get(req.URL)
+		if err != nil {
+			c.JSON(http.StatusBadRequest, gin.H{"error": "Failed to download sticker: " + err.Error()})
+			return
+		}
+		defer resp.Body.Close()
+		stickerBytes, err = io.ReadAll(resp.Body)
+		if err != nil {
+			c.JSON(http.StatusBadRequest, gin.H{"error": "Failed to read sticker: " + err.Error()})
+			return
+		}
+	} else {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "Sticker URL or Base64 is required"})
+		return
+	}
+
+	// Upload do sticker
+	uploadCtx, uploadCancel := context.WithTimeout(ctx, 120*time.Second)
+	defer uploadCancel()
+
+	uploadResp, err := whatsmeowClient.Upload(uploadCtx, stickerBytes, whatsmeow.MediaImage)
+	if err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to upload sticker: " + err.Error()})
+		return
+	}
+
+	// Criar mensagem de sticker
+	stickerMsg := &waE2E.StickerMessage{
+		URL:           &uploadResp.URL,
+		DirectPath:    &uploadResp.DirectPath,
+		MediaKey:      uploadResp.MediaKey,
+		Mimetype:      &mimetype,
+		FileEncSHA256: uploadResp.FileEncSHA256,
+		FileSHA256:    uploadResp.FileSHA256,
+		FileLength:    &uploadResp.FileLength,
+	}
+
+	msg := &waE2E.Message{
+		StickerMessage: stickerMsg,
+	}
+
+	resp, err := whatsmeowClient.SendMessage(ctx, jid, msg)
+	if err != nil {
+		fmt.Printf("[WhatsMeow] ❌ Erro ao enviar sticker: %v\n", err)
+		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
+		return
+	}
+
+	fmt.Printf("[WhatsMeow] ✅ Sticker enviado com sucesso! ID: %s\n", resp.ID)
+
+	responseData := gin.H{
+		"key": gin.H{
+			"id":        resp.ID,
+			"remoteJid": jid.String(),
+			"fromMe":    true,
+		},
+		"message": gin.H{
+			"stickerMessage": gin.H{
+				"mimetype": mimetype,
+			},
+		},
+		"messageTimestamp": resp.Timestamp.Unix(),
+	}
+
+	c.JSON(http.StatusOK, responseData)
+}
+
+// checkNumber verifica se um número existe no WhatsApp
+func (s *Server) checkNumber(c *gin.Context) {
+	whatsappID, err := strconv.Atoi(c.Param("id"))
+	if err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "Invalid whatsapp ID"})
+		return
+	}
+
+	var req struct {
+		Number string `json:"number"`
+	}
+	
+	// Tentar ler do body primeiro (POST)
+	if err := c.BindJSON(&req); err != nil {
+		// Se falhar, tentar query parameter (GET)
+		req.Number = c.Query("number")
+	}
+	
+	if req.Number == "" {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "Number parameter is required"})
+		return
+	}
+
+	fmt.Printf("[WhatsMeow] 🔍 Verificando número %s via WhatsApp ID: %d\n", req.Number, whatsappID)
+
+	client := s.clientManager.GetClient(whatsappID)
+	if client == nil {
+		c.JSON(http.StatusNotFound, gin.H{"error": "Session not found"})
+		return
+	}
+
+	whatsmeowClient := client.GetClient()
+	if whatsmeowClient == nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "Client not initialized"})
+		return
+	}
+
+	// Parse JID - garantir formato correto
+	numberStr := req.Number
+	if !strings.Contains(numberStr, "@") {
+		numberStr = numberStr + "@s.whatsapp.net"
+	}
+	
+	jid, err := types.ParseJID(numberStr)
+	if err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "Invalid number format"})
+		return
+	}
+
+	ctx, cancel := context.WithTimeout(c.Request.Context(), 30*time.Second)
+	defer cancel()
+
+	// Usar IsOnWhatsApp para verificar se o número existe
+	results, err := whatsmeowClient.IsOnWhatsApp(ctx, []string{jid.String()})
+	if err != nil {
+		fmt.Printf("[WhatsMeow] ❌ Erro ao verificar número: %v\n", err)
+		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
+		return
+	}
+
+	if len(results) == 0 {
+		c.JSON(http.StatusOK, gin.H{
+			"exists": false,
+			"number": req.Number,
+			"jid":    "",
+		})
+		return
+	}
+
+	result := results[0]
+	c.JSON(http.StatusOK, gin.H{
+		"exists": result.IsIn,
+		"number": req.Number,
+		"jid":    result.JID.String(),
+	})
 }

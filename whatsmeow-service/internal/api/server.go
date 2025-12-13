@@ -70,6 +70,14 @@ func (s *Server) setupRoutes() {
 		messages.GET("/contact-picture", s.getContactPicture)
 		messages.GET("/group-metadata", s.getGroupMetadata)
 		messages.POST("/send-reaction", s.sendReaction)
+		// New interactive message routes
+		messages.POST("/send-poll", s.sendPollMessage)
+		messages.POST("/send-buttons", s.sendButtonsMessage)
+		messages.POST("/send-list", s.sendListMessage)
+		messages.POST("/send-status", s.sendStatusMessage)
+		messages.POST("/send-location", s.sendLocationMessage)
+		messages.POST("/send-sticker", s.sendStickerMessage)
+		messages.POST("/check-number", s.checkNumber)
 	}
 	
 	// WebSocket route

@@ -59,6 +59,7 @@ import toastError from "../errors/toastError";
 import usePlans from "../hooks/usePlans";
 import useVersion from "../hooks/useVersion";
 import { i18n } from "../translate/i18n";
+import { getBackendUrl } from "../config";
 import "./mainListItems.css";
 
 const reducer = (state, action) => {

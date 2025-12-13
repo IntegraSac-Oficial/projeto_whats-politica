@@ -24,6 +24,7 @@ import {
   Send as SendIcon,
   Info as InfoIcon,
   CheckCircle as CheckCircleIcon,
+  Book as BookIcon,
 } from "@material-ui/icons";
 import { Field, Form, Formik } from "formik";
 import toastError from "../../errors/toastError";
@@ -37,6 +38,7 @@ import {
 import axios from "axios";
 import { getBackendUrl } from "../../config";
 import MainHeader from "../../components/MainHeader";
+import MainHeaderButtonsWrapper from "../../components/MainHeaderButtonsWrapper";
 import Title from "../../components/Title";
 import MainContainer from "../../components/MainContainer";
 import usePlans from "../../hooks/usePlans";
@@ -720,12 +722,29 @@ sendMediaMessage();`;
     );
   };
 
+  const handleOpenSwagger = () => {
+    const backendUrl = getBackendUrl();
+    const swaggerUrl = `${backendUrl}/docs`;
+    window.open(swaggerUrl, "_blank", "noopener,noreferrer");
+  };
+
   return (
     <MainContainer>
       <MainHeader>
         <div className={classes.titleContainer}>
           <Title>{i18n.t("API de Mensagens")}</Title>
         </div>
+        <MainHeaderButtonsWrapper>
+          <Button
+            variant="contained"
+            color="primary"
+            startIcon={<BookIcon />}
+            onClick={handleOpenSwagger}
+            className={classes.button}
+          >
+            Documentação Swagger
+          </Button>
+        </MainHeaderButtonsWrapper>
       </MainHeader>
       <Paper className={classes.mainPaper} variant="outlined">
         <Box className={classes.instructionsBox}>
@@ -756,12 +775,22 @@ sendMediaMessage();`;
             onChange={handleTabChange}
             indicatorColor="primary"
             textColor="primary"
-            variant={isMobile ? "fullWidth" : "standard"}
+            variant={isMobile ? "scrollable" : "standard"}
+            scrollButtons="auto"
             className={classes.tabsContainer}
           >
             <Tab label="Visão Geral" className={classes.tab} />
             <Tab label="Mensagens de Texto" className={classes.tab} />
             <Tab label="Mensagens com Mídia" className={classes.tab} />
+            <Tab label="Imagem via URL" className={classes.tab} />
+            <Tab label="Verificar Número" className={classes.tab} />
+            <Tab label="Status/Stories" className={classes.tab} />
+            <Tab label="Sticker" className={classes.tab} />
+            <Tab label="Localização" className={classes.tab} />
+            <Tab label="Enquete" className={classes.tab} />
+            <Tab label="Reação" className={classes.tab} />
+            <Tab label="Tickets" className={classes.tab} />
+            <Tab label="Tags" className={classes.tab} />
           </Tabs>
 
           {tabValue === 0 && (
@@ -1007,7 +1036,64 @@ sendMediaMessage();`;
               </table>
 
               <Typography variant="h6" gutterBottom style={{ marginTop: 24 }}>
-                Exemplo de Código
+                Exemplo cURL
+              </Typography>
+
+              <div className={classes.codeBlock}>
+                <IconButton
+                  size="small"
+                  onClick={() =>
+                    copyToClipboard(`curl -X POST '${getEndpoint()}' \\
+  -H 'Content-Type: application/json' \\
+  -H 'Authorization: Bearer SEU_TOKEN_AQUI' \\
+  -d '{
+    "number": "558599999999",
+    "body": "Olá! Como posso ajudar você hoje?",
+    "userId": "",
+    "queueId": "",
+    "sendSignature": false,
+    "closeTicket": false
+  }'`, "cURL de exemplo")
+                  }
+                  className={classes.copyButton}
+                >
+                  {copiedText === "cURL de exemplo" ? (
+                    <CheckCircleIcon
+                      className={classes.successIcon}
+                      fontSize="small"
+                    />
+                  ) : (
+                    <FileCopyIcon fontSize="small" />
+                  )}
+                </IconButton>
+                <SyntaxHighlighter
+                  language="bash"
+                  style={theme.palette.type === "dark" ? atomOneDark : docco}
+                  showLineNumbers
+                  customStyle={{
+                    backgroundColor:
+                      theme.palette.type === "dark" ? "#1E1E1E" : "#f5f5f5",
+                    borderRadius: "8px",
+                    padding: "16px",
+                    paddingTop: "40px",
+                  }}
+                >
+                  {`curl -X POST '${getEndpoint()}' \\
+  -H 'Content-Type: application/json' \\
+  -H 'Authorization: Bearer SEU_TOKEN_AQUI' \\
+  -d '{
+    "number": "558599999999",
+    "body": "Olá! Como posso ajudar você hoje?",
+    "userId": "",
+    "queueId": "",
+    "sendSignature": false,
+    "closeTicket": false
+  }'`}
+                </SyntaxHighlighter>
+              </div>
+
+              <Typography variant="h6" gutterBottom style={{ marginTop: 24 }}>
+                Exemplo de Código JavaScript
               </Typography>
 
               <div className={classes.codeBlock}>
@@ -1124,6 +1210,57 @@ sendMediaMessage();`;
                 </SyntaxHighlighter>
               </div>
 
+              <Typography variant="h6" gutterBottom style={{ marginTop: 24 }}>
+                Exemplo cURL
+              </Typography>
+              <div className={classes.codeBlock}>
+                <IconButton
+                  size="small"
+                  onClick={() =>
+                    copyToClipboard(
+                      `curl -X POST '${getEndpoint()}' \\
+  -H 'Authorization: Bearer SEU_TOKEN_AQUI' \\
+  -F 'number=558599999999' \\
+  -F 'body=Legenda da mídia' \\
+  -F 'medias=@/caminho/do/arquivo.jpg' \\
+  -F 'userId=' \\
+  -F 'queueId='`,
+                      "cURL de exemplo mídia"
+                    )
+                  }
+                  className={classes.copyButton}
+                >
+                  {copiedText === "cURL de exemplo mídia" ? (
+                    <CheckCircleIcon
+                      className={classes.successIcon}
+                      fontSize="small"
+                    />
+                  ) : (
+                    <FileCopyIcon fontSize="small" />
+                  )}
+                </IconButton>
+                <SyntaxHighlighter
+                  language="bash"
+                  style={theme.palette.type === "dark" ? atomOneDark : docco}
+                  showLineNumbers
+                  customStyle={{
+                    backgroundColor:
+                      theme.palette.type === "dark" ? "#1E1E1E" : "#f5f5f5",
+                    borderRadius: "8px",
+                    padding: "16px",
+                    paddingTop: "40px",
+                  }}
+                >
+                  {`curl -X POST '${getEndpoint()}' \\
+  -H 'Authorization: Bearer SEU_TOKEN_AQUI' \\
+  -F 'number=558599999999' \\
+  -F 'body=Legenda da mídia' \\
+  -F 'medias=@/caminho/do/arquivo.jpg' \\
+  -F 'userId=' \\
+  -F 'queueId='`}
+                </SyntaxHighlighter>
+              </div>
+
               <Divider className={classes.divider} />
 
               <Typography variant="h6" gutterBottom>
@@ -1131,6 +1268,348 @@ sendMediaMessage();`;
               </Typography>
 
               {renderFormMessageMedia()}
+            </Box>
+          )}
+
+          {tabValue === 3 && (
+            <Box>
+              <Typography variant="h6" color="primary" gutterBottom>
+                Enviar Imagem via URL
+              </Typography>
+              <Typography variant="body1" paragraph>
+                Envie imagens diretamente através de uma URL, sem necessidade de upload de arquivo.
+              </Typography>
+              <Box className={classes.endpointBox}>
+                <Typography variant="body1" className={classes.endpointText}>
+                  <strong>Endpoint:</strong> {getBackendUrl()}/api/messages/send/linkImage
+                </Typography>
+                <IconButton
+                  size="small"
+                  onClick={() => copyToClipboard(`${getBackendUrl()}/api/messages/send/linkImage`, "Endpoint")}
+                  className={classes.copyButton}
+                >
+                  {copiedText === "Endpoint" ? (
+                    <CheckCircleIcon className={classes.successIcon} fontSize="small" />
+                  ) : (
+                    <FileCopyIcon fontSize="small" />
+                  )}
+                </IconButton>
+              </Box>
+              <Typography variant="body1" gutterBottom><strong>Método:</strong> POST</Typography>
+              <table className={classes.parameterTable} style={{ marginTop: 16 }}>
+                <thead>
+                  <tr>
+                    <th>Parâmetro</th>
+                    <th>Tipo</th>
+                    <th>Obrigatório</th>
+                    <th>Descrição</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  <tr><td>number</td><td>string</td><td>Sim</td><td>Número do destinatário</td></tr>
+                  <tr><td>url</td><td>string</td><td>Sim</td><td>URL da imagem (acessível publicamente)</td></tr>
+                  <tr><td>caption</td><td>string</td><td>Não</td><td>Legenda da imagem</td></tr>
+                </tbody>
+              </table>
+
+              <Typography variant="h6" gutterBottom style={{ marginTop: 24 }}>
+                Exemplo cURL
+              </Typography>
+              <div className={classes.codeBlock}>
+                <IconButton
+                  size="small"
+                  onClick={() => copyToClipboard(`curl -X POST '${getBackendUrl()}/api/messages/send/linkImage' \\
+  -H 'Content-Type: application/json' \\
+  -H 'Authorization: Bearer SEU_TOKEN_AQUI' \\
+  -d '{
+    "number": "558599999999",
+    "url": "https://exemplo.com/imagem.jpg",
+    "caption": "Confira esta imagem!"
+  }'`, "cURL de exemplo")}
+                  className={classes.copyButton}
+                >
+                  {copiedText === "cURL de exemplo" ? (
+                    <CheckCircleIcon className={classes.successIcon} fontSize="small" />
+                  ) : (
+                    <FileCopyIcon fontSize="small" />
+                  )}
+                </IconButton>
+                <SyntaxHighlighter
+                  language="bash"
+                  style={theme.palette.type === "dark" ? atomOneDark : docco}
+                  showLineNumbers
+                  customStyle={{
+                    backgroundColor: theme.palette.type === "dark" ? "#1E1E1E" : "#f5f5f5",
+                    borderRadius: "8px",
+                    padding: "16px",
+                    paddingTop: "40px",
+                  }}
+                >
+                  {`curl -X POST '${getBackendUrl()}/api/messages/send/linkImage' \\
+  -H 'Content-Type: application/json' \\
+  -H 'Authorization: Bearer SEU_TOKEN_AQUI' \\
+  -d '{
+    "number": "558599999999",
+    "url": "https://exemplo.com/imagem.jpg",
+    "caption": "Confira esta imagem!"
+  }'`}
+                </SyntaxHighlighter>
+              </div>
+            </Box>
+          )}
+
+          {tabValue === 4 && (
+            <Box>
+              <Typography variant="h6" color="primary" gutterBottom>
+                Verificar Número no WhatsApp
+              </Typography>
+              <Typography variant="body1" paragraph>
+                Verifica se um número de telefone está registrado no WhatsApp.
+              </Typography>
+              <Box className={classes.endpointBox}>
+                <Typography variant="body1" className={classes.endpointText}>
+                  <strong>Endpoint:</strong> {getBackendUrl()}/api/messages/checkNumber
+                </Typography>
+                <IconButton
+                  size="small"
+                  onClick={() => copyToClipboard(`${getBackendUrl()}/api/messages/checkNumber`, "Endpoint")}
+                  className={classes.copyButton}
+                >
+                  {copiedText === "Endpoint" ? (
+                    <CheckCircleIcon className={classes.successIcon} fontSize="small" />
+                  ) : (
+                    <FileCopyIcon fontSize="small" />
+                  )}
+                </IconButton>
+              </Box>
+              <Typography variant="body1" gutterBottom><strong>Método:</strong> POST</Typography>
+              <table className={classes.parameterTable} style={{ marginTop: 16 }}>
+                <thead>
+                  <tr>
+                    <th>Parâmetro</th>
+                    <th>Tipo</th>
+                    <th>Obrigatório</th>
+                    <th>Descrição</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  <tr><td>number</td><td>string</td><td>Sim</td><td>Número a ser verificado</td></tr>
+                </tbody>
+              </table>
+              <Card className={classes.infoCard} style={{ marginTop: 16 }}>
+                <CardContent className={classes.infoCardContent}>
+                  <Typography variant="body2" className={classes.infoMessage}>
+                    <InfoIcon className={classes.infoIcon} />
+                    <div className={classes.infoText}>
+                      <strong>Nota:</strong> Disponível apenas para conexões Baileys.
+                    </div>
+                  </Typography>
+                </CardContent>
+              </Card>
+            </Box>
+          )}
+
+          {tabValue === 10 && (
+            <Box>
+              <Typography variant="h6" color="primary" gutterBottom>
+                Gerenciamento de Tickets
+              </Typography>
+              <Grid container spacing={2} style={{ marginTop: 16 }}>
+                <Grid item xs={12} md={6}>
+                  <Card className={classes.infoCard}>
+                    <CardContent>
+                      <Typography variant="h6" gutterBottom>Alterar Fila do Ticket</Typography>
+                      <Typography variant="body2" color="textSecondary" paragraph>
+                        Transfere um ticket para outra fila de atendimento.
+                      </Typography>
+                      <Box className={classes.endpointBox} style={{ marginTop: 16 }}>
+                        <Typography variant="body2" className={classes.endpointText}>
+                          <strong>POST</strong> {getBackendUrl()}/api/tickets/changeQueue
+                        </Typography>
+                      </Box>
+                      <table className={classes.parameterTable} style={{ marginTop: 8 }}>
+                        <thead>
+                          <tr><th>Parâmetro</th><th>Tipo</th><th>Obrigatório</th></tr>
+                        </thead>
+                        <tbody>
+                          <tr><td>contactNumber</td><td>string</td><td>Sim</td></tr>
+                          <tr><td>queueId</td><td>integer</td><td>Sim</td></tr>
+                          <tr><td>userId</td><td>integer</td><td>Não (0 = sem usuário)</td></tr>
+                          <tr><td>reason</td><td>string</td><td>Não</td></tr>
+                        </tbody>
+                      </table>
+                      <Typography variant="h6" gutterBottom style={{ marginTop: 16, fontSize: "1rem" }}>
+                        Exemplo cURL
+                      </Typography>
+                      <div className={classes.codeBlock} style={{ marginTop: 8 }}>
+                        <IconButton
+                          size="small"
+                          onClick={() => copyToClipboard(`curl -X POST '${getBackendUrl()}/api/tickets/changeQueue' \\
+  -H 'Content-Type: application/json' \\
+  -H 'Authorization: Bearer SEU_TOKEN_AQUI' \\
+  -d '{
+    "contactNumber": "558599999999",
+    "queueId": 1,
+    "userId": 0,
+    "reason": "Transferência solicitada"
+  }'`, "cURL de exemplo")}
+                          className={classes.copyButton}
+                        >
+                          {copiedText === "cURL de exemplo" ? (
+                            <CheckCircleIcon className={classes.successIcon} fontSize="small" />
+                          ) : (
+                            <FileCopyIcon fontSize="small" />
+                          )}
+                        </IconButton>
+                        <SyntaxHighlighter
+                          language="bash"
+                          style={theme.palette.type === "dark" ? atomOneDark : docco}
+                          customStyle={{
+                            backgroundColor: theme.palette.type === "dark" ? "#1E1E1E" : "#f5f5f5",
+                            borderRadius: "8px",
+                            padding: "12px",
+                            paddingTop: "40px",
+                            fontSize: "0.85rem",
+                          }}
+                        >
+                          {`curl -X POST '${getBackendUrl()}/api/tickets/changeQueue' \\
+  -H 'Content-Type: application/json' \\
+  -H 'Authorization: Bearer SEU_TOKEN_AQUI' \\
+  -d '{
+    "contactNumber": "558599999999",
+    "queueId": 1,
+    "userId": 0,
+    "reason": "Transferência solicitada"
+  }'`}
+                        </SyntaxHighlighter>
+                      </div>
+                    </CardContent>
+                  </Card>
+                </Grid>
+                <Grid item xs={12} md={6}>
+                  <Card className={classes.infoCard}>
+                    <CardContent>
+                      <Typography variant="h6" gutterBottom>Adicionar Tag Kanban</Typography>
+                      <Typography variant="body2" color="textSecondary" paragraph>
+                        Adiciona uma tag de kanban (lane) a um ticket. Substitui a tag anterior.
+                      </Typography>
+                      <Box className={classes.endpointBox} style={{ marginTop: 16 }}>
+                        <Typography variant="body2" className={classes.endpointText}>
+                          <strong>POST</strong> {getBackendUrl()}/api/tickets/addKanban
+                        </Typography>
+                      </Box>
+                      <table className={classes.parameterTable} style={{ marginTop: 8 }}>
+                        <thead>
+                          <tr><th>Parâmetro</th><th>Tipo</th><th>Obrigatório</th></tr>
+                        </thead>
+                        <tbody>
+                          <tr><td>contactNumber</td><td>string</td><td>Sim</td></tr>
+                          <tr><td>tagId</td><td>integer</td><td>Sim</td></tr>
+                          <tr><td>reason</td><td>string</td><td>Não</td></tr>
+                        </tbody>
+                      </table>
+                      <Typography variant="h6" gutterBottom style={{ marginTop: 16, fontSize: "1rem" }}>
+                        Exemplo cURL
+                      </Typography>
+                      <div className={classes.codeBlock} style={{ marginTop: 8 }}>
+                        <IconButton
+                          size="small"
+                          onClick={() => copyToClipboard(`curl -X POST '${getBackendUrl()}/api/tickets/addKanban' \\
+  -H 'Content-Type: application/json' \\
+  -H 'Authorization: Bearer SEU_TOKEN_AQUI' \\
+  -d '{
+    "contactNumber": "558599999999",
+    "tagId": 1,
+    "reason": "Cliente qualificado"
+  }'`, "cURL de exemplo")}
+                          className={classes.copyButton}
+                        >
+                          {copiedText === "cURL de exemplo" ? (
+                            <CheckCircleIcon className={classes.successIcon} fontSize="small" />
+                          ) : (
+                            <FileCopyIcon fontSize="small" />
+                          )}
+                        </IconButton>
+                        <SyntaxHighlighter
+                          language="bash"
+                          style={theme.palette.type === "dark" ? atomOneDark : docco}
+                          customStyle={{
+                            backgroundColor: theme.palette.type === "dark" ? "#1E1E1E" : "#f5f5f5",
+                            borderRadius: "8px",
+                            padding: "12px",
+                            paddingTop: "40px",
+                            fontSize: "0.85rem",
+                          }}
+                        >
+                          {`curl -X POST '${getBackendUrl()}/api/tickets/addKanban' \\
+  -H 'Content-Type: application/json' \\
+  -H 'Authorization: Bearer SEU_TOKEN_AQUI' \\
+  -d '{
+    "contactNumber": "558599999999",
+    "tagId": 1,
+    "reason": "Cliente qualificado"
+  }'`}
+                        </SyntaxHighlighter>
+                      </div>
+                    </CardContent>
+                  </Card>
+                </Grid>
+              </Grid>
+            </Box>
+          )}
+
+          {tabValue === 11 && (
+            <Box>
+              <Typography variant="h6" color="primary" gutterBottom>
+                Gerenciamento de Tags
+              </Typography>
+              <Card className={classes.infoCard} style={{ marginTop: 16 }}>
+                <CardContent>
+                  <Typography variant="h6" gutterBottom>Adicionar Tag ao Contato</Typography>
+                  <Typography variant="body2" color="textSecondary" paragraph>
+                    Adiciona uma tag de contato. Permite múltiplas tags por contato.
+                  </Typography>
+                  <Box className={classes.endpointBox} style={{ marginTop: 16 }}>
+                    <Typography variant="body1" className={classes.endpointText}>
+                      <strong>Endpoint:</strong> {getBackendUrl()}/api/contacts/addTag
+                    </Typography>
+                    <IconButton
+                      size="small"
+                      onClick={() => copyToClipboard(`${getBackendUrl()}/api/contacts/addTag`, "Endpoint")}
+                      className={classes.copyButton}
+                    >
+                      {copiedText === "Endpoint" ? (
+                        <CheckCircleIcon className={classes.successIcon} fontSize="small" />
+                      ) : (
+                        <FileCopyIcon fontSize="small" />
+                      )}
+                    </IconButton>
+                  </Box>
+                  <Typography variant="body1" gutterBottom style={{ marginTop: 16 }}>
+                    <strong>Método:</strong> POST
+                  </Typography>
+                  <table className={classes.parameterTable} style={{ marginTop: 8 }}>
+                    <thead>
+                      <tr><th>Parâmetro</th><th>Tipo</th><th>Obrigatório</th><th>Descrição</th></tr>
+                    </thead>
+                    <tbody>
+                      <tr><td>contactNumber</td><td>string</td><td>Sim</td><td>Número do contato</td></tr>
+                      <tr><td>tagId</td><td>integer</td><td>Sim</td><td>ID da tag de contato (não kanban)</td></tr>
+                      <tr><td>reason</td><td>string</td><td>Não</td><td>Motivo (máx. 500 caracteres)</td></tr>
+                    </tbody>
+                  </table>
+                </CardContent>
+              </Card>
+              <Card className={classes.infoCard} style={{ marginTop: 16 }}>
+                <CardContent className={classes.infoCardContent}>
+                  <Typography variant="body2" className={classes.infoMessage}>
+                    <InfoIcon className={classes.infoIcon} />
+                    <div className={classes.infoText}>
+                      <strong>Diferença:</strong> Tags de Contato (múltiplas) vs Tags de Kanban (uma por ticket)
+                    </div>
+                  </Typography>
+                </CardContent>
+              </Card>
             </Box>
           )}
         </Box>

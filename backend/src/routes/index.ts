@@ -37,7 +37,11 @@ import ticketTagRoutes from "./ticketTagRoutes";
 import apiCompanyRoutes from "./api/apiCompanyRoutes";
 import apiContactRoutes from "./api/apiContactRoutes";
 import apiMessageRoutes from "./api/apiMessageRoutes";
+import apiTicketRoutes from "./api/apiTicketRoutes";
+import apiContactTagRoutes from "./api/apiContactTagRoutes";
+import apiGroupRoutes from "./api/apiGroupRoutes";
 import companySettingsRoutes from "./companySettingsRoutes";
+import docsRoutes from "./docsRoutes";
 
 import promptRoutes from "./promptRouter";
 import statisticsRoutes from "./statisticsRoutes";
@@ -85,6 +89,12 @@ routes.use(ticketTagRoutes);
 routes.use("/api", apiCompanyRoutes);
 routes.use("/api", apiContactRoutes);
 routes.use("/api", apiMessageRoutes);
+routes.use("/api", apiTicketRoutes);
+routes.use("/api", apiContactTagRoutes);
+routes.use("/api", apiGroupRoutes);
+
+routes.use("/docs", docsRoutes);
+routes.use("/api-docs", docsRoutes);
 
 routes.use(promptRoutes);
 routes.use(statisticsRoutes);
