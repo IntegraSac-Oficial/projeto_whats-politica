@@ -24,6 +24,7 @@ import FlowBuilderAddIAAgentModal from '../FlowBuilderAddIAAgentModal';
 import FlowBuilderAddClassifierModal from '../FlowBuilderAddClassifierModal';
 import FlowBuilderAddAsaasModal from '../FlowBuilderAddAsaasModal';
 import FlowBuilderAddAgendamentoModal from '../FlowBuilderAddAgendamentoModal';
+import FlowBuilderAddGrupoModal from '../FlowBuilderAddGrupoModal';
 
 export default function FlowBuilderNodeModals({
   currentModal,
@@ -328,6 +329,18 @@ export default function FlowBuilderNodeModals({
           <FlowBuilderAddAgendamentoModal
             open={openType}
             onSave={modalAdd.agendamento}
+            data={dataNode}
+            onUpdate={updateNode}
+            close={onClose}
+            variables={variables}
+            setVariables={setVariables}
+          />
+        );
+      case 'grupo':
+        return (
+          <FlowBuilderAddGrupoModal
+            open={openType}
+            onSave={modalAdd.grupo}
             data={dataNode}
             onUpdate={updateNode}
             close={onClose}

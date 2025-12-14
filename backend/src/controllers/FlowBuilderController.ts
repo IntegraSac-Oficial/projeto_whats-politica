@@ -6,7 +6,7 @@ import UpdateFlowBuilderService from "../services/FlowBuilderService/UpdateFlowB
 import DeleteFlowBuilderService from "../services/FlowBuilderService/DeleteFlowBuilderService";
 import { ClearIAAgentMemoryByContactService, ListIAAgentMemoryByContactService } from "../services/FlowBuilderService/IAAgentMemoryService";
 import logger from "../utils/logger";
-import { IHttpNode, ISqlNode, IAgendamentoNode, IIAAgentNode, IClassifierNode } from "@shared/types/FlowbuilderNodes";
+import { IHttpNode, ISqlNode, IAgendamentoNode, IGrupoNode, IIAAgentNode, IClassifierNode } from "@shared/types/FlowbuilderNodes";
 
 type IndexQuery = {
   searchParam?: string;
@@ -378,6 +378,64 @@ export const testAgendamento = async (req: Request, res: Response): Promise<Resp
 
     // Execute the agendamento request
     const result = await AgendamentoNodeExecutor.test(mockNode, variables || {});
+
+    return res.status(200).json({
+      success: result.success,
+      data: result.data,
+      status: result.status,
+      headers: result.headers,
+      error: result.error
+    });
+
+  } catch (error: any) {
+    return res.status(500).json({
+      success: false,
+      error: error.message || "Erro interno do servidor"
+    });
+  }
+};
+
+// Test grupo
+export const testGrupo = async (req: Request, res: Response): Promise<Response> => {
+  const { apiUrl, apiToken, operation, parameters, variables } = req.body;
+
+  console.log('🔍 [GRUPO TEST] Dados recebidos:', {
+    apiUrl,
+    apiToken: apiToken ? '***' : 'undefined',
+    operation,
+    parameters,
+    variables
+  });
+
+  try {
+    // Import GrupoNodeExecutor
+    const { GrupoNodeExecutor } = await import("../services/FlowBuilderService/NodeExecutors/GrupoNodeExecutor");
+
+    // Create a mock grupo node with the test data
+    const mockNode: IGrupoNode = {
+      id: "test-node",
+      type: "grupo",
+      position: { x: 0, y: 0 },
+      style: { backgroundColor: "", color: "" },
+      width: 0,
+      height: 0,
+      selected: false,
+      positionAbsolute: { x: 0, y: 0 },
+      dragging: false,
+      data: {
+        apiUrl: apiUrl || '',
+        apiToken,
+        operation,
+        endpoint: "",
+        parameters: parameters || {},
+        setters: {},
+        variablesTestValues: {},
+        configured: true
+      }
+    };
+
+    // Execute the grupo request
+    const result = await GrupoNodeExecutor.test(mockNode, variables || {});
 
     return res.status(200).json({
       success: result.success,

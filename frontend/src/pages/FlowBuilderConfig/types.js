@@ -65,7 +65,7 @@ export const CategoryColors = {
 // Função helper para obter cor baseada na categoria do node
 export const getNodeColorByCategory = (nodeType) => {
   // Balões
-  if (['start', 'singleBlock', 'input', 'menu', 'dynamicMenu'].includes(nodeType)) {
+  if (['start', 'singleBlock', 'input', 'menu', 'dynamicMenu', 'grupo'].includes(nodeType)) {
     return CategoryColors.BUBBLE;
   }
   // Ações

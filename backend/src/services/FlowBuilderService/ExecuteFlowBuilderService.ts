@@ -33,6 +33,7 @@ import {
   IRandomizerNode,
   IFlowNode,
   IAgendamentoNode,
+  IGrupoNode,
   ICarteiraNode
 } from "@shared/types/FlowbuilderNodes";
 import { SqlNodeExecutor } from "./NodeExecutors/SqlNodeExecutor";
@@ -40,6 +41,7 @@ import { HttpNodeExecutor } from "./NodeExecutors/HttpNodeExecutor";
 import { IAAgentNodeExecutor } from "./NodeExecutors/IAAgentNodeExecutor";
 import { ClassifierNodeExecutor } from "./NodeExecutors/ClassifierNodeExecutor";
 import { AgendamentoNodeExecutor } from "./NodeExecutors/AgendamentoNodeExecutor";
+import { GrupoNodeExecutor } from "./NodeExecutors/GrupoNodeExecutor";
 import { CarteiraNodeExecutor } from "./NodeExecutors/CarteiraNodeExecutor";
 import { MessageBufferNodeExecutor } from "./NodeExecutors/MessageBufferNodeExecutor";
 import { MessageBufferScheduler } from "./MessageBufferScheduler";
@@ -665,6 +667,9 @@ class ExecuteFlowBuilderService {
           break;
         case "agendamento":
           await this.executeAgendamentoNode(node as IAgendamentoNode);
+          break;
+        case "grupo":
+          await this.executeGrupoNode(node as IGrupoNode);
           break;
         case "carteira":
           await this.executeCarteiraNode(node as ICarteiraNode);
@@ -3221,6 +3226,151 @@ class ExecuteFlowBuilderService {
           type: "agendamento",
           nodeId: node.id,
           nodeType: "agendamento",
+          description: `❌ Erro ao executar ${operationLabel}: ${error.message || String(error)}`,
+          details: {
+            operation,
+            operationLabel,
+            endpoint: displayEndpoint,
+            success: false,
+            error: error.message || String(error)
+          },
+          timestamp: Date.now()
+        });
+      }
+      
+      throw error;
+    }
+  }
+
+  /**
+   * Execute GRUPO node
+   */
+  private async executeGrupoNode(node: IGrupoNode): Promise<void> {
+    try {
+      // Capture variables before execution to detect changes
+      const variablesBefore = this.isTestMode ? { ...this.context.variables } : {};
+      
+      // Get node configuration for test display
+      const { operation = '', apiUrl = '', endpoint = '', setters = {} } = node.data || {};
+      
+      // Get operation label for display
+      const operationLabels: Record<string, string> = {
+        'criar_grupo': 'Criar Grupo',
+        'listar_grupos': 'Listar Grupos',
+        'obter_grupo': 'Obter Grupo',
+        'obter_membros': 'Obter Membros',
+        'adicionar_membros': 'Adicionar Membros',
+        'remover_membros': 'Remover Membros',
+        'promover_admin': 'Promover Admin',
+        'rebaixar_admin': 'Rebaixar Admin',
+        'atualizar_nome': 'Atualizar Nome',
+        'atualizar_descricao': 'Atualizar Descrição',
+        'obter_codigo_convite': 'Obter Código de Convite',
+        'revogar_codigo_convite': 'Revogar Código de Convite',
+        'sair_grupo': 'Sair do Grupo',
+        'buscar_por_convite': 'Buscar por Convite'
+      };
+      
+      const operationLabel = operationLabels[operation] || operation || 'Grupo';
+      const displayEndpoint = endpoint || apiUrl || 'N/A';
+      const truncatedEndpoint = displayEndpoint.length > 50 
+        ? `${displayEndpoint.substring(0, 50)}...` 
+        : displayEndpoint;
+      
+      const result = await GrupoNodeExecutor.execute(node, this.context.variables);
+      
+      // Capture variables after execution
+      const variablesAfter = this.isTestMode ? { ...this.context.variables } : {};
+      
+      // Detect which variables were set by setters
+      const variablesSet: Record<string, any> = {};
+      if (this.isTestMode && setters) {
+        Object.keys(setters).forEach(varName => {
+          if (variablesAfter[varName] !== variablesBefore[varName]) {
+            variablesSet[varName] = variablesAfter[varName];
+          }
+        });
+      }
+      
+      if (result.success) {
+        logger.info(`Grupo request successful. Status: ${result.status}`);
+        
+        if (this.isTestMode) {
+          const settersInfo = Object.keys(variablesSet).length > 0
+            ? `\n📝 Variáveis definidas: ${Object.entries(variablesSet).map(([k, v]) => `${k} = ${JSON.stringify(v)}`).join(', ')}`
+            : '';
+          
+          this.testActions.push({
+            type: "grupo",
+            nodeId: node.id,
+            nodeType: "grupo",
+            description: `👥 ${operationLabel} → Status: ${result.status}${settersInfo}`,
+            details: {
+              operation,
+              operationLabel,
+              endpoint: displayEndpoint,
+              status: result.status,
+              success: true,
+              variablesSet: Object.keys(variablesSet).length > 0 ? variablesSet : undefined,
+              responseData: result.data
+            },
+            timestamp: Date.now()
+          });
+        }
+        
+        // Save modified variables back to FlowBuilder
+        await this.saveVariablesToFlowBuilder();
+      } else {
+        logger.error(`Grupo request failed: ${result.error}`);
+        
+        if (this.isTestMode) {
+          this.testActions.push({
+            type: "grupo",
+            nodeId: node.id,
+            nodeType: "grupo",
+            description: `❌ ${operationLabel} → Erro: ${result.error || 'Falha na requisição'}${result.status ? ` (Status: ${result.status})` : ''}`,
+            details: {
+              operation,
+              operationLabel,
+              endpoint: displayEndpoint,
+              status: result.status,
+              success: false,
+              error: result.error
+            },
+            timestamp: Date.now()
+          });
+        }
+      }
+      
+      await this.continueToNextNode(node.id);
+    } catch (error: any) {
+      logger.error(`Error executing Grupo node: ${error.message}`);
+      
+      if (this.isTestMode) {
+        const { operation = '', endpoint = '', apiUrl = '' } = node.data || {};
+        const operationLabels: Record<string, string> = {
+          'criar_grupo': 'Criar Grupo',
+          'listar_grupos': 'Listar Grupos',
+          'obter_grupo': 'Obter Grupo',
+          'obter_membros': 'Obter Membros',
+          'adicionar_membros': 'Adicionar Membros',
+          'remover_membros': 'Remover Membros',
+          'promover_admin': 'Promover Admin',
+          'rebaixar_admin': 'Rebaixar Admin',
+          'atualizar_nome': 'Atualizar Nome',
+          'atualizar_descricao': 'Atualizar Descrição',
+          'obter_codigo_convite': 'Obter Código de Convite',
+          'revogar_codigo_convite': 'Revogar Código de Convite',
+          'sair_grupo': 'Sair do Grupo',
+          'buscar_por_convite': 'Buscar por Convite'
+        };
+        const operationLabel = operationLabels[operation] || operation || 'Grupo';
+        const displayEndpoint = endpoint || apiUrl || 'N/A';
+        
+        this.testActions.push({
+          type: "grupo",
+          nodeId: node.id,
+          nodeType: "grupo",
           description: `❌ Erro ao executar ${operationLabel}: ${error.message || String(error)}`,
           details: {
             operation,

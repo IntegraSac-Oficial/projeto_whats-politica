@@ -23,7 +23,8 @@ import {
   Payment,
   Rule,
   LocalOffer,
-  CalendarToday
+  CalendarToday,
+  Group
 } from '@mui/icons-material';
 
 // Função auxiliar para tornar elementos arrastáveis
@@ -243,6 +244,14 @@ export const actions = [
     category: 'system',
     description: 'Integração com sistema de agendamento',
     onDragStart: (event) => onDragStart(event, 'agendamento'),
+  },
+  {
+    icon: <Group />,
+    name: 'Grupo WhatsApp',
+    type: 'grupo',
+    category: 'system',
+    description: 'Gerenciar grupos de WhatsApp',
+    onDragStart: (event) => onDragStart(event, 'grupo'),
   },
 
   // NODES DE MÍDIA - REMOVIDOS

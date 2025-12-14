@@ -574,6 +574,38 @@ export interface IAgendamentoNode extends IBaseNode {
   };
 }
 
+// GRUPO NODE
+export type TGrupoOperation = 
+  | 'criar_grupo'
+  | 'listar_grupos'
+  | 'obter_grupo'
+  | 'obter_membros'
+  | 'adicionar_membros'
+  | 'remover_membros'
+  | 'promover_admin'
+  | 'rebaixar_admin'
+  | 'atualizar_nome'
+  | 'atualizar_descricao'
+  | 'obter_codigo_convite'
+  | 'revogar_codigo_convite'
+  | 'sair_grupo'
+  | 'buscar_por_convite';
+
+export interface IGrupoNode extends IBaseNode {
+  type: 'grupo';
+  data: {
+    apiUrl: string;
+    apiToken: string;
+    operation: TGrupoOperation;
+    endpoint: string;
+    parameters: Record<string, any>;
+    setters: Record<string, string>;
+    variablesTestValues: Record<string, string>;
+    configured: boolean;
+    label?: string;
+  };
+}
+
 export type TNodes =
   | IStartNode
   | IMenuNode
@@ -599,7 +631,8 @@ export type TNodes =
   | IIAAgentNode
   | IClassifierNode
   | IAsaasNode
-  | IAgendamentoNode;
+  | IAgendamentoNode
+  | IGrupoNode;
 
 export type TNodeTypes = Pick<TNodes, "type">;
 

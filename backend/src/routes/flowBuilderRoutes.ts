@@ -41,6 +41,9 @@ flowBuilderRoutes.post("/flowbuilder/test/sql", isAuth, FlowBuilderController.te
 // Test agendamento request
 flowBuilderRoutes.post("/flowbuilder/test/agendamento", isAuth, FlowBuilderController.testAgendamento);
 
+// Test grupo request
+flowBuilderRoutes.post("/flowbuilder/test/grupo", isAuth, FlowBuilderController.testGrupo);
+
 // Test IA Agent
 flowBuilderRoutes.post("/flowbuilder/test-ia-agent", isAuth, FlowBuilderController.testIAAgent);
 

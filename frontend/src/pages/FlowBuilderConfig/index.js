@@ -72,6 +72,7 @@ import TicketNode from './nodes/ticketNode';
 import CallFlowNode from './nodes/callFlowNode';
 import ScheduleNode from './nodes/scheduleNode';
 import AgendamentoNode from './nodes/agendamentoNode';
+import GrupoNode from './nodes/grupoNode';
 import CarteiraNode from './nodes/carteiraNode';
 import IAAgentNode from './nodes/iaAgentNode';
 import ClassifierNode from './nodes/classifierNode';
@@ -305,6 +306,7 @@ const nodeTypes = {
   callFlow: withNodeHeader(CallFlowNode),
   schedule: withNodeHeader(ScheduleNode),
   agendamento: withNodeHeader(AgendamentoNode),
+  grupo: withNodeHeader(GrupoNode),
   carteira: withNodeHeader(CarteiraNode),
   iaAgent: withNodeHeader(IAAgentNode),
   classifier: withNodeHeader(ClassifierNode)
@@ -1383,6 +1385,7 @@ const newNodes = newNodesRaw.map(n => addGlobalHandlers(n, { setNodes, setEdges,
     classifier: handleNodeConfigSave,
     asaas: handleNodeConfigSave,
     agendamento: handleNodeConfigSave,
+    grupo: handleNodeConfigSave,
     carteira: handleNodeConfigSave
   };
 

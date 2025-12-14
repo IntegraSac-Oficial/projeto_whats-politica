@@ -39,7 +39,7 @@ import {
   AiOutlineAppstore
 } from 'react-icons/ai';
 import { FaNotdef } from 'react-icons/fa6';
-import { MdCategory } from 'react-icons/md';
+import { MdCategory, MdGroup } from 'react-icons/md';
 
 const useStyles = makeStyles(theme => ({
   iconButton: {
@@ -367,7 +367,7 @@ const useStyles = makeStyles(theme => ({
 }));
 
 // Definição dos tipos de nodes por categoria
-const BUBBLE_NODES = ['start', 'singleBlock', 'input', 'menu', 'dynamicMenu'];
+const BUBBLE_NODES = ['start', 'singleBlock', 'input', 'menu', 'dynamicMenu', 'grupo'];
 const ACTION_NODES = ['ticket', 'tag', 'lane', 'end'];
 const INPUT_NODES = [];
 const LOGIC_NODES = [
@@ -666,6 +666,7 @@ function getNodeName(type) {
     carteira: 'Carteira',
     schedule: 'Agendamento',
     agendamento: 'Agenda Api',
+    grupo: 'Grupo WhatsApp',
     callFlow: 'Chamar Fluxo',
     iaAgent: 'IA Agent',
     classifier: 'IA Classificador',
@@ -711,6 +712,7 @@ function getNodeIcon(type, color = '#757575') {
     iaAgent: <AiOutlineRobot size={20} />,
     asaas: <AiOutlineDollarCircle size={20} />,
     agendamento: <AiOutlineSchedule size={20} />,
+    grupo: <MdGroup size={20} />,
     callFlow: <AiOutlineShareAlt size={20} />,
 
     // Mídia
