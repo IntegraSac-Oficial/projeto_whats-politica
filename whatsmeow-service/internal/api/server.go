@@ -80,6 +80,20 @@ func (s *Server) setupRoutes() {
 		messages.POST("/check-number", s.checkNumber)
 	}
 	
+	// Group management routes
+	groups := api.Group("/sessions/:id")
+	{
+		groups.POST("/create-group", s.createGroup)
+		groups.POST("/group-participants", s.updateGroupParticipants)
+		groups.PUT("/group-subject", s.updateGroupSubject)
+		groups.PUT("/group-description", s.updateGroupDescription)
+		groups.GET("/list-groups", s.listGroups)
+		groups.POST("/leave-group", s.leaveGroup)
+		groups.GET("/group-invite-code", s.getGroupInviteCode)
+		groups.POST("/group-revoke-invite", s.revokeGroupInvite)
+		groups.GET("/group-invite-info", s.getGroupInviteInfo)
+	}
+	
 	// WebSocket route
 	api.GET("/sessions/:id/events", s.handleWebSocket)
 }

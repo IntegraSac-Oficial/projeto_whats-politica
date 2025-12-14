@@ -884,6 +884,675 @@ func (s *Server) getGroupMetadata(c *gin.Context) {
 	c.JSON(http.StatusOK, metadata)
 }
 
+// ========== GROUP MANAGEMENT HANDLERS ==========
+
+type CreateGroupRequest struct {
+	Subject      string   `json:"subject" binding:"required"`
+	Participants []string `json:"participants" binding:"required"`
+	Description  string   `json:"description,omitempty"`
+}
+
+// createGroup cria um novo grupo
+func (s *Server) createGroup(c *gin.Context) {
+	whatsappID, err := strconv.Atoi(c.Param("id"))
+	if err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "Invalid whatsapp ID"})
+		return
+	}
+
+	var req CreateGroupRequest
+	if err := c.ShouldBindJSON(&req); err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+		return
+	}
+
+	if len(req.Participants) == 0 {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "At least one participant is required"})
+		return
+	}
+
+	fmt.Printf("[WhatsMeow] 📱 Criando grupo para WhatsApp ID %d - Nome: %s, Participantes: %d\n", whatsappID, req.Subject, len(req.Participants))
+
+	clientContainer := s.clientManager.GetClient(whatsappID)
+	if clientContainer == nil {
+		c.JSON(http.StatusNotFound, gin.H{"error": "Session not found"})
+		return
+	}
+
+	whatsmeowClient := clientContainer.GetClient()
+	if whatsmeowClient == nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "Client not initialized"})
+		return
+	}
+
+	// Converter participantes para types.JID
+	participants := make([]types.JID, 0)
+	for _, p := range req.Participants {
+		jid, err := types.ParseJID(p)
+		if err != nil {
+			c.JSON(http.StatusBadRequest, gin.H{"error": fmt.Sprintf("Invalid participant JID: %s - %v", p, err)})
+			return
+		}
+		participants = append(participants, jid)
+	}
+
+	ctx, cancel := context.WithTimeout(c.Request.Context(), 30*time.Second)
+	defer cancel()
+
+	// Criar grupo usando CreateGroup com ReqCreateGroup struct
+	createReq := whatsmeow.ReqCreateGroup{
+		Name:         req.Subject,
+		Participants: participants,
+	}
+	groupInfo, err := whatsmeowClient.CreateGroup(ctx, createReq)
+	if err != nil {
+		fmt.Printf("[WhatsMeow] ❌ Erro ao criar grupo: %v\n", err)
+		c.JSON(http.StatusInternalServerError, gin.H{"error": fmt.Sprintf("Failed to create group: %v", err)})
+		return
+	}
+
+	// Se houver descrição, atualizar usando SetGroupTopic com todos os parâmetros necessários
+	// SetGroupTopic(ctx, jid, topic, extraContext, extraAttrs)
+	if req.Description != "" {
+		err = whatsmeowClient.SetGroupTopic(ctx, groupInfo.JID, req.Description, "", "")
+		if err != nil {
+			// Log mas não falhar, grupo já foi criado
+			fmt.Printf("[WhatsMeow] ⚠️ Erro ao definir descrição do grupo: %v\n", err)
+		}
+	}
+
+	// Converter para formato compatível com Baileys
+	participantsList := make([]map[string]interface{}, 0)
+	if groupInfo.Participants != nil {
+		for _, p := range groupInfo.Participants {
+			participant := map[string]interface{}{
+				"id": p.JID.String(),
+			}
+			// Verificar se é admin (se disponível na estrutura)
+			if p.IsAdmin || p.IsSuperAdmin {
+				if p.IsSuperAdmin {
+					participant["admin"] = "superadmin"
+				} else {
+					participant["admin"] = "admin"
+				}
+			}
+			participantsList = append(participantsList, participant)
+		}
+	}
+
+	c.JSON(http.StatusOK, gin.H{
+		"id":          groupInfo.JID.String(),
+		"subject":     groupInfo.Name,
+		"desc":        req.Description,
+		"participants": participantsList,
+		"creation":    0, // Campo pode não estar disponível
+		"owner":       "", // Campo pode não estar disponível
+		"size":        len(participantsList),
+	})
+}
+
+type UpdateGroupParticipantsRequest struct {
+	GroupID      string   `json:"groupId" binding:"required"`
+	Action       string   `json:"action" binding:"required,oneof=add remove promote demote"`
+	Participants []string `json:"participants" binding:"required"`
+}
+
+// updateGroupParticipants gerencia participantes do grupo (adicionar, remover, promover, rebaixar)
+func (s *Server) updateGroupParticipants(c *gin.Context) {
+	whatsappID, err := strconv.Atoi(c.Param("id"))
+	if err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "Invalid whatsapp ID"})
+		return
+	}
+
+	var req UpdateGroupParticipantsRequest
+	if err := c.ShouldBindJSON(&req); err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+		return
+	}
+
+	if len(req.Participants) == 0 {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "At least one participant is required"})
+		return
+	}
+
+	fmt.Printf("[WhatsMeow] 👥 Atualizando participantes do grupo - WhatsApp ID: %d, Grupo: %s, Ação: %s, Participantes: %d\n", 
+		whatsappID, req.GroupID, req.Action, len(req.Participants))
+
+	clientContainer := s.clientManager.GetClient(whatsappID)
+	if clientContainer == nil {
+		c.JSON(http.StatusNotFound, gin.H{"error": "Session not found"})
+		return
+	}
+
+	whatsmeowClient := clientContainer.GetClient()
+	if whatsmeowClient == nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "Client not initialized"})
+		return
+	}
+
+	// Parse group JID
+	groupJID, err := types.ParseJID(req.GroupID)
+	if err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": fmt.Sprintf("Invalid group JID: %v", err)})
+		return
+	}
+
+	if !strings.HasSuffix(req.GroupID, "@g.us") {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "JID is not a group"})
+		return
+	}
+
+	// Converter participantes para types.JID
+	participants := make([]types.JID, 0)
+	for _, p := range req.Participants {
+		jid, err := types.ParseJID(p)
+		if err != nil {
+			c.JSON(http.StatusBadRequest, gin.H{"error": fmt.Sprintf("Invalid participant JID: %s - %v", p, err)})
+			return
+		}
+		participants = append(participants, jid)
+	}
+
+	ctx, cancel := context.WithTimeout(c.Request.Context(), 30*time.Second)
+	defer cancel()
+
+	// Mapear action para ParticipantChange
+	var action whatsmeow.ParticipantChange
+	switch req.Action {
+	case "add":
+		action = whatsmeow.ParticipantChangeAdd
+	case "remove":
+		action = whatsmeow.ParticipantChangeRemove
+	case "promote":
+		action = whatsmeow.ParticipantChangePromote
+	case "demote":
+		action = whatsmeow.ParticipantChangeDemote
+	default:
+		c.JSON(http.StatusBadRequest, gin.H{"error": "Invalid action. Must be: add, remove, promote, demote"})
+		return
+	}
+
+	// Atualizar participantes
+	result, err := whatsmeowClient.UpdateGroupParticipants(ctx, groupJID, participants, action)
+	if err != nil {
+		fmt.Printf("[WhatsMeow] ❌ Erro ao atualizar participantes: %v\n", err)
+		c.JSON(http.StatusInternalServerError, gin.H{"error": fmt.Sprintf("Failed to update participants: %v", err)})
+		return
+	}
+
+	// Converter resultado para formato compatível
+	response := map[string]interface{}{
+		"groupJID":     groupJID.String(),
+		"action":       req.Action,
+		"participants": req.Participants,
+	}
+
+	if result != nil {
+		response["result"] = result
+	}
+
+	c.JSON(http.StatusOK, response)
+}
+
+type UpdateGroupSubjectRequest struct {
+	GroupID string `json:"groupId" binding:"required"`
+	Subject string `json:"subject" binding:"required"`
+}
+
+// updateGroupSubject atualiza o nome do grupo
+func (s *Server) updateGroupSubject(c *gin.Context) {
+	whatsappID, err := strconv.Atoi(c.Param("id"))
+	if err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "Invalid whatsapp ID"})
+		return
+	}
+
+	var req UpdateGroupSubjectRequest
+	if err := c.ShouldBindJSON(&req); err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+		return
+	}
+
+	fmt.Printf("[WhatsMeow] 📝 Atualizando nome do grupo - WhatsApp ID: %d, Grupo: %s, Novo nome: %s\n", 
+		whatsappID, req.GroupID, req.Subject)
+
+	clientContainer := s.clientManager.GetClient(whatsappID)
+	if clientContainer == nil {
+		c.JSON(http.StatusNotFound, gin.H{"error": "Session not found"})
+		return
+	}
+
+	whatsmeowClient := clientContainer.GetClient()
+	if whatsmeowClient == nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "Client not initialized"})
+		return
+	}
+
+	groupJID, err := types.ParseJID(req.GroupID)
+	if err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": fmt.Sprintf("Invalid group JID: %v", err)})
+		return
+	}
+
+	if !strings.HasSuffix(req.GroupID, "@g.us") {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "JID is not a group"})
+		return
+	}
+
+	ctx, cancel := context.WithTimeout(c.Request.Context(), 30*time.Second)
+	defer cancel()
+
+	err = whatsmeowClient.SetGroupName(ctx, groupJID, req.Subject)
+	if err != nil {
+		fmt.Printf("[WhatsMeow] ❌ Erro ao atualizar nome do grupo: %v\n", err)
+		c.JSON(http.StatusInternalServerError, gin.H{"error": fmt.Sprintf("Failed to update group subject: %v", err)})
+		return
+	}
+
+	c.JSON(http.StatusOK, gin.H{
+		"success": true,
+		"groupId": groupJID.String(),
+		"subject": req.Subject,
+	})
+}
+
+type UpdateGroupDescriptionRequest struct {
+	GroupID     string `json:"groupId" binding:"required"`
+	Description string `json:"description"`
+}
+
+// updateGroupDescription atualiza a descrição do grupo
+func (s *Server) updateGroupDescription(c *gin.Context) {
+	whatsappID, err := strconv.Atoi(c.Param("id"))
+	if err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "Invalid whatsapp ID"})
+		return
+	}
+
+	var req UpdateGroupDescriptionRequest
+	if err := c.ShouldBindJSON(&req); err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+		return
+	}
+
+	fmt.Printf("[WhatsMeow] 📝 Atualizando descrição do grupo - WhatsApp ID: %d, Grupo: %s\n", 
+		whatsappID, req.GroupID)
+
+	clientContainer := s.clientManager.GetClient(whatsappID)
+	if clientContainer == nil {
+		c.JSON(http.StatusNotFound, gin.H{"error": "Session not found"})
+		return
+	}
+
+	whatsmeowClient := clientContainer.GetClient()
+	if whatsmeowClient == nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "Client not initialized"})
+		return
+	}
+
+	groupJID, err := types.ParseJID(req.GroupID)
+	if err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": fmt.Sprintf("Invalid group JID: %v", err)})
+		return
+	}
+
+	if !strings.HasSuffix(req.GroupID, "@g.us") {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "JID is not a group"})
+		return
+	}
+
+	// LIMITAÇÃO DO WHATSMEOW:
+	// O WhatsMeow não possui um método específico para atualizar a DESCRIÇÃO do grupo.
+	// O método SetGroupTopic() atualiza apenas o TÓPICO/NOME do grupo, não a descrição.
+	// A descrição do grupo no WhatsApp é um campo separado que não é suportado diretamente pela API do WhatsMeow.
+	
+	fmt.Printf("[WhatsMeow] ⚠️ LIMITAÇÃO: WhatsMeow não suporta atualização de descrição de grupo via API.\n")
+	fmt.Printf("[WhatsMeow] SetGroupTopic() atualiza apenas o TÓPICO (nome), não a DESCRIÇÃO.\n")
+	fmt.Printf("[WhatsMeow] Grupo: %s, Descrição solicitada: %s\n", req.GroupID, req.Description)
+	
+	// Retornar erro informando que a funcionalidade não está disponível
+	c.JSON(http.StatusNotImplemented, gin.H{
+		"success": false,
+		"error":   "Group description update is not supported by WhatsMeow",
+		"message": "WhatsMeow does not provide an API method to update group descriptions. SetGroupTopic() only updates the group topic/name, not the description.",
+		"groupId":  groupJID.String(),
+	})
+}
+
+// listGroups lista todos os grupos dos quais o usuário participa
+func (s *Server) listGroups(c *gin.Context) {
+	whatsappID, err := strconv.Atoi(c.Param("id"))
+	if err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "Invalid whatsapp ID"})
+		return
+	}
+
+	fmt.Printf("[WhatsMeow] 📋 Listando grupos para WhatsApp ID: %d\n", whatsappID)
+
+	clientContainer := s.clientManager.GetClient(whatsappID)
+	if clientContainer == nil {
+		c.JSON(http.StatusNotFound, gin.H{"error": "Session not found"})
+		return
+	}
+
+	whatsmeowClient := clientContainer.GetClient()
+	if whatsmeowClient == nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "Client not initialized"})
+		return
+	}
+
+	ctx, cancel := context.WithTimeout(c.Request.Context(), 30*time.Second)
+	defer cancel()
+
+	groups, err := whatsmeowClient.GetJoinedGroups(ctx)
+	if err != nil {
+		fmt.Printf("[WhatsMeow] ❌ Erro ao listar grupos: %v\n", err)
+		c.JSON(http.StatusInternalServerError, gin.H{"error": fmt.Sprintf("Failed to list groups: %v", err)})
+		return
+	}
+
+	// Converter para formato compatível com Baileys
+	groupsList := make([]map[string]interface{}, 0)
+	for _, groupInfo := range groups {
+		participants := make([]map[string]interface{}, 0)
+		if groupInfo.Participants != nil {
+			for _, p := range groupInfo.Participants {
+				participant := map[string]interface{}{
+					"id": p.JID.String(),
+				}
+				if p.IsAdmin || p.IsSuperAdmin {
+					if p.IsSuperAdmin {
+						participant["admin"] = "superadmin"
+					} else {
+						participant["admin"] = "admin"
+					}
+				}
+				participants = append(participants, participant)
+			}
+		}
+
+		groupsList = append(groupsList, map[string]interface{}{
+			"id":          groupInfo.JID.String(),
+			"subject":     groupInfo.Name,
+			"desc":        "", // Campo pode não estar disponível
+			"participants": participants,
+			"creation":    0,
+			"owner":       "",
+			"size":        len(participants),
+		})
+	}
+
+	c.JSON(http.StatusOK, groupsList)
+}
+
+type LeaveGroupRequest struct {
+	GroupID string `json:"groupId" binding:"required"`
+}
+
+// leaveGroup faz o bot sair de um grupo
+func (s *Server) leaveGroup(c *gin.Context) {
+	whatsappID, err := strconv.Atoi(c.Param("id"))
+	if err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "Invalid whatsapp ID"})
+		return
+	}
+
+	var req LeaveGroupRequest
+	if err := c.ShouldBindJSON(&req); err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+		return
+	}
+
+	fmt.Printf("[WhatsMeow] 🚪 Saindo do grupo - WhatsApp ID: %d, Grupo: %s\n", whatsappID, req.GroupID)
+
+	clientContainer := s.clientManager.GetClient(whatsappID)
+	if clientContainer == nil {
+		c.JSON(http.StatusNotFound, gin.H{"error": "Session not found"})
+		return
+	}
+
+	whatsmeowClient := clientContainer.GetClient()
+	if whatsmeowClient == nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "Client not initialized"})
+		return
+	}
+
+	groupJID, err := types.ParseJID(req.GroupID)
+	if err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": fmt.Sprintf("Invalid group JID: %v", err)})
+		return
+	}
+
+	if !strings.HasSuffix(req.GroupID, "@g.us") {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "JID is not a group"})
+		return
+	}
+
+	ctx, cancel := context.WithTimeout(c.Request.Context(), 30*time.Second)
+	defer cancel()
+
+	err = whatsmeowClient.LeaveGroup(ctx, groupJID)
+	if err != nil {
+		fmt.Printf("[WhatsMeow] ❌ Erro ao sair do grupo: %v\n", err)
+		c.JSON(http.StatusInternalServerError, gin.H{"error": fmt.Sprintf("Failed to leave group: %v", err)})
+		return
+	}
+
+	c.JSON(http.StatusOK, gin.H{
+		"success": true,
+		"groupId": groupJID.String(),
+	})
+}
+
+// getGroupInviteCode obtém o código de convite do grupo
+func (s *Server) getGroupInviteCode(c *gin.Context) {
+	whatsappID, err := strconv.Atoi(c.Param("id"))
+	if err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "Invalid whatsapp ID"})
+		return
+	}
+
+	jidStr := c.Query("jid")
+	if jidStr == "" {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "JID parameter is required"})
+		return
+	}
+
+	fmt.Printf("[WhatsMeow] 🔗 Obtendo código de convite - WhatsApp ID: %d, Grupo: %s\n", whatsappID, jidStr)
+
+	clientContainer := s.clientManager.GetClient(whatsappID)
+	if clientContainer == nil {
+		c.JSON(http.StatusNotFound, gin.H{"error": "Session not found"})
+		return
+	}
+
+	whatsmeowClient := clientContainer.GetClient()
+	if whatsmeowClient == nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "Client not initialized"})
+		return
+	}
+
+	groupJID, err := types.ParseJID(jidStr)
+	if err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": fmt.Sprintf("Invalid group JID: %v", err)})
+		return
+	}
+
+	if !strings.HasSuffix(jidStr, "@g.us") {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "JID is not a group"})
+		return
+	}
+
+	ctx, cancel := context.WithTimeout(c.Request.Context(), 30*time.Second)
+	defer cancel()
+
+	// reset=false para obter o código atual
+	inviteLink, err := whatsmeowClient.GetGroupInviteLink(ctx, groupJID, false)
+	if err != nil {
+		fmt.Printf("[WhatsMeow] ❌ Erro ao obter código de convite: %v\n", err)
+		c.JSON(http.StatusInternalServerError, gin.H{"error": fmt.Sprintf("Failed to get invite code: %v", err)})
+		return
+	}
+
+	// Extrair código do link (formato: https://chat.whatsapp.com/CODE)
+	code := inviteLink
+	if strings.Contains(inviteLink, "chat.whatsapp.com/") {
+		parts := strings.Split(inviteLink, "chat.whatsapp.com/")
+		if len(parts) > 1 {
+			code = parts[1]
+		}
+	}
+
+	c.JSON(http.StatusOK, gin.H{
+		"groupId":   groupJID.String(),
+		"inviteCode": code,
+		"inviteUrl": inviteLink,
+	})
+}
+
+type RevokeGroupInviteRequest struct {
+	GroupID string `json:"groupId" binding:"required"`
+}
+
+// revokeGroupInvite revoga o código de convite atual e gera um novo
+func (s *Server) revokeGroupInvite(c *gin.Context) {
+	whatsappID, err := strconv.Atoi(c.Param("id"))
+	if err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "Invalid whatsapp ID"})
+		return
+	}
+
+	// Aceitar tanto query param quanto body
+	jidStr := c.Query("jid")
+	var req RevokeGroupInviteRequest
+	if jidStr == "" {
+		if err := c.ShouldBindJSON(&req); err != nil {
+			c.JSON(http.StatusBadRequest, gin.H{"error": "JID parameter (query 'jid' or body 'groupId') is required"})
+			return
+		}
+		jidStr = req.GroupID
+	}
+
+	fmt.Printf("[WhatsMeow] 🔄 Revogando código de convite - WhatsApp ID: %d, Grupo: %s\n", whatsappID, jidStr)
+
+	clientContainer := s.clientManager.GetClient(whatsappID)
+	if clientContainer == nil {
+		c.JSON(http.StatusNotFound, gin.H{"error": "Session not found"})
+		return
+	}
+
+	whatsmeowClient := clientContainer.GetClient()
+	if whatsmeowClient == nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "Client not initialized"})
+		return
+	}
+
+	groupJID, err := types.ParseJID(jidStr)
+	if err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": fmt.Sprintf("Invalid group JID: %v", err)})
+		return
+	}
+
+	if !strings.HasSuffix(jidStr, "@g.us") {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "JID is not a group"})
+		return
+	}
+
+	ctx, cancel := context.WithTimeout(c.Request.Context(), 30*time.Second)
+	defer cancel()
+
+	// reset=true para revogar e gerar novo código
+	inviteLink, err := whatsmeowClient.GetGroupInviteLink(ctx, groupJID, true)
+	if err != nil {
+		fmt.Printf("[WhatsMeow] ❌ Erro ao revogar código de convite: %v\n", err)
+		c.JSON(http.StatusInternalServerError, gin.H{"error": fmt.Sprintf("Failed to revoke invite code: %v", err)})
+		return
+	}
+
+	// Extrair código do link
+	code := inviteLink
+	if strings.Contains(inviteLink, "chat.whatsapp.com/") {
+		parts := strings.Split(inviteLink, "chat.whatsapp.com/")
+		if len(parts) > 1 {
+			code = parts[1]
+		}
+	}
+
+	c.JSON(http.StatusOK, gin.H{
+		"groupId":      groupJID.String(),
+		"newInviteCode": code,
+		"newInviteUrl": inviteLink,
+	})
+}
+
+// getGroupInviteInfo busca informações de um grupo através do código de convite
+func (s *Server) getGroupInviteInfo(c *gin.Context) {
+	whatsappID, err := strconv.Atoi(c.Param("id"))
+	if err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "Invalid whatsapp ID"})
+		return
+	}
+
+	inviteCode := c.Query("code")
+	if inviteCode == "" {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "Code parameter is required"})
+		return
+	}
+
+	fmt.Printf("[WhatsMeow] 🔍 Buscando grupo por código de convite - WhatsApp ID: %d, Código: %s\n", whatsappID, inviteCode)
+
+	clientContainer := s.clientManager.GetClient(whatsappID)
+	if clientContainer == nil {
+		c.JSON(http.StatusNotFound, gin.H{"error": "Session not found"})
+		return
+	}
+
+	whatsmeowClient := clientContainer.GetClient()
+	if whatsmeowClient == nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "Client not initialized"})
+		return
+	}
+
+	ctx, cancel := context.WithTimeout(c.Request.Context(), 30*time.Second)
+	defer cancel()
+
+	groupInfo, err := whatsmeowClient.GetGroupInfoFromLink(ctx, inviteCode)
+	if err != nil {
+		fmt.Printf("[WhatsMeow] ❌ Erro ao buscar grupo por código: %v\n", err)
+		c.JSON(http.StatusInternalServerError, gin.H{"error": fmt.Sprintf("Failed to get group info from invite code: %v", err)})
+		return
+	}
+
+	// Converter para formato compatível com Baileys
+	participants := make([]map[string]interface{}, 0)
+	if groupInfo.Participants != nil {
+		for _, p := range groupInfo.Participants {
+			participant := map[string]interface{}{
+				"id": p.JID.String(),
+			}
+			if p.IsAdmin || p.IsSuperAdmin {
+				if p.IsSuperAdmin {
+					participant["admin"] = "superadmin"
+				} else {
+					participant["admin"] = "admin"
+				}
+			}
+			participants = append(participants, participant)
+		}
+	}
+
+	c.JSON(http.StatusOK, gin.H{
+		"id":          groupInfo.JID.String(),
+		"subject":     groupInfo.Name,
+		"desc":        "", // Campo pode não estar disponível
+		"participants": participants,
+		"creation":    0,
+		"owner":       "",
+		"size":        len(participants),
+	})
+}
+
 type SendReactionRequest struct {
 	MessageKey map[string]interface{} `json:"messageKey"`
 	Reaction   string                 `json:"reaction"`

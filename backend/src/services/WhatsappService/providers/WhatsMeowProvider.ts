@@ -8,7 +8,8 @@ import {
   IWhatsAppProvider,
   IWhatsAppMessage,
   IConnectionUpdate,
-  ISendMessageOptions
+  ISendMessageOptions,
+  IGroupMetadata
 } from '../interfaces/IWhatsAppProvider';
 import logger from '../../../utils/logger';
 import { EventEmitter } from 'events';
@@ -1120,6 +1121,207 @@ export class WhatsMeowProvider implements IWhatsAppProvider {
       ws.close(1000, 'Disconnected by client');
       this.wsConnections.delete(whatsappId);
     }
+  }
+
+  // ========== Gerenciamento de Grupos ==========
+
+  async getGroupMetadata(whatsappId: number, groupId: string): Promise<IGroupMetadata> {
+    logger.info({ whatsappId, groupId }, '📱 WhatsMeowProvider: Buscando metadados do grupo');
+    try {
+      const response = await this.apiClient.get(`/api/v1/sessions/${whatsappId}/group-metadata`, {
+        params: { jid: groupId },
+        headers: {
+          'X-API-Key': this.apiKey
+        }
+      });
+      return this.convertGroupMetadata(response.data);
+    } catch (error: any) {
+      logger.error({ error: error.response?.data || error.message, whatsappId, groupId }, '❌ Erro ao buscar metadados do grupo');
+      throw new Error(`Failed to get group metadata: ${error.response?.data?.error || error.message}`);
+    }
+  }
+
+  async createGroup(whatsappId: number, subject: string, participants: string[]): Promise<IGroupMetadata> {
+    logger.info({ whatsappId, subject, participantsCount: participants.length }, '📱 WhatsMeowProvider: Criando grupo');
+    try {
+      const response = await this.apiClient.post(`/api/v1/sessions/${whatsappId}/create-group`, {
+        subject,
+        participants,
+        description: ""
+      }, {
+        headers: {
+          'X-API-Key': this.apiKey
+        }
+      });
+      return this.convertGroupMetadata(response.data);
+    } catch (error: any) {
+      logger.error({ error: error.response?.data || error.message, whatsappId, subject }, '❌ Erro ao criar grupo');
+      throw new Error(`Failed to create group: ${error.response?.data?.error || error.message}`);
+    }
+  }
+
+  async updateGroupParticipants(
+    whatsappId: number,
+    groupId: string,
+    participants: string[],
+    action: 'add' | 'remove' | 'promote' | 'demote'
+  ): Promise<any> {
+    logger.info({ whatsappId, groupId, action, participantsCount: participants.length }, '📱 WhatsMeowProvider: Atualizando participantes do grupo');
+    try {
+      const response = await this.apiClient.post(`/api/v1/sessions/${whatsappId}/group-participants`, {
+        groupId,
+        action,
+        participants
+      }, {
+        headers: {
+          'X-API-Key': this.apiKey
+        }
+      });
+      return response.data;
+    } catch (error: any) {
+      logger.error({ error: error.response?.data || error.message, whatsappId, groupId, action }, '❌ Erro ao atualizar participantes do grupo');
+      throw new Error(`Failed to update group participants: ${error.response?.data?.error || error.message}`);
+    }
+  }
+
+  async updateGroupSubject(whatsappId: number, groupId: string, subject: string): Promise<void> {
+    logger.info({ whatsappId, groupId, subject }, '📱 WhatsMeowProvider: Atualizando nome do grupo');
+    try {
+      await this.apiClient.put(`/api/v1/sessions/${whatsappId}/group-subject`, {
+        groupId,
+        subject
+      }, {
+        headers: {
+          'X-API-Key': this.apiKey
+        }
+      });
+    } catch (error: any) {
+      logger.error({ error: error.response?.data || error.message, whatsappId, groupId, subject }, '❌ Erro ao atualizar nome do grupo');
+      throw new Error(`Failed to update group subject: ${error.response?.data?.error || error.message}`);
+    }
+  }
+
+  async updateGroupDescription(whatsappId: number, groupId: string, description: string): Promise<void> {
+    logger.info({ whatsappId, groupId }, '📱 WhatsMeowProvider: Atualizando descrição do grupo');
+    try {
+      await this.apiClient.put(`/api/v1/sessions/${whatsappId}/group-description`, {
+        groupId,
+        description
+      }, {
+        headers: {
+          'X-API-Key': this.apiKey
+        }
+      });
+    } catch (error: any) {
+      logger.error({ error: error.response?.data || error.message, whatsappId, groupId }, '❌ Erro ao atualizar descrição do grupo');
+      throw new Error(`Failed to update group description: ${error.response?.data?.error || error.message}`);
+    }
+  }
+
+  async listGroups(whatsappId: number): Promise<IGroupMetadata[]> {
+    logger.info({ whatsappId }, '📱 WhatsMeowProvider: Listando grupos');
+    try {
+      const response = await this.apiClient.get(`/api/v1/sessions/${whatsappId}/list-groups`, {
+        headers: {
+          'X-API-Key': this.apiKey
+        }
+      });
+      const groups = response.data || [];
+      return groups.map((group: any) => this.convertGroupMetadata(group));
+    } catch (error: any) {
+      logger.error({ error: error.response?.data || error.message, whatsappId }, '❌ Erro ao listar grupos');
+      throw new Error(`Failed to list groups: ${error.response?.data?.error || error.message}`);
+    }
+  }
+
+  async leaveGroup(whatsappId: number, groupId: string): Promise<void> {
+    logger.info({ whatsappId, groupId }, '📱 WhatsMeowProvider: Saindo do grupo');
+    try {
+      await this.apiClient.post(`/api/v1/sessions/${whatsappId}/leave-group`, {
+        groupId
+      }, {
+        headers: {
+          'X-API-Key': this.apiKey
+        }
+      });
+    } catch (error: any) {
+      logger.error({ error: error.response?.data || error.message, whatsappId, groupId }, '❌ Erro ao sair do grupo');
+      throw new Error(`Failed to leave group: ${error.response?.data?.error || error.message}`);
+    }
+  }
+
+  async getGroupInviteCode(whatsappId: number, groupId: string): Promise<string> {
+    logger.info({ whatsappId, groupId }, '📱 WhatsMeowProvider: Obtendo código de convite do grupo');
+    try {
+      const response = await this.apiClient.get(`/api/v1/sessions/${whatsappId}/group-invite-code`, {
+        params: { jid: groupId },
+        headers: {
+          'X-API-Key': this.apiKey
+        }
+      });
+      // Retornar apenas o código (sem a URL completa)
+      return response.data.inviteCode || response.data.inviteUrl?.replace('https://chat.whatsapp.com/', '') || '';
+    } catch (error: any) {
+      logger.error({ error: error.response?.data || error.message, whatsappId, groupId }, '❌ Erro ao obter código de convite do grupo');
+      throw new Error(`Failed to get group invite code: ${error.response?.data?.error || error.message}`);
+    }
+  }
+
+  async revokeGroupInvite(whatsappId: number, groupId: string): Promise<string> {
+    logger.info({ whatsappId, groupId }, '📱 WhatsMeowProvider: Revogando código de convite do grupo');
+    try {
+      const response = await this.apiClient.post(`/api/v1/sessions/${whatsappId}/group-revoke-invite`, {
+        groupId
+      }, {
+        params: { jid: groupId },
+        headers: {
+          'X-API-Key': this.apiKey
+        }
+      });
+      // Retornar apenas o código (sem a URL completa)
+      return response.data.newInviteCode || response.data.newInviteUrl?.replace('https://chat.whatsapp.com/', '') || '';
+    } catch (error: any) {
+      logger.error({ error: error.response?.data || error.message, whatsappId, groupId }, '❌ Erro ao revogar código de convite do grupo');
+      throw new Error(`Failed to revoke group invite: ${error.response?.data?.error || error.message}`);
+    }
+  }
+
+  async getGroupInviteInfo(whatsappId: number, inviteCode: string): Promise<IGroupMetadata> {
+    logger.info({ whatsappId, inviteCode }, '📱 WhatsMeowProvider: Buscando grupo por código de convite');
+    try {
+      const response = await this.apiClient.get(`/api/v1/sessions/${whatsappId}/group-invite-info`, {
+        params: { code: inviteCode },
+        headers: {
+          'X-API-Key': this.apiKey
+        }
+      });
+      return this.convertGroupMetadata(response.data);
+    } catch (error: any) {
+      // Tratar erro 400 (bad-request) como código inválido
+      if (error.response?.status === 400 || error.message?.includes('bad-request')) {
+        const errorMsg = error.response?.data?.error || error.message;
+        logger.warn({ whatsappId, inviteCode, error: errorMsg }, '⚠️ Código de convite inválido ou expirado');
+        throw new Error(`Invalid or expired invite code: ${errorMsg}`);
+      }
+      logger.error({ error: error.response?.data || error.message, whatsappId, inviteCode }, '❌ Erro ao buscar grupo por código de convite');
+      throw new Error(`Failed to get group invite info: ${error.response?.data?.error || error.message}`);
+    }
+  }
+
+  // Helper method to convert Go service response to IGroupMetadata
+  private convertGroupMetadata(data: any): IGroupMetadata {
+    return {
+      id: data.id || '',
+      subject: data.subject || data.name || '',
+      desc: data.desc || data.topic || '',
+      participants: (data.participants || []).map((p: any) => ({
+        id: p.id || p.jid || p,
+        admin: p.admin || (p.isAdmin ? 'admin' : undefined) || (p.isSuperAdmin ? 'superadmin' : undefined)
+      })),
+      creation: data.creation || 0,
+      owner: data.owner || '',
+      size: data.size || (data.participants || []).length
+    };
   }
 
   private convertToIWhatsAppMessage(data: any): IWhatsAppMessage {

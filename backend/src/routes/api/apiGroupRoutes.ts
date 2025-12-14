@@ -136,7 +136,7 @@ apiGroupRoutes.get("/groups", tokenAuth, ApiGroupController.listGroups);
  *         schema:
  *           type: string
  *         description: ID do grupo (número puro ou JID completo)
- *         example: "120363404845642390" ou "120363404845642390@g.us"
+ *         example: "120363404845642390"
  *     responses:
  *       200:
  *         description: Metadados do grupo
@@ -288,6 +288,289 @@ apiGroupRoutes.get("/groups/:groupId/members", tokenAuth, ApiGroupController.get
  *               $ref: '#/components/schemas/ErrorResponse'
  */
 apiGroupRoutes.put("/groups/:groupId/members", tokenAuth, ApiGroupController.updateGroupMembers);
+
+/**
+ * @swagger
+ * /api/groups/{groupId}/subject:
+ *   put:
+ *     summary: Atualizar nome do grupo
+ *     description: |
+ *       Atualiza o nome (subject) de um grupo.
+ *       
+ *       **Suporte:**
+ *       - ✅ **Baileys:** Suportado
+ *       - ⚠️ **WhatsMeow:** Requer implementação no Go service
+ *     tags:
+ *       - Grupos
+ *     security:
+ *       - bearerAuth: []
+ *     parameters:
+ *       - in: path
+ *         name: groupId
+ *         required: true
+ *         schema:
+ *           type: string
+ *         description: ID do grupo (número puro ou JID completo)
+ *     requestBody:
+ *       required: true
+ *       content:
+ *         application/json:
+ *           schema:
+ *             type: object
+ *             required:
+ *               - subject
+ *             properties:
+ *               subject:
+ *                 type: string
+ *                 minLength: 1
+ *                 maxLength: 255
+ *                 description: Novo nome do grupo
+ *                 example: "Grupo Atualizado"
+ *     responses:
+ *       200:
+ *         description: Nome do grupo atualizado com sucesso
+ *       400:
+ *         description: Erro na validação dos dados
+ *       401:
+ *         $ref: '#/components/responses/UnauthorizedError'
+ *       404:
+ *         description: Grupo não encontrado
+ */
+apiGroupRoutes.put("/groups/:groupId/subject", tokenAuth, ApiGroupController.updateGroupSubject);
+
+/**
+ * @swagger
+ * /api/groups/{groupId}/description:
+ *   put:
+ *     summary: Atualizar descrição do grupo
+ *     description: |
+ *       Atualiza a descrição de um grupo.
+ *       
+ *       **Suporte:**
+ *       - ✅ **Baileys:** Suportado
+ *       - ⚠️ **WhatsMeow:** Requer implementação no Go service
+ *     tags:
+ *       - Grupos
+ *     security:
+ *       - bearerAuth: []
+ *     parameters:
+ *       - in: path
+ *         name: groupId
+ *         required: true
+ *         schema:
+ *           type: string
+ *         description: ID do grupo (número puro ou JID completo)
+ *     requestBody:
+ *       required: true
+ *       content:
+ *         application/json:
+ *           schema:
+ *             type: object
+ *             properties:
+ *               description:
+ *                 type: string
+ *                 maxLength: 1024
+ *                 description: Nova descrição do grupo (vazio para remover)
+ *                 example: "Nova descrição do grupo"
+ *     responses:
+ *       200:
+ *         description: Descrição do grupo atualizada com sucesso
+ *       400:
+ *         description: Erro na validação dos dados
+ *       401:
+ *         $ref: '#/components/responses/UnauthorizedError'
+ *       404:
+ *         description: Grupo não encontrado
+ */
+apiGroupRoutes.put("/groups/:groupId/description", tokenAuth, ApiGroupController.updateGroupDescription);
+
+/**
+ * @swagger
+ * /api/groups/{groupId}/invite-code:
+ *   get:
+ *     summary: Obter código de convite do grupo
+ *     description: |
+ *       Retorna o código de convite atual do grupo e a URL completa para compartilhamento.
+ *       
+ *       **Suporte:**
+ *       - ✅ **Baileys:** Suportado
+ *       - ⚠️ **WhatsMeow:** Requer implementação no Go service
+ *     tags:
+ *       - Grupos
+ *     security:
+ *       - bearerAuth: []
+ *     parameters:
+ *       - in: path
+ *         name: groupId
+ *         required: true
+ *         schema:
+ *           type: string
+ *         description: ID do grupo (número puro ou JID completo)
+ *     responses:
+ *       200:
+ *         description: Código de convite retornado com sucesso
+ *         content:
+ *           application/json:
+ *             schema:
+ *               type: object
+ *               properties:
+ *                 success:
+ *                   type: boolean
+ *                 data:
+ *                   type: object
+ *                   properties:
+ *                     groupId:
+ *                       type: string
+ *                     inviteCode:
+ *                       type: string
+ *                     inviteUrl:
+ *                       type: string
+ *                       example: "https://chat.whatsapp.com/ABC123XYZ"
+ *       401:
+ *         $ref: '#/components/responses/UnauthorizedError'
+ *       404:
+ *         description: Grupo não encontrado
+ */
+apiGroupRoutes.get("/groups/:groupId/invite-code", tokenAuth, ApiGroupController.getGroupInviteCode);
+
+/**
+ * @swagger
+ * /api/groups/{groupId}/revoke-invite:
+ *   post:
+ *     summary: Revogar código de convite do grupo
+ *     description: |
+ *       Revoga o código de convite atual do grupo e gera um novo.
+ *       
+ *       **Suporte:**
+ *       - ✅ **Baileys:** Suportado
+ *       - ⚠️ **WhatsMeow:** Requer implementação no Go service
+ *     tags:
+ *       - Grupos
+ *     security:
+ *       - bearerAuth: []
+ *     parameters:
+ *       - in: path
+ *         name: groupId
+ *         required: true
+ *         schema:
+ *           type: string
+ *         description: ID do grupo (número puro ou JID completo)
+ *     responses:
+ *       200:
+ *         description: Código de convite revogado e novo código gerado
+ *         content:
+ *           application/json:
+ *             schema:
+ *               type: object
+ *               properties:
+ *                 success:
+ *                   type: boolean
+ *                 data:
+ *                   type: object
+ *                   properties:
+ *                     groupId:
+ *                       type: string
+ *                     newInviteCode:
+ *                       type: string
+ *                     newInviteUrl:
+ *                       type: string
+ *       401:
+ *         $ref: '#/components/responses/UnauthorizedError'
+ *       404:
+ *         description: Grupo não encontrado
+ */
+apiGroupRoutes.post("/groups/:groupId/revoke-invite", tokenAuth, ApiGroupController.revokeGroupInvite);
+
+/**
+ * @swagger
+ * /api/groups/{groupId}/leave:
+ *   delete:
+ *     summary: Sair do grupo
+ *     description: |
+ *       Faz o bot sair do grupo especificado.
+ *       
+ *       **Suporte:**
+ *       - ✅ **Baileys:** Suportado
+ *       - ⚠️ **WhatsMeow:** Requer implementação no Go service
+ *     tags:
+ *       - Grupos
+ *     security:
+ *       - bearerAuth: []
+ *     parameters:
+ *       - in: path
+ *         name: groupId
+ *         required: true
+ *         schema:
+ *           type: string
+ *         description: ID do grupo (número puro ou JID completo)
+ *     responses:
+ *       200:
+ *         description: Saída do grupo realizada com sucesso
+ *       401:
+ *         $ref: '#/components/responses/UnauthorizedError'
+ *       404:
+ *         description: Grupo não encontrado
+ */
+apiGroupRoutes.delete("/groups/:groupId/leave", tokenAuth, ApiGroupController.leaveGroup);
+
+/**
+ * @swagger
+ * /api/groups/find-by-invite/{inviteCode}:
+ *   get:
+ *     summary: Buscar grupo por código de convite
+ *     description: |
+ *       Busca informações de um grupo usando apenas o código de convite, sem precisar estar no grupo.
+ *       Útil para visualizar informações do grupo antes de entrar.
+ *       
+ *       **Suporte:**
+ *       - ✅ **Baileys:** Suportado
+ *       - ⚠️ **WhatsMeow:** Requer implementação no Go service
+ *     tags:
+ *       - Grupos
+ *     security:
+ *       - bearerAuth: []
+ *     parameters:
+ *       - in: path
+ *         name: inviteCode
+ *         required: true
+ *         schema:
+ *           type: string
+ *         description: Código de convite do grupo (extraído da URL https://chat.whatsapp.com/CODE)
+ *         example: "ABC123XYZ"
+ *     responses:
+ *       200:
+ *         description: Informações do grupo encontrado
+ *         content:
+ *           application/json:
+ *             schema:
+ *               type: object
+ *               properties:
+ *                 success:
+ *                   type: boolean
+ *                 data:
+ *                   allOf:
+ *                     - $ref: '#/components/schemas/GroupMetadata'
+ *                     - type: object
+ *                       properties:
+ *                         inviteCode:
+ *                           type: string
+ *                           description: Código de convite usado na busca
+ *       400:
+ *         description: Código de convite inválido
+ *         content:
+ *           application/json:
+ *             schema:
+ *               $ref: '#/components/schemas/ErrorResponse'
+ *       404:
+ *         description: Grupo não encontrado ou código de convite inválido
+ *         content:
+ *           application/json:
+ *             schema:
+ *               $ref: '#/components/schemas/ErrorResponse'
+ *       401:
+ *         $ref: '#/components/responses/UnauthorizedError'
+ */
+apiGroupRoutes.get("/groups/find-by-invite/:inviteCode", tokenAuth, ApiGroupController.findGroupByInviteCode);
 
 export default apiGroupRoutes;
 

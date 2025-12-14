@@ -636,7 +636,7 @@ export const updateGroupMembers = async (req: Request, res: Response): Promise<R
 
   try {
     // 4. Formatar participantes e verificar se existem no WhatsApp
-    const validatedParticipants: string[] = [];
+    let validatedParticipants: string[] = [];
     const invalidParticipants: Array<{participant: string; error: string}> = [];
 
     // Decidir provider ou Baileys para verificação (não usado, apenas formato)
@@ -656,12 +656,14 @@ export const updateGroupMembers = async (req: Request, res: Response): Promise<R
         continue;
       }
 
-      // Verificar se o número existe no WhatsApp (com timeout)
+      // Verificar se o número existe no WhatsApp e usar o JID correto retornado
+      // O WhatsApp pode retornar um JID diferente (corrigido) que deve ser usado
       try {
         const timeoutPromise = new Promise((_, reject) => {
           setTimeout(() => reject(new Error('Timeout checking WhatsApp number')), 10000);
         });
 
+        let correctJid = jid; // JID padrão caso não consiga verificar
         let exists = false;
         const useProviderForCheck = whatsapp?.channel === "whatsapp" && 
                                    (whatsapp?.provider === "whatsmeow" || 
@@ -676,6 +678,9 @@ export const updateGroupMembers = async (req: Request, res: Response): Promise<R
               timeoutPromise
             ]) as {exists: boolean; jid: string};
             exists = checkResult.exists;
+            if (checkResult.jid) {
+              correctJid = checkResult.jid.includes('@') ? checkResult.jid : `${checkResult.jid}@s.whatsapp.net`;
+            }
           } else {
             // Se provider não suporta checkNumber, adicionar mesmo assim (confiar na validação do WhatsApp)
             exists = true;
@@ -686,12 +691,19 @@ export const updateGroupMembers = async (req: Request, res: Response): Promise<R
             wbot.onWhatsApp(jid),
             timeoutPromise
           ]) as Array<{exists: boolean; jid: string}>;
-          exists = checkResult && checkResult.length > 0 && checkResult[0].exists;
+          
+          if (checkResult && checkResult.length > 0 && checkResult[0].exists) {
+            exists = true;
+            // Usar o JID correto retornado pelo WhatsApp (pode ser diferente do formatado)
+            correctJid = checkResult[0].jid;
+          } else {
+            exists = false;
+          }
         }
 
         if (exists) {
-          validatedParticipants.push(jid);
-          logger.debug({ participant, jid }, '✅ Participante válido no WhatsApp');
+          validatedParticipants.push(correctJid);
+          logger.info({ participant, originalJid: jid, correctJid }, '✅ Participante válido no WhatsApp (usando JID corrigido)');
         } else {
           invalidParticipants.push({
             participant: participant.toString(),
@@ -751,17 +763,416 @@ export const updateGroupMembers = async (req: Request, res: Response): Promise<R
       }
     });
   } catch (error: any) {
-    logger.error({ error: error?.message || error, whatsappId: whatsapp.id, groupId: formattedId, action }, '❌ Erro ao atualizar membros do grupo');
+    logger.error({ 
+      error: error?.message || error, 
+      errorData: error?.data, 
+      errorCode: error?.code,
+      errorStatus: error?.status,
+      whatsappId: whatsapp.id, 
+      groupId: formattedId, 
+      action 
+    }, '❌ Erro ao atualizar membros do grupo');
     
+    // Tratamento específico para erros do WhatsApp
     if (error.message?.includes('not-authorized') || error.message?.includes('not authorized')) {
-      throw new AppError("Not authorized to perform this action on this group", 403);
+      throw new AppError("Not authorized to perform this action on this group. You must be an admin to add/remove members.", 403);
     }
     
     if (error.message?.includes('item-not-found') || error.message?.includes('not found')) {
       throw new AppError("Group not found", 404);
     }
+
+    // Tratar erro "bad-request" com mais detalhes
+    if (error.message === 'bad-request' || error?.status === 400 || error?.code === 400) {
+      return res.status(400).json({
+        success: false,
+        error: "WhatsApp rejected the request. This can happen if:\n- One or more participants are not valid WhatsApp users\n- One or more participants have blocked you\n- You don't have permission to add members (must be admin)\n- The numbers are incorrectly formatted\n- WhatsApp rate limits have been exceeded",
+        code: "BAD_REQUEST",
+        details: {
+          message: error.message || "bad-request",
+          errorData: error?.data,
+          errorCode: error?.code
+        },
+        suggestion: "Try verifying each participant number individually using the /api/messages/check-number endpoint before adding to the group"
+      });
+    }
     
     throw new AppError(error.message || "Failed to update group members", 500);
+  }
+};
+
+/**
+ * Atualizar nome do grupo
+ * PUT /api/groups/:groupId/subject
+ */
+export const updateGroupSubject = async (req: Request, res: Response): Promise<Response> => {
+  const { groupId } = req.params;
+  const { subject } = req.body;
+
+  const { whatsapp, companyId } = await getWhatsAppFromToken(req);
+
+  const schema = Yup.object().shape({
+    subject: Yup.string()
+      .required("Subject is required")
+      .min(1, "Subject must have at least 1 character")
+      .max(255, "Subject must have at most 255 characters")
+  });
+
+  try {
+    await schema.validate({ subject });
+  } catch (err: any) {
+    throw new AppError(err.message, 400);
+  }
+
+  const { formattedId, error: formatError } = formatGroupId(groupId);
+  if (formatError || !formattedId) {
+    throw new AppError(`Invalid group ID format: ${formatError || "Unknown error"}`, 400);
+  }
+
+  try {
+    const useProvider = whatsapp?.channel === "whatsapp" && 
+                       (whatsapp?.provider === "whatsmeow" || 
+                        whatsapp?.provider === "meta" || 
+                        whatsapp?.provider === "metaapi" ||
+                        whatsapp?.provider === "cloudapi");
+
+    if (useProvider) {
+      const provider = WhatsAppServiceFactory.getProvider(whatsapp);
+      if (provider.updateGroupSubject) {
+        await provider.updateGroupSubject(whatsapp.id, formattedId, subject.trim());
+      } else {
+        throw new AppError("Group subject update not supported by this provider", 501);
+      }
+    } else {
+      const wbot = getWbot(whatsapp.id);
+      await wbot.groupUpdateSubject(formattedId, subject.trim());
+    }
+
+    // Atualizar nome no banco de dados
+    await Contact.update(
+      { name: subject.trim() },
+      { where: { remoteJid: formattedId, whatsappId: whatsapp.id, companyId } }
+    );
+
+    return res.status(200).json({
+      success: true,
+      message: "Group subject updated successfully",
+      data: { 
+        originalId: groupId,
+        groupId: formattedId,
+        subject: subject.trim()
+      }
+    });
+  } catch (error: any) {
+    logger.error({ error: error?.message || error, whatsappId: whatsapp.id, groupId: formattedId }, '❌ Erro ao atualizar nome do grupo');
+    throw new AppError(error.message || "Failed to update group subject", 500);
+  }
+};
+
+/**
+ * Atualizar descrição do grupo
+ * PUT /api/groups/:groupId/description
+ */
+export const updateGroupDescription = async (req: Request, res: Response): Promise<Response> => {
+  const { groupId } = req.params;
+  const { description } = req.body;
+
+  const { whatsapp } = await getWhatsAppFromToken(req);
+
+  const schema = Yup.object().shape({
+    description: Yup.string()
+      .nullable()
+      .max(1024, "Description must have at most 1024 characters")
+  });
+
+  try {
+    await schema.validate({ description });
+  } catch (err: any) {
+    throw new AppError(err.message, 400);
+  }
+
+  const { formattedId, error: formatError } = formatGroupId(groupId);
+  if (formatError || !formattedId) {
+    throw new AppError(`Invalid group ID format: ${formatError || "Unknown error"}`, 400);
+  }
+
+  try {
+    const useProvider = whatsapp?.channel === "whatsapp" && 
+                       (whatsapp?.provider === "whatsmeow" || 
+                        whatsapp?.provider === "meta" || 
+                        whatsapp?.provider === "metaapi" ||
+                        whatsapp?.provider === "cloudapi");
+
+    if (useProvider) {
+      const provider = WhatsAppServiceFactory.getProvider(whatsapp);
+      if (provider.updateGroupDescription) {
+        await provider.updateGroupDescription(whatsapp.id, formattedId, description?.trim() || "");
+      } else {
+        throw new AppError("Group description update not supported by this provider", 501);
+      }
+    } else {
+      const wbot = getWbot(whatsapp.id);
+      await wbot.groupUpdateDescription(formattedId, description?.trim() || "");
+    }
+
+    return res.status(200).json({
+      success: true,
+      message: "Group description updated successfully",
+      data: { 
+        originalId: groupId,
+        groupId: formattedId,
+        description: description?.trim() || ""
+      }
+    });
+  } catch (error: any) {
+    logger.error({ error: error?.message || error, whatsappId: whatsapp.id, groupId: formattedId }, '❌ Erro ao atualizar descrição do grupo');
+    throw new AppError(error.message || "Failed to update group description", 500);
+  }
+};
+
+/**
+ * Obter código de convite do grupo
+ * GET /api/groups/:groupId/invite-code
+ */
+export const getGroupInviteCode = async (req: Request, res: Response): Promise<Response> => {
+  const { groupId } = req.params;
+
+  const { whatsapp } = await getWhatsAppFromToken(req);
+
+  const { formattedId, error: formatError } = formatGroupId(groupId);
+  if (formatError || !formattedId) {
+    throw new AppError(`Invalid group ID format: ${formatError || "Unknown error"}`, 400);
+  }
+
+  try {
+    const useProvider = whatsapp?.channel === "whatsapp" && 
+                       (whatsapp?.provider === "whatsmeow" || 
+                        whatsapp?.provider === "meta" || 
+                        whatsapp?.provider === "metaapi" ||
+                        whatsapp?.provider === "cloudapi");
+
+    let inviteCode: string;
+
+    if (useProvider) {
+      const provider = WhatsAppServiceFactory.getProvider(whatsapp);
+      if (provider.getGroupInviteCode) {
+        inviteCode = await provider.getGroupInviteCode(whatsapp.id, formattedId);
+      } else {
+        throw new AppError("Group invite code not supported by this provider", 501);
+      }
+    } else {
+      const wbot = getWbot(whatsapp.id);
+      inviteCode = await wbot.groupInviteCode(formattedId);
+    }
+
+    return res.status(200).json({
+      success: true,
+      message: "Group invite code retrieved successfully",
+      data: {
+        originalId: groupId,
+        groupId: formattedId,
+        inviteCode,
+        inviteUrl: `https://chat.whatsapp.com/${inviteCode}`
+      }
+    });
+  } catch (error: any) {
+    logger.error({ error: error?.message || error, whatsappId: whatsapp.id, groupId: formattedId }, '❌ Erro ao obter código de convite do grupo');
+    throw new AppError(error.message || "Failed to get group invite code", 500);
+  }
+};
+
+/**
+ * Revogar código de convite do grupo
+ * POST /api/groups/:groupId/revoke-invite
+ */
+export const revokeGroupInvite = async (req: Request, res: Response): Promise<Response> => {
+  const { groupId } = req.params;
+
+  const { whatsapp } = await getWhatsAppFromToken(req);
+
+  const { formattedId, error: formatError } = formatGroupId(groupId);
+  if (formatError || !formattedId) {
+    throw new AppError(`Invalid group ID format: ${formatError || "Unknown error"}`, 400);
+  }
+
+  try {
+    const useProvider = whatsapp?.channel === "whatsapp" && 
+                       (whatsapp?.provider === "whatsmeow" || 
+                        whatsapp?.provider === "meta" || 
+                        whatsapp?.provider === "metaapi" ||
+                        whatsapp?.provider === "cloudapi");
+
+    let newInviteCode: string;
+
+    if (useProvider) {
+      const provider = WhatsAppServiceFactory.getProvider(whatsapp);
+      if (provider.revokeGroupInvite) {
+        newInviteCode = await provider.revokeGroupInvite(whatsapp.id, formattedId);
+      } else {
+        throw new AppError("Group invite revocation not supported by this provider", 501);
+      }
+    } else {
+      const wbot = getWbot(whatsapp.id);
+      newInviteCode = await wbot.groupRevokeInvite(formattedId);
+    }
+
+    return res.status(200).json({
+      success: true,
+      message: "Group invite code revoked successfully",
+      data: {
+        originalId: groupId,
+        groupId: formattedId,
+        newInviteCode,
+        newInviteUrl: `https://chat.whatsapp.com/${newInviteCode}`
+      }
+    });
+  } catch (error: any) {
+    logger.error({ error: error?.message || error, whatsappId: whatsapp.id, groupId: formattedId }, '❌ Erro ao revogar código de convite do grupo');
+    throw new AppError(error.message || "Failed to revoke group invite code", 500);
+  }
+};
+
+/**
+ * Sair do grupo
+ * DELETE /api/groups/:groupId/leave
+ */
+export const leaveGroup = async (req: Request, res: Response): Promise<Response> => {
+  const { groupId } = req.params;
+
+  const { whatsapp, companyId } = await getWhatsAppFromToken(req);
+
+  const { formattedId, error: formatError } = formatGroupId(groupId);
+  if (formatError || !formattedId) {
+    throw new AppError(`Invalid group ID format: ${formatError || "Unknown error"}`, 400);
+  }
+
+  try {
+    const useProvider = whatsapp?.channel === "whatsapp" && 
+                       (whatsapp?.provider === "whatsmeow" || 
+                        whatsapp?.provider === "meta" || 
+                        whatsapp?.provider === "metaapi" ||
+                        whatsapp?.provider === "cloudapi");
+
+    if (useProvider) {
+      const provider = WhatsAppServiceFactory.getProvider(whatsapp);
+      if (provider.leaveGroup) {
+        await provider.leaveGroup(whatsapp.id, formattedId);
+      } else {
+        throw new AppError("Leave group not supported by this provider", 501);
+      }
+    } else {
+      const wbot = getWbot(whatsapp.id);
+      await wbot.groupLeave(formattedId);
+    }
+
+    // Marcar grupo como inativo no banco
+    await Contact.update(
+      { active: false },
+      { where: { remoteJid: formattedId, whatsappId: whatsapp.id, companyId } }
+    );
+
+    return res.status(200).json({
+      success: true,
+      message: "Successfully left the group",
+      data: { 
+        originalId: groupId,
+        groupId: formattedId
+      }
+    });
+  } catch (error: any) {
+    logger.error({ error: error?.message || error, whatsappId: whatsapp.id, groupId: formattedId }, '❌ Erro ao sair do grupo');
+    throw new AppError(error.message || "Failed to leave group", 500);
+  }
+};
+
+/**
+ * Buscar grupo por código de convite
+ * GET /api/groups/find-by-invite/:inviteCode
+ */
+export const findGroupByInviteCode = async (req: Request, res: Response): Promise<Response> => {
+  const { inviteCode } = req.params;
+
+  const { whatsapp } = await getWhatsAppFromToken(req);
+
+  if (!inviteCode || inviteCode.trim().length === 0) {
+    throw new AppError("Invite code is required", 400);
+  }
+
+  const trimmedCode = inviteCode.trim();
+
+  // Validar se é um JID (termina com @g.us) ao invés de código de convite
+  if (trimmedCode.includes('@g.us')) {
+    throw new AppError(
+      "Invalid invite code format. You provided a group JID instead of an invite code. " +
+      "Invite codes are extracted from URLs like https://chat.whatsapp.com/CODE. " +
+      "If you want to get group information by JID, use the /api/groups/:groupId endpoint instead.",
+      400
+    );
+  }
+
+  // Validar formato básico de código de convite
+  // Códigos de convite do WhatsApp geralmente têm 22 caracteres alfanuméricos
+  // Mas podem variar, então vamos aceitar qualquer string que não seja JID
+  if (trimmedCode.length < 5 || trimmedCode.length > 100) {
+    throw new AppError(
+      "Invalid invite code format. Invite codes should be between 5 and 100 characters. " +
+      "Extract the code from a WhatsApp group invite URL: https://chat.whatsapp.com/CODE",
+      400
+    );
+  }
+
+  try {
+    const useProvider = whatsapp?.channel === "whatsapp" && 
+                       (whatsapp?.provider === "whatsmeow" || 
+                        whatsapp?.provider === "meta" || 
+                        whatsapp?.provider === "metaapi" ||
+                        whatsapp?.provider === "cloudapi");
+
+    let groupMetadata: IGroupMetadata;
+
+    if (useProvider) {
+      const provider = WhatsAppServiceFactory.getProvider(whatsapp);
+      if (provider.getGroupInviteInfo) {
+        groupMetadata = await provider.getGroupInviteInfo(whatsapp.id, trimmedCode);
+      } else {
+        throw new AppError("Group invite info lookup not supported by this provider", 501);
+      }
+    } else {
+      const wbot = getWbot(whatsapp.id);
+      const metadata = await wbot.groupGetInviteInfo(trimmedCode);
+      groupMetadata = convertBaileysGroupMetadata(metadata);
+    }
+
+    return res.status(200).json({
+      success: true,
+      message: "Group information retrieved successfully",
+      data: {
+        ...groupMetadata,
+        inviteCode: trimmedCode
+      }
+    });
+  } catch (error: any) {
+    logger.error({ error: error?.message || error, whatsappId: whatsapp.id, inviteCode: trimmedCode }, '❌ Erro ao buscar grupo por código de convite');
+    
+    // Se já é um AppError com status code, propagar
+    if (error.statusCode) {
+      throw error;
+    }
+    
+    // Tratar erros específicos do WhatsApp/WhatsMeow
+    if (error.message?.includes('bad-request') || error.message?.includes('400')) {
+      throw new AppError(
+        "Invalid invite code. The code may be expired, invalid, or in the wrong format. " +
+        "Make sure you're using the code extracted from a WhatsApp group invite URL: https://chat.whatsapp.com/CODE",
+        400
+      );
+    }
+    
+    if (error.message?.includes('item-not-found') || error.message?.includes('not found') || error.message?.includes('invalid')) {
+      throw new AppError("Group not found or invite code is invalid/expired", 404);
+    }
+    
+    throw new AppError(error.message || "Failed to get group information from invite code", 500);
   }
 };
 
