@@ -499,7 +499,10 @@ const MainListItems = ({ isMobile = false, closeDrawer }) => {
   useEffect(() => {
     const delayDebounceFn = setTimeout(() => {
       if (whatsApps.length > 0) {
+        // Filtrar conexões website - elas sempre são consideradas conectadas
         const offlineWhats = whatsApps.filter((whats) => {
+          // Website sempre é considerado online
+          if (whats.channel === "website") return false;
           return (
             whats.status === "qrcode" ||
             whats.status === "PAIRING" ||
@@ -532,7 +535,10 @@ const MainListItems = ({ isMobile = false, closeDrawer }) => {
   const getConnectionStatusClass = () => {
     if (!connectionWarning) return "success";
 
+    // Filtrar conexões website - elas sempre são consideradas conectadas
     const offlineWhats = whatsApps.filter((whats) => {
+      // Website sempre é considerado online
+      if (whats.channel === "website") return false;
       return whats.status === "DISCONNECTED" || whats.status === "TIMEOUT";
     });
 
@@ -544,7 +550,10 @@ const MainListItems = ({ isMobile = false, closeDrawer }) => {
   };
 
   const getConnectionStatusText = () => {
+    // Filtrar conexões website - elas sempre são consideradas conectadas
     const disconnectedCount = whatsApps.filter((whats) => {
+      // Website sempre é considerado online
+      if (whats.channel === "website") return false;
       return (
         whats.status === "qrcode" ||
         whats.status === "PAIRING" ||
@@ -554,6 +563,7 @@ const MainListItems = ({ isMobile = false, closeDrawer }) => {
       );
     }).length;
 
+    // Website sempre conta como conectado
     const connectedCount = whatsApps.length - disconnectedCount;
 
     if (disconnectedCount > 0) {
@@ -566,7 +576,10 @@ const MainListItems = ({ isMobile = false, closeDrawer }) => {
   const getConnectionStatusIcon = () => {
     if (!connectionWarning) return <Wifi className="connection-icon" />;
 
+    // Filtrar conexões website - elas sempre são consideradas conectadas
     const offlineWhats = whatsApps.filter((whats) => {
+      // Website sempre é considerado online
+      if (whats.channel === "website") return false;
       return whats.status === "DISCONNECTED" || whats.status === "TIMEOUT";
     });
 

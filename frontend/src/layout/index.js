@@ -123,7 +123,10 @@ const LoggedInLayout = ({ children }) => {
   useEffect(() => {
     const delayDebounceFn = setTimeout(() => {
       if (whatsApps.length > 0) {
+        // Filtrar conexões website - elas sempre são consideradas conectadas
         const offlineWhats = whatsApps.filter((whats) => {
+          // Website sempre é considerado online
+          if (whats.channel === "website") return false;
           return (
             whats.status === "qrcode" ||
             whats.status === "PAIRING" ||
@@ -189,9 +192,14 @@ const LoggedInLayout = ({ children }) => {
 
   const getConnectionStatusClass = () => {
     if (!connectionWarning) return "online";
+    // Filtrar conexões website - elas sempre são consideradas conectadas
     if (
       whatsApps.some(
-        (whats) => whats.status === "DISCONNECTED" || whats.status === "TIMEOUT"
+        (whats) => {
+          // Website sempre é considerado online
+          if (whats.channel === "website") return false;
+          return whats.status === "DISCONNECTED" || whats.status === "TIMEOUT";
+        }
       )
     ) {
       return "offline";
@@ -200,14 +208,18 @@ const LoggedInLayout = ({ children }) => {
   };
 
   const getConnectionStatusText = () => {
-    const disconnectedCount = whatsApps.filter(
-      (whats) =>
+    // Filtrar conexões website - elas sempre são consideradas conectadas
+    const disconnectedCount = whatsApps.filter((whats) => {
+      // Website sempre é considerado online
+      if (whats.channel === "website") return false;
+      return (
         whats.status === "DISCONNECTED" ||
         whats.status === "TIMEOUT" ||
         whats.status === "qrcode" ||
         whats.status === "PAIRING" ||
         whats.status === "OPENING"
-    ).length;
+      );
+    }).length;
 
     const connectedCount = whatsApps.length - disconnectedCount;
 
@@ -216,9 +228,14 @@ const LoggedInLayout = ({ children }) => {
         "connections.online"
       )}`;
 
+    // Filtrar conexões website - elas sempre são consideradas conectadas
     if (
       whatsApps.some(
-        (whats) => whats.status === "DISCONNECTED" || whats.status === "TIMEOUT"
+        (whats) => {
+          // Website sempre é considerado online
+          if (whats.channel === "website") return false;
+          return whats.status === "DISCONNECTED" || whats.status === "TIMEOUT";
+        }
       )
     ) {
       return `${connectedCount}/${whatsApps.length} ${i18n.t(

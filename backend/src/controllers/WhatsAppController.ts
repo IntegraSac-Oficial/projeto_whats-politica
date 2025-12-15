@@ -72,6 +72,7 @@ interface WhatsappData {
   collectiveVacationStart?: string;
   collectiveVacationEnd?: string;
   queueIdImportMessages?: number;
+  websiteUrl?: string;
 }
 
 interface QueryParams {
@@ -221,7 +222,8 @@ export const store = async (req: Request, res: Response): Promise<Response> => {
     collectiveVacationEnd,
     collectiveVacationMessage,
     collectiveVacationStart,
-    queueIdImportMessages
+    queueIdImportMessages,
+    websiteUrl: (req.body as any).websiteUrl
   });
 
   StartWhatsAppSession(whatsapp, companyId);

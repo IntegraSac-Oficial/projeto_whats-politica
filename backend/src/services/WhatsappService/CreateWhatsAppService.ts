@@ -51,6 +51,7 @@ interface Request {
   // Meta API fields
   metaAppId?: string;
   metaAppSecret?: string;
+  websiteUrl?: string;
 }
 
 interface Response {
@@ -101,7 +102,8 @@ const CreateWhatsAppService = async ({
   collectiveVacationStart,
   queueIdImportMessages,
   metaAppId,
-  metaAppSecret
+  metaAppSecret,
+  websiteUrl
 }: Request): Promise<Response> => {
   const company = await Company.findOne({
     where: {
@@ -237,7 +239,8 @@ const CreateWhatsAppService = async ({
       queueIdImportMessages,
       // Meta API fields
       metaAppId: metaAppId || null,
-      metaAppSecret: metaAppSecret || null
+      metaAppSecret: metaAppSecret || null,
+      websiteUrl: websiteUrl || null
     },
     { include: ["queues"] }
   );

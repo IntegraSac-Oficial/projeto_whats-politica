@@ -1093,7 +1093,9 @@ const Connections = () => {
           <div className={classes.statusHeader}>
             <CustomToolTip
               title={
-                whatsApp.status === "DISCONNECTED"
+                whatsApp.channel === "website"
+                  ? i18n.t("connections.toolTips.connected.title") || "Conectado"
+                  : whatsApp.status === "DISCONNECTED"
                   ? i18n.t("connections.toolTips.disconnected.title")
                   : whatsApp.status === "OPENING"
                   ? i18n.t("connections.toolTips.qrcode.title")
@@ -1104,7 +1106,9 @@ const Connections = () => {
                   : i18n.t("connections.toolTips.timeout.title")
               }
               content={
-                whatsApp.status === "DISCONNECTED"
+                whatsApp.channel === "website"
+                  ? "Conexão website ativa. O widget está pronto para receber mensagens."
+                  : whatsApp.status === "DISCONNECTED"
                   ? i18n.t("connections.toolTips.disconnected.content")
                   : whatsApp.status === "OPENING"
                   ? i18n.t("connections.buttons.connecting")
@@ -1118,12 +1122,12 @@ const Connections = () => {
               <div
                 className={classes.statusBadge}
                 style={{
-                  color: getStatusColor(whatsApp.status),
-                  backgroundColor: getStatusBackgroundColor(whatsApp.status),
+                  color: getStatusColor(whatsApp.status, whatsApp.channel),
+                  backgroundColor: getStatusBackgroundColor(whatsApp.status, whatsApp.channel),
                 }}
               >
                 {renderStatusIcon(whatsApp)}
-                {getStatusText(whatsApp.status)}
+                {getStatusText(whatsApp.status, whatsApp.channel)}
               </div>
             </CustomToolTip>
 
@@ -1132,6 +1136,33 @@ const Connections = () => {
                 role={user.profile}
                 perform="connections-page:addConnection"
                 yes={() => {
+                  // Para website, mostrar apenas editar e deletar
+                  if (whatsApp.channel === "website") {
+                    return (
+                      <>
+                        <IconButton
+                          size="small"
+                          onClick={() => handleEditWhatsApp(whatsApp)}
+                          className={classes.iconButton}
+                          color="primary"
+                        >
+                          <Edit fontSize="small" />
+                        </IconButton>
+
+                        <IconButton
+                          size="small"
+                          onClick={() => {
+                            handleOpenConfirmationModal("delete", whatsApp.id);
+                          }}
+                          className={classes.iconButton}
+                          color="secondary"
+                        >
+                          <DeleteOutline fontSize="small" />
+                        </IconButton>
+                      </>
+                    );
+                  }
+
                   const isMeta = isMetaChannel(whatsApp.channel);
 
                   return (
@@ -1277,6 +1308,17 @@ const Connections = () => {
   };
 
   const renderStatusIcon = (whatsApp) => {
+    // Para website, sempre mostrar como conectado
+    if (whatsApp.channel === "website") {
+      return (
+        <SignalCellular4Bar
+          fontSize="small"
+          style={{ color: green[500] }}
+          className={classes.statusIcon}
+        />
+      );
+    }
+
     if (whatsApp.status === "DISCONNECTED") {
       return (
         <SignalCellularConnectedNoInternet0Bar
@@ -1313,7 +1355,12 @@ const Connections = () => {
     return null;
   };
 
-  const getStatusText = (status) => {
+  const getStatusText = (status, channel) => {
+    // Para website, sempre retornar "Conectado"
+    if (channel === "website") {
+      return i18n.t("connections.status.connected") || "Conectado";
+    }
+
     switch (status) {
       case "CONNECTED":
         return i18n.t("connections.status.connected");
@@ -1332,7 +1379,12 @@ const Connections = () => {
     }
   };
 
-  const getStatusColor = (status) => {
+  const getStatusColor = (status, channel) => {
+    // Para website, sempre retornar verde (conectado)
+    if (channel === "website") {
+      return green[500];
+    }
+
     switch (status) {
       case "CONNECTED":
         return green[500];
@@ -1350,7 +1402,12 @@ const Connections = () => {
     }
   };
 
-  const getStatusBackgroundColor = (status) => {
+  const getStatusBackgroundColor = (status, channel) => {
+    // Para website, sempre retornar verde (conectado)
+    if (channel === "website") {
+      return "rgba(76, 175, 80, 0.15)";
+    }
+
     switch (status) {
       case "CONNECTED":
         return "rgba(76, 175, 80, 0.15)";
@@ -1415,6 +1472,12 @@ const Connections = () => {
   };
 
   const renderActionButtons = (whatsApp) => {
+    // Para website, não mostrar botões de ação (QR code, tentar novamente, etc)
+    // Apenas os ícones padrão (editar, deletar) já são suficientes
+    if (whatsApp.channel === "website") {
+      return null;
+    }
+
     return (
       <div className={classes.actionButtons}>
         {whatsApp.status === "qrcode" && whatsApp.provider === "meta" && (
@@ -1836,6 +1899,14 @@ const Connections = () => {
                               </Typography>
                             ) : null;
                           })()}
+                          {whatsApp.channel === "website" && whatsApp.websiteUrl && (
+                            <Typography 
+                              className={classes.providerText}
+                              style={{ color: "#f44336" }}
+                            >
+                              {whatsApp.websiteUrl}
+                            </Typography>
+                          )}
                         </div>
                       </div>
 

@@ -279,6 +279,10 @@ class Whatsapp extends Model<Whatsapp> {
   @AllowNull(true)
   @Column
   metaTokenExpiresAt: Date;
+
+  @AllowNull(true)
+  @Column(DataType.TEXT)
+  websiteUrl: string;
 }
 
 export default Whatsapp;

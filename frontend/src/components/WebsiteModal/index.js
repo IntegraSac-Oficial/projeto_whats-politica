@@ -147,6 +147,7 @@ const WebsiteModal = ({ open, onClose, whatsAppId }) => {
         channel: "website",
         token: apiKey,
         status: "CONNECTED",
+        websiteUrl: values.websiteUrl || null,
       };
 
       if (whatsAppId) {
