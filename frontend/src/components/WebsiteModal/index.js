@@ -1,0 +1,341 @@
+import React, { useState, useEffect, useCallback } from "react";
+import * as Yup from "yup";
+import { Formik, Form, Field } from "formik";
+import { useToast } from "../../hooks/useToast";
+import { makeStyles } from "@material-ui/core/styles";
+import { green } from "@material-ui/core/colors";
+import {
+  Dialog,
+  DialogTitle,
+  DialogContent,
+  DialogActions,
+  TextField,
+  Button,
+  CircularProgress,
+  Grid,
+  Typography,
+  Box,
+  IconButton,
+  InputAdornment,
+  Paper,
+} from "@material-ui/core";
+import {
+  FileCopy,
+  Refresh,
+  Language,
+} from "@material-ui/icons";
+import api from "../../services/api";
+import { i18n } from "../../translate/i18n";
+import toastError from "../../errors/toastError";
+import QueueSelect from "../QueueSelect";
+
+const useStyles = makeStyles((theme) => ({
+  root: {
+    display: "flex",
+    flexDirection: "column",
+    width: "100%",
+  },
+  formControl: {
+    width: "100%",
+    marginBottom: theme.spacing(2),
+    "& .MuiOutlinedInput-root": {
+      borderRadius: 10,
+    },
+  },
+  textField: {
+    "& .MuiOutlinedInput-root": {
+      borderRadius: 10,
+    },
+  },
+  buttonProgress: {
+    color: green[500],
+    position: "absolute",
+    top: "50%",
+    left: "50%",
+    marginTop: -12,
+    marginLeft: -12,
+  },
+  btnWrapper: {
+    position: "relative",
+  },
+  apiKeyContainer: {
+    padding: theme.spacing(2),
+    backgroundColor: theme.palette.background.default,
+    borderRadius: 10,
+    marginTop: theme.spacing(2),
+  },
+  apiKeyField: {
+    "& .MuiOutlinedInput-root": {
+      fontFamily: "monospace",
+      fontSize: "0.875rem",
+    },
+  },
+  copyButton: {
+    minWidth: "auto",
+  },
+  infoBox: {
+    padding: theme.spacing(2),
+    backgroundColor: theme.palette.info.light,
+    borderRadius: 10,
+    marginTop: theme.spacing(2),
+  },
+}));
+
+const WebsiteModal = ({ open, onClose, whatsAppId }) => {
+  const classes = useStyles();
+  const toast = useToast();
+  const [isSubmitting, setIsSubmitting] = useState(false);
+  const [whatsApp, setWhatsApp] = useState(null);
+  const [apiKey, setApiKey] = useState("");
+  const [copied, setCopied] = useState(false);
+
+  useEffect(() => {
+    if (open && whatsAppId) {
+      fetchWhatsApp();
+    } else if (open && !whatsAppId) {
+      // Novo website - gerar API Key
+      generateApiKey();
+    }
+  }, [open, whatsAppId]);
+
+  const fetchWhatsApp = async () => {
+    try {
+      const { data } = await api.get(`/whatsapp/${whatsAppId}`);
+      setWhatsApp(data);
+      setApiKey(data.token || "");
+    } catch (err) {
+      toastError(err);
+    }
+  };
+
+  const generateApiKey = () => {
+    const charset =
+      "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789";
+    let key = "";
+    for (let i = 0; i < 40; i++) {
+      const randomIndex = Math.floor(Math.random() * charset.length);
+      key += charset.charAt(randomIndex);
+    }
+    setApiKey(key);
+  };
+
+  const handleRefreshApiKey = () => {
+    generateApiKey();
+    setCopied(false);
+  };
+
+  const handleCopyApiKey = () => {
+    navigator.clipboard.writeText(apiKey);
+    setCopied(true);
+    toast.success("API Key copiada!");
+    setTimeout(() => setCopied(false), 2000);
+  };
+
+  const handleClose = useCallback(() => {
+    setWhatsApp(null);
+    setApiKey("");
+    setCopied(false);
+    onClose();
+  }, [onClose]);
+
+  const handleSubmit = async (values) => {
+    try {
+      setIsSubmitting(true);
+
+      const whatsappData = {
+        name: values.name,
+        channel: "website",
+        token: apiKey,
+        status: "CONNECTED",
+      };
+
+      if (whatsAppId) {
+        // Editar conexão existente
+        await api.put(`/whatsapp/${whatsAppId}`, whatsappData);
+        toast.success("Conexão website atualizada com sucesso!");
+      } else {
+        // Criar nova conexão
+        const { data } = await api.post("/whatsapp", whatsappData);
+        toast.success("Conexão website criada com sucesso!");
+      }
+
+      handleClose();
+    } catch (err) {
+      console.error(err);
+      toastError(err);
+    } finally {
+      setIsSubmitting(false);
+    }
+  };
+
+  const validationSchema = Yup.object().shape({
+    name: Yup.string().required("Nome é obrigatório"),
+    websiteUrl: Yup.string().url("URL inválida"),
+  });
+
+  return (
+    <Dialog open={open} onClose={handleClose} maxWidth="md" fullWidth>
+      <DialogTitle>
+        {whatsAppId ? "Editar Conexão Website" : "Nova Conexão Website"}
+      </DialogTitle>
+      <Formik
+        initialValues={{
+          name: whatsApp?.name || "",
+          websiteUrl: whatsApp?.websiteUrl || "",
+        }}
+        enableReinitialize
+        validationSchema={validationSchema}
+        onSubmit={handleSubmit}
+      >
+        {({ values, errors, touched, setFieldValue }) => (
+          <Form>
+            <DialogContent dividers>
+              <Grid container spacing={2}>
+                <Grid item xs={12}>
+                  <Field
+                    as={TextField}
+                    label="Nome da Conexão *"
+                    name="name"
+                    fullWidth
+                    variant="outlined"
+                    className={classes.textField}
+                    error={touched.name && !!errors.name}
+                    helperText={touched.name && errors.name}
+                  />
+                </Grid>
+
+                <Grid item xs={12}>
+                  <Field
+                    as={TextField}
+                    label="URL do Website (opcional)"
+                    name="websiteUrl"
+                    fullWidth
+                    variant="outlined"
+                    className={classes.textField}
+                    placeholder="https://meusite.com.br"
+                    error={touched.websiteUrl && !!errors.websiteUrl}
+                    helperText={
+                      touched.websiteUrl && errors.websiteUrl
+                        ? errors.websiteUrl
+                        : "URL do site onde o widget será integrado"
+                    }
+                    InputProps={{
+                      startAdornment: (
+                        <InputAdornment position="start">
+                          <Language />
+                        </InputAdornment>
+                      ),
+                    }}
+                  />
+                </Grid>
+
+                <Grid item xs={12}>
+                  <Paper className={classes.apiKeyContainer}>
+                    <Box
+                      display="flex"
+                      justifyContent="space-between"
+                      alignItems="center"
+                      mb={1}
+                    >
+                      <Typography variant="subtitle2" fontWeight="bold">
+                        API Key
+                      </Typography>
+                      <Box>
+                        <IconButton
+                          size="small"
+                          onClick={handleRefreshApiKey}
+                          className={classes.copyButton}
+                          title="Gerar nova API Key"
+                        >
+                          <Refresh fontSize="small" />
+                        </IconButton>
+                        <IconButton
+                          size="small"
+                          onClick={handleCopyApiKey}
+                          className={classes.copyButton}
+                          title="Copiar API Key"
+                          color={copied ? "primary" : "default"}
+                        >
+                          <FileCopy fontSize="small" />
+                        </IconButton>
+                      </Box>
+                    </Box>
+                    <TextField
+                      fullWidth
+                      value={apiKey}
+                      variant="outlined"
+                      className={classes.apiKeyField}
+                      InputProps={{
+                        readOnly: true,
+                      }}
+                      helperText="Use esta API Key para autenticar o widget no seu website"
+                    />
+                  </Paper>
+                </Grid>
+
+                <Grid item xs={12}>
+                  <Paper className={classes.infoBox}>
+                    <Typography variant="body2" component="div">
+                      <strong>Como integrar o widget:</strong>
+                      <ol style={{ marginTop: 8, paddingLeft: 20 }}>
+                        <li>Copie a API Key acima</li>
+                        <li>Adicione o código abaixo no seu website:</li>
+                      </ol>
+                      <Box
+                        component="pre"
+                        style={{
+                          backgroundColor: "#f5f5f5",
+                          padding: 12,
+                          borderRadius: 4,
+                          overflow: "auto",
+                          fontSize: "0.75rem",
+                          marginTop: 8,
+                        }}
+                      >
+                        {`<script>
+  (function() {
+    var script = document.createElement('script');
+    script.src = '${window.location.origin}/widget/helpchats-widget.js';
+    script.setAttribute('data-api-key', '${apiKey}');
+    document.head.appendChild(script);
+  })();
+</script>`}
+                      </Box>
+                      <Typography variant="body2" style={{ marginTop: 8, fontSize: "0.75rem" }}>
+                        <strong>Nota:</strong> Cole este código antes do fechamento da tag &lt;/body&gt; do seu website.
+                      </Typography>
+                    </Typography>
+                  </Paper>
+                </Grid>
+              </Grid>
+            </DialogContent>
+            <DialogActions>
+              <Button onClick={handleClose} color="secondary">
+                Cancelar
+              </Button>
+              <div className={classes.btnWrapper}>
+                <Button
+                  type="submit"
+                  variant="contained"
+                  color="primary"
+                  disabled={isSubmitting}
+                >
+                  {whatsAppId ? "Salvar" : "Criar"}
+                </Button>
+                {isSubmitting && (
+                  <CircularProgress
+                    size={24}
+                    className={classes.buttonProgress}
+                  />
+                )}
+              </div>
+            </DialogActions>
+          </Form>
+        )}
+      </Formik>
+    </Dialog>
+  );
+};
+
+export default WebsiteModal;
+

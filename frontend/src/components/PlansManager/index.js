@@ -102,6 +102,7 @@ export function PlanManagerForm(props) {
     useSchedules: true,
     useInternalChat: true,
     useExternalApi: true,
+    useApiDocs: false,
     useKanban: true,
     useOpenAi: true,
     useIntegrations: true,
@@ -410,6 +411,35 @@ export function PlanManagerForm(props) {
                   label="API Externa"
                   labelId="useExternalApi-selection-label"
                   name="useExternalApi"
+                  margin="dense"
+                >
+                  <MenuItem value={true}>
+                    {i18n.t("plans.form.enabled")}
+                  </MenuItem>
+                  <MenuItem value={false}>
+                    {i18n.t("plans.form.disabled")}
+                  </MenuItem>
+                </Field>
+              </FormControl>
+            </Grid>
+
+            {/* API Docs */}
+            <Grid xs={12} sm={8} md={2} item className={classes.rounded}>
+              <FormControl
+                margin="dense"
+                variant="outlined"
+                fullWidth
+                className={classes.rounded}
+              >
+                <InputLabel htmlFor="useApiDocs-selection">
+                  API Docs
+                </InputLabel>
+                <Field
+                  as={Select}
+                  id="useApiDocs-selection"
+                  label="API Docs"
+                  labelId="useApiDocs-selection-label"
+                  name="useApiDocs"
                   margin="dense"
                 >
                   <MenuItem value={true}>
@@ -735,6 +765,7 @@ export default function PlansManager() {
       useSchedules: true,
       useInternalChat: true,
       useExternalApi: true,
+      useApiDocs: false,
       useKanban: true,
       useOpenAi: true,
       useIntegrations: true,
@@ -752,6 +783,7 @@ export default function PlansManager() {
     let useSchedules = data.useSchedules === false ? false : true;
     let useInternalChat = data.useInternalChat === false ? false : true;
     let useExternalApi = data.useExternalApi === false ? false : true;
+    let useApiDocs = data.useApiDocs === false ? false : true;
     let useKanban = data.useKanban === false ? false : true;
     let useOpenAi = data.useOpenAi === false ? false : true;
     let useIntegrations = data.useIntegrations === false ? false : true;
@@ -771,6 +803,7 @@ export default function PlansManager() {
       useSchedules,
       useInternalChat,
       useExternalApi,
+      useApiDocs,
       useKanban,
       useOpenAi,
       useIntegrations,

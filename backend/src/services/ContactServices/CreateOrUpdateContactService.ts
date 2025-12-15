@@ -441,30 +441,52 @@ const findOrCreateContact = async (request: Request): Promise<Contact> => {
     wbot
   } = request;
 
-  // Validação inicial: garantir que rawNumber existe
+  // Validação inicial: garantir que rawNumber existe (exceto para website que usa email)
   if (!rawNumber || rawNumber === null || rawNumber === undefined || (typeof rawNumber === 'string' && rawNumber.trim() === "")) {
-    logger.error({ 
-      request: { 
-        name: request.name,
-        number: request.number,
-        isGroup: request.isGroup,
-        companyId: request.companyId,
-        whatsappId: request.whatsappId,
-        remoteJid: request.remoteJid,
-        wbot: request.wbot ? 'present' : 'undefined' 
-      },
-      rawNumber,
-      companyId 
-    }, '❌ Erro: rawNumber está null, undefined ou vazio no CreateOrUpdateContactService');
-    throw new Error(`Invalid number: rawNumber is required but received "${rawNumber}"`);
+    // Para website, permitir se tiver email
+    if (channel === "website" && email && email.trim() !== "") {
+      // Número será gerado no websiteMessageListener, então está ok
+    } else {
+      logger.error({ 
+        request: { 
+          name: request.name,
+          number: request.number,
+          isGroup: request.isGroup,
+          companyId: request.companyId,
+          whatsappId: request.whatsappId,
+          remoteJid: request.remoteJid,
+          wbot: request.wbot ? 'present' : 'undefined' 
+        },
+        rawNumber,
+        companyId,
+        channel
+      }, '❌ Erro: rawNumber está null, undefined ou vazio no CreateOrUpdateContactService');
+      throw new Error(`Invalid number: rawNumber is required but received "${rawNumber}"`);
+    }
   }
 
+  // Para website, usar o número diretamente (já vem formatado como website_hash)
   // Para grupos, usar o número diretamente (já vem sem @g.us)
   // Para contatos individuais, remover caracteres não numéricos
-  let number = isGroup ? String(rawNumber).trim() : String(rawNumber).replace(/[^0-9]/g, "");
+  let number: string;
+  if (channel === "website") {
+    // Para website, o número já vem formatado (website_hash)
+    number = String(rawNumber).trim();
+  } else {
+    number = isGroup ? String(rawNumber).trim() : String(rawNumber).replace(/[^0-9]/g, "");
+  }
   
   // Validação: garantir que number não seja vazio ou null após processamento
+  // Para website, permitir se tiver email válido
   if (!number || number === "" || number === null || number === undefined) {
+    // Para website com email, permitir número vazio (será gerado)
+    if (channel === "website" && email && email.trim() !== "") {
+      // Número será gerado no websiteMessageListener
+      number = `website_temp_${Date.now()}`;
+    }
+  }
+  
+  if ((!number || number === "" || number === null || number === undefined) && channel !== "website") {
     // Tentar extrair do remoteJid se disponível
     if (remoteJid && remoteJid !== "") {
       if (isGroup) {
@@ -587,6 +609,26 @@ const findOrCreateContact = async (request: Request): Promise<Contact> => {
           profilePicUrl: profilePicUrl || ""
         }
       });
+    } else if (channel === "website") {
+      // Para website, usar email como identificador principal se disponível
+      // Se email estiver disponível, buscar por email também
+      let websiteWhereClause = whereClause;
+      if (email && email.trim() !== "") {
+        websiteWhereClause = { 
+          number, 
+          companyId,
+          email: email.trim().toLowerCase()
+        } as any;
+      }
+      
+      [contact, created] = await Contact.findOrCreate({
+        where: websiteWhereClause,
+        defaults: {
+          ...defaults,
+          email: email || "",
+          profilePicUrl: profilePicUrl || ""
+        }
+      });
     } else {
       contact = await Contact.findOne({ where: whereClause });
       created = false;
@@ -608,7 +650,7 @@ const findOrCreateContact = async (request: Request): Promise<Contact> => {
 
   if (!created) {
     contact.name = contact.name === number ? name : contact.name;
-    contact.email = email;
+    contact.email = email || contact.email;
     contact.isGroup = isGroup;
     contact.channel = channel;
     contact.remoteJid = remoteJid || contact.remoteJid;
@@ -616,6 +658,11 @@ const findOrCreateContact = async (request: Request): Promise<Contact> => {
     contact.whatsappId = contact.whatsappId || whatsappId;
     if (request.lid && contact.lid !== request.lid) {
       contact.lid = request.lid;
+    }
+    
+    // Para website, atualizar email se fornecido
+    if (channel === "website" && email && email.trim() !== "") {
+      contact.email = email.trim().toLowerCase();
     }
 
     if (wbot && channel === "whatsapp") {

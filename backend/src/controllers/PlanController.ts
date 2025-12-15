@@ -45,6 +45,7 @@ type StorePlanData = {
   useKanban?: boolean;
   useOpenAi?: boolean;
   useIntegrations?: boolean;
+  useApiDocs?: boolean;
   isPublic?: boolean;
   diskQuota?: number;
 };
@@ -66,6 +67,7 @@ type UpdatePlanData = {
   useKanban?: boolean;
   useOpenAi?: boolean;
   useIntegrations?: boolean;
+  useApiDocs?: boolean;
   isPublic?: boolean;
   diskQuota?: number;
 };

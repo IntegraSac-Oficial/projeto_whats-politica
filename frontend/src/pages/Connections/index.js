@@ -37,6 +37,7 @@ import {
   Facebook,
   Instagram,
   WhatsApp,
+  Language,
 } from "@material-ui/icons";
 import StopIcon from "@material-ui/icons/Stop";
 import AutorenewIcon from "@material-ui/icons/Autorenew";
@@ -56,6 +57,7 @@ import Title from "../../components/Title";
 
 import api from "../../services/api";
 import WhatsAppModal from "../../components/WhatsAppModal";
+import WebsiteModal from "../../components/WebsiteModal";
 import ConfirmationModal from "../../components/ConfirmationModal";
 import QrcodeModal from "../../components/QrcodeModal";
 import { i18n } from "../../translate/i18n";
@@ -368,6 +370,8 @@ const IconChannel = (channel) => {
       return <Instagram style={{ color: "#e1306c" }} />;
     case "whatsapp":
       return <WhatsApp style={{ color: "#25d366" }} />;
+    case "website":
+      return <Language style={{ color: "#1976d2" }} />;
     default:
       return "error";
   }
@@ -399,6 +403,7 @@ const Connections = () => {
   const { whatsApps, loading, setWhatsApps } = useContext(WhatsAppsContext);
   const [localWhatsApps, setLocalWhatsApps] = useState([]);
   const [whatsAppModalOpen, setWhatsAppModalOpen] = useState(false);
+  const [websiteModalOpen, setWebsiteModalOpen] = useState(false);
   const [statusImport, setStatusImport] = useState([]);
   const [qrModalOpen, setQrModalOpen] = useState(false);
   const [selectedWhatsApp, setSelectedWhatsApp] = useState(null);
@@ -801,6 +806,16 @@ const Connections = () => {
     setWhatsAppModalOpen(true);
   };
 
+  const handleOpenWebsiteModal = () => {
+    setSelectedWhatsApp(null);
+    setWebsiteModalOpen(true);
+  };
+
+  const handleCloseWebsiteModal = useCallback(() => {
+    setWebsiteModalOpen(false);
+    setSelectedWhatsApp(null);
+  }, []);
+
   const handleCloseWhatsAppModal = useCallback(() => {
     setWhatsAppModalOpen(false);
     setSelectedWhatsApp(null);
@@ -824,7 +839,11 @@ const Connections = () => {
 
   const handleEditWhatsApp = (whatsApp) => {
     setSelectedWhatsApp(whatsApp);
-    setWhatsAppModalOpen(true);
+    if (whatsApp.channel === "website") {
+      setWebsiteModalOpen(true);
+    } else {
+      setWhatsAppModalOpen(true);
+    }
   };
 
   const openInNewTab = (url) => {
@@ -1623,6 +1642,11 @@ const Connections = () => {
         onClose={handleCloseWhatsAppModal}
         whatsAppId={!qrModalOpen && selectedWhatsApp?.id}
       />
+      <WebsiteModal
+        open={websiteModalOpen}
+        onClose={handleCloseWebsiteModal}
+        whatsAppId={selectedWhatsApp?.id}
+      />
       {user.profile === "user" && user.allowConnections === "disabled" ? (
         <ForbiddenPage />
       ) : (
@@ -1743,6 +1767,22 @@ const Connections = () => {
                                 </MenuItem>
                               )}
                             />
+                            {/* WEBSITE */}
+                            <MenuItem
+                              onClick={() => {
+                                handleOpenWebsiteModal();
+                                popupState.close();
+                              }}
+                            >
+                              <Language
+                                fontSize="small"
+                                style={{
+                                  marginRight: "10px",
+                                  color: "#1976d2",
+                                }}
+                              />
+                              Website
+                            </MenuItem>
                           </Menu>
                         </>
                       )}

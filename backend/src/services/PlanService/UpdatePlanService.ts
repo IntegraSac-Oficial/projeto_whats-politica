@@ -19,6 +19,7 @@ interface PlanData {
   useKanban?: boolean;
   useOpenAi?: boolean;
   useIntegrations?: boolean;
+  useApiDocs?: boolean;
   isPublic?: boolean;
   diskQuota?: number;
 }
@@ -40,6 +41,7 @@ const UpdatePlanService = async ({
   useKanban,
   useOpenAi,
   useIntegrations,
+  useApiDocs,
   isPublic,
   diskQuota
 }: PlanData): Promise<Plan> => {
@@ -65,6 +67,7 @@ const UpdatePlanService = async ({
     useKanban,
     useOpenAi,
     useIntegrations,
+    useApiDocs,
     isPublic,
     diskQuota
   });

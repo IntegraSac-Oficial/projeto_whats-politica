@@ -21,6 +21,7 @@ interface PlanData {
   recurrence?: string;
   useOpenAi?: boolean;
   useIntegrations?: boolean;
+  useApiDocs?: boolean;
   isPublic?: boolean;
   diskQuota?: number;
 }

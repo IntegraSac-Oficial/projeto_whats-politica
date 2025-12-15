@@ -17,6 +17,7 @@ import SendWhatsAppMessage from "../services/WbotServices/SendWhatsAppMessage";
 import CreateMessageService from "../services/MessageServices/CreateMessageService";
 import { sendFacebookMessageMedia } from "../services/FacebookServices/sendFacebookMessageMedia";
 import sendFaceMessage from "../services/FacebookServices/sendFacebookMessage";
+import sendWebsiteMessage from "../services/WebsiteServices/sendWebsiteMessage";
 import ShowPlanCompanyService from "../services/CompanyService/ShowPlanCompanyService";
 import ListMessagesServiceAll from "../services/MessageServices/ListMessagesServiceAll";
 import ShowContactService from "../services/ContactServices/ShowContactService";
@@ -385,6 +386,52 @@ export const store = async (req: Request, res: Response): Promise<Response> => {
             }
           }
 
+          if (ticket.channel === "website") {
+            // Para website, apenas criar a mensagem (mídia será exibida no widget)
+            // O widget fará polling ou usará WebSocket para buscar mensagens
+            try {
+              const messageData = {
+                wid: `website_${ticket.id}_${Date.now()}_${index}`,
+                ticketId: ticket.id,
+                contactId: ticket.contactId,
+                body: Array.isArray(body) ? body[index] : body || "📎 Arquivo",
+                fromMe: true,
+                mediaUrl: media.filename,
+                mediaType: media.mimetype.split("/")[0],
+                read: true,
+                ack: 3,
+                channel: "website",
+                remoteJid: ticket.contact?.number,
+                participant: null,
+                dataJson: JSON.stringify({
+                  filename: media.originalname,
+                  mimetype: media.mimetype,
+                  size: media.size
+                })
+              };
+
+              await CreateMessageService({
+                messageData,
+                companyId: ticket.companyId
+              });
+
+              const preview = formatMediaLastMessage(
+                media.mimetype,
+                media.originalname.replace("/", "-"),
+                Array.isArray(body) ? body[index] : body
+              );
+              await ticket.update({ lastMessage: preview });
+
+              const io = getIO();
+              io.of(String(companyId)).emit(`company-${companyId}-ticket`, {
+                action: "update",
+                ticket
+              });
+            } catch (error) {
+              logger.error("Erro ao criar mensagem de mídia para website", error);
+            }
+          }
+
           const filePath = path.resolve(
             "public",
             `company${companyId}`,
@@ -522,6 +569,40 @@ export const store = async (req: Request, res: Response): Promise<Response> => {
         if (ticket.channel === "facebook") {
           await verifyMessageFace(sendText, body, ticket, ticket.contact, true);
         }
+      } else if (ticket.channel === "website") {
+        // Criar mensagem otimista
+        const optimisticWid = generateMessageId();
+        const messageData = {
+          wid: optimisticWid,
+          ticketId: ticket.id,
+          contactId: ticket.contactId,
+          body: body || "",
+          fromMe: true,
+          mediaType: "chat",
+          read: true,
+          quotedMsgId: quotedMsg?.id || null,
+          ack: 3,
+          channel: "website",
+          remoteJid: ticket.contact?.number,
+          participant: null,
+          dataJson: null
+        };
+
+        const optimistic = await CreateMessageService({
+          messageData,
+          companyId
+        });
+
+        const io = getIO();
+        io.of(String(companyId)).emit(`company-${companyId}-appMessage`, {
+          action: "create",
+          message: optimistic,
+          ticket,
+          contact: ticket.contact
+        });
+
+        // Enviar mensagem via serviço de website
+        await sendWebsiteMessage({ body, ticket, quotedMsg });
       }
     }
     return res.send();

@@ -1,0 +1,334 @@
+/* Helpchats Widget Styles */
+
+/* Container principal */
+.helpchats-widget-container {
+  position: fixed;
+  bottom: 20px;
+  right: 20px;
+  z-index: 9999;
+  font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif;
+}
+
+/* Botão flutuante */
+.helpchats-widget-button {
+  width: 60px;
+  height: 60px;
+  border-radius: 50%;
+  background: #1976d2;
+  color: white;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.15);
+  transition: all 0.3s ease;
+  position: relative;
+}
+
+.helpchats-widget-button:hover {
+  transform: scale(1.1);
+  box-shadow: 0 6px 16px rgba(0, 0, 0, 0.2);
+}
+
+.helpchats-widget-button svg {
+  width: 28px;
+  height: 28px;
+}
+
+/* Modal de chat */
+.helpchats-widget-modal {
+  position: fixed;
+  bottom: 20px;
+  right: 20px;
+  width: 380px;
+  height: 600px;
+  background: white;
+  border-radius: 12px;
+  box-shadow: 0 8px 32px rgba(0, 0, 0, 0.2);
+  display: flex;
+  flex-direction: column;
+  opacity: 0;
+  visibility: hidden;
+  transform: translateY(20px) scale(0.95);
+  transition: all 0.3s ease;
+  overflow: hidden;
+}
+
+.helpchats-widget-modal.helpchats-widget-open {
+  opacity: 1;
+  visibility: visible;
+  transform: translateY(0) scale(1);
+}
+
+/* Header */
+.helpchats-widget-header {
+  background: #1976d2;
+  color: white;
+  padding: 16px 20px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  border-radius: 12px 12px 0 0;
+}
+
+.helpchats-widget-header-content h3 {
+  margin: 0;
+  font-size: 18px;
+  font-weight: 600;
+}
+
+.helpchats-widget-status {
+  font-size: 12px;
+  opacity: 0.9;
+  margin-top: 4px;
+  display: block;
+}
+
+.helpchats-widget-minimize,
+.helpchats-widget-close {
+  background: none;
+  border: none;
+  color: white;
+  font-size: 24px;
+  cursor: pointer;
+  padding: 4px 8px;
+  line-height: 1;
+  opacity: 0.8;
+  transition: opacity 0.2s;
+}
+
+.helpchats-widget-minimize:hover,
+.helpchats-widget-close:hover {
+  opacity: 1;
+}
+
+/* Body */
+.helpchats-widget-body {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+
+/* Mensagens */
+.helpchats-widget-messages {
+  flex: 1;
+  overflow-y: auto;
+  padding: 20px;
+  background: #f5f5f5;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.helpchats-widget-messages::-webkit-scrollbar {
+  width: 6px;
+}
+
+.helpchats-widget-messages::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+.helpchats-widget-messages::-webkit-scrollbar-thumb {
+  background: #ccc;
+  border-radius: 3px;
+}
+
+.helpchats-widget-messages::-webkit-scrollbar-thumb:hover {
+  background: #999;
+}
+
+/* Mensagem individual */
+.helpchats-message {
+  display: flex;
+  flex-direction: column;
+  max-width: 75%;
+  animation: messageSlideIn 0.3s ease;
+}
+
+@keyframes messageSlideIn {
+  from {
+    opacity: 0;
+    transform: translateY(10px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.helpchats-message-sent {
+  align-self: flex-end;
+}
+
+.helpchats-message-received {
+  align-self: flex-start;
+}
+
+.helpchats-message-content {
+  padding: 10px 14px;
+  border-radius: 18px;
+  word-wrap: break-word;
+  line-height: 1.4;
+  font-size: 14px;
+}
+
+.helpchats-message-sent .helpchats-message-content {
+  background: #1976d2;
+  color: white;
+  border-bottom-right-radius: 4px;
+}
+
+.helpchats-message-received .helpchats-message-content {
+  background: white;
+  color: #333;
+  border-bottom-left-radius: 4px;
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.1);
+}
+
+.helpchats-message-time {
+  font-size: 11px;
+  color: #999;
+  margin-top: 4px;
+  padding: 0 4px;
+}
+
+/* Formulário de contato */
+.helpchats-contact-form {
+  padding: 20px;
+}
+
+.helpchats-welcome-message {
+  margin-bottom: 20px;
+  color: #333;
+}
+
+.helpchats-welcome-message p {
+  margin: 8px 0;
+  font-size: 14px;
+  line-height: 1.5;
+}
+
+#helpchats-contact-form {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+#helpchats-contact-form input {
+  padding: 12px;
+  border: 1px solid #ddd;
+  border-radius: 8px;
+  font-size: 14px;
+  font-family: inherit;
+  transition: border-color 0.2s;
+}
+
+#helpchats-contact-form input:focus {
+  outline: none;
+  border-color: #1976d2;
+}
+
+#helpchats-contact-form button {
+  padding: 12px;
+  background: #1976d2;
+  color: white;
+  border: none;
+  border-radius: 8px;
+  font-size: 14px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background 0.2s;
+}
+
+#helpchats-contact-form button:hover {
+  background: #1565c0;
+}
+
+/* Input container */
+.helpchats-widget-input-container {
+  padding: 16px;
+  background: white;
+  border-top: 1px solid #e0e0e0;
+}
+
+#helpchats-message-form {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+}
+
+#helpchats-message-input {
+  flex: 1;
+  padding: 12px 16px;
+  border: 1px solid #ddd;
+  border-radius: 24px;
+  font-size: 14px;
+  font-family: inherit;
+  transition: border-color 0.2s;
+}
+
+#helpchats-message-input:focus {
+  outline: none;
+  border-color: #1976d2;
+}
+
+#helpchats-send-btn {
+  width: 40px;
+  height: 40px;
+  border-radius: 50%;
+  background: #1976d2;
+  color: white;
+  border: none;
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  transition: background 0.2s;
+  flex-shrink: 0;
+}
+
+#helpchats-send-btn:hover {
+  background: #1565c0;
+}
+
+#helpchats-send-btn svg {
+  width: 18px;
+  height: 18px;
+}
+
+/* Responsivo */
+@media (max-width: 480px) {
+  .helpchats-widget-modal {
+    width: 100%;
+    height: 100%;
+    bottom: 0;
+    right: 0;
+    border-radius: 0;
+  }
+
+  .helpchats-widget-container {
+    bottom: 0;
+    right: 0;
+  }
+
+  .helpchats-widget-button {
+    bottom: 20px;
+    right: 20px;
+  }
+}
+
+/* Animações */
+@keyframes pulse {
+  0%, 100% {
+    opacity: 1;
+  }
+  50% {
+    opacity: 0.5;
+  }
+}
+
+.helpchats-widget-button.pulse {
+  animation: pulse 2s infinite;
+}
+
