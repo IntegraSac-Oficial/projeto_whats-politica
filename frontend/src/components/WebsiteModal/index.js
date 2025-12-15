@@ -28,6 +28,7 @@ import api from "../../services/api";
 import { i18n } from "../../translate/i18n";
 import toastError from "../../errors/toastError";
 import QueueSelect from "../QueueSelect";
+import { getBackendUrl } from "../../config";
 
 const useStyles = makeStyles((theme) => ({
   root: {
@@ -293,11 +294,12 @@ const WebsiteModal = ({ open, onClose, whatsAppId }) => {
                           marginTop: 8,
                         }}
                       >
-                        {`<script>
+{`<script>
   (function() {
     var script = document.createElement('script');
     script.src = '${window.location.origin}/widget/helpchats-widget.js';
     script.setAttribute('data-api-key', '${apiKey}');
+    script.setAttribute('data-api-url', '${getBackendUrl() || window.location.origin}');
     document.head.appendChild(script);
   })();
 </script>`}

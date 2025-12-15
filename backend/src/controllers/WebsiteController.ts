@@ -32,9 +32,15 @@ export const receiveMessage = async (
         .email("Email inválido")
         .required("Email é obrigatório"),
       message: Yup.string().required("Mensagem é obrigatória"),
-      phone: Yup.string(),
-      apiKey: Yup.string(),
-      sessionId: Yup.string()
+      phone: Yup.string().nullable().transform((value, originalValue) => {
+        // Se for null, undefined ou string vazia, retornar null
+        if (originalValue === null || originalValue === undefined || originalValue === '') {
+          return null;
+        }
+        return String(originalValue);
+      }),
+      apiKey: Yup.string().nullable(),
+      sessionId: Yup.string().nullable()
     });
 
     await schema.validate(req.body);

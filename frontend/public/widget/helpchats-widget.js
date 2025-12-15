@@ -27,6 +27,8 @@
     messages: [],
     lastMessageId: 0,
     pollInterval: null,
+    connectionErrors: 0,
+    maxConnectionErrors: 5,
     config: { ...DEFAULT_CONFIG }
   };
 
@@ -54,12 +56,22 @@
     // Obter configurações do script tag
     const scriptTag = document.querySelector('script[data-api-key]');
     if (!scriptTag) {
-      console.error('Helpchats Widget: data-api-key não encontrado');
+      console.error('❌ Helpchats Widget: data-api-key não encontrado');
       return;
     }
 
     widgetState.apiKey = scriptTag.getAttribute('data-api-key');
     widgetState.config.apiUrl = scriptTag.getAttribute('data-api-url') || window.location.origin;
+
+    console.log('🔧 Widget inicializado:', {
+      apiKey: widgetState.apiKey ? 'Presente (' + widgetState.apiKey.substring(0, 10) + '...)' : 'Ausente',
+      apiUrl: widgetState.config.apiUrl
+    });
+
+    if (!widgetState.apiKey) {
+      console.error('❌ API Key não encontrada! Verifique o atributo data-api-key no script.');
+      return;
+    }
 
     // Criar elementos do widget
     createWidgetElements();
@@ -78,7 +90,11 @@
     const link = document.createElement('link');
     link.id = 'helpchats-widget-css';
     link.rel = 'stylesheet';
-    link.href = widgetState.config.apiUrl + '/widget/widget.css';
+    // CSS sempre vem do mesmo origin do script (frontend), não do backend
+    const scriptTag = document.querySelector('script[data-api-key]');
+    const widgetScriptUrl = scriptTag ? scriptTag.src : '';
+    const widgetOrigin = widgetScriptUrl ? new URL(widgetScriptUrl).origin : window.location.origin;
+    link.href = widgetOrigin + '/widget/widget.css';
     document.head.appendChild(link);
   }
 
@@ -210,26 +226,45 @@
     if (!messageText.trim()) return;
 
     try {
-      const response = await fetch(`${widgetState.config.apiUrl}/api/website/message`, {
+      const apiUrl = `${widgetState.config.apiUrl}/api/website/message`;
+      const requestBody = {
+        name: name || 'Visitante',
+        email: email || 'visitante@exemplo.com',
+        message: messageText,
+        phone: phone || null,
+        sessionId: getSessionId(),
+        apiKey: widgetState.apiKey // Incluir também no body como fallback
+      };
+
+      console.log('📤 Enviando mensagem:', {
+        url: apiUrl,
+        apiKey: widgetState.apiKey ? 'Presente' : 'Ausente',
+        body: { ...requestBody, apiKey: '***' }
+      });
+
+      const response = await fetch(apiUrl, {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
           'X-API-Key': widgetState.apiKey
         },
-        body: JSON.stringify({
-          name: name || 'Visitante',
-          email: email || 'visitante@exemplo.com',
-          message: messageText,
-          phone: phone || null,
-          sessionId: getSessionId()
-        })
+        body: JSON.stringify(requestBody)
+      });
+
+      console.log('📥 Resposta recebida:', {
+        status: response.status,
+        statusText: response.statusText,
+        ok: response.ok
       });
 
       if (!response.ok) {
-        throw new Error('Erro ao enviar mensagem');
+        const errorData = await response.json().catch(() => ({ error: 'Erro desconhecido' }));
+        console.error('❌ Erro na resposta:', errorData);
+        throw new Error(errorData.error || `Erro ${response.status}: ${response.statusText}`);
       }
 
       const data = await response.json();
+      console.log('✅ Mensagem enviada com sucesso:', data);
 
       // Se recebeu ticketId, salvar
       if (data.ticketId) {
@@ -237,8 +272,8 @@
         localStorage.setItem('helpchats_ticket_id', data.ticketId);
       }
 
-      // Adicionar mensagem à interface
-      addMessageToUI(messageText, true);
+      // NÃO adicionar mensagem imediatamente - aguardar confirmação do backend
+      // Isso evita duplicação. A mensagem será adicionada quando o polling buscar
       
       // Limpar input
       const input = document.getElementById('helpchats-message-input');
@@ -248,9 +283,15 @@
       if (!widgetState.pollInterval) {
         startPolling();
       }
+      
+      // Buscar mensagens imediatamente para mostrar a mensagem enviada
+      setTimeout(() => {
+        fetchMessages();
+      }, 300);
     } catch (error) {
-      console.error('Erro ao enviar mensagem:', error);
-      alert('Erro ao enviar mensagem. Tente novamente.');
+      console.error('❌ Erro ao enviar mensagem:', error);
+      const errorMessage = error.message || 'Erro desconhecido ao enviar mensagem';
+      alert('Erro ao enviar mensagem: ' + errorMessage + '\n\nVerifique o console para mais detalhes.');
     }
   }
 
@@ -281,21 +322,54 @@
       const response = await fetch(url);
 
       if (!response.ok) {
-        throw new Error('Erro ao buscar mensagens');
+        throw new Error(`Erro ${response.status}: ${response.statusText}`);
       }
 
       const data = await response.json();
       
+      // Resetar contador de erros se a requisição foi bem-sucedida
+      widgetState.connectionErrors = 0;
+      
       if (data.messages && data.messages.length > 0) {
         data.messages.forEach(msg => {
           if (msg.id > widgetState.lastMessageId) {
-            addMessageToUI(msg.body, msg.fromMe);
+            // No widget, mensagens do cliente aparecem à direita (fromMe: true)
+            // Mensagens do agente aparecem à esquerda (fromMe: false)
+            // No backend: fromMe: false = mensagem do cliente, fromMe: true = mensagem do agente
+            // No widget: fromMe: true = mensagem do cliente (direita), fromMe: false = mensagem do agente (esquerda)
+            const isFromClient = msg.fromMe === false; // Mensagem do cliente no backend = aparece à direita no widget
+            addMessageToUI(msg.body, isFromClient, msg.id, msg.createdAt);
             widgetState.lastMessageId = msg.id;
           }
         });
       }
     } catch (error) {
-      console.error('Erro ao buscar mensagens:', error);
+      widgetState.connectionErrors++;
+      
+      // Verificar se é erro de conexão
+      const isConnectionError = error.message.includes('Failed to fetch') || 
+                                error.message.includes('ERR_CONNECTION_REFUSED') ||
+                                error.message.includes('NetworkError');
+      
+      if (isConnectionError) {
+        console.warn(`⚠️ Backend não disponível (erro ${widgetState.connectionErrors}/${widgetState.maxConnectionErrors}):`, error.message);
+        
+        // Se excedeu o limite de erros, parar polling temporariamente
+        if (widgetState.connectionErrors >= widgetState.maxConnectionErrors) {
+          console.warn('⏸️ Polling pausado devido a erros de conexão. Tentando reconectar em 30 segundos...');
+          stopPolling();
+          
+          // Tentar reconectar após 30 segundos
+          setTimeout(() => {
+            widgetState.connectionErrors = 0;
+            if (widgetState.ticketId) {
+              startPolling();
+            }
+          }, 30000);
+        }
+      } else {
+        console.error('❌ Erro ao buscar mensagens:', error);
+      }
     }
   }
 
@@ -321,24 +395,102 @@
   }
 
   // Adicionar mensagem à UI
-  function addMessageToUI(message, fromMe) {
+  function addMessageToUI(message, fromMe, messageId = null, timestamp = null) {
     const messagesContainer = document.getElementById('helpchats-messages');
     if (!messagesContainer) return;
 
+    // Verificar se já existe no DOM primeiro (mais rápido e confiável)
+    const allMessageElements = messagesContainer.querySelectorAll('[data-message-id]');
+    for (let element of allMessageElements) {
+      const elementId = element.getAttribute('data-message-id');
+      const elementContent = element.querySelector('.helpchats-message-content')?.textContent?.trim();
+      const elementFromMe = element.classList.contains('helpchats-message-sent');
+      
+      // Se tiver ID real, verificar por ID
+      if (messageId && messageId > 0 && String(elementId) === String(messageId)) {
+        console.log('⏭️ Mensagem já existe no DOM (ID:', messageId + ')');
+        return;
+      }
+      
+      // Verificar por conteúdo e direção (para evitar duplicação)
+      if (elementContent === message.trim() && elementFromMe === fromMe) {
+        // Se for mensagem temporária, pode substituir pela real
+        if (messageId && messageId > 0 && elementId && elementId.toString().startsWith('temp_')) {
+          console.log('🔄 Substituindo mensagem temporária pela real no DOM');
+          element.remove();
+          // Remover do estado também
+          const tempIndex = widgetState.messages.findIndex(msg => 
+            String(msg.id) === String(elementId)
+          );
+          if (tempIndex !== -1) {
+            widgetState.messages.splice(tempIndex, 1);
+          }
+          break; // Sair do loop e continuar para adicionar a mensagem real
+        } else {
+          console.log('⏭️ Mensagem já existe no DOM:', message.substring(0, 30));
+          return;
+        }
+      }
+    }
+
+    // Verificar no estado também
+    if (messageId && messageId > 0) {
+      const existingMsg = widgetState.messages.find(msg => msg.id === messageId);
+      if (existingMsg) {
+        console.log('⏭️ Mensagem já existe no estado (ID:', messageId + ')');
+        return;
+      }
+      
+      // Se for mensagem real, remover mensagem temporária com mesmo conteúdo do estado
+      const tempMsgIndex = widgetState.messages.findIndex(msg => 
+        msg.id < 0 && msg.message === message && msg.fromMe === fromMe
+      );
+      if (tempMsgIndex !== -1) {
+        widgetState.messages.splice(tempMsgIndex, 1);
+        console.log('🔄 Removendo mensagem temporária do estado');
+      }
+    } else {
+      // Para mensagens temporárias, verificar duplicação no estado
+      const alreadyAdded = widgetState.messages.some(msg => 
+        msg.message === message && msg.fromMe === fromMe && 
+        Math.abs((msg.timestamp?.getTime() || 0) - Date.now()) < 3000
+      );
+      
+      if (alreadyAdded) {
+        console.log('⏭️ Mensagem temporária já adicionada ao estado, pulando');
+        return;
+      }
+    }
+
+    const messageDate = timestamp ? new Date(timestamp) : new Date();
     const messageDiv = document.createElement('div');
+    const finalMessageId = messageId || `temp_${Date.now()}_${Math.random().toString(36).substr(2, 9)}`;
     messageDiv.className = `helpchats-message ${fromMe ? 'helpchats-message-sent' : 'helpchats-message-received'}`;
+    messageDiv.setAttribute('data-message-id', finalMessageId);
     messageDiv.innerHTML = `
       <div class="helpchats-message-content">
         ${escapeHtml(message)}
       </div>
-      <div class="helpchats-message-time">${formatTime(new Date())}</div>
+      <div class="helpchats-message-time">${formatTime(messageDate)}</div>
     `;
 
     messagesContainer.appendChild(messageDiv);
     messagesContainer.scrollTop = messagesContainer.scrollHeight;
 
     // Adicionar ao estado
-    widgetState.messages.push({ message, fromMe, timestamp: new Date() });
+    widgetState.messages.push({ 
+      id: messageId || finalMessageId,
+      message, 
+      fromMe, 
+      timestamp: messageDate 
+    });
+    
+    console.log('✅ Mensagem adicionada:', { 
+      id: messageId || finalMessageId, 
+      message: message.substring(0, 30), 
+      fromMe,
+      isTemp: !messageId || messageId < 0
+    });
   }
 
   // Escapar HTML

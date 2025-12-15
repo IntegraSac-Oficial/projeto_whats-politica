@@ -1,0 +1,281 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Teste Widget Helpchats</title>
+    <style>
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif;
+            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+            min-height: 100vh;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            padding: 20px;
+        }
+
+        .container {
+            background: white;
+            border-radius: 16px;
+            padding: 40px;
+            max-width: 800px;
+            width: 100%;
+            box-shadow: 0 20px 60px rgba(0, 0, 0, 0.3);
+        }
+
+        h1 {
+            color: #333;
+            margin-bottom: 10px;
+            font-size: 32px;
+        }
+
+        .subtitle {
+            color: #666;
+            margin-bottom: 30px;
+            font-size: 16px;
+        }
+
+        .info-box {
+            background: #f5f5f5;
+            border-left: 4px solid #1976d2;
+            padding: 20px;
+            border-radius: 8px;
+            margin-bottom: 30px;
+        }
+
+        .info-box h2 {
+            color: #1976d2;
+            font-size: 18px;
+            margin-bottom: 10px;
+        }
+
+        .info-box p {
+            color: #666;
+            line-height: 1.6;
+            margin-bottom: 8px;
+        }
+
+        .info-box code {
+            background: #e0e0e0;
+            padding: 2px 6px;
+            border-radius: 4px;
+            font-family: 'Courier New', monospace;
+            font-size: 14px;
+        }
+
+        .config-section {
+            background: #fff3cd;
+            border: 1px solid #ffc107;
+            border-radius: 8px;
+            padding: 20px;
+            margin-bottom: 30px;
+        }
+
+        .config-section h3 {
+            color: #856404;
+            margin-bottom: 10px;
+            font-size: 16px;
+        }
+
+        .config-section p {
+            color: #856404;
+            font-size: 14px;
+            line-height: 1.6;
+        }
+
+        .status {
+            display: inline-block;
+            padding: 6px 12px;
+            border-radius: 20px;
+            font-size: 12px;
+            font-weight: 600;
+            margin-top: 10px;
+        }
+
+        .status.active {
+            background: #4caf50;
+            color: white;
+        }
+
+        .status.inactive {
+            background: #f44336;
+            color: white;
+        }
+
+        .instructions {
+            background: #e3f2fd;
+            border-radius: 8px;
+            padding: 20px;
+            margin-top: 30px;
+        }
+
+        .instructions h3 {
+            color: #1976d2;
+            margin-bottom: 15px;
+            font-size: 18px;
+        }
+
+        .instructions ol {
+            margin-left: 20px;
+            color: #666;
+            line-height: 2;
+        }
+
+        .instructions li {
+            margin-bottom: 8px;
+        }
+
+        .footer {
+            text-align: center;
+            margin-top: 30px;
+            padding-top: 20px;
+            border-top: 1px solid #e0e0e0;
+            color: #999;
+            font-size: 14px;
+        }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <h1>🧪 Teste do Widget Helpchats</h1>
+        <p class="subtitle">Página de teste para desenvolvimento local</p>
+
+        <div class="info-box">
+            <h2>📋 Configuração Atual</h2>
+            <p><strong>Frontend:</strong> <code>http://localhost:3000</code></p>
+            <p><strong>Backend:</strong> <code>http://localhost:8080</code></p>
+            <p><strong>Widget JS:</strong> <code>http://localhost:3000/widget/helpchats-widget.js</code></p>
+            <p><strong>API URL:</strong> <code>http://localhost:8080</code></p>
+            <p><strong>Status:</strong> <span class="status active" id="widget-status">Carregando...</span></p>
+        </div>
+
+        <div class="config-section">
+            <h3>🔑 Configuração da API Key</h3>
+            <div style="margin-top: 15px;">
+                <label for="api-key-input" style="display: block; margin-bottom: 8px; color: #856404; font-weight: 600;">
+                    API Key da Conexão Website:
+                </label>
+                <input 
+                    type="text" 
+                    id="api-key-input" 
+                    placeholder="Cole sua API Key aqui..."
+                    style="width: 100%; padding: 12px; border: 2px solid #ffc107; border-radius: 8px; font-size: 14px; font-family: monospace;"
+                    value="0kBtrpNkrxxWSJQADBVtiSteGs2YqNLIcWMoRT4x"
+                />
+                <button 
+                    id="apply-api-key-btn"
+                    style="margin-top: 10px; padding: 10px 20px; background: #1976d2; color: white; border: none; border-radius: 8px; cursor: pointer; font-weight: 600; width: 100%;"
+                    onclick="applyApiKey()"
+                >
+                    Aplicar API Key e Recarregar Widget
+                </button>
+            </div>
+        </div>
+
+        <div class="config-section" style="background: #fff3cd; border-color: #ffc107;">
+            <h3>⚠️ Importante</h3>
+            <p>
+                Esta página está configurada para testar o widget localmente. 
+                O widget está configurado para fazer requisições ao backend em <code>localhost:8080</code>.
+                Certifique-se de que ambos os servidores estão rodando antes de testar.
+            </p>
+        </div>
+
+        <div class="instructions">
+            <h3>📝 Como usar:</h3>
+            <ol>
+                <li>Certifique-se de que o <strong>backend está rodando</strong> em <code>localhost:8080</code></li>
+                <li>Certifique-se de que o <strong>frontend está rodando</strong> em <code>localhost:3000</code></li>
+                <li>Verifique se você tem uma <strong>conexão website criada</strong> no sistema</li>
+                <li>Copie a <strong>API Key</strong> da conexão website</li>
+                <li>Substitua a API Key no código abaixo se necessário</li>
+                <li>O widget deve aparecer no <strong>canto inferior direito</strong> da página</li>
+                <li>Clique no widget para abrir o chat e testar o envio de mensagens</li>
+            </ol>
+        </div>
+
+        <div class="footer">
+            <p>Widget Helpchats - Versão de Teste Local</p>
+        </div>
+    </div>
+
+    <!-- Widget Script -->
+    <script>
+        let currentWidgetScript = null;
+
+        function loadWidget(apiKey) {
+            // Remover widget anterior se existir
+            if (currentWidgetScript) {
+                currentWidgetScript.remove();
+                // Remover também o CSS se existir
+                const oldCss = document.getElementById('helpchats-widget-css');
+                if (oldCss) oldCss.remove();
+                // Remover elementos do widget
+                const widgetContainer = document.querySelector('.helpchats-widget-container');
+                if (widgetContainer) widgetContainer.remove();
+            }
+
+            // Criar novo script do widget
+            var script = document.createElement('script');
+            script.src = 'http://localhost:3000/widget/helpchats-widget.js';
+            script.setAttribute('data-api-key', apiKey);
+            // IMPORTANTE: data-api-url deve apontar para o backend (porta 8080)
+            script.setAttribute('data-api-url', 'http://localhost:8080');
+            
+            // Verificar se o widget carregou
+            script.onload = function() {
+                console.log('✅ Widget carregado com sucesso!');
+                console.log('📍 API Key:', apiKey);
+                console.log('📍 API URL configurada:', script.getAttribute('data-api-url'));
+                document.getElementById('widget-status').textContent = 'Ativo';
+                document.getElementById('widget-status').className = 'status active';
+            };
+            
+            script.onerror = function() {
+                console.error('❌ Erro ao carregar o widget');
+                document.getElementById('widget-status').textContent = 'Erro ao carregar';
+                document.getElementById('widget-status').className = 'status inactive';
+            };
+            
+            document.head.appendChild(script);
+            currentWidgetScript = script;
+        }
+
+        function applyApiKey() {
+            const apiKeyInput = document.getElementById('api-key-input');
+            const apiKey = apiKeyInput.value.trim();
+            
+            if (!apiKey) {
+                alert('Por favor, insira uma API Key válida!');
+                return;
+            }
+
+            console.log('🔄 Aplicando nova API Key e recarregando widget...');
+            document.getElementById('widget-status').textContent = 'Recarregando...';
+            document.getElementById('widget-status').className = 'status inactive';
+            
+            // Aguardar um pouco antes de recarregar para garantir que o DOM foi atualizado
+            setTimeout(function() {
+                loadWidget(apiKey);
+            }, 100);
+        }
+
+        // Carregar widget inicial com API Key padrão
+        window.addEventListener('DOMContentLoaded', function() {
+            const apiKeyInput = document.getElementById('api-key-input');
+            const defaultApiKey = apiKeyInput.value.trim();
+            if (defaultApiKey) {
+                loadWidget(defaultApiKey);
+            }
+        });
+    </script>
+</body>
+</html>
+

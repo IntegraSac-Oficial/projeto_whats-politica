@@ -21,7 +21,19 @@ Sentry.init({ dsn: process.env.SENTRY_DSN });
 
 const app = express();
 
-const allowedOrigins = [process.env.FRONTEND_URL];
+// Configurar origens permitidas para CORS
+const allowedOrigins: string[] = [];
+
+// Adicionar FRONTEND_URL se existir
+if (process.env.FRONTEND_URL) {
+  allowedOrigins.push(process.env.FRONTEND_URL);
+}
+
+// Em desenvolvimento, permitir localhost:3000 (frontend) e localhost:8080 (backend)
+if (process.env.NODE_ENV === "development" || !process.env.NODE_ENV) {
+  allowedOrigins.push("http://localhost:3000");
+  allowedOrigins.push("http://localhost:8080");
+}
 
 app.use(
   compression({
@@ -39,7 +51,24 @@ app.use(bodyParser.urlencoded({ limit: "5mb", extended: true }));
 app.use(
   cors({
     credentials: true,
-    origin: allowedOrigins
+    origin: (origin, callback) => {
+      // Permitir requisições sem origin (ex: Postman, mobile apps)
+      if (!origin) {
+        return callback(null, true);
+      }
+      
+      // Verificar se a origin está na lista de permitidas
+      if (allowedOrigins.includes(origin)) {
+        return callback(null, true);
+      }
+      
+      // Em desenvolvimento, permitir qualquer localhost
+      if ((process.env.NODE_ENV === "development" || !process.env.NODE_ENV) && origin.includes("localhost")) {
+        return callback(null, true);
+      }
+      
+      callback(new Error("Not allowed by CORS"));
+    }
   })
 );
 app.use(cookieParser());
