@@ -191,14 +191,22 @@
         <div class="instructions">
             <h3>📝 Como usar:</h3>
             <ol>
-                <li>Certifique-se de que o <strong>backend está rodando</strong> em <code>localhost:8080</code></li>
+                <li><strong>IMPORTANTE:</strong> Inicie o backend primeiro:
+                    <pre style="background: #f5f5f5; padding: 10px; border-radius: 4px; margin: 10px 0; font-size: 12px;">cd backend
+npm run dev</pre>
+                    O backend deve estar rodando em <code>http://localhost:8080</code>
+                </li>
                 <li>Certifique-se de que o <strong>frontend está rodando</strong> em <code>localhost:3000</code></li>
                 <li>Verifique se você tem uma <strong>conexão website criada</strong> no sistema</li>
-                <li>Copie a <strong>API Key</strong> da conexão website</li>
-                <li>Substitua a API Key no código abaixo se necessário</li>
+                <li>Copie a <strong>API Key</strong> da conexão website e cole no campo acima</li>
+                <li>Clique em "Aplicar API Key e Recarregar Widget"</li>
                 <li>O widget deve aparecer no <strong>canto inferior direito</strong> da página</li>
                 <li>Clique no widget para abrir o chat e testar o envio de mensagens</li>
             </ol>
+            <div style="background: #fff3cd; border: 1px solid #ffc107; border-radius: 4px; padding: 15px; margin-top: 15px;">
+                <strong>⚠️ Erro "ERR_CONNECTION_REFUSED"?</strong><br>
+                Isso significa que o backend não está rodando. Execute <code>npm run dev</code> na pasta <code>backend</code> e aguarde até ver a mensagem de que o servidor está rodando.
+            </div>
         </div>
 
         <div class="footer">

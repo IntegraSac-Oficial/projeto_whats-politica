@@ -7,6 +7,9 @@ import Message from "../models/Message";
 import Ticket from "../models/Ticket";
 import { handleWebsiteMessage } from "../services/WebsiteServices/websiteMessageListener";
 import logger from "../utils/logger";
+import path from "path";
+import fs from "fs";
+import uploadConfig from "../config/upload";
 
 interface WebsiteMessageRequest {
   name: string;
@@ -18,7 +21,7 @@ interface WebsiteMessageRequest {
 }
 
 /**
- * Recebe mensagem do widget do website
+ * Recebe mensagem do widget do website (suporta texto e mídias)
  * POST /api/website/message
  */
 export const receiveMessage = async (
@@ -26,12 +29,18 @@ export const receiveMessage = async (
   res: Response
 ): Promise<Response> => {
   try {
+    const medias = req.files as Express.Multer.File[];
+    const hasMedia = medias && medias.length > 0;
+    
+    // Validar campos obrigatórios (mensagem é obrigatória apenas se não houver mídia)
     const schema = Yup.object().shape({
       name: Yup.string().required("Nome é obrigatório"),
       email: Yup.string()
         .email("Email inválido")
         .required("Email é obrigatório"),
-      message: Yup.string().required("Mensagem é obrigatória"),
+      message: hasMedia 
+        ? Yup.string().nullable() 
+        : Yup.string().required("Mensagem é obrigatória quando não há mídia"),
       phone: Yup.string().nullable().transform((value, originalValue) => {
         // Se for null, undefined ou string vazia, retornar null
         if (originalValue === null || originalValue === undefined || originalValue === '') {
@@ -75,14 +84,15 @@ export const receiveMessage = async (
       });
     }
 
-    // Processar mensagem
+    // Processar mensagem (com ou sem mídia)
     const ticketId = await handleWebsiteMessage({
       whatsapp,
       name,
       email,
-      message,
+      message: message || (medias && medias.length > 0 ? "📎 Arquivo" : ""),
       phone,
-      sessionId
+      sessionId,
+      medias: medias || []
     });
 
     return res.status(200).json({
@@ -211,15 +221,101 @@ export const getMessages = async (
       limit: 50
     });
 
+    logger.info(
+      {
+        ticketId: ticket.id,
+        messageCount: messages.length,
+        lastMessageId: lastMessageId || 0,
+        hasMessages: messages.length > 0
+      },
+      "📥 Website: Buscando mensagens para widget"
+    );
+
+    // Construir URL base para mídias
+    const baseUrl = process.env.BACKEND_URL || process.env.FRONTEND_URL || "http://localhost:8080";
+    
     return res.status(200).json({
-      messages: messages.map(msg => ({
-        id: msg.id,
-        body: msg.body,
-        fromMe: msg.fromMe,
-        createdAt: msg.createdAt,
-        mediaUrl: msg.mediaUrl,
-        mediaType: msg.mediaType
-      }))
+      messages: messages.map(msg => {
+        let mediaUrl = null;
+        let mediaType = msg.mediaType || null;
+        
+        // Pegar o valor bruto do mediaUrl (filename apenas, não a URL completa do getter)
+        const rawMediaUrl = msg.getDataValue("mediaUrl");
+        
+        if (rawMediaUrl) {
+          // Construir URL completa
+          // A rota estática está em /public e aponta para uploadConfig.directory (pasta public/)
+          // Os arquivos são salvos em public/company{companyId}/filename
+          // Então a URL deve ser /public/company{companyId}/filename
+          
+          // Construir caminho do arquivo físico para verificação
+          const filePath = path.resolve(
+            uploadConfig.directory,
+            `company${whatsapp.companyId}`,
+            rawMediaUrl
+          );
+          
+          // Verificar se o arquivo existe
+          const fileExists = fs.existsSync(filePath);
+          
+          // Construir URL (sempre usar apenas o filename, sem caminho relativo)
+          // A rota estática /public já aponta para uploadConfig.directory
+          // Então /public/company1/filename busca em public/company1/filename
+          mediaUrl = `${baseUrl}/public/company${whatsapp.companyId}/${rawMediaUrl}`;
+          
+          // Debug: log da URL construída e verificação de arquivo
+          if (!fileExists) {
+            logger.warn(
+              {
+                messageId: msg.id,
+                rawMediaUrl: rawMediaUrl,
+                constructedUrl: mediaUrl,
+                filePath: filePath,
+                companyId: whatsapp.companyId,
+                uploadDirectory: uploadConfig.directory,
+                fileExists: false
+              },
+              "⚠️ Website: Arquivo de mídia não encontrado no sistema de arquivos"
+            );
+          } else {
+            logger.info(
+              {
+                messageId: msg.id,
+                rawMediaUrl: rawMediaUrl,
+                constructedUrl: mediaUrl,
+                companyId: whatsapp.companyId,
+                fileExists: true
+              },
+              "🔗 Website: URL de mídia construída"
+            );
+          }
+        }
+        
+        // Tentar extrair informações do dataJson se disponível
+        let dataJsonParsed = null;
+        if (msg.dataJson) {
+          try {
+            dataJsonParsed = typeof msg.dataJson === 'string' ? JSON.parse(msg.dataJson) : msg.dataJson;
+            // Se mediaType não estiver definido, tentar pegar do dataJson ou mimetype
+            if (!mediaType && dataJsonParsed.mimetype) {
+              mediaType = dataJsonParsed.mimetype.split("/")[0];
+            }
+          } catch (e) {
+            // Se falhar o parse, usar o dataJson como string
+            dataJsonParsed = msg.dataJson;
+          }
+        }
+        
+        return {
+          id: msg.id,
+          body: msg.body,
+          fromMe: msg.fromMe,
+          createdAt: msg.createdAt,
+          mediaUrl: mediaUrl,
+          mediaType: mediaType,
+          dataJson: dataJsonParsed
+        };
+      })
     });
   } catch (error) {
     logger.error("Erro ao buscar mensagens do website", error);

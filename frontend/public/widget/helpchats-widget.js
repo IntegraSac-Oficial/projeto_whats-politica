@@ -22,6 +22,10 @@
     companyId: null,
     sessionId: null,
     ticketId: null,
+    contactName: null, // Nome do contato salvo
+    contactEmail: null, // Email do contato salvo
+    contactPhone: null, // Telefone do contato salvo
+    selectedFiles: [], // Arquivos selecionados para envio
     isOpen: false,
     isMinimized: false,
     messages: [],
@@ -71,6 +75,20 @@
     if (!widgetState.apiKey) {
       console.error('❌ API Key não encontrada! Verifique o atributo data-api-key no script.');
       return;
+    }
+
+    // Tentar carregar informações do contato do localStorage
+    const storedName = localStorage.getItem('helpchats_contact_name');
+    const storedEmail = localStorage.getItem('helpchats_contact_email');
+    const storedPhone = localStorage.getItem('helpchats_contact_phone');
+    if (storedName) {
+      widgetState.contactName = storedName;
+    }
+    if (storedEmail) {
+      widgetState.contactEmail = storedEmail;
+    }
+    if (storedPhone) {
+      widgetState.contactPhone = storedPhone;
     }
 
     // Criar elementos do widget
@@ -134,7 +152,13 @@
       <div class="helpchats-widget-body" id="helpchats-widget-body">
         <div class="helpchats-widget-messages" id="helpchats-messages"></div>
         <div class="helpchats-widget-input-container">
+          <input type="file" id="helpchats-file-input" multiple accept="image/*,video/*,audio/*,.pdf,.doc,.docx,.xls,.xlsx,.txt" style="display: none;" />
           <form id="helpchats-message-form">
+            <button type="button" id="helpchats-attach-btn" title="Anexar arquivo">
+              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                <path d="M21.44 11.05l-9.19 9.19a6 6 0 0 1-8.49-8.49l9.19-9.19a4 4 0 0 1 5.66 5.66l-9.2 9.19a2 2 0 0 1-2.83-2.83l8.49-8.48"/>
+              </svg>
+            </button>
             <input 
               type="text" 
               id="helpchats-message-input" 
@@ -147,6 +171,7 @@
               </svg>
             </button>
           </form>
+          <div id="helpchats-file-preview" style="display: none;"></div>
         </div>
       </div>
     `;
@@ -156,6 +181,10 @@
     document.getElementById('helpchats-close-btn').addEventListener('click', closeWidget);
     document.getElementById('helpchats-minimize-btn').addEventListener('click', minimizeWidget);
     document.getElementById('helpchats-message-form').addEventListener('submit', handleSendMessage);
+    document.getElementById('helpchats-attach-btn').addEventListener('click', () => {
+      document.getElementById('helpchats-file-input').click();
+    });
+    document.getElementById('helpchats-file-input').addEventListener('change', handleFileSelect);
 
     // Primeira mensagem (formulário de contato)
     showContactForm();
@@ -203,13 +232,23 @@
   async function handleContactSubmit(e) {
     e.preventDefault();
     
-    const name = document.getElementById('helpchats-name-input').value;
-    const email = document.getElementById('helpchats-email-input').value;
-    const phone = document.getElementById('helpchats-phone-input').value;
+    const name = document.getElementById('helpchats-name-input').value.trim();
+    const email = document.getElementById('helpchats-email-input').value.trim();
+    const phone = document.getElementById('helpchats-phone-input').value.trim() || null;
 
     if (!name || !email) {
       alert('Por favor, preencha nome e email');
       return;
+    }
+
+    // Salvar informações do contato no estado e localStorage
+    widgetState.contactName = name;
+    widgetState.contactEmail = email;
+    widgetState.contactPhone = phone;
+    localStorage.setItem('helpchats_contact_name', name);
+    localStorage.setItem('helpchats_contact_email', email);
+    if (phone) {
+      localStorage.setItem('helpchats_contact_phone', phone);
     }
 
     // Remover formulário
@@ -221,35 +260,145 @@
     await sendMessage(message, name, email, phone);
   }
 
-  // Enviar mensagem
-  async function sendMessage(messageText, name = null, email = null, phone = null) {
-    if (!messageText.trim()) return;
+  // Processar seleção de arquivos
+  function handleFileSelect(e) {
+    const files = Array.from(e.target.files);
+    if (files.length === 0) return;
+
+    widgetState.selectedFiles = files;
+    showFilePreview(files);
+  }
+
+  // Mostrar preview dos arquivos selecionados
+  function showFilePreview(files) {
+    const preview = document.getElementById('helpchats-file-preview');
+    if (!preview) return;
+
+    preview.innerHTML = '';
+    preview.style.display = 'block';
+
+    files.forEach((file, index) => {
+      const fileItem = document.createElement('div');
+      fileItem.className = 'helpchats-file-item';
+      fileItem.innerHTML = `
+        <span class="helpchats-file-name">${file.name}</span>
+        <button type="button" class="helpchats-file-remove" data-index="${index}">×</button>
+      `;
+      preview.appendChild(fileItem);
+    });
+
+    // Event listeners para remover arquivos
+    preview.querySelectorAll('.helpchats-file-remove').forEach(btn => {
+      btn.addEventListener('click', (e) => {
+        const index = parseInt(e.target.getAttribute('data-index'));
+        widgetState.selectedFiles.splice(index, 1);
+        if (widgetState.selectedFiles.length === 0) {
+          preview.style.display = 'none';
+          document.getElementById('helpchats-file-input').value = '';
+        } else {
+          showFilePreview(widgetState.selectedFiles);
+        }
+      });
+    });
+  }
+
+  // Enviar mensagem (com ou sem mídias)
+  async function sendMessage(messageText, name = null, email = null, phone = null, files = null) {
+    // Validar: precisa ter mensagem OU arquivos
+    if ((!messageText || !messageText.trim()) && (!files || files.length === 0) && (!widgetState.selectedFiles || widgetState.selectedFiles.length === 0)) {
+      return;
+    }
+
+    // Se não foram fornecidos, tentar recuperar do estado ou localStorage
+    if (!name || !email) {
+      // Tentar do estado primeiro
+      name = name || widgetState.contactName;
+      email = email || widgetState.contactEmail;
+      phone = phone || widgetState.contactPhone;
+      
+      // Se ainda não tiver, tentar do localStorage
+      if (!name) {
+        name = localStorage.getItem('helpchats_contact_name');
+      }
+      if (!email) {
+        email = localStorage.getItem('helpchats_contact_email');
+      }
+      if (!phone) {
+        phone = localStorage.getItem('helpchats_contact_phone');
+      }
+    }
+
+    // Se ainda não tiver nome/email, usar valores padrão (mas isso não deveria acontecer)
+    const finalName = name || 'Visitante';
+    const finalEmail = email || 'visitante@exemplo.com';
+    const finalPhone = phone || null;
 
     try {
       const apiUrl = `${widgetState.config.apiUrl}/api/website/message`;
-      const requestBody = {
-        name: name || 'Visitante',
-        email: email || 'visitante@exemplo.com',
-        message: messageText,
-        phone: phone || null,
-        sessionId: getSessionId(),
-        apiKey: widgetState.apiKey // Incluir também no body como fallback
-      };
+      const filesToSend = files || widgetState.selectedFiles || [];
+      const hasFiles = filesToSend.length > 0;
 
-      console.log('📤 Enviando mensagem:', {
-        url: apiUrl,
-        apiKey: widgetState.apiKey ? 'Presente' : 'Ausente',
-        body: { ...requestBody, apiKey: '***' }
-      });
+      let response;
+      
+      if (hasFiles) {
+        // Enviar com FormData (multipart/form-data)
+        const formData = new FormData();
+        formData.append('name', finalName);
+        formData.append('email', finalEmail);
+        if (messageText && messageText.trim()) {
+          formData.append('message', messageText);
+        }
+        if (finalPhone) {
+          formData.append('phone', finalPhone);
+        }
+        formData.append('sessionId', getSessionId());
+        formData.append('apiKey', widgetState.apiKey);
 
-      const response = await fetch(apiUrl, {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          'X-API-Key': widgetState.apiKey
-        },
-        body: JSON.stringify(requestBody)
-      });
+        // Adicionar arquivos
+        filesToSend.forEach(file => {
+          formData.append('media', file);
+        });
+
+        console.log('📤 Enviando mensagem com mídia:', {
+          url: apiUrl,
+          apiKey: widgetState.apiKey ? 'Presente' : 'Ausente',
+          fileCount: filesToSend.length
+        });
+
+        response = await fetch(apiUrl, {
+          method: 'POST',
+          headers: {
+            'X-API-Key': widgetState.apiKey
+            // Não definir Content-Type - o browser define automaticamente com boundary para FormData
+          },
+          body: formData
+        });
+      } else {
+        // Enviar como JSON (texto apenas)
+        const requestBody = {
+          name: finalName,
+          email: finalEmail,
+          message: messageText,
+          phone: finalPhone,
+          sessionId: getSessionId(),
+          apiKey: widgetState.apiKey
+        };
+
+        console.log('📤 Enviando mensagem:', {
+          url: apiUrl,
+          apiKey: widgetState.apiKey ? 'Presente' : 'Ausente',
+          body: { ...requestBody, apiKey: '***' }
+        });
+
+        response = await fetch(apiUrl, {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            'X-API-Key': widgetState.apiKey
+          },
+          body: JSON.stringify(requestBody)
+        });
+      }
 
       console.log('📥 Resposta recebida:', {
         status: response.status,
@@ -275,9 +424,19 @@
       // NÃO adicionar mensagem imediatamente - aguardar confirmação do backend
       // Isso evita duplicação. A mensagem será adicionada quando o polling buscar
       
-      // Limpar input
+      // Limpar input e arquivos selecionados
       const input = document.getElementById('helpchats-message-input');
       if (input) input.value = '';
+      
+      // Limpar arquivos selecionados
+      widgetState.selectedFiles = [];
+      const fileInput = document.getElementById('helpchats-file-input');
+      if (fileInput) fileInput.value = '';
+      const preview = document.getElementById('helpchats-file-preview');
+      if (preview) {
+        preview.innerHTML = '';
+        preview.style.display = 'none';
+      }
 
       // Iniciar polling se ainda não estiver ativo
       if (!widgetState.pollInterval) {
@@ -290,7 +449,13 @@
       }, 300);
     } catch (error) {
       console.error('❌ Erro ao enviar mensagem:', error);
-      const errorMessage = error.message || 'Erro desconhecido ao enviar mensagem';
+      let errorMessage = error.message || 'Erro desconhecido ao enviar mensagem';
+      
+      // Mensagem mais amigável para erro de conexão
+      if (errorMessage.includes('Failed to fetch') || errorMessage.includes('ERR_CONNECTION_REFUSED')) {
+        errorMessage = 'Backend não está disponível. Verifique se o servidor está rodando em http://localhost:8080';
+      }
+      
       alert('Erro ao enviar mensagem: ' + errorMessage + '\n\nVerifique o console para mais detalhes.');
     }
   }
@@ -300,8 +465,10 @@
     e.preventDefault();
     const input = document.getElementById('helpchats-message-input');
     const message = input.value.trim();
-    if (message) {
-      sendMessage(message);
+    const files = widgetState.selectedFiles.length > 0 ? widgetState.selectedFiles : null;
+    
+    if (message || files) {
+      sendMessage(message, null, null, null, files);
     }
   }
 
@@ -327,21 +494,63 @@
 
       const data = await response.json();
       
+      // Debug: log da resposta
+      console.log('📥 Mensagens recebidas do backend:', {
+        messageCount: data.messages?.length || 0,
+        lastMessageId: widgetState.lastMessageId,
+        ticketId: widgetState.ticketId,
+        messages: data.messages?.map(m => ({
+          id: m.id,
+          fromMe: m.fromMe,
+          hasMedia: !!(m.mediaUrl || m.mediaType),
+          body: m.body?.substring(0, 50)
+        }))
+      });
+      
       // Resetar contador de erros se a requisição foi bem-sucedida
       widgetState.connectionErrors = 0;
       
       if (data.messages && data.messages.length > 0) {
-        data.messages.forEach(msg => {
+        // Ordenar mensagens por ID para garantir ordem correta
+        const sortedMessages = [...data.messages].sort((a, b) => a.id - b.id);
+        
+        let maxMessageId = widgetState.lastMessageId;
+        
+        sortedMessages.forEach(msg => {
           if (msg.id > widgetState.lastMessageId) {
             // No widget, mensagens do cliente aparecem à direita (fromMe: true)
             // Mensagens do agente aparecem à esquerda (fromMe: false)
             // No backend: fromMe: false = mensagem do cliente, fromMe: true = mensagem do agente
             // No widget: fromMe: true = mensagem do cliente (direita), fromMe: false = mensagem do agente (esquerda)
             const isFromClient = msg.fromMe === false; // Mensagem do cliente no backend = aparece à direita no widget
-            addMessageToUI(msg.body, isFromClient, msg.id, msg.createdAt);
-            widgetState.lastMessageId = msg.id;
+            
+            // Debug: log para verificar mídias
+            if (msg.mediaUrl || msg.mediaType) {
+              console.log('📎 Mensagem com mídia recebida:', {
+                id: msg.id,
+                fromMe: msg.fromMe,
+                isFromClient: isFromClient,
+                mediaUrl: msg.mediaUrl,
+                mediaType: msg.mediaType,
+                body: msg.body
+              });
+            }
+            
+            // Adicionar mensagem à UI
+            addMessageToUI(msg.body, isFromClient, msg.id, msg.createdAt, msg.mediaUrl, msg.mediaType, msg.dataJson);
+            
+            // Atualizar maxMessageId para garantir que todas as mensagens sejam processadas
+            if (msg.id > maxMessageId) {
+              maxMessageId = msg.id;
+            }
           }
         });
+        
+        // Atualizar lastMessageId apenas após processar todas as mensagens
+        if (maxMessageId > widgetState.lastMessageId) {
+          widgetState.lastMessageId = maxMessageId;
+          console.log('✅ lastMessageId atualizado para:', maxMessageId);
+        }
       }
     } catch (error) {
       widgetState.connectionErrors++;
@@ -395,7 +604,7 @@
   }
 
   // Adicionar mensagem à UI
-  function addMessageToUI(message, fromMe, messageId = null, timestamp = null) {
+  function addMessageToUI(message, fromMe, messageId = null, timestamp = null, mediaUrl = null, mediaType = null, dataJson = null) {
     const messagesContainer = document.getElementById('helpchats-messages');
     if (!messagesContainer) return;
 
@@ -413,6 +622,8 @@
       }
       
       // Verificar por conteúdo e direção (para evitar duplicação)
+      // IMPORTANTE: Só considerar duplicado se tiver o mesmo ID ou se for mensagem temporária
+      // Não bloquear mensagens com mesmo conteúdo mas IDs diferentes (múltiplas mensagens iguais são válidas)
       if (elementContent === message.trim() && elementFromMe === fromMe) {
         // Se for mensagem temporária, pode substituir pela real
         if (messageId && messageId > 0 && elementId && elementId.toString().startsWith('temp_')) {
@@ -426,10 +637,12 @@
             widgetState.messages.splice(tempIndex, 1);
           }
           break; // Sair do loop e continuar para adicionar a mensagem real
-        } else {
-          console.log('⏭️ Mensagem já existe no DOM:', message.substring(0, 30));
+        } else if (messageId && messageId > 0 && elementId && String(elementId) === String(messageId)) {
+          // Se for a mesma mensagem (mesmo ID), não adicionar novamente
+          console.log('⏭️ Mensagem já existe no DOM (mesmo ID):', messageId);
           return;
         }
+        // Se o conteúdo for igual mas o ID for diferente, permitir (múltiplas mensagens iguais são válidas)
       }
     }
 
@@ -467,10 +680,81 @@
     const finalMessageId = messageId || `temp_${Date.now()}_${Math.random().toString(36).substr(2, 9)}`;
     messageDiv.className = `helpchats-message ${fromMe ? 'helpchats-message-sent' : 'helpchats-message-received'}`;
     messageDiv.setAttribute('data-message-id', finalMessageId);
+    
+    // Construir conteúdo da mensagem (texto + mídia se houver)
+    let contentHtml = '';
+    
+    if (mediaUrl) {
+      let fileInfo = null;
+      try {
+        fileInfo = dataJson ? (typeof dataJson === 'string' ? JSON.parse(dataJson) : dataJson) : null;
+      } catch (e) {
+        console.warn('Erro ao parsear dataJson:', e);
+      }
+      const fileName = fileInfo?.filename || 'Arquivo';
+      const mimeType = fileInfo?.mimetype || '';
+      
+      if (mediaType === 'image') {
+        // Exibir imagem
+        contentHtml += `<div class="helpchats-message-media helpchats-message-image">
+          <img src="${mediaUrl}" alt="${escapeHtml(fileName)}" onclick="window.open('${mediaUrl}', '_blank')" style="max-width: 100%; max-height: 300px; border-radius: 8px; cursor: pointer;" />
+        </div>`;
+      } else if (mediaType === 'video') {
+        // Exibir vídeo
+        contentHtml += `<div class="helpchats-message-media helpchats-message-video">
+          <video controls style="max-width: 100%; max-height: 300px; border-radius: 8px;">
+            <source src="${mediaUrl}" type="${mimeType}">
+            Seu navegador não suporta vídeo.
+          </video>
+        </div>`;
+      } else if (mediaType === 'audio') {
+        // Exibir áudio com player customizado
+        contentHtml += `<div class="helpchats-message-media helpchats-message-audio">
+          <div class="helpchats-audio-container">
+            <div class="helpchats-audio-icon">
+              <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                <path d="M11 5L6 9H2v6h4l5 4V5z"/>
+                <path d="M19.07 4.93a10 10 0 0 1 0 14.14M15.54 8.46a5 5 0 0 1 0 7.07"/>
+              </svg>
+            </div>
+            <audio controls class="helpchats-audio-player">
+              <source src="${mediaUrl}" type="${mimeType}">
+              Seu navegador não suporta áudio.
+            </audio>
+            <div class="helpchats-audio-info">
+              <span class="helpchats-audio-filename">${escapeHtml(fileName)}</span>
+            </div>
+          </div>
+        </div>`;
+      } else {
+        // Exibir link para download de documento
+        contentHtml += `<div class="helpchats-message-media helpchats-message-document">
+          <a href="${mediaUrl}" download="${escapeHtml(fileName)}" target="_blank" style="display: flex; align-items: center; gap: 8px; padding: 8px; background: rgba(0,0,0,0.05); border-radius: 8px; text-decoration: none; color: inherit;">
+            <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+              <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/>
+              <polyline points="14 2 14 8 20 8"/>
+              <line x1="16" y1="13" x2="8" y2="13"/>
+              <line x1="16" y1="17" x2="8" y2="17"/>
+              <polyline points="10 9 9 9 8 9"/>
+            </svg>
+            <span>${escapeHtml(fileName)}</span>
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+              <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/>
+              <polyline points="7 10 12 15 17 10"/>
+              <line x1="12" y1="15" x2="12" y2="3"/>
+            </svg>
+          </a>
+        </div>`;
+      }
+    }
+    
+    // Adicionar texto da mensagem se houver
+    if (message && message.trim()) {
+      contentHtml += `<div class="helpchats-message-content">${escapeHtml(message)}</div>`;
+    }
+    
     messageDiv.innerHTML = `
-      <div class="helpchats-message-content">
-        ${escapeHtml(message)}
-      </div>
+      ${contentHtml}
       <div class="helpchats-message-time">${formatTime(messageDate)}</div>
     `;
 

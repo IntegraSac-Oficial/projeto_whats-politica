@@ -396,17 +396,17 @@ export const store = async (req: Request, res: Response): Promise<Response> => {
                 contactId: ticket.contactId,
                 body: Array.isArray(body) ? body[index] : body || "📎 Arquivo",
                 fromMe: true,
-                mediaUrl: media.filename,
+                mediaUrl: media.filename, // Apenas o filename, a URL completa será construída no getMessages
                 mediaType: media.mimetype.split("/")[0],
                 read: true,
                 ack: 3,
-                channel: "website",
                 remoteJid: ticket.contact?.number,
                 participant: null,
                 dataJson: JSON.stringify({
                   filename: media.originalname,
                   mimetype: media.mimetype,
-                  size: media.size
+                  size: media.size,
+                  channel: "website"
                 })
               };
 
@@ -438,7 +438,10 @@ export const store = async (req: Request, res: Response): Promise<Response> => {
             media.filename
           );
           try {
-            if (ticket.channel !== "whatsapp" && isPrivate === "false") {
+            // Não deletar arquivo se for website (precisa ser acessível pelo widget)
+            // Não deletar se for whatsapp (precisa ser enviado)
+            // Deletar apenas se for outro canal e não for privado
+            if (ticket.channel !== "whatsapp" && ticket.channel !== "website" && isPrivate === "false") {
               await fsp.unlink(filePath);
             }
           } catch (e) {
@@ -582,10 +585,11 @@ export const store = async (req: Request, res: Response): Promise<Response> => {
           read: true,
           quotedMsgId: quotedMsg?.id || null,
           ack: 3,
-          channel: "website",
           remoteJid: ticket.contact?.number,
           participant: null,
-          dataJson: null
+          dataJson: JSON.stringify({
+            channel: "website"
+          })
         };
 
         const optimistic = await CreateMessageService({

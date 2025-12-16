@@ -20,6 +20,7 @@ interface WebsiteMessageData {
   message: string;
   phone?: string;
   sessionId?: string;
+  medias?: Express.Multer.File[];
 }
 
 /**
@@ -40,7 +41,7 @@ export const handleWebsiteMessage = async (
   data: WebsiteMessageData
 ): Promise<number> => {
   try {
-    const { whatsapp, name, email, message, phone, sessionId } = data;
+    const { whatsapp, name, email, message, phone, sessionId, medias = [] } = data;
 
     logger.info(
       {
@@ -56,8 +57,32 @@ export const handleWebsiteMessage = async (
     const contactNumber = generateWebsiteNumber(email, whatsapp.companyId);
 
     // Criar ou atualizar contato
+    // Se o nome for "Visitante" mas já existe um contato com este email, usar o nome existente
+    let contactName = name || email;
+    if (name === "Visitante" && email && email !== "visitante@exemplo.com") {
+      // Tentar encontrar contato existente com este email para preservar o nome
+      const existingContact = await Contact.findOne({
+        where: {
+          companyId: whatsapp.companyId,
+          email: email.trim().toLowerCase(),
+          channel: "website"
+        }
+      });
+      if (existingContact && existingContact.name !== "Visitante") {
+        contactName = existingContact.name;
+        logger.info(
+          {
+            contactId: existingContact.id,
+            preservedName: contactName,
+            email
+          },
+          "🔄 Website: Preservando nome existente do contato"
+        );
+      }
+    }
+
     const contact = await CreateOrUpdateContactService({
-      name: name || email,
+      name: contactName,
       number: contactNumber,
       email: email,
       isGroup: false,
@@ -83,18 +108,113 @@ export const handleWebsiteMessage = async (
 
       let existingTicket: Ticket | null = null;
 
-      // Se tiver sessionId, tentar encontrar ticket existente pela sessão
-      if (sessionId) {
+      // PRIMEIRO: Buscar ticket aberto pelo contato e whatsapp (mais confiável)
+      // Isso garante que mensagens do mesmo contato vão para o mesmo ticket
+      existingTicket = await Ticket.findOne({
+        where: {
+          contactId: contact.id,
+          whatsappId: whatsapp.id,
+          companyId: whatsapp.companyId,
+          status: {
+            [Op.in]: ["open", "pending"] // Apenas tickets abertos ou pendentes
+          }
+        },
+        order: [["updatedAt", "DESC"]] // Pegar o mais recente
+      });
+
+      if (existingTicket) {
+        logger.info(
+          {
+            ticketId: existingTicket.id,
+            contactId: contact.id,
+            contactEmail: email,
+            contactName: name
+          },
+          "🔍 Website: Ticket encontrado pelo contato"
+        );
+
+        // Atualizar o contato do ticket se o email/nome mudou
+        const ticketContact = await Contact.findByPk(existingTicket.contactId);
+        if (ticketContact) {
+          // Se o email mudou (de visitante@exemplo.com para email real), atualizar contato
+          if (email && email !== "visitante@exemplo.com" && ticketContact.email !== email.trim().toLowerCase()) {
+            // Verificar se já existe outro contato com este email
+            const emailContact = await Contact.findOne({
+              where: {
+                companyId: whatsapp.companyId,
+                email: email.trim().toLowerCase(),
+                channel: "website"
+              }
+            });
+
+            if (emailContact && emailContact.id !== ticketContact.id) {
+              // Se existe outro contato com este email, usar esse contato e atualizar o ticket
+              await existingTicket.update({ contactId: emailContact.id });
+              // Atualizar nome do contato se fornecido
+              if (name && name !== "Visitante") {
+                await emailContact.update({ name });
+              }
+              logger.info(
+                {
+                  oldContactId: ticketContact.id,
+                  newContactId: emailContact.id,
+                  email
+                },
+                "🔄 Website: Contato atualizado para email real (ticket encontrado pelo contato)"
+              );
+            } else {
+              // Atualizar o contato existente com novo email/nome
+              await ticketContact.update({
+                email: email.trim().toLowerCase(),
+                name: name && name !== "Visitante" ? name : ticketContact.name
+              });
+              logger.info(
+                {
+                  contactId: ticketContact.id,
+                  email,
+                  name
+                },
+                "🔄 Website: Contato atualizado com novo email/nome (ticket encontrado pelo contato)"
+              );
+            }
+          } else if (name && name !== "Visitante") {
+            // Atualizar nome se fornecido e diferente de "Visitante"
+            if (ticketContact.name === "Visitante" || ticketContact.name !== name) {
+              await ticketContact.update({ name });
+              logger.info(
+                {
+                  contactId: ticketContact.id,
+                  oldName: ticketContact.name,
+                  newName: name
+                },
+                "🔄 Website: Nome do contato atualizado (ticket encontrado pelo contato)"
+              );
+            }
+          }
+        }
+      } else if (sessionId) {
+        // SEGUNDO: Se não encontrou pelo contato, tentar pela sessão
         try {
           // Buscar mensagem com o mesmo sessionId
+          // O channel está no Ticket, não na Message, então buscamos pelo dataJson que contém o sessionId
           const existingMessage = await Message.findOne({
             where: {
               companyId: whatsapp.companyId,
-              channel: "website",
               dataJson: {
                 [Op.like]: `%${sessionId}%`
               }
             },
+            include: [
+              {
+                model: Ticket,
+                as: "ticket",
+                where: {
+                  channel: "website",
+                  whatsappId: whatsapp.id
+                },
+                required: true
+              }
+            ],
             order: [["createdAt", "DESC"]]
           });
 
@@ -104,7 +224,10 @@ export const handleWebsiteMessage = async (
               where: {
                 id: existingMessage.ticketId,
                 whatsappId: whatsapp.id,
-                companyId: whatsapp.companyId
+                companyId: whatsapp.companyId,
+                status: {
+                  [Op.in]: ["open", "pending"] // Apenas tickets abertos ou pendentes
+                }
               }
             });
 
@@ -117,56 +240,6 @@ export const handleWebsiteMessage = async (
                 },
                 "🔍 Website: Ticket encontrado pela sessão"
               );
-
-              // Atualizar o contato do ticket se o email/nome mudou
-              const ticketContact = await Contact.findByPk(existingTicket.contactId);
-              if (ticketContact) {
-                // Se o email mudou (de visitante@exemplo.com para email real), atualizar contato
-                if (email && email !== "visitante@exemplo.com" && ticketContact.email !== email) {
-                  // Verificar se já existe outro contato com este email
-                  const emailContact = await Contact.findOne({
-                    where: {
-                      companyId: whatsapp.companyId,
-                      email: email.trim().toLowerCase(),
-                      channel: "website"
-                    }
-                  });
-
-                  if (emailContact && emailContact.id !== ticketContact.id) {
-                    // Se existe outro contato com este email, usar esse contato e atualizar o ticket
-                    await existingTicket.update({ contactId: emailContact.id });
-                    // Atualizar nome do contato se fornecido
-                    if (name && name !== "Visitante") {
-                      await emailContact.update({ name });
-                    }
-                    logger.info(
-                      {
-                        oldContactId: ticketContact.id,
-                        newContactId: emailContact.id,
-                        email
-                      },
-                      "🔄 Website: Contato atualizado para email real"
-                    );
-                  } else {
-                    // Atualizar o contato existente com novo email/nome
-                    await ticketContact.update({
-                      email: email.trim().toLowerCase(),
-                      name: name && name !== "Visitante" ? name : ticketContact.name
-                    });
-                    logger.info(
-                      {
-                        contactId: ticketContact.id,
-                        email,
-                        name
-                      },
-                      "🔄 Website: Contato atualizado com novo email/nome"
-                    );
-                  }
-                } else if (name && name !== "Visitante" && ticketContact.name === "Visitante") {
-                  // Atualizar apenas o nome se ainda for "Visitante"
-                  await ticketContact.update({ name });
-                }
-              }
             }
           }
         } catch (error: any) {
@@ -177,48 +250,55 @@ export const handleWebsiteMessage = async (
         }
       }
 
-      // Se não encontrou ticket pela sessão, usar a lógica normal
-      if (!existingTicket) {
-        const createdTicket = await FindOrCreateTicketService(
-          contact,
-          whatsapp,
-          unreadCount,
-          whatsapp.companyId,
-          undefined, // queueId
-          undefined, // userId
-          undefined, // groupContact
-          "website", // channel
-          undefined, // isImported
-          undefined, // isForward
-          settings, // settings
-          undefined, // isTransfered
-          false // isCampaign
-        );
-        return createdTicket;
+      // Se encontrou ticket (pelo contato ou pela sessão), atualizar e retornar
+      if (existingTicket) {
+        // Garantir que o ticket está usando o contato correto (o que foi criado/atualizado acima)
+        // Se o contato do ticket for diferente do contato atual, atualizar o ticket
+        if (existingTicket.contactId !== contact.id) {
+          // Verificar se o contato atual tem email real (não visitante@exemplo.com)
+          if (email && email !== "visitante@exemplo.com") {
+            // Atualizar o ticket para usar o contato correto
+            await existingTicket.update({ contactId: contact.id });
+            logger.info(
+              {
+                ticketId: existingTicket.id,
+                oldContactId: existingTicket.contactId,
+                newContactId: contact.id,
+                email,
+                name
+              },
+              "🔄 Website: Ticket atualizado para usar contato correto"
+            );
+          }
+        }
+
+        await existingTicket.update({
+          unreadMessages: existingTicket.unreadMessages + unreadCount,
+          lastMessage: message.substring(0, 100),
+          isBot: false
+        });
+
+        // Retornar o ticket encontrado (não criar novo)
+        return existingTicket;
       }
 
-      // Se encontrou ticket pela sessão, atualizar e retornar
-      // IMPORTANTE: Usar o contato do ticket encontrado, não o recém-criado
-      const ticketContact = await Contact.findByPk(existingTicket.contactId);
-      if (ticketContact) {
-        // Atualizar o contato do ticket com os dados mais recentes
-        if (email && email !== "visitante@exemplo.com") {
-          ticketContact.email = email.trim().toLowerCase();
-        }
-        if (name && name !== "Visitante") {
-          ticketContact.name = name;
-        }
-        await ticketContact.save();
-      }
-
-      await existingTicket.update({
-        unreadMessages: existingTicket.unreadMessages + unreadCount,
-        lastMessage: message.substring(0, 100),
-        isBot: false
-      });
-
-      // Retornar o ticket encontrado (não criar novo)
-      return existingTicket;
+      // Se não encontrou ticket, usar a lógica normal (FindOrCreateTicketService)
+      const createdTicket = await FindOrCreateTicketService(
+        contact,
+        whatsapp,
+        unreadCount,
+        whatsapp.companyId,
+        undefined, // queueId
+        undefined, // userId
+        undefined, // groupContact
+        "website", // channel
+        undefined, // isImported
+        undefined, // isForward
+        settings, // settings
+        undefined, // isTransfered
+        false // isCampaign
+      );
+      return createdTicket;
     });
 
     if (!ticket) {
@@ -229,61 +309,132 @@ export const handleWebsiteMessage = async (
     const ticketContact = await Contact.findByPk(ticket.contactId);
     const finalContact = ticketContact || contact;
 
-    // Gerar ID único para a mensagem
-    const messageId = `website_${whatsapp.id}_${Date.now()}_${uuidv4()}`;
+    // Processar mídias se houver
+    if (medias && medias.length > 0) {
+      await Promise.all(
+        medias.map(async (media: Express.Multer.File, index: number) => {
+          const messageId = `website_${whatsapp.id}_${Date.now()}_${index}_${uuidv4()}`;
+          const mediaType = media.mimetype.split("/")[0]; // image, video, audio, application
+          
+          const messageData = {
+            wid: messageId,
+            ticketId: ticket.id,
+            contactId: finalContact.id,
+            body: message || media.originalname || "📎 Arquivo",
+            fromMe: false,
+            read: false,
+            mediaType: mediaType,
+            mediaUrl: media.filename,
+            ack: 0,
+            remoteJid: finalContact.number || contactNumber,
+            participant: null,
+            dataJson: JSON.stringify({
+              sessionId: sessionId || null,
+              phone: phone || null,
+              source: "website",
+              channel: "website",
+              filename: media.originalname,
+              mimetype: media.mimetype,
+              size: media.size
+            })
+          };
 
-    // Criar mensagem
-    const messageData = {
-      wid: messageId,
-      ticketId: ticket.id,
-      contactId: finalContact.id,
-      body: message,
-      fromMe: false,
-      read: false,
-      mediaType: "chat",
-      ack: 0,
-      channel: "website",
-      remoteJid: finalContact.number || contactNumber,
-      participant: null,
-      dataJson: JSON.stringify({
-        sessionId: sessionId || null,
-        phone: phone || null,
-        source: "website"
-      })
-    };
+          await CreateMessageService({
+            messageData,
+            companyId: whatsapp.companyId
+          });
 
-    await CreateMessageService({
-      messageData,
-      companyId: whatsapp.companyId
-    });
+          logger.info(
+            {
+              ticketId: ticket.id,
+              mediaFilename: media.filename,
+              mediaType: mediaType,
+              messageId
+            },
+            "✅ Website: Mídia processada com sucesso"
+          );
+        })
+      );
 
-    // Atualizar último ticket
-    await ticket.update({
-      lastMessage: message.substring(0, 100),
-      unreadMessages: ticket.unreadMessages + 1
-    });
+      // Atualizar último ticket com preview da mídia
+      const lastMessage = medias.length > 0 
+        ? `📎 ${medias[0].originalname || "Arquivo"}${medias.length > 1 ? ` +${medias.length - 1}` : ""}`
+        : message.substring(0, 100);
+      
+      await ticket.update({
+        lastMessage: lastMessage,
+        unreadMessages: ticket.unreadMessages + medias.length
+      });
+    } else {
+      // Criar mensagem de texto apenas
+      const messageId = `website_${whatsapp.id}_${Date.now()}_${uuidv4()}`;
 
-    // Emitir evento via socket para atualizar frontend
+      const messageData = {
+        wid: messageId,
+        ticketId: ticket.id,
+        contactId: finalContact.id,
+        body: message,
+        fromMe: false,
+        read: false,
+        mediaType: "chat",
+        ack: 0,
+        remoteJid: finalContact.number || contactNumber,
+        participant: null,
+        dataJson: JSON.stringify({
+          sessionId: sessionId || null,
+          phone: phone || null,
+          source: "website",
+          channel: "website"
+        })
+      };
+
+      await CreateMessageService({
+        messageData,
+        companyId: whatsapp.companyId
+      });
+
+      // Atualizar último ticket
+      await ticket.update({
+        lastMessage: message.substring(0, 100),
+        unreadMessages: ticket.unreadMessages + 1
+      });
+    }
+
+    // Emitir eventos via socket para atualizar frontend
     const io = getIO();
     io.of(String(whatsapp.companyId)).emit(`company-${whatsapp.companyId}-ticket`, {
       action: "update",
       ticket
     });
 
-    io.of(String(whatsapp.companyId)).emit(`company-${whatsapp.companyId}-message`, {
-      action: "create",
-      message: {
-        ...messageData,
-        contact: finalContact,
-        ticket
-      }
+    // Buscar mensagens criadas para emitir eventos
+    // Buscar mensagens do ticket (o channel está no Ticket, não na Message)
+    const createdMessages = await Message.findAll({
+      where: {
+        ticketId: ticket.id,
+        companyId: whatsapp.companyId
+      },
+      order: [["createdAt", "DESC"]],
+      limit: medias && medias.length > 0 ? medias.length : 1
+    });
+
+    createdMessages.forEach(msg => {
+      io.of(String(whatsapp.companyId)).emit(`company-${whatsapp.companyId}-message`, {
+        action: "create",
+        message: {
+          ...msg.toJSON(),
+          contact: finalContact,
+          ticket
+        }
+      });
     });
 
     logger.info(
       {
         ticketId: ticket.id,
         contactId: finalContact.id,
-        messageId,
+        hasMedia: medias && medias.length > 0,
+        mediaCount: medias ? medias.length : 0,
         sessionId: sessionId || "sem sessão"
       },
       "✅ Website: Mensagem processada com sucesso"

@@ -649,7 +649,23 @@ const findOrCreateContact = async (request: Request): Promise<Contact> => {
   }
 
   if (!created) {
-    contact.name = contact.name === number ? name : contact.name;
+    // Atualizar nome: se o nome atual é o número ou "Visitante", atualizar com o novo nome
+    // Para website, sempre atualizar se o novo nome não for "Visitante"
+    if (channel === "website") {
+      if (name && name !== "Visitante") {
+        // Se o nome atual é "Visitante" ou é igual ao número, atualizar
+        if (contact.name === "Visitante" || contact.name === number || contact.name === contact.number) {
+          contact.name = name;
+        } else if (contact.name !== name) {
+          // Se o nome mudou e não é "Visitante", atualizar
+          contact.name = name;
+        }
+      }
+    } else {
+      // Para outros canais, manter lógica original
+      contact.name = contact.name === number ? name : contact.name;
+    }
+    
     contact.email = email || contact.email;
     contact.isGroup = isGroup;
     contact.channel = channel;

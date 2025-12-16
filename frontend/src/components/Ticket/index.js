@@ -119,6 +119,7 @@ const Ticket = ({
   const [contact, setContact] = useState({});
   const [ticket, setTicket] = useState({});
   const [dragDropFiles, setDragDropFiles] = useState([]);
+  const [websiteUrl, setWebsiteUrl] = useState(null);
 
   const isLargeScreen = useMediaQuery("(min-width:1366px)");
 
@@ -139,6 +140,20 @@ const Ticket = ({
             if (["pending", "open", "group"].includes(data.status)) {
               setTabOpen(data.status);
             }
+            
+            // Se for canal website, buscar websiteUrl do whatsapp
+            if (data.channel === "website" && data.whatsappId) {
+              try {
+                const { data: whatsappData } = await api.get(`/whatsapp/${data.whatsappId}`);
+                setWebsiteUrl(whatsappData.websiteUrl || null);
+              } catch (err) {
+                console.error("Erro ao buscar websiteUrl:", err);
+                setWebsiteUrl(null);
+              }
+            } else {
+              setWebsiteUrl(null);
+            }
+            
             setLoading(false);
           }
         } catch (err) {
@@ -255,6 +270,7 @@ const Ticket = ({
           whatsappId={ticket.whatsappId}
           queueId={ticket.queueId}
           channel={ticket.channel}
+          websiteUrl={websiteUrl}
         />
         <MessageInput
           ticketId={ticket.id}

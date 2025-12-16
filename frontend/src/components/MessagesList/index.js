@@ -27,6 +27,7 @@ import {
   GetApp,
   Facebook,
   Instagram,
+  Language,
   Reply,
   VerticalAlignBottom,
   VerticalAlignTop,
@@ -1035,7 +1036,7 @@ const reducer = (state, action) => {
   }
 };
 
-const MessagesList = ({ isGroup, onDrop, whatsappId, queueId, channel }) => {
+const MessagesList = ({ isGroup, onDrop, whatsappId, queueId, channel, websiteUrl }) => {
   const classes = useStyles();
 
   const toast = useToast();
@@ -2751,14 +2752,34 @@ const MessagesList = ({ isGroup, onDrop, whatsappId, queueId, channel }) => {
 
       {channel !== "whatsapp" && channel !== undefined && (
         <div className={classes.metaContainer}>
-          {channel === "facebook" ? (
+          {channel === "website" ? (
+            <Language style={{ color: "#1976d2" }} />
+          ) : channel === "facebook" ? (
             <Facebook style={{ color: "#3b5998" }} />
           ) : (
             <Instagram style={{ color: "#c13584" }} />
           )}
           <span className={classes.metaText}>
-            Você tem 24h para responder após receber uma mensagem, de acordo com
-            as políticas da Meta.
+            {channel === "website" ? (
+              websiteUrl ? (() => {
+                try {
+                  // Garantir que a URL tenha protocolo
+                  const urlWithProtocol = websiteUrl.startsWith('http://') || websiteUrl.startsWith('https://') 
+                    ? websiteUrl 
+                    : `https://${websiteUrl}`;
+                  const url = new URL(urlWithProtocol);
+                  const domain = url.hostname.replace(/^www\./, '');
+                  return `Mensagem recebida do site ${domain}`;
+                } catch (e) {
+                  // Se não conseguir fazer parse, usar a URL original
+                  return `Mensagem recebida do site ${websiteUrl.replace(/^https?:\/\//, '').replace(/^www\./, '').split('/')[0]}`;
+                }
+              })() : (
+                "Mensagem recebida do site"
+              )
+            ) : (
+              "Você tem 24h para responder após receber uma mensagem, de acordo com as políticas da Meta."
+            )}
           </span>
         </div>
       )}
