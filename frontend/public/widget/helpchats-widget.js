@@ -39,7 +39,16 @@
     mediaRecorder: null,
     audioChunks: [],
     recordingStartTime: null,
-    recordingTimer: null
+    recordingTimer: null,
+    // Estados de notificação
+    unreadCount: 0,
+    originalTitle: document.title,
+    titleBlinkInterval: null,
+    notificationSound: true, // Som ativado por padrão
+    audioContext: null, // AudioContext global
+    audioInitialized: false, // Flag se áudio foi inicializado
+    // Estados de reações
+    reactions: {} // { messageId: "emoji" }
   };
 
   // Gerar Session ID único
@@ -103,6 +112,15 @@
     // Carregar CSS
     loadCSS();
 
+    // Carregar contador de não lidas do localStorage
+    const savedUnread = localStorage.getItem(widgetState.config.sessionKey + '_unread');
+    if (savedUnread) {
+      widgetState.unreadCount = parseInt(savedUnread) || 0;
+      if (widgetState.unreadCount > 0) {
+        updateBadge();
+      }
+    }
+
     // Iniciar polling
     startPolling();
   }
@@ -152,8 +170,10 @@
           <h3>Fale conosco</h3>
           <span class="helpchats-widget-status">Online</span>
         </div>
-        <button class="helpchats-widget-minimize" id="helpchats-minimize-btn">−</button>
-        <button class="helpchats-widget-close" id="helpchats-close-btn">×</button>
+        <div class="helpchats-widget-header-buttons">
+          <button class="helpchats-widget-minimize" id="helpchats-minimize-btn">−</button>
+          <button class="helpchats-widget-close" id="helpchats-close-btn">×</button>
+        </div>
       </div>
       <div class="helpchats-widget-body" id="helpchats-widget-body">
         <div class="helpchats-widget-messages" id="helpchats-messages"></div>
@@ -205,20 +225,71 @@
     `;
     widgetContainer.appendChild(chatModal);
 
+    // Modal de confirmação de encerramento
+    const closeConfirmationModal = document.createElement('div');
+    closeConfirmationModal.id = 'helpchats-close-confirmation';
+    closeConfirmationModal.className = 'helpchats-close-confirmation';
+    closeConfirmationModal.innerHTML = `
+      <div class="helpchats-close-confirmation-overlay" id="helpchats-close-overlay"></div>
+      <div class="helpchats-close-confirmation-dialog">
+        <div class="helpchats-close-confirmation-icon">
+          <svg width="48" height="48" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+            <path d="M10.29 3.86L1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"/>
+            <line x1="12" y1="9" x2="12" y2="13"/>
+            <line x1="12" y1="17" x2="12.01" y2="17"/>
+          </svg>
+        </div>
+        <h3>Encerrar atendimento?</h3>
+        <p>Tem certeza que deseja encerrar o atendimento? O histórico da conversa será apagado.</p>
+        <div class="helpchats-close-confirmation-actions">
+          <button id="helpchats-cancel-close" class="helpchats-btn-secondary">Cancelar</button>
+          <button id="helpchats-confirm-close" class="helpchats-btn-danger">Sim, encerrar</button>
+        </div>
+      </div>
+    `;
+    widgetContainer.appendChild(closeConfirmationModal);
+
+    // Popup de seleção de emojis (reações)
+    const reactionPicker = document.createElement('div');
+    reactionPicker.id = 'helpchats-reaction-picker';
+    reactionPicker.className = 'helpchats-reaction-picker';
+    reactionPicker.innerHTML = `
+      <div class="helpchats-reaction-emoji" data-emoji="👍">👍</div>
+      <div class="helpchats-reaction-emoji" data-emoji="❤️">❤️</div>
+      <div class="helpchats-reaction-emoji" data-emoji="😂">😂</div>
+      <div class="helpchats-reaction-emoji" data-emoji="😮">😮</div>
+      <div class="helpchats-reaction-emoji" data-emoji="😢">😢</div>
+      <div class="helpchats-reaction-emoji" data-emoji="🙏">🙏</div>
+    `;
+    reactionPicker.style.display = 'none';
+    widgetContainer.appendChild(reactionPicker);
+
     // Event listeners
-    document.getElementById('helpchats-close-btn').addEventListener('click', closeWidget);
+    document.getElementById('helpchats-close-btn').addEventListener('click', showCloseConfirmation);
     document.getElementById('helpchats-minimize-btn').addEventListener('click', minimizeWidget);
     document.getElementById('helpchats-message-form').addEventListener('submit', handleSendMessage);
     document.getElementById('helpchats-attach-btn').addEventListener('click', () => {
+      initAudioContext(); // Inicializar áudio no primeiro clique
       document.getElementById('helpchats-file-input').click();
     });
     document.getElementById('helpchats-file-input').addEventListener('change', handleFileSelect);
     document.getElementById('helpchats-record-btn').addEventListener('click', toggleRecording);
     document.getElementById('helpchats-send-recording').addEventListener('click', stopRecording);
     document.getElementById('helpchats-cancel-recording').addEventListener('click', cancelRecording);
+    
+    // Event listeners do modal de confirmação de encerramento
+    document.getElementById('helpchats-cancel-close').addEventListener('click', hideCloseConfirmation);
+    document.getElementById('helpchats-confirm-close').addEventListener('click', endAttendance);
+    document.getElementById('helpchats-close-overlay').addEventListener('click', hideCloseConfirmation);
+    
+    // Inicializar AudioContext no primeiro clique no widget
+    widgetContainer.addEventListener('click', initAudioContext, { once: true });
 
     // Primeira mensagem (formulário de contato)
     showContactForm();
+
+    // Setup de event listeners para reações
+    setupReactionListeners();
   }
 
   // Mostrar formulário de contato (primeira vez)
@@ -709,12 +780,43 @@
         let maxMessageId = widgetState.lastMessageId;
         
         sortedMessages.forEach(msg => {
-          if (msg.id > widgetState.lastMessageId) {
+          // Verificar se a mensagem já existe no DOM
+          const existingMessageElement = document.querySelector(`[data-message-id="${msg.id}"]`);
+          
+          if (existingMessageElement) {
+            // Mensagem já existe - atualizar apenas a reação se mudou
+            const currentReaction = widgetState.reactions[msg.id];
+            const newReaction = msg.reaction || null;
+            
+            if (currentReaction !== newReaction) {
+              console.log('🔄 Atualizando reação em mensagem existente:', {
+                messageId: msg.id,
+                oldReaction: currentReaction,
+                newReaction: newReaction
+              });
+              
+              // Atualizar estado
+              if (newReaction) {
+                widgetState.reactions[msg.id] = newReaction;
+              } else {
+                delete widgetState.reactions[msg.id];
+              }
+              
+              // Atualizar UI
+              updateMessageReaction(msg.id, newReaction);
+            }
+          } else if (msg.id > widgetState.lastMessageId) {
+            // Nova mensagem - adicionar à UI
             // No widget, mensagens do cliente aparecem à direita (fromMe: true)
             // Mensagens do agente aparecem à esquerda (fromMe: false)
             // No backend: fromMe: false = mensagem do cliente, fromMe: true = mensagem do agente
             // No widget: fromMe: true = mensagem do cliente (direita), fromMe: false = mensagem do agente (esquerda)
             const isFromClient = msg.fromMe === false; // Mensagem do cliente no backend = aparece à direita no widget
+            
+            // Atualizar reações no estado
+            if (msg.reaction) {
+              widgetState.reactions[msg.id] = msg.reaction;
+            }
             
             // Debug: log para verificar mídias
             if (msg.mediaUrl || msg.mediaType) {
@@ -728,8 +830,25 @@
               });
             }
             
-            // Adicionar mensagem à UI
-            addMessageToUI(msg.body, isFromClient, msg.id, msg.createdAt, msg.mediaUrl, msg.mediaType, msg.dataJson);
+            // Adicionar mensagem à UI (incluindo reação se houver)
+            addMessageToUI(msg.body, isFromClient, msg.id, msg.createdAt, msg.mediaUrl, msg.mediaType, msg.dataJson, msg.reaction || null);
+            
+            // Se for mensagem do agente, verificar se deve notificar
+            // Verificar se já foi lida (comparar com lastRead do localStorage)
+            const lastRead = parseInt(localStorage.getItem(widgetState.config.sessionKey + '_lastRead')) || 0;
+            const shouldNotify = !isFromClient && msg.id > lastRead;
+            const isWidgetVisible = widgetState.isOpen && !widgetState.isMinimized && document.hasFocus();
+            
+            if (shouldNotify && !isWidgetVisible) {
+              console.log('🔔 Notificando mensagem:', { 
+                msgId: msg.id, 
+                lastRead, 
+                isOpen: widgetState.isOpen, 
+                isMinimized: widgetState.isMinimized,
+                hasFocus: document.hasFocus()
+              });
+              notifyNewMessage();
+            }
             
             // Atualizar maxMessageId para garantir que todas as mensagens sejam processadas
             if (msg.id > maxMessageId) {
@@ -796,7 +915,7 @@
   }
 
   // Adicionar mensagem à UI
-  function addMessageToUI(message, fromMe, messageId = null, timestamp = null, mediaUrl = null, mediaType = null, dataJson = null) {
+  function addMessageToUI(message, fromMe, messageId = null, timestamp = null, mediaUrl = null, mediaType = null, dataJson = null, reaction = null) {
     const messagesContainer = document.getElementById('helpchats-messages');
     if (!messagesContainer) return;
 
@@ -940,14 +1059,50 @@
       }
     }
     
+    // Exibir reações existentes (se houver)
+    // Priorizar reação recebida do backend, depois buscar do estado
+    const existingReaction = reaction || widgetState.reactions[finalMessageId];
+    
+    // Atualizar estado com reação do backend
+    if (reaction && messageId) {
+      widgetState.reactions[messageId] = reaction;
+    } else if (reaction === null && messageId) {
+      // Se reaction for null, remover do estado
+      delete widgetState.reactions[messageId];
+    }
+    
     // Adicionar texto da mensagem se houver
+    let messageContentHtml = '';
     if (message && message.trim()) {
-      contentHtml += `<div class="helpchats-message-content">${escapeHtml(message)}</div>`;
+      messageContentHtml = `<div class="helpchats-message-content">${formatText(message)}</div>`;
+    }
+    
+    // Botão de reação (apenas para mensagens recebidas do agente)
+    let reactionButtonHtml = '';
+    if (!fromMe) {
+      reactionButtonHtml = `
+        <button class="helpchats-reaction-btn" data-message-id="${finalMessageId}" title="Reagir">
+          😊
+        </button>
+      `;
+    }
+    
+    // Balão de reação separado (faz interseção com o balão da mensagem)
+    let reactionBubbleHtml = '';
+    if (existingReaction) {
+      reactionBubbleHtml = `<div class="helpchats-reaction-bubble ${fromMe ? 'helpchats-reaction-bubble-sent' : 'helpchats-reaction-bubble-received'}">
+        <span class="helpchats-reaction-emoji">${existingReaction}</span>
+      </div>`;
     }
     
     messageDiv.innerHTML = `
       ${contentHtml}
-      <div class="helpchats-message-time">${formatTime(messageDate)}</div>
+      ${messageContentHtml}
+      <div class="helpchats-message-footer">
+        <div class="helpchats-message-time">${formatTime(messageDate)}</div>
+        ${reactionButtonHtml}
+      </div>
+      ${reactionBubbleHtml}
     `;
 
     messagesContainer.appendChild(messageDiv);
@@ -976,11 +1131,360 @@
     return div.innerHTML;
   }
 
+  // Formatar texto (negrito com *texto*)
+  function formatText(text) {
+    if (!text) return '';
+    
+    // Primeiro escapar HTML para segurança
+    let formatted = escapeHtml(text);
+    
+    // Aplicar formatação de negrito (*texto* -> <strong>texto</strong>)
+    // Regex: busca por *texto* (texto entre asteriscos, sem espaços ao redor dos asteriscos)
+    formatted = formatted.replace(/\*([^\*\n]+?)\*/g, '<strong>$1</strong>');
+    
+    return formatted;
+  }
+
   // Formatar hora
   function formatTime(date) {
     return date.toLocaleTimeString('pt-BR', { 
       hour: '2-digit', 
       minute: '2-digit' 
+    });
+  }
+
+  // ========== NOTIFICAÇÕES ==========
+
+  // Notificar nova mensagem
+  function notifyNewMessage() {
+    console.log('🔔 ============ NOTIFICAÇÃO ACIONADA ============');
+    
+    // Incrementar contador
+    widgetState.unreadCount++;
+    console.log('📊 Contador atualizado:', widgetState.unreadCount);
+    
+    // Atualizar badge
+    console.log('🏷️ Atualizando badge...');
+    updateBadge();
+    
+    // Piscar título
+    console.log('📄 Iniciando piscar título...');
+    startTitleBlink();
+    
+    // Tocar som
+    console.log('🔊 Iniciando som...');
+    playNotificationSound();
+    
+    console.log('🔔 ========== NOTIFICAÇÃO COMPLETA ==========');
+  }
+
+  // Atualizar badge no botão
+  function updateBadge() {
+    // Usar setTimeout para garantir que o botão existe no DOM
+    setTimeout(() => {
+      const button = document.querySelector('.helpchats-widget-button');
+      if (!button) {
+        console.warn('⚠️ Botão do widget não encontrado para atualizar badge');
+        return;
+      }
+      
+      let badge = button.querySelector('.helpchats-badge');
+      
+      if (widgetState.unreadCount > 0) {
+        if (!badge) {
+          badge = document.createElement('div');
+          badge.className = 'helpchats-badge';
+          button.appendChild(badge);
+        }
+        badge.textContent = widgetState.unreadCount > 99 ? '99+' : widgetState.unreadCount;
+        badge.style.display = 'flex';
+        
+        // Animação de pulso no botão
+        button.classList.add('has-notification');
+      } else {
+        if (badge) {
+          badge.style.display = 'none';
+        }
+        button.classList.remove('has-notification');
+      }
+      
+      // Salvar no localStorage
+      localStorage.setItem(widgetState.config.sessionKey + '_unread', widgetState.unreadCount);
+    }, 100);
+  }
+
+  // Piscar título da página
+  function startTitleBlink() {
+    // Se já está piscando, não iniciar novamente
+    if (widgetState.titleBlinkInterval) return;
+    
+    let isOriginal = true;
+    widgetState.titleBlinkInterval = setInterval(() => {
+      if (document.hasFocus() && widgetState.isOpen && !widgetState.isMinimized) {
+        // Se usuário voltou para a aba e abriu o widget, parar de piscar
+        stopTitleBlink();
+        return;
+      }
+      
+      document.title = isOriginal 
+        ? `(${widgetState.unreadCount}) Nova mensagem!` 
+        : widgetState.originalTitle;
+      isOriginal = !isOriginal;
+    }, 1000);
+  }
+
+  // Parar de piscar título
+  function stopTitleBlink() {
+    if (widgetState.titleBlinkInterval) {
+      clearInterval(widgetState.titleBlinkInterval);
+      widgetState.titleBlinkInterval = null;
+      document.title = widgetState.originalTitle;
+    }
+  }
+
+  // Inicializar AudioContext (chamado no primeiro clique do usuário)
+  function initAudioContext() {
+    if (widgetState.audioInitialized) return;
+    
+    try {
+      const AudioContextClass = window.AudioContext || window.webkitAudioContext;
+      if (AudioContextClass) {
+        widgetState.audioContext = new AudioContextClass();
+        widgetState.audioInitialized = true;
+        console.log('✅ AudioContext inicializado após interação do usuário');
+      }
+    } catch (error) {
+      console.warn('⚠️ Erro ao inicializar AudioContext:', error);
+    }
+  }
+
+  // Tocar som de notificação
+  function playNotificationSound() {
+    if (!widgetState.notificationSound) {
+      console.log('🔇 Som de notificação desabilitado');
+      return;
+    }
+    
+    console.log('🔊 Tentando tocar som de notificação...');
+    
+    // Inicializar AudioContext se ainda não foi
+    if (!widgetState.audioInitialized) {
+      initAudioContext();
+    }
+    
+    try {
+      // Usar AudioContext global se disponível
+      let context = widgetState.audioContext;
+      
+      // Se não tiver contexto, tentar criar um novo (mas pode falhar em alguns browsers)
+      if (!context) {
+        const AudioContextClass = window.AudioContext || window.webkitAudioContext;
+        if (!AudioContextClass) {
+          console.warn('⚠️ Web Audio API não suportada');
+          return;
+        }
+        context = new AudioContextClass();
+      }
+      
+      // Resumir contexto se estiver suspenso
+      if (context.state === 'suspended') {
+        context.resume().then(() => {
+          console.log('🔓 AudioContext resumido');
+          playBeep(context);
+        }).catch(err => {
+          console.warn('⚠️ Não foi possível resumir AudioContext:', err.message);
+        });
+      } else {
+        playBeep(context);
+      }
+      
+    } catch (error) {
+      console.warn('⚠️ Não foi possível tocar som:', error.message);
+    }
+  }
+  
+  // Tocar beep usando AudioContext
+  function playBeep(context) {
+    try {
+      const oscillator = context.createOscillator();
+      const gainNode = context.createGain();
+      
+      oscillator.connect(gainNode);
+      gainNode.connect(context.destination);
+      
+      // Configurar som
+      oscillator.frequency.value = 800;
+      oscillator.type = 'sine';
+      
+      // Volume com fade out
+      gainNode.gain.setValueAtTime(0.3, context.currentTime);
+      gainNode.gain.exponentialRampToValueAtTime(0.01, context.currentTime + 0.15);
+      
+      // Tocar
+      oscillator.start(context.currentTime);
+      oscillator.stop(context.currentTime + 0.15);
+      
+      console.log('✅ Som tocado com sucesso!');
+      
+      // Limpar
+      oscillator.onended = () => {
+        oscillator.disconnect();
+        gainNode.disconnect();
+      };
+    } catch (error) {
+      console.error('❌ Erro ao tocar beep:', error);
+    }
+  }
+
+  // Limpar notificações
+  function clearNotifications() {
+    console.log('✨ Limpando notificações');
+    widgetState.unreadCount = 0;
+    updateBadge();
+    stopTitleBlink();
+    
+    // Salvar lastMessageId para não contar mensagens antigas como não lidas
+    if (widgetState.lastMessageId > 0) {
+      localStorage.setItem(widgetState.config.sessionKey + '_lastRead', widgetState.lastMessageId);
+    }
+  }
+
+  // ========== REAÇÕES ==========
+
+  // Mostrar popup de reações
+  function showReactionPicker(messageId, buttonElement) {
+    const picker = document.getElementById('helpchats-reaction-picker');
+    if (!picker) return;
+
+    // Armazenar o messageId atual
+    picker.setAttribute('data-current-message-id', messageId);
+
+    // Posicionar popup próximo ao botão
+    const buttonRect = buttonElement.getBoundingClientRect();
+    const pickerRect = picker.getBoundingClientRect();
+    
+    // Posicionar acima e à esquerda do botão
+    picker.style.position = 'fixed';
+    picker.style.bottom = `${window.innerHeight - buttonRect.top + 5}px`;
+    picker.style.left = `${buttonRect.left - pickerRect.width / 2 + buttonRect.width / 2}px`;
+    picker.style.display = 'flex';
+
+    console.log('😊 Mostrando seletor de reações para mensagem:', messageId);
+  }
+
+  // Esconder popup de reações
+  function hideReactionPicker() {
+    const picker = document.getElementById('helpchats-reaction-picker');
+    if (!picker) return;
+    picker.style.display = 'none';
+    picker.removeAttribute('data-current-message-id');
+  }
+
+  // Enviar reação ao backend
+  async function sendReaction(messageId, emoji) {
+    try {
+      const url = `${widgetState.config.apiUrl}/api/website/messages/${messageId}/reaction`;
+      
+      // Verificar se é a mesma reação (toggle - remover)
+      const currentReaction = widgetState.reactions[messageId];
+      const reaction = currentReaction === emoji ? '' : emoji;
+
+      const response = await fetch(url, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'X-API-Key': widgetState.apiKey
+        },
+        body: JSON.stringify({
+          reaction: reaction,
+          sessionId: getSessionId()
+        })
+      });
+
+      if (!response.ok) {
+        throw new Error(`Erro ${response.status}: ${response.statusText}`);
+      }
+
+      const data = await response.json();
+      console.log('👍 Reação enviada com sucesso:', data);
+
+      // Atualizar estado local
+      if (reaction) {
+        widgetState.reactions[messageId] = reaction;
+      } else {
+        delete widgetState.reactions[messageId];
+      }
+
+      // Atualizar UI
+      updateMessageReaction(messageId, reaction);
+
+      // Esconder picker
+      hideReactionPicker();
+    } catch (error) {
+      console.error('❌ Erro ao enviar reação:', error);
+      alert('Erro ao enviar reação. Tente novamente.');
+    }
+  }
+
+  // Atualizar exibição de reação na mensagem
+  function updateMessageReaction(messageId, emoji) {
+    const messageElement = document.querySelector(`[data-message-id="${messageId}"]`);
+    if (!messageElement) return;
+
+    // Remover balão de reação existente
+    const existingReactionBubble = messageElement.querySelector('.helpchats-reaction-bubble');
+    if (existingReactionBubble) {
+      existingReactionBubble.remove();
+    }
+
+    // Adicionar novo balão de reação se houver
+    if (emoji) {
+      const isFromClient = messageElement.classList.contains('helpchats-message-sent');
+      const reactionBubble = document.createElement('div');
+      reactionBubble.className = `helpchats-reaction-bubble ${isFromClient ? 'helpchats-reaction-bubble-sent' : 'helpchats-reaction-bubble-received'}`;
+      reactionBubble.innerHTML = `<span class="helpchats-reaction-emoji">${emoji}</span>`;
+      messageElement.appendChild(reactionBubble);
+    }
+  }
+
+  // Adicionar event listener ao container de mensagens (delegação de eventos)
+  function setupReactionListeners() {
+    const messagesContainer = document.getElementById('helpchats-messages');
+    if (!messagesContainer) return;
+
+    // Delegação de eventos para botões de reação
+    messagesContainer.addEventListener('click', (e) => {
+      const reactionBtn = e.target.closest('.helpchats-reaction-btn');
+      if (reactionBtn) {
+        const messageId = reactionBtn.getAttribute('data-message-id');
+        showReactionPicker(messageId, reactionBtn);
+      }
+    });
+
+    // Event listener para seleção de emoji
+    const picker = document.getElementById('helpchats-reaction-picker');
+    if (picker) {
+      picker.addEventListener('click', (e) => {
+        const emojiElement = e.target.closest('.helpchats-reaction-emoji');
+        if (emojiElement) {
+          const emoji = emojiElement.getAttribute('data-emoji');
+          const messageId = picker.getAttribute('data-current-message-id');
+          if (messageId && emoji) {
+            sendReaction(messageId, emoji);
+          }
+        }
+      });
+    }
+
+    // Fechar picker ao clicar fora
+    document.addEventListener('click', (e) => {
+      const picker = document.getElementById('helpchats-reaction-picker');
+      if (!picker) return;
+      
+      const isClickInside = picker.contains(e.target) || e.target.closest('.helpchats-reaction-btn');
+      if (!isClickInside && picker.style.display === 'flex') {
+        hideReactionPicker();
+      }
     });
   }
 
@@ -994,10 +1498,82 @@
       button.style.display = 'none';
       widgetState.isOpen = true;
       widgetState.isMinimized = false;
+      
+      console.log('✅ Widget aberto - limpando notificações');
+      
+      // Limpar notificações ao abrir
+      clearNotifications();
     }
   }
 
-  // Fechar widget
+  // Mostrar modal de confirmação de encerramento
+  function showCloseConfirmation() {
+    const confirmationModal = document.getElementById('helpchats-close-confirmation');
+    if (confirmationModal) {
+      confirmationModal.classList.add('helpchats-close-confirmation-visible');
+      console.log('⚠️ Modal de confirmação de encerramento exibido');
+    }
+  }
+
+  // Esconder modal de confirmação de encerramento
+  function hideCloseConfirmation() {
+    const confirmationModal = document.getElementById('helpchats-close-confirmation');
+    if (confirmationModal) {
+      confirmationModal.classList.remove('helpchats-close-confirmation-visible');
+      console.log('✅ Modal de confirmação de encerramento escondido');
+    }
+  }
+
+  // Encerrar atendimento (envia mensagem, limpa histórico, fecha widget)
+  async function endAttendance() {
+    console.log('🛑 Encerrando atendimento...');
+    
+    // Esconder modal de confirmação
+    hideCloseConfirmation();
+    
+    // Obter nome do cliente
+    const clientName = widgetState.contactName || localStorage.getItem('helpchats_contact_name') || 'Cliente';
+    
+    // Enviar mensagem de encerramento ao backend
+    const endMessage = `*${clientName} encerrou a conversa*`;
+    try {
+      console.log('📤 Enviando mensagem de encerramento:', endMessage);
+      await sendMessage(endMessage);
+      console.log('✅ Mensagem de encerramento enviada com sucesso');
+    } catch (error) {
+      console.error('❌ Erro ao enviar mensagem de encerramento:', error);
+      // Continuar mesmo se falhar (o importante é limpar o histórico local)
+    }
+    
+    // Limpar todo o localStorage relacionado ao widget
+    console.log('🧹 Limpando histórico local...');
+    localStorage.removeItem(widgetState.config.sessionKey); // sessionId
+    localStorage.removeItem('helpchats_ticket_id'); // ticketId
+    localStorage.removeItem('helpchats_contact_name'); // nome
+    localStorage.removeItem('helpchats_contact_email'); // email
+    localStorage.removeItem('helpchats_contact_phone'); // telefone
+    localStorage.removeItem(widgetState.config.sessionKey + '_unread'); // contador de não lidas
+    localStorage.removeItem(widgetState.config.sessionKey + '_lastRead'); // última mensagem lida
+    
+    // Limpar estado do widget
+    widgetState.sessionId = null;
+    widgetState.ticketId = null;
+    widgetState.contactName = null;
+    widgetState.contactEmail = null;
+    widgetState.contactPhone = null;
+    widgetState.messages = [];
+    widgetState.lastMessageId = 0;
+    widgetState.unreadCount = 0;
+    
+    console.log('✅ Histórico local limpo');
+    
+    // Fechar widget
+    closeWidget();
+    
+    console.log('✅ Atendimento encerrado com sucesso');
+  }
+
+  // Fechar widget (sem confirmação - apenas fecha)
   function closeWidget() {
     const modal = document.getElementById('helpchats-widget-modal');
     const button = document.getElementById('helpchats-widget-button');
@@ -1007,6 +1583,15 @@
       button.style.display = 'flex';
       widgetState.isOpen = false;
       stopPolling();
+      
+      // Limpar container de mensagens e mostrar formulário novamente
+      const messagesContainer = document.getElementById('helpchats-messages');
+      if (messagesContainer) {
+        messagesContainer.innerHTML = '';
+      }
+      
+      // Mostrar formulário de contato novamente
+      showContactForm();
     }
   }
 
@@ -1020,6 +1605,8 @@
       button.style.display = 'flex';
       widgetState.isOpen = false;
       widgetState.isMinimized = true;
+      
+      console.log('➖ Widget minimizado - notificações ativadas');
     }
   }
 

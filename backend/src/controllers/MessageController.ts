@@ -1079,6 +1079,70 @@ export const reaction = async (
       return res.status(200).json(messageReaction);
     }
 
+    // Suporte para reações no canal website
+    if (ticket.channel === "website") {
+      // Validar reação (deve ser um emoji ou string vazia para remover)
+      if (reaction && typeof reaction !== "string") {
+        throw new AppError("Reação inválida", 400);
+      }
+
+      // Limitar tamanho do emoji (máx 2 caracteres)
+      if (reaction && reaction.length > 2) {
+        throw new AppError("Reação deve ser um único emoji", 400);
+      }
+
+      // Atualizar reação na mensagem
+      await message.update({
+        reaction: reaction || null
+      });
+
+      // Recarregar mensagem com relacionamentos
+      const updatedMessage = await Message.findByPk(message.id, {
+        include: [
+          "contact",
+          {
+            model: Ticket,
+            as: "ticket",
+            include: ["contact"]
+          },
+          {
+            model: Message,
+            as: "quotedMsg",
+            include: ["contact"]
+          }
+        ]
+      });
+
+      const io = getIO();
+
+      // Emitir atualização para o app
+      io.of(String(companyId)).emit(`company-${companyId}-appMessage`, {
+        action: "update",
+        message: updatedMessage
+      });
+
+      io.of(String(companyId)).emit(`company-${companyId}-ticket`, {
+        action: "update",
+        ticket
+      });
+
+      logger.info(
+        {
+          messageId: message.id,
+          reaction: reaction || "removed",
+          ticketId: ticket.id,
+          channel: "website"
+        },
+        "👍 Website: Reação atualizada pelo agente"
+      );
+
+      return res.status(200).json({
+        message: "Reação atualizada com sucesso",
+        messageId: message.id,
+        reaction: reaction || null
+      });
+    }
+
     throw new AppError("This channel doesn't support reactions", 400);
   } catch (error) {
     logger.error(error);

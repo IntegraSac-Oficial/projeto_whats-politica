@@ -59,5 +59,12 @@ websiteRoutes.get("/status", WebsiteController.getStatus);
  */
 websiteRoutes.get("/messages/:ticketId", WebsiteController.getMessages);
 
+/**
+ * @route POST /api/website/messages/:messageId/reaction
+ * @desc Adiciona/remove reação em uma mensagem
+ * @access Public (com API Key)
+ */
+websiteRoutes.post("/messages/:messageId/reaction", WebsiteController.addReaction);
+
 export default websiteRoutes;
 

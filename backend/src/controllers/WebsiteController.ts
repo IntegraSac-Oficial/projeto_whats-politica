@@ -206,19 +206,28 @@ export const getMessages = async (
     }
 
     // Buscar mensagens
+    // Retornar mensagens novas (id > lastMessageId) OU mensagens atualizadas recentemente (para sincronizar reações)
     const whereClause: any = {
       ticketId: ticket.id,
       companyId: whatsapp.companyId
     };
 
     if (lastMessageId) {
-      whereClause.id = { [Op.gt]: lastMessageId };
+      // Buscar mensagens novas OU mensagens atualizadas nos últimos 30 segundos (para pegar reações)
+      const thirtySecondsAgo = new Date(Date.now() - 30 * 1000);
+      whereClause[Op.or] = [
+        { id: { [Op.gt]: lastMessageId } }, // Mensagens novas
+        { 
+          id: { [Op.lte]: lastMessageId }, // Mensagens antigas
+          updatedAt: { [Op.gte]: thirtySecondsAgo } // Mas atualizadas recentemente
+        }
+      ];
     }
 
     const messages = await Message.findAll({
       where: whereClause,
       order: [["createdAt", "ASC"]],
-      limit: 50
+      limit: 100 // Aumentar limite para incluir mensagens atualizadas
     });
 
     logger.info(
@@ -313,7 +322,8 @@ export const getMessages = async (
           createdAt: msg.createdAt,
           mediaUrl: mediaUrl,
           mediaType: mediaType,
-          dataJson: dataJsonParsed
+          dataJson: dataJsonParsed,
+          reaction: msg.reaction || null
         };
       })
     });
@@ -321,6 +331,110 @@ export const getMessages = async (
     logger.error("Erro ao buscar mensagens do website", error);
     return res.status(500).json({
       error: "Erro ao buscar mensagens"
+    });
+  }
+};
+
+/**
+ * Adiciona/remove reação em uma mensagem
+ * POST /api/website/messages/:messageId/reaction
+ */
+export const addReaction = async (
+  req: Request,
+  res: Response
+): Promise<Response> => {
+  try {
+    const { messageId } = req.params;
+    const { reaction, sessionId } = req.body;
+    const apiKey =
+      req.headers["x-api-key"] || req.query.apiKey || req.body.apiKey;
+
+    if (!apiKey) {
+      return res.status(401).json({
+        error: "API Key é obrigatória"
+      });
+    }
+
+    // Validar reação (deve ser um emoji ou string vazia para remover)
+    if (reaction && typeof reaction !== "string") {
+      return res.status(400).json({
+        error: "Reação inválida"
+      });
+    }
+
+    // Limitar tamanho do emoji (máx 2 caracteres)
+    if (reaction && reaction.length > 2) {
+      return res.status(400).json({
+        error: "Reação deve ser um único emoji"
+      });
+    }
+
+    const whatsapp = await Whatsapp.findOne({
+      where: {
+        token: apiKey,
+        channel: "website"
+      }
+    });
+
+    if (!whatsapp) {
+      return res.status(401).json({
+        error: "API Key inválida"
+      });
+    }
+
+    // Buscar mensagem
+    const message = await Message.findOne({
+      where: {
+        id: messageId,
+        companyId: whatsapp.companyId
+      },
+      include: [
+        {
+          model: Ticket,
+          as: "ticket",
+          where: {
+            whatsappId: whatsapp.id
+          }
+        }
+      ]
+    });
+
+    if (!message) {
+      return res.status(404).json({
+        error: "Mensagem não encontrada"
+      });
+    }
+
+    // Cliente só pode reagir a mensagens do agente (fromMe: true no backend = mensagem do agente)
+    if (!message.fromMe) {
+      return res.status(403).json({
+        error: "Você só pode reagir a mensagens do atendente"
+      });
+    }
+
+    // Atualizar reação
+    await message.update({
+      reaction: reaction || null
+    });
+
+    logger.info(
+      {
+        messageId: message.id,
+        reaction: reaction || "removed",
+        sessionId
+      },
+      "👍 Website: Reação atualizada"
+    );
+
+    return res.status(200).json({
+      message: "Reação atualizada com sucesso",
+      messageId: message.id,
+      reaction: reaction || null
+    });
+  } catch (error) {
+    logger.error("Erro ao adicionar reação no website", error);
+    return res.status(500).json({
+      error: "Erro ao adicionar reação"
     });
   }
 };
