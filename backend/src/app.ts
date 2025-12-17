@@ -51,18 +51,21 @@ app.use(bodyParser.urlencoded({ limit: "5mb", extended: true }));
 
 // CORS específico para rotas do website - permite qualquer origem
 // Essas rotas são protegidas por API Key, então é seguro
-app.use(
-  "/api/website",
-  cors({
-    credentials: false,
-    origin: true, // Permite qualquer origem
-    methods: ["GET", "POST", "PUT", "DELETE", "OPTIONS"],
-    allowedHeaders: ["Content-Type", "Authorization", "x-api-key"],
-  })
-);
+app.use("/api/website", cors({
+  credentials: false,
+  origin: true, // Permite qualquer origem
+  methods: ["GET", "POST", "PUT", "DELETE", "OPTIONS"],
+  allowedHeaders: ["Content-Type", "Authorization", "x-api-key"],
+}));
 
-// CORS restrito para outras rotas (painel administrativo)
-app.use(
+// CORS restrito para OUTRAS rotas (não /api/website)
+app.use((req, res, next) => {
+  // Pular CORS geral se a rota já foi tratada pelo CORS do website
+  if (req.path.startsWith('/api/website')) {
+    return next();
+  }
+  
+  // Aplicar CORS restrito para painel administrativo e outras rotas
   cors({
     credentials: true,
     origin: (origin, callback) => {
@@ -83,8 +86,9 @@ app.use(
       
       callback(new Error("Not allowed by CORS"));
     }
-  })
-);
+  })(req, res, next);
+});
+
 app.use(cookieParser());
 app.use(express.json());
 app.use(Sentry.Handlers.requestHandler());
