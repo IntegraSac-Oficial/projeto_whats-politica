@@ -453,7 +453,7 @@
       
       // Mensagem mais amigável para erro de conexão
       if (errorMessage.includes('Failed to fetch') || errorMessage.includes('ERR_CONNECTION_REFUSED')) {
-        errorMessage = 'Backend não está disponível. Verifique se o servidor está rodando em http://localhost:8080';
+        errorMessage = `Backend não está disponível. Verifique se o servidor está rodando em ${widgetState.config.apiUrl}`;
       }
       
       alert('Erro ao enviar mensagem: ' + errorMessage + '\n\nVerifique o console para mais detalhes.');
@@ -556,9 +556,9 @@
       widgetState.connectionErrors++;
       
       // Verificar se é erro de conexão
-      const isConnectionError = error.message.includes('Failed to fetch') || 
-                                error.message.includes('ERR_CONNECTION_REFUSED') ||
-                                error.message.includes('NetworkError');
+      const isConnectionError = error.message?.includes('Failed to fetch') || 
+                                error.message?.includes('ERR_CONNECTION_REFUSED') ||
+                                error.message?.includes('NetworkError');
       
       if (isConnectionError) {
         console.warn(`⚠️ Backend não disponível (erro ${widgetState.connectionErrors}/${widgetState.maxConnectionErrors}):`, error.message);

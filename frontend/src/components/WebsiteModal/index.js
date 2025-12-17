@@ -283,6 +283,24 @@ const WebsiteModal = ({ open, onClose, whatsAppId }) => {
                         <li>Copie a API Key acima</li>
                         <li>Adicione o código abaixo no seu website:</li>
                       </ol>
+                      {!getBackendUrl() && (
+                        <Box
+                          style={{
+                            backgroundColor: "#fff3cd",
+                            border: "1px solid #ffc107",
+                            padding: 12,
+                            borderRadius: 4,
+                            marginTop: 8,
+                            marginBottom: 8,
+                          }}
+                        >
+                          <Typography variant="body2" style={{ color: "#856404", fontSize: "0.75rem" }}>
+                            <strong>⚠️ Aviso:</strong> A variável REACT_APP_BACKEND_URL não está configurada. 
+                            O widget usará a URL de origem do site ({window.location.origin}). 
+                            Se o backend estiver em um domínio diferente, configure a variável de ambiente corretamente.
+                          </Typography>
+                        </Box>
+                      )}
                       <Box
                         component="pre"
                         style={{
@@ -306,6 +324,12 @@ const WebsiteModal = ({ open, onClose, whatsAppId }) => {
                       </Box>
                       <Typography variant="body2" style={{ marginTop: 8, fontSize: "0.75rem" }}>
                         <strong>Nota:</strong> Cole este código antes do fechamento da tag &lt;/body&gt; do seu website.
+                        {getBackendUrl() && (
+                          <>
+                            <br />
+                            <strong>Backend URL configurada:</strong> {getBackendUrl()}
+                          </>
+                        )}
                       </Typography>
                     </Typography>
                   </Paper>
