@@ -48,6 +48,20 @@ app.use(
 );
 app.use(bodyParser.json({ limit: "5mb" }));
 app.use(bodyParser.urlencoded({ limit: "5mb", extended: true }));
+
+// CORS específico para rotas do website - permite qualquer origem
+// Essas rotas são protegidas por API Key, então é seguro
+app.use(
+  "/api/website",
+  cors({
+    credentials: false,
+    origin: true, // Permite qualquer origem
+    methods: ["GET", "POST", "PUT", "DELETE", "OPTIONS"],
+    allowedHeaders: ["Content-Type", "Authorization", "x-api-key"],
+  })
+);
+
+// CORS restrito para outras rotas (painel administrativo)
 app.use(
   cors({
     credentials: true,
