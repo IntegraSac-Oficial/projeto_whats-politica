@@ -358,7 +358,10 @@
     if (form) form.remove();
 
     // Enviar primeira mensagem
-    const message = `Olá, meu nome é ${name} e meu email é ${email}.`;
+    let message = `Olá, meu nome é ${name} e meu email é ${email}.`;
+    if (phone && phone.trim() !== "") {
+      message += ` Meu telefone é ${phone}.`;
+    }
     await sendMessage(message, name, email, phone);
   }
 
@@ -402,6 +405,12 @@
         // Parar todas as tracks de mídia
         stream.getTracks().forEach(track => track.stop());
         
+        // Limpar timer se ainda estiver ativo
+        if (widgetState.recordingTimer) {
+          clearInterval(widgetState.recordingTimer);
+          widgetState.recordingTimer = null;
+        }
+        
         // Verificar se não foi cancelado
         if (widgetState.isRecording === 'sending') {
           const audioBlob = new Blob(widgetState.audioChunks, { type: mimeType });
@@ -419,6 +428,10 @@
         widgetState.audioChunks = [];
         widgetState.mediaRecorder = null;
         widgetState.isRecording = false;
+        widgetState.recordingStartTime = null;
+        
+        // Atualizar UI para esconder os botões de gravação
+        updateRecordingUI();
       };
       
       // Iniciar gravação

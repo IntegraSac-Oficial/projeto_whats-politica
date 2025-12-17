@@ -6,6 +6,7 @@ import Contact from "../../models/Contact";
 import Ticket from "../../models/Ticket";
 import Message from "../../models/Message";
 import CompaniesSettings from "../../models/CompaniesSettings";
+import ContactCustomField from "../../models/ContactCustomField";
 import CreateOrUpdateContactService from "../ContactServices/CreateOrUpdateContactService";
 import FindOrCreateTicketService from "../TicketServices/FindOrCreateTicketService";
 import CreateMessageService from "../MessageServices/CreateMessageService";
@@ -94,6 +95,46 @@ export const handleWebsiteMessage = async (
 
     if (!contact || !contact.id) {
       throw new Error("Falha ao criar/atualizar contato");
+    }
+
+    // Salvar telefone como campo customizado se fornecido
+    if (phone && phone.trim() !== "") {
+      try {
+        const existingPhoneField = await ContactCustomField.findOne({
+          where: {
+            contactId: contact.id,
+            name: "phone"
+          }
+        });
+
+        if (existingPhoneField) {
+          await existingPhoneField.update({ value: phone.trim() });
+        } else {
+          await ContactCustomField.create({
+            contactId: contact.id,
+            name: "phone",
+            value: phone.trim()
+          });
+        }
+
+        logger.info(
+          {
+            contactId: contact.id,
+            phone: phone.trim()
+          },
+          "📱 Website: Telefone salvo como campo customizado"
+        );
+      } catch (error: any) {
+        logger.warn(
+          {
+            contactId: contact.id,
+            phone: phone.trim(),
+            error: error?.message || error
+          },
+          "⚠️ Website: Erro ao salvar telefone como campo customizado"
+        );
+        // Não falhar o processo se houver erro ao salvar telefone
+      }
     }
 
     // Buscar configurações da empresa
