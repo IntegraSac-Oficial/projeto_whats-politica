@@ -33,7 +33,13 @@
     pollInterval: null,
     connectionErrors: 0,
     maxConnectionErrors: 5,
-    config: { ...DEFAULT_CONFIG }
+    config: { ...DEFAULT_CONFIG },
+    // Estados de gravação de áudio
+    isRecording: false,
+    mediaRecorder: null,
+    audioChunks: [],
+    recordingStartTime: null,
+    recordingTimer: null
   };
 
   // Gerar Session ID único
@@ -165,12 +171,34 @@
               placeholder="Digite sua mensagem..." 
               autocomplete="off"
             />
+            <button type="button" id="helpchats-record-btn" title="Gravar áudio">
+              <svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor">
+                <path d="M12 14c1.66 0 3-1.34 3-3V5c0-1.66-1.34-3-3-3S9 3.34 9 5v6c0 1.66 1.34 3 3 3z"/>
+                <path d="M17 11c0 2.76-2.24 5-5 5s-5-2.24-5-5H5c0 3.53 2.61 6.43 6 6.92V21h2v-3.08c3.39-.49 6-3.39 6-6.92h-2z"/>
+              </svg>
+            </button>
             <button type="submit" id="helpchats-send-btn">
               <svg width="20" height="20" viewBox="0 0 24 24" fill="none">
                 <path d="M2 21L23 12L2 3V10L17 12L2 14V21Z" fill="currentColor"/>
               </svg>
             </button>
           </form>
+          <div id="helpchats-recording-indicator" style="display: none;">
+            <div class="helpchats-recording-dot"></div>
+            <span id="helpchats-recording-time">0:00</span>
+            <div class="helpchats-recording-actions">
+              <button type="button" id="helpchats-send-recording" title="Enviar áudio">
+                <svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor">
+                  <path d="M9 16.2L4.8 12l-1.4 1.4L9 19 21 7l-1.4-1.4L9 16.2z"/>
+                </svg>
+              </button>
+              <button type="button" id="helpchats-cancel-recording" title="Cancelar">
+                <svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor">
+                  <path d="M19 6.41L17.59 5 12 10.59 6.41 5 5 6.41 10.59 12 5 17.59 6.41 19 12 13.41 17.59 19 19 17.59 13.41 12z"/>
+                </svg>
+              </button>
+            </div>
+          </div>
           <div id="helpchats-file-preview" style="display: none;"></div>
         </div>
       </div>
@@ -185,6 +213,9 @@
       document.getElementById('helpchats-file-input').click();
     });
     document.getElementById('helpchats-file-input').addEventListener('change', handleFileSelect);
+    document.getElementById('helpchats-record-btn').addEventListener('click', toggleRecording);
+    document.getElementById('helpchats-send-recording').addEventListener('click', stopRecording);
+    document.getElementById('helpchats-cancel-recording').addEventListener('click', cancelRecording);
 
     // Primeira mensagem (formulário de contato)
     showContactForm();
@@ -267,6 +298,167 @@
 
     widgetState.selectedFiles = files;
     showFilePreview(files);
+  }
+
+  // Alternar gravação de áudio
+  async function toggleRecording() {
+    if (!widgetState.isRecording) {
+      await startRecording();
+    }
+    // Se já está gravando, não faz nada (usuário usa os botões de enviar/cancelar)
+  }
+
+  // Iniciar gravação de áudio
+  async function startRecording() {
+    try {
+      // Solicitar permissão para usar o microfone
+      const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      
+      // Criar MediaRecorder
+      const mimeType = MediaRecorder.isTypeSupported('audio/webm') ? 'audio/webm' : 'audio/ogg';
+      widgetState.mediaRecorder = new MediaRecorder(stream, { mimeType });
+      widgetState.audioChunks = [];
+      
+      // Coletar chunks de áudio
+      widgetState.mediaRecorder.ondataavailable = (event) => {
+        if (event.data.size > 0) {
+          widgetState.audioChunks.push(event.data);
+        }
+      };
+      
+      // Quando a gravação parar
+      widgetState.mediaRecorder.onstop = () => {
+        // Parar todas as tracks de mídia
+        stream.getTracks().forEach(track => track.stop());
+        
+        // Verificar se não foi cancelado
+        if (widgetState.isRecording === 'sending') {
+          const audioBlob = new Blob(widgetState.audioChunks, { type: mimeType });
+          const audioFile = new File(
+            [audioBlob], 
+            `audio_${Date.now()}.${mimeType.split('/')[1]}`, 
+            { type: mimeType }
+          );
+          
+          // Enviar áudio automaticamente
+          sendMessage('', null, null, null, [audioFile]);
+        }
+        
+        // Limpar estado
+        widgetState.audioChunks = [];
+        widgetState.mediaRecorder = null;
+        widgetState.isRecording = false;
+      };
+      
+      // Iniciar gravação
+      widgetState.mediaRecorder.start();
+      widgetState.isRecording = true;
+      widgetState.recordingStartTime = Date.now();
+      
+      // Mostrar indicador de gravação
+      updateRecordingUI();
+      
+      // Iniciar timer
+      widgetState.recordingTimer = setInterval(updateRecordingTime, 1000);
+      
+      console.log('🎤 Gravação de áudio iniciada');
+    } catch (error) {
+      console.error('❌ Erro ao acessar microfone:', error);
+      alert('Não foi possível acessar o microfone. Verifique as permissões do navegador.');
+    }
+  }
+
+  // Parar gravação de áudio (e enviar)
+  function stopRecording() {
+    if (!widgetState.mediaRecorder || !widgetState.isRecording) return;
+    
+    // Marcar como "enviando" para o onstop processar
+    widgetState.isRecording = 'sending';
+    widgetState.mediaRecorder.stop();
+    
+    // Limpar timer
+    if (widgetState.recordingTimer) {
+      clearInterval(widgetState.recordingTimer);
+      widgetState.recordingTimer = null;
+    }
+    
+    // Atualizar UI
+    updateRecordingUI();
+    
+    console.log('⏹️ Gravação de áudio finalizada e enviando');
+  }
+
+  // Cancelar gravação de áudio
+  function cancelRecording() {
+    if (!widgetState.mediaRecorder || !widgetState.isRecording) return;
+    
+    // Marcar como cancelado (não como 'sending')
+    widgetState.isRecording = false;
+    
+    // Parar mediaRecorder (o onstop vai verificar se foi cancelado)
+    if (widgetState.mediaRecorder.state !== 'inactive') {
+      widgetState.mediaRecorder.stop();
+    }
+    
+    // Parar stream
+    if (widgetState.mediaRecorder.stream) {
+      widgetState.mediaRecorder.stream.getTracks().forEach(track => track.stop());
+    }
+    
+    // Limpar timer
+    if (widgetState.recordingTimer) {
+      clearInterval(widgetState.recordingTimer);
+      widgetState.recordingTimer = null;
+    }
+    
+    // Atualizar UI
+    updateRecordingUI();
+    
+    console.log('❌ Gravação de áudio cancelada (áudio descartado)');
+  }
+
+  // Atualizar UI de gravação
+  function updateRecordingUI() {
+    const recordBtn = document.getElementById('helpchats-record-btn');
+    const sendBtn = document.getElementById('helpchats-send-btn');
+    const messageInput = document.getElementById('helpchats-message-input');
+    const attachBtn = document.getElementById('helpchats-attach-btn');
+    const recordingIndicator = document.getElementById('helpchats-recording-indicator');
+    const form = document.getElementById('helpchats-message-form');
+    
+    if (widgetState.isRecording) {
+      // Modo gravação
+      recordBtn.classList.add('recording');
+      recordBtn.title = 'Parar gravação';
+      sendBtn.style.display = 'none';
+      messageInput.style.display = 'none';
+      attachBtn.style.display = 'none';
+      form.style.display = 'none';
+      recordingIndicator.style.display = 'flex';
+    } else {
+      // Modo normal
+      recordBtn.classList.remove('recording');
+      recordBtn.title = 'Gravar áudio';
+      sendBtn.style.display = 'flex';
+      messageInput.style.display = 'block';
+      attachBtn.style.display = 'flex';
+      form.style.display = 'flex';
+      recordingIndicator.style.display = 'none';
+    }
+  }
+
+  // Atualizar tempo de gravação
+  function updateRecordingTime() {
+    if (!widgetState.isRecording || !widgetState.recordingStartTime) return;
+    
+    const elapsed = Math.floor((Date.now() - widgetState.recordingStartTime) / 1000);
+    const minutes = Math.floor(elapsed / 60);
+    const seconds = elapsed % 60;
+    
+    const timeDisplay = document.getElementById('helpchats-recording-time');
+    if (timeDisplay) {
+      timeDisplay.textContent = `${minutes}:${seconds.toString().padStart(2, '0')}`;
+    }
   }
 
   // Mostrar preview dos arquivos selecionados

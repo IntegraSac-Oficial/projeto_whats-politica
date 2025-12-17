@@ -2,7 +2,7 @@ import React, { useState, useEffect, useCallback } from "react";
 import * as Yup from "yup";
 import { Formik, Form, Field } from "formik";
 import { useToast } from "../../hooks/useToast";
-import { makeStyles } from "@material-ui/core/styles";
+import { makeStyles, useTheme } from "@material-ui/core/styles";
 import { green } from "@material-ui/core/colors";
 import {
   Dialog,
@@ -61,7 +61,9 @@ const useStyles = makeStyles((theme) => ({
   },
   apiKeyContainer: {
     padding: theme.spacing(2),
-    backgroundColor: theme.palette.background.default,
+    backgroundColor: theme.palette.type === "dark" 
+      ? "rgba(255, 255, 255, 0.05)" 
+      : theme.palette.background.default,
     borderRadius: 10,
     marginTop: theme.spacing(2),
   },
@@ -76,14 +78,20 @@ const useStyles = makeStyles((theme) => ({
   },
   infoBox: {
     padding: theme.spacing(2),
-    backgroundColor: theme.palette.info.light,
+    backgroundColor: theme.palette.type === "dark"
+      ? "rgba(33, 150, 243, 0.1)"
+      : theme.palette.info.light,
     borderRadius: 10,
     marginTop: theme.spacing(2),
+    border: theme.palette.type === "dark" 
+      ? "1px solid rgba(33, 150, 243, 0.3)" 
+      : "none",
   },
 }));
 
 const WebsiteModal = ({ open, onClose, whatsAppId }) => {
   const classes = useStyles();
+  const theme = useTheme();
   const toast = useToast();
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [whatsApp, setWhatsApp] = useState(null);
@@ -286,15 +294,27 @@ const WebsiteModal = ({ open, onClose, whatsAppId }) => {
                       {!getBackendUrl() && (
                         <Box
                           style={{
-                            backgroundColor: "#fff3cd",
-                            border: "1px solid #ffc107",
+                            backgroundColor: theme.palette.type === "dark" 
+                              ? "rgba(255, 152, 0, 0.15)" 
+                              : "#fff3cd",
+                            border: theme.palette.type === "dark"
+                              ? "1px solid rgba(255, 152, 0, 0.4)"
+                              : "1px solid #ffc107",
                             padding: 12,
                             borderRadius: 4,
                             marginTop: 8,
                             marginBottom: 8,
                           }}
                         >
-                          <Typography variant="body2" style={{ color: "#856404", fontSize: "0.75rem" }}>
+                          <Typography 
+                            variant="body2" 
+                            style={{ 
+                              color: theme.palette.type === "dark" 
+                                ? "rgba(255, 167, 38, 0.9)" 
+                                : "#856404", 
+                              fontSize: "0.75rem" 
+                            }}
+                          >
                             <strong>⚠️ Aviso:</strong> A variável REACT_APP_BACKEND_URL não está configurada. 
                             O widget usará a URL de origem do site ({window.location.origin}). 
                             Se o backend estiver em um domínio diferente, configure a variável de ambiente corretamente.
@@ -304,12 +324,18 @@ const WebsiteModal = ({ open, onClose, whatsAppId }) => {
                       <Box
                         component="pre"
                         style={{
-                          backgroundColor: "#f5f5f5",
+                          backgroundColor: theme.palette.type === "dark"
+                            ? "rgba(0, 0, 0, 0.3)"
+                            : "#f5f5f5",
+                          color: theme.palette.text.primary,
                           padding: 12,
                           borderRadius: 4,
                           overflow: "auto",
                           fontSize: "0.75rem",
                           marginTop: 8,
+                          border: theme.palette.type === "dark"
+                            ? "1px solid rgba(255, 255, 255, 0.1)"
+                            : "none",
                         }}
                       >
 {`<script>

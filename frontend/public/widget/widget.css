@@ -323,6 +323,123 @@
   height: 20px;
 }
 
+/* Botão de gravar áudio */
+#helpchats-record-btn {
+  width: 40px;
+  height: 40px;
+  border-radius: 50%;
+  background: transparent;
+  color: #666;
+  border: none;
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  transition: all 0.2s;
+  flex-shrink: 0;
+}
+
+#helpchats-record-btn:hover {
+  background: #f5f5f5;
+  color: #1976d2;
+}
+
+#helpchats-record-btn.recording {
+  background: #ff4444;
+  color: white;
+  animation: pulse 1.5s infinite;
+}
+
+#helpchats-record-btn svg {
+  width: 20px;
+  height: 20px;
+}
+
+@keyframes pulse {
+  0%, 100% {
+    opacity: 1;
+    transform: scale(1);
+  }
+  50% {
+    opacity: 0.7;
+    transform: scale(1.1);
+  }
+}
+
+/* Indicador de gravação */
+#helpchats-recording-indicator {
+  display: none;
+  align-items: center;
+  gap: 12px;
+  padding: 12px 16px;
+  background: #fff3cd;
+  border-radius: 8px;
+  margin-top: 8px;
+  border: 1px solid #ffc107;
+}
+
+.helpchats-recording-dot {
+  width: 12px;
+  height: 12px;
+  border-radius: 50%;
+  background: #ff4444;
+  animation: blink 1s infinite;
+}
+
+@keyframes blink {
+  0%, 100% {
+    opacity: 1;
+  }
+  50% {
+    opacity: 0.3;
+  }
+}
+
+#helpchats-recording-time {
+  font-size: 14px;
+  font-weight: 600;
+  color: #856404;
+  flex: 1;
+}
+
+.helpchats-recording-actions {
+  display: flex;
+  gap: 8px;
+}
+
+#helpchats-send-recording,
+#helpchats-cancel-recording {
+  width: 36px;
+  height: 36px;
+  border-radius: 50%;
+  border: none;
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  transition: all 0.2s;
+}
+
+#helpchats-send-recording {
+  background: #4caf50;
+  color: white;
+}
+
+#helpchats-send-recording:hover {
+  background: #45a049;
+  transform: scale(1.1);
+}
+
+#helpchats-cancel-recording {
+  background: #ff4444;
+  color: white;
+}
+
+#helpchats-cancel-recording:hover {
+  background: #cc0000;
+  transform: scale(1.1);
+}
+
 /* Preview de arquivos selecionados */
 #helpchats-file-preview {
   margin-top: 8px;
