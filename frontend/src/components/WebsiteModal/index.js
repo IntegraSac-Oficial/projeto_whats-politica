@@ -18,6 +18,10 @@ import {
   IconButton,
   InputAdornment,
   Paper,
+  FormControl,
+  InputLabel,
+  Select,
+  MenuItem,
 } from "@material-ui/core";
 import {
   FileCopy,
@@ -97,6 +101,8 @@ const WebsiteModal = ({ open, onClose, whatsAppId }) => {
   const [whatsApp, setWhatsApp] = useState(null);
   const [apiKey, setApiKey] = useState("");
   const [copied, setCopied] = useState(false);
+  const [flows, setFlows] = useState([]);
+  const [flowIdWelcome, setFlowIdWelcome] = useState(null);
 
   useEffect(() => {
     if (open && whatsAppId) {
@@ -104,14 +110,36 @@ const WebsiteModal = ({ open, onClose, whatsAppId }) => {
     } else if (open && !whatsAppId) {
       // Novo website - gerar API Key
       generateApiKey();
+      setFlowIdWelcome(null);
     }
   }, [open, whatsAppId]);
+
+  // Carregar lista de flows
+  useEffect(() => {
+    if (open) {
+      (async () => {
+        try {
+          const { data } = await api.get("/flowbuilder");
+          const flowsList = data.flows || [];
+          setFlows(flowsList);
+        } catch (err) {
+          console.error("Erro ao carregar flows:", err);
+        }
+      })();
+    }
+  }, [open]);
 
   const fetchWhatsApp = async () => {
     try {
       const { data } = await api.get(`/whatsapp/${whatsAppId}`);
       setWhatsApp(data);
       setApiKey(data.token || "");
+      // Carregar flowIdWelcome se existir
+      if (data.flowIdWelcome) {
+        setFlowIdWelcome(Number(data.flowIdWelcome));
+      } else {
+        setFlowIdWelcome(null);
+      }
     } catch (err) {
       toastError(err);
     }
@@ -144,6 +172,7 @@ const WebsiteModal = ({ open, onClose, whatsAppId }) => {
     setWhatsApp(null);
     setApiKey("");
     setCopied(false);
+    setFlowIdWelcome(null);
     onClose();
   }, [onClose]);
 
@@ -151,12 +180,18 @@ const WebsiteModal = ({ open, onClose, whatsAppId }) => {
     try {
       setIsSubmitting(true);
 
+      // Garantir que flowIdWelcome seja enviado corretamente
+      const flowIdWelcomeValue = (flowIdWelcome !== null && flowIdWelcome !== undefined) 
+        ? Number(flowIdWelcome) 
+        : null;
+
       const whatsappData = {
         name: values.name,
         channel: "website",
         token: apiKey,
         status: "CONNECTED",
         websiteUrl: values.websiteUrl || null,
+        flowIdWelcome: flowIdWelcomeValue,
       };
 
       if (whatsAppId) {
@@ -237,6 +272,43 @@ const WebsiteModal = ({ open, onClose, whatsAppId }) => {
                       ),
                     }}
                   />
+                </Grid>
+
+                {/* Seleção de Chatbot/FlowBuilder */}
+                <Grid item xs={12}>
+                  <Paper className={classes.apiKeyContainer}>
+                    <Typography variant="subtitle2" style={{ marginBottom: 8, fontWeight: "bold" }}>
+                      Chatbot (FlowBuilder)
+                    </Typography>
+                    <Typography variant="body2" color="textSecondary" style={{ marginBottom: 12, fontSize: "0.75rem" }}>
+                      Selecione um fluxo para ser executado automaticamente quando o cliente enviar a primeira mensagem
+                    </Typography>
+                    <FormControl variant="outlined" fullWidth size="small">
+                      <InputLabel>Fluxo de Boas-Vindas</InputLabel>
+                      <Select
+                        value={flowIdWelcome !== null && flowIdWelcome !== undefined ? String(flowIdWelcome) : ""}
+                        onChange={(e) => {
+                          const value = e.target.value;
+                          const selectedFlow = flows.find(f => String(f.id) === value);
+                          if (value === "") {
+                            setFlowIdWelcome(null);
+                          } else if (selectedFlow) {
+                            setFlowIdWelcome(Number(selectedFlow.id));
+                          } else {
+                            setFlowIdWelcome(value ? parseInt(value, 10) : null);
+                          }
+                        }}
+                        label="Fluxo de Boas-Vindas"
+                      >
+                        <MenuItem value="">Desabilitado</MenuItem>
+                        {flows.map((flow) => (
+                          <MenuItem key={flow.id} value={String(flow.id)}>
+                            {flow.name} {flow.active !== undefined && (flow.active ? '(Ativo)' : '(Desativado)')}
+                          </MenuItem>
+                        ))}
+                      </Select>
+                    </FormControl>
+                  </Paper>
                 </Grid>
 
                 <Grid item xs={12}>

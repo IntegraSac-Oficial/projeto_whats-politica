@@ -13,6 +13,7 @@ import CreateMessageService from "../MessageServices/CreateMessageService";
 import { getIO } from "../../libs/socket";
 import logger from "../../utils/logger";
 import crypto from "crypto";
+import { handleFlowExecution } from "../../helpers/FlowBuilderHelper";
 
 interface WebsiteMessageData {
   whatsapp: Whatsapp;
@@ -480,6 +481,68 @@ export const handleWebsiteMessage = async (
       },
       "✅ Website: Mensagem processada com sucesso"
     );
+
+    // Executar FlowBuilder SOMENTE se configurado na conexão website
+    // Verificar se flowIdWelcome está definido (não null, não 0, não "")
+    const hasFlowConfigured = whatsapp.flowIdWelcome && whatsapp.flowIdWelcome > 0;
+    
+    if (!hasFlowConfigured) {
+      logger.info({ ticketId: ticket.id, whatsappId: whatsapp.id }, "🤖 Website: FlowBuilder desativado - nenhum flow configurado");
+    } else if (!ticket.userId) {
+      try {
+        // Recarregar ticket com associações necessárias
+        const ticketForFlow = await Ticket.findByPk(ticket.id, {
+          include: [
+            { model: Contact, as: "contact" }
+          ]
+        });
+
+        if (ticketForFlow) {
+          // NÃO executar FlowBuilder para mensagens de encerramento
+          const isEndMessage = message.includes('encerrou a conversa');
+          if (isEndMessage) {
+            logger.info({ ticketId: ticket.id }, "🛑 Website: Mensagem de encerramento - não executar FlowBuilder");
+          } else {
+            // Verificar se é a primeira mensagem (ticket recém-criado)
+            const messageCount = await Message.count({
+              where: { ticketId: ticket.id }
+            });
+            const isFirstMessage = messageCount <= 1;
+
+              const flowExecuted = await handleFlowExecution({
+              ticket: ticketForFlow,
+              contact: ticketForFlow.contact || finalContact,
+              message: message,
+              companyId: whatsapp.companyId,
+              whatsappId: whatsapp.id,
+              isFirstMessage
+            });
+
+            if (flowExecuted) {
+              logger.info({ ticketId: ticket.id }, "🤖 Website: FlowBuilder executado");
+            }
+          }
+        }
+      } catch (flowError: any) {
+        // Não falhar o processamento da mensagem se o flow falhar
+        logger.warn(
+          {
+            ticketId: ticket.id,
+            error: flowError?.message || flowError,
+            stack: flowError?.stack
+          },
+          "⚠️ Website: Erro ao executar FlowBuilder (não crítico)"
+        );
+      }
+    } else {
+      logger.info(
+        {
+          ticketId: ticket.id,
+          userId: ticket.userId
+        },
+        "🤖 Website: FlowBuilder não executado - ticket tem atendente"
+      );
+    }
 
     // Retornar ticketId para o controller
     return ticket.id;

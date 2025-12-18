@@ -585,6 +585,30 @@
       return;
     }
 
+    // LIMPAR INPUT IMEDIATAMENTE para melhor UX
+    const input = document.getElementById('helpchats-message-input');
+    const messageToSend = messageText?.trim() || '';
+    if (input) {
+      input.value = '';
+      input.focus(); // Forçar atualização visual
+    }
+    
+    // Limpar arquivos selecionados imediatamente
+    const filesToSend = files || [...(widgetState.selectedFiles || [])];
+    widgetState.selectedFiles = [];
+    const fileInput = document.getElementById('helpchats-file-input');
+    if (fileInput) fileInput.value = '';
+    const preview = document.getElementById('helpchats-file-preview');
+    if (preview) {
+      preview.innerHTML = '';
+      preview.style.display = 'none';
+    }
+
+    // Mostrar mensagem temporária imediatamente (feedback visual)
+    if (messageToSend) {
+      addMessageToUI(messageToSend, true, 'temp_' + Date.now(), new Date().toISOString());
+    }
+
     // Se não foram fornecidos, tentar recuperar do estado ou localStorage
     if (!name || !email) {
       // Tentar do estado primeiro
@@ -611,7 +635,6 @@
 
     try {
       const apiUrl = `${widgetState.config.apiUrl}/api/website/message`;
-      const filesToSend = files || widgetState.selectedFiles || [];
       const hasFiles = filesToSend.length > 0;
 
       let response;
@@ -621,8 +644,8 @@
         const formData = new FormData();
         formData.append('name', finalName);
         formData.append('email', finalEmail);
-        if (messageText && messageText.trim()) {
-          formData.append('message', messageText);
+        if (messageToSend) {
+          formData.append('message', messageToSend);
         }
         if (finalPhone) {
           formData.append('phone', finalPhone);
@@ -654,7 +677,7 @@
         const requestBody = {
           name: finalName,
           email: finalEmail,
-          message: messageText,
+          message: messageToSend,
           phone: finalPhone,
           sessionId: getSessionId(),
           apiKey: widgetState.apiKey
@@ -697,22 +720,9 @@
         localStorage.setItem('helpchats_ticket_id', data.ticketId);
       }
 
-      // NÃO adicionar mensagem imediatamente - aguardar confirmação do backend
-      // Isso evita duplicação. A mensagem será adicionada quando o polling buscar
-      
-      // Limpar input e arquivos selecionados
-      const input = document.getElementById('helpchats-message-input');
-      if (input) input.value = '';
-      
-      // Limpar arquivos selecionados
-      widgetState.selectedFiles = [];
-      const fileInput = document.getElementById('helpchats-file-input');
-      if (fileInput) fileInput.value = '';
-      const preview = document.getElementById('helpchats-file-preview');
-      if (preview) {
-        preview.innerHTML = '';
-        preview.style.display = 'none';
-      }
+      // Remover mensagem temporária (a real virá do polling)
+      const tempMsg = document.querySelector('[data-temp="true"]');
+      if (tempMsg) tempMsg.remove();
 
       // Iniciar polling se ainda não estiver ativo
       if (!widgetState.pollInterval) {
@@ -744,6 +754,8 @@
     const files = widgetState.selectedFiles.length > 0 ? widgetState.selectedFiles : null;
     
     if (message || files) {
+      // Limpar input ANTES de chamar sendMessage
+      input.value = '';
       sendMessage(message, null, null, null, files);
     }
   }
@@ -1538,37 +1550,30 @@
   }
 
   // Encerrar atendimento (envia mensagem, limpa histórico, fecha widget)
-  async function endAttendance() {
+  function endAttendance() {
     console.log('🛑 Encerrando atendimento...');
     
-    // Esconder modal de confirmação
+    // 1. PARAR POLLING IMEDIATAMENTE
+    stopPolling();
+    
+    // 2. Esconder modal de confirmação
     hideCloseConfirmation();
     
-    // Obter nome do cliente
+    // 3. Guardar dados antes de limpar (para enviar mensagem)
     const clientName = widgetState.contactName || localStorage.getItem('helpchats_contact_name') || 'Cliente';
+    const savedTicketId = widgetState.ticketId;
+    const savedSessionId = widgetState.sessionId || localStorage.getItem(widgetState.config.sessionKey);
     
-    // Enviar mensagem de encerramento ao backend
-    const endMessage = `*${clientName} encerrou a conversa*`;
-    try {
-      console.log('📤 Enviando mensagem de encerramento:', endMessage);
-      await sendMessage(endMessage);
-      console.log('✅ Mensagem de encerramento enviada com sucesso');
-    } catch (error) {
-      console.error('❌ Erro ao enviar mensagem de encerramento:', error);
-      // Continuar mesmo se falhar (o importante é limpar o histórico local)
-    }
+    // 4. Limpar todo o localStorage relacionado ao widget
+    localStorage.removeItem(widgetState.config.sessionKey);
+    localStorage.removeItem('helpchats_ticket_id');
+    localStorage.removeItem('helpchats_contact_name');
+    localStorage.removeItem('helpchats_contact_email');
+    localStorage.removeItem('helpchats_contact_phone');
+    localStorage.removeItem(widgetState.config.sessionKey + '_unread');
+    localStorage.removeItem(widgetState.config.sessionKey + '_lastRead');
     
-    // Limpar todo o localStorage relacionado ao widget
-    console.log('🧹 Limpando histórico local...');
-    localStorage.removeItem(widgetState.config.sessionKey); // sessionId
-    localStorage.removeItem('helpchats_ticket_id'); // ticketId
-    localStorage.removeItem('helpchats_contact_name'); // nome
-    localStorage.removeItem('helpchats_contact_email'); // email
-    localStorage.removeItem('helpchats_contact_phone'); // telefone
-    localStorage.removeItem(widgetState.config.sessionKey + '_unread'); // contador de não lidas
-    localStorage.removeItem(widgetState.config.sessionKey + '_lastRead'); // última mensagem lida
-    
-    // Limpar estado do widget
+    // 5. Limpar estado do widget
     widgetState.sessionId = null;
     widgetState.ticketId = null;
     widgetState.contactName = null;
@@ -1578,12 +1583,45 @@
     widgetState.lastMessageId = 0;
     widgetState.unreadCount = 0;
     
-    console.log('✅ Histórico local limpo');
+    // 6. Fechar widget e limpar UI
+    const modal = document.getElementById('helpchats-widget-modal');
+    const button = document.getElementById('helpchats-widget-button');
+    if (modal && button) {
+      modal.classList.remove('helpchats-widget-open');
+      button.style.display = 'flex';
+      widgetState.isOpen = false;
+    }
     
-    // Fechar widget
-    closeWidget();
+    // Limpar badge
+    updateBadge();
     
-    console.log('✅ Atendimento encerrado com sucesso');
+    // Limpar mensagens e mostrar formulário
+    const messagesContainer = document.getElementById('helpchats-messages');
+    if (messagesContainer) {
+      messagesContainer.innerHTML = '';
+    }
+    showContactForm();
+    
+    // 7. Enviar mensagem de encerramento em background (usando dados salvos)
+    if (savedTicketId) {
+      const endMessage = `*${clientName} encerrou a conversa*`;
+      fetch(`${widgetState.config.apiUrl}/api/website/message`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'X-API-Key': widgetState.apiKey
+        },
+        body: JSON.stringify({
+          name: clientName,
+          email: 'encerramento@sistema.local',
+          message: endMessage,
+          sessionId: savedSessionId,
+          apiKey: widgetState.apiKey
+        })
+      }).catch(err => console.error('Erro ao enviar encerramento:', err));
+    }
+    
+    console.log('✅ Atendimento encerrado');
   }
 
   // Fechar widget (sem confirmação - apenas fecha)

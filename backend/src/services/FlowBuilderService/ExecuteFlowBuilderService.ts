@@ -4,6 +4,7 @@ import Ticket from "../../models/Ticket";
 import Contact from "../../models/Contact";
 import Message from "../../models/Message";
 import SendWhatsAppMessage from "../WbotServices/SendWhatsAppMessage";
+import SendWebsiteMessage from "../WebsiteServices/SendWebsiteMessage";
 import { getIO } from "../../libs/socket";
 import logger from "../../utils/logger";
 import moment from "moment";
@@ -257,8 +258,10 @@ class ExecuteFlowBuilderService {
       // Load flow
       await this.loadFlow(flowId, companyId);
       
-      // Load ticket and contact
-      const ticket = await Ticket.findByPk(ticketId);
+      // Load ticket and contact (incluindo channel para detectar canal website)
+      const ticket = await Ticket.findByPk(ticketId, {
+        attributes: ['id', 'status', 'channel', 'contactId', 'companyId', 'whatsappId', 'queueId', 'userId', 'flowStopped', 'lastMessage', 'unreadMessages']
+      });
       const contact = await Contact.findByPk(contactId);
 
       if (!ticket || !contact) {
@@ -582,9 +585,15 @@ class ExecuteFlowBuilderService {
       return null;
     }
 
-    logger.info(`[DEBUG] Found connection:`, connection);
+    logger.info(`[DEBUG] Found connection target: ${connection.target}`);
     const nextNode = this.nodes.find(node => node.id === connection.target) || null;
-    logger.info(`[DEBUG] Next node:`, nextNode ? { id: nextNode.id, type: nextNode.type } : null);
+    
+    if (!nextNode) {
+      logger.info(`[DEBUG] ❌ Node ${connection.target} NOT FOUND in nodes list`);
+      logger.info(`[DEBUG] Available node IDs: ${this.nodes.map(n => n.id).join(', ')}`);
+    } else {
+      logger.info(`[DEBUG] ✅ Next node found: ${nextNode.id} (type: ${nextNode.type})`);
+    }
     
     return nextNode;
   }
@@ -808,7 +817,13 @@ class ExecuteFlowBuilderService {
         await this.delay(seconds * 1000);
       } else if (element.type === "img" || element.type === "image" || element.type === "audio" || element.type === "video" || element.type === "file") {
         logger.info(`Sending media: ${element.type}`);
-        await this.sendMediaMessage(element);
+        
+        // Verificar canal para decidir como enviar mídia
+        if (this.context.ticket.channel === "website") {
+          await this.sendWebsiteMediaMessage(element);
+        } else {
+          await this.sendMediaMessage(element);
+        }
       }
     }
     
@@ -2525,26 +2540,48 @@ class ExecuteFlowBuilderService {
       return;
     }
 
+    // Detectar canal do ticket para usar o serviço correto
+    const ticketChannel = this.context.ticket.channel || "whatsapp";
+    const isWebsiteChannel = ticketChannel === "website";
+    
+    logger.info({
+      ticketId: this.context.ticket.id,
+      ticketChannel,
+      isWebsiteChannel,
+      messagePreview: text.substring(0, 50)
+    }, `📤 sendMessage: Detectando canal para envio`);
+
     try {
       // If message is within limit, send as is
       if (text.length <= MAX_MESSAGE_LENGTH) {
-        await SendWhatsAppMessage({
-          body: text,
-          ticket: this.context.ticket,
-          quotedMsg: undefined
-        });
-
-        // Emit socket event for real-time update
-        const io = getIO();
-        io.to(`company-${this.context.companyId}-ticket-${this.context.ticket.id}`)
-          .emit("appMessage", {
-            action: "create",
-            message: {
-              body: text,
-              ticketId: this.context.ticket.id,
-              fromMe: true
-            }
+        if (isWebsiteChannel) {
+          // Canal website: usar SendWebsiteMessage
+          await SendWebsiteMessage({
+            body: text,
+            ticket: this.context.ticket,
+            quotedMsg: undefined
           });
+          // SendWebsiteMessage já emite Socket.IO via CreateMessageService
+        } else {
+          // Canal WhatsApp: usar SendWhatsAppMessage (comportamento original)
+          await SendWhatsAppMessage({
+            body: text,
+            ticket: this.context.ticket,
+            quotedMsg: undefined
+          });
+
+          // Emit socket event for real-time update
+          const io = getIO();
+          io.to(`company-${this.context.companyId}-ticket-${this.context.ticket.id}`)
+            .emit("appMessage", {
+              action: "create",
+              message: {
+                body: text,
+                ticketId: this.context.ticket.id,
+                fromMe: true
+              }
+            });
+        }
       } else {
         // Split message into chunks
         const chunks = this.splitMessage(text, MAX_MESSAGE_LENGTH);
@@ -2564,23 +2601,34 @@ class ExecuteFlowBuilderService {
             ? chunk // If adding indicator exceeds limit, send without it
             : messageText;
           
-          await SendWhatsAppMessage({
-            body: finalText,
-            ticket: this.context.ticket,
-            quotedMsg: undefined
-          });
-
-          // Emit socket event for each chunk
-          const io = getIO();
-          io.to(`company-${this.context.companyId}-ticket-${this.context.ticket.id}`)
-            .emit("appMessage", {
-              action: "create",
-              message: {
-                body: finalText,
-                ticketId: this.context.ticket.id,
-                fromMe: true
-              }
+          if (isWebsiteChannel) {
+            // Canal website: usar SendWebsiteMessage
+            await SendWebsiteMessage({
+              body: finalText,
+              ticket: this.context.ticket,
+              quotedMsg: undefined
             });
+            // SendWebsiteMessage já emite Socket.IO via CreateMessageService
+          } else {
+            // Canal WhatsApp: usar SendWhatsAppMessage (comportamento original)
+            await SendWhatsAppMessage({
+              body: finalText,
+              ticket: this.context.ticket,
+              quotedMsg: undefined
+            });
+
+            // Emit socket event for each chunk
+            const io = getIO();
+            io.to(`company-${this.context.companyId}-ticket-${this.context.ticket.id}`)
+              .emit("appMessage", {
+                action: "create",
+                message: {
+                  body: finalText,
+                  ticketId: this.context.ticket.id,
+                  fromMe: true
+                }
+              });
+          }
 
           // Small delay between messages to avoid rate limiting
           if (i < chunks.length - 1) {
@@ -2589,7 +2637,7 @@ class ExecuteFlowBuilderService {
         }
       }
     } catch (error) {
-      logger.error(`Error sending message: ${error}`);
+      logger.error(`Error sending message (channel: ${ticketChannel}): ${error}`);
       throw error;
     }
   }
@@ -2654,6 +2702,98 @@ class ExecuteFlowBuilderService {
     }
 
     return chunks;
+  }
+
+  /**
+   * Helper: Send media for Website channel
+   * Salva o arquivo e cria mensagem no banco
+   */
+  private async sendWebsiteMediaMessage(element: any): Promise<void> {
+    try {
+      const fs = await import("fs");
+      const path = await import("path");
+      const { v4: uuidv4 } = await import("uuid");
+      const CreateMessageService = (await import("../MessageServices/CreateMessageService")).default;
+      
+      const mediaData = element.original || element.value || element.fileUrl;
+      const fileName = element.fileName || element.value || "media";
+      
+      if (!mediaData) {
+        logger.warn(`Media data not found for element ${element.number}`);
+        return;
+      }
+
+      logger.info(`[Website] Sending ${element.type} with fileName: ${fileName}`);
+
+      // Determinar tipo de mídia
+      let mediaType = "document";
+      let mimeType = "application/octet-stream";
+      
+      if (element.type === "img" || element.type === "image") {
+        mediaType = "image";
+        mimeType = "image/jpeg";
+      } else if (element.type === "audio") {
+        mediaType = "audio";
+        mimeType = "audio/mpeg";
+      } else if (element.type === "video") {
+        mediaType = "video";
+        mimeType = "video/mp4";
+      }
+
+      let savedFileName = fileName;
+      
+      // Se for base64, salvar arquivo
+      if (mediaData.startsWith('data:')) {
+        const [mimeInfo, base64Data] = mediaData.split(',');
+        mimeType = mimeInfo.match(/data:([^;]+)/)?.[1] || mimeType;
+        const buffer = Buffer.from(base64Data, 'base64');
+        
+        // Criar diretório se não existir
+        const publicFolder = path.resolve(__dirname, "..", "..", "..", "public");
+        const companyFolder = path.join(publicFolder, `company${this.context.companyId}`);
+        
+        if (!fs.existsSync(companyFolder)) {
+          fs.mkdirSync(companyFolder, { recursive: true });
+        }
+        
+        // Gerar nome único
+        const ext = path.extname(fileName) || `.${mimeType.split('/')[1]}`;
+        savedFileName = `${Date.now()}_${uuidv4().substring(0, 8)}${ext}`;
+        const filePath = path.join(companyFolder, savedFileName);
+        
+        fs.writeFileSync(filePath, buffer);
+        logger.info(`[Website] Media saved: ${filePath}`);
+      }
+
+      // Criar mensagem no banco
+      const messageId = `website_media_${uuidv4()}`;
+      const messageData = {
+        wid: messageId,
+        ticketId: this.context.ticket.id,
+        body: fileName,
+        contactId: this.context.ticket.contactId,
+        fromMe: true,
+        read: true,
+        mediaType: mediaType,
+        mediaUrl: savedFileName,
+        ack: 2,
+        dataJson: JSON.stringify({
+          channel: "website",
+          source: "flowbuilder",
+          mimeType: mimeType
+        })
+      };
+
+      await CreateMessageService({
+        messageData,
+        companyId: this.context.companyId
+      });
+
+      logger.info(`[Website] Media message created: ${messageId}`);
+
+    } catch (error: any) {
+      logger.error(`[Website] Error sending media ${element.type}: ${error?.message || error}`);
+    }
   }
 
   /**
@@ -4567,8 +4707,10 @@ class ExecuteFlowBuilderService {
       // Load flow
       await this.loadFlow(execution.flowBuilderId, execution.companyId);
       
-      // Load ticket and contact
-      const ticket = await Ticket.findByPk(execution.ticketId);
+      // Load ticket and contact (incluindo channel para detectar canal website)
+      const ticket = await Ticket.findByPk(execution.ticketId, {
+        attributes: ['id', 'status', 'channel', 'contactId', 'companyId', 'whatsappId', 'queueId', 'userId', 'flowStopped', 'lastMessage', 'unreadMessages']
+      });
       const contact = await Contact.findByPk(execution.contactId);
       
       if (!ticket || !contact) {

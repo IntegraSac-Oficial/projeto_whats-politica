@@ -141,6 +141,8 @@ const CreateMessageService = async ({
       {
         model: Ticket,
         as: "ticket",
+        // Incluir uuid explicitamente para garantir que seja retornado
+        attributes: ["id", "uuid", "status", "channel", "contactId", "companyId", "whatsappId", "queueId", "userId", "lastMessage", "unreadMessages"],
         include: [
           {
             model: Contact,
@@ -204,17 +206,6 @@ const CreateMessageService = async ({
   const io = getIO();
 
   // Log detalhado antes de emitir
-  logger.info({
-    messageId: message.id,
-    wid: message.wid,
-    ticketId: message.ticketId,
-    fromMe: message.fromMe,
-    ticketImported: messageData?.ticketImported,
-    hasTicket: !!message.ticket,
-    hasContact: !!message.ticket?.contact,
-    companyId
-  }, '📡 CreateMessageService: Verificando se deve emitir Socket.IO');
-
   if (!messageData?.ticketImported) {
     try {
       io.of(String(companyId)).emit(`company-${companyId}-appMessage`, {
@@ -223,22 +214,8 @@ const CreateMessageService = async ({
         ticket: message.ticket,
         contact: message.ticket.contact
       });
-      
-      logger.info({
-        messageId: message.id,
-        wid: message.wid,
-        ticketId: message.ticketId,
-        fromMe: message.fromMe,
-        companyId,
-        eventEmitted: `company-${companyId}-appMessage`
-      }, '✅ Socket.IO emitido para frontend - mensagem deve aparecer');
     } catch (emitError: any) {
-      logger.error({
-        error: emitError?.message || emitError,
-        stack: emitError?.stack,
-        messageId: message.id,
-        companyId
-      }, '❌ Erro ao emitir Socket.IO para frontend');
+      logger.error({ error: emitError?.message, messageId: message.id }, '❌ Erro Socket.IO');
     }
   } else {
     logger.debug({

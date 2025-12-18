@@ -67,12 +67,13 @@ export const receiveMessage = async (
       });
     }
 
-    // Buscar conexão website pela apiKey (token)
+    // Buscar conexão website pela apiKey (token) - incluindo flowIdWelcome para FlowBuilder
     const whatsapp = await Whatsapp.findOne({
       where: {
         token: key,
         channel: "website"
-      }
+      },
+      attributes: ['id', 'name', 'token', 'channel', 'status', 'companyId', 'flowIdWelcome', 'flowIdNotPhrase', 'websiteUrl']
     });
 
     if (!whatsapp) {
@@ -231,15 +232,10 @@ export const getMessages = async (
       limit: 100 // Aumentar limite para incluir mensagens atualizadas
     });
 
-    logger.info(
-      {
-        ticketId: ticket.id,
-        messageCount: messages.length,
-        lastMessageId: lastMessageId || 0,
-        hasMessages: messages.length > 0
-      },
-      "📥 Website: Buscando mensagens para widget"
-    );
+    // Log apenas quando há mensagens novas (evita spam no log)
+    if (messages.length > 0 && lastMessageId) {
+      logger.info({ ticketId: ticket.id, count: messages.length }, "📥 Website: Novas mensagens");
+    }
 
     // Construir URL base para mídias
     const baseUrl = process.env.BACKEND_URL || process.env.FRONTEND_URL || "http://localhost:8080";

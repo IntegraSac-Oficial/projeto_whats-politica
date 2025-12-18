@@ -136,7 +136,16 @@ const shouldExecuteFlow = (ticket: Ticket): boolean => {
   // - Ticket has a user assigned (being attended)
   // - Ticket is already in a flow (TODO: add flow state tracking)
   
+  logger.info({
+    ticketId: ticket.id,
+    ticketStatus: ticket.status,
+    flowStopped: ticket.flowStopped,
+    userId: ticket.userId,
+    channel: ticket.channel
+  }, `[shouldExecuteFlow] Verificando elegibilidade do ticket`);
+  
   if (ticket.status === "closed") {
+    logger.info(`[shouldExecuteFlow] Ticket ${ticket.id} está fechado - não executar flow`);
     return false;
   }
 
@@ -146,11 +155,19 @@ const shouldExecuteFlow = (ticket: Ticket): boolean => {
     return false;
   }
 
-  // Only execute for pending tickets or first message
+  // Execute for pending tickets
   if (ticket.status === "pending") {
+    logger.info(`[shouldExecuteFlow] Ticket ${ticket.id} está pending - executar flow`);
     return true;
   }
 
+  // Para canal website: também executar se ticket está "open" mas sem atendente
+  if (ticket.channel === "website" && ticket.status === "open" && !ticket.userId) {
+    logger.info(`[shouldExecuteFlow] Ticket ${ticket.id} website está open sem atendente - executar flow`);
+    return true;
+  }
+
+  logger.info(`[shouldExecuteFlow] Ticket ${ticket.id} status=${ticket.status} - não executar flow`);
   return false;
 };
 
