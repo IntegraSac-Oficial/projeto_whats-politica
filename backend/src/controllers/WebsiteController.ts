@@ -10,6 +10,7 @@ import logger from "../utils/logger";
 import path from "path";
 import fs from "fs";
 import uploadConfig from "../config/upload";
+import { getIO } from "../libs/socket";
 
 interface WebsiteMessageRequest {
   name: string;
@@ -415,6 +416,16 @@ export const addReaction = async (
     // Atualizar reação
     await message.update({
       reaction: reaction || null
+    });
+
+    // Recarregar mensagem com associações para emitir evento completo
+    await message.reload();
+
+    // Emitir evento Socket.IO para atualizar o app em tempo real
+    const io = getIO();
+    io.of(String(whatsapp.companyId)).emit(`company-${whatsapp.companyId}-appMessage`, {
+      action: "update",
+      message
     });
 
     logger.info(
