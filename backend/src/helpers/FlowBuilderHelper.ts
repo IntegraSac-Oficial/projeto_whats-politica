@@ -198,6 +198,9 @@ export const resumeFlowExecution = async ({
       return false;
     }
 
+    // Recarregar ticket para garantir que flowStopped está atualizado
+    await ticket.reload({ attributes: ['id', 'status', 'flowStopped', 'userId', 'queueId', 'channel'] });
+
     // Verificar se o fluxo foi permanentemente parado para este ticket
     if (ticket.flowStopped) {
       logger.info(`[resumeFlowExecution] Flow is permanently stopped for ticket ${ticket.id}. Cancelling resume.`);

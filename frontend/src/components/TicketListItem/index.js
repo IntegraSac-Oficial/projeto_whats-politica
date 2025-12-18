@@ -634,9 +634,11 @@ const TicketListItem = ({
               }
               component="span"
             >
-              {isSameDay(parseISO(ticket.updatedAt), new Date())
-                ? format(parseISO(ticket.updatedAt), "HH:mm")
-                : format(parseISO(ticket.updatedAt), "dd/MM/yyyy")}
+              {ticket.updatedAt && !isNaN(parseISO(ticket.updatedAt).getTime())
+                ? (isSameDay(parseISO(ticket.updatedAt), new Date())
+                    ? format(parseISO(ticket.updatedAt), "HH:mm")
+                    : format(parseISO(ticket.updatedAt), "dd/MM/yyyy"))
+                : "--"}
             </Typography>
           </Box>
 

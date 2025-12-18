@@ -9,6 +9,14 @@ export interface IWhatsAppMessage {
     remoteJid: string;
     fromMe: boolean;
     participant?: string;
+    // Campos customizados adicionados pelo Go service (WhatsMeow) para resolução de LID
+    senderPn?: string;
+    sender_pn?: string;
+    participantPn?: string;
+    participant_pn?: string;
+    peerRecipientPn?: string;
+    peer_recipient_pn?: string;
+    [key: string]: any; // Permitir outros campos customizados
   };
   message: {
     conversation?: string;

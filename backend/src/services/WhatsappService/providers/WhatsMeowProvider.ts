@@ -1325,13 +1325,33 @@ export class WhatsMeowProvider implements IWhatsAppProvider {
   }
 
   private convertToIWhatsAppMessage(data: any): IWhatsAppMessage {
+    // Construir key preservando campos customizados do Go service (importante para resolução de LID)
+    const key: any = {
+      id: data.key?.id,
+      remoteJid: data.key?.remoteJid || '',
+      fromMe: data.key?.fromMe || false,
+      participant: data.key?.participant
+    };
+    
+    // Preservar campos customizados do Go service (WhatsMeow) para resolução de LID
+    if (data.key?.senderPn) key.senderPn = data.key.senderPn;
+    if (data.key?.sender_pn) key.sender_pn = data.key.sender_pn;
+    if (data.key?.participantPn) key.participantPn = data.key.participantPn;
+    if (data.key?.participant_pn) key.participant_pn = data.key.participant_pn;
+    if (data.key?.peerRecipientPn) key.peerRecipientPn = data.key.peerRecipientPn;
+    if (data.key?.peer_recipient_pn) key.peer_recipient_pn = data.key.peer_recipient_pn;
+    
+    // Preservar outros campos customizados do key
+    if (data.key) {
+      Object.keys(data.key).forEach(k => {
+        if (!['id', 'remoteJid', 'fromMe', 'participant', 'senderPn', 'sender_pn', 'participantPn', 'participant_pn', 'peerRecipientPn', 'peer_recipient_pn'].includes(k)) {
+          key[k] = data.key[k];
+        }
+      });
+    }
+    
     return {
-      key: {
-        id: data.key?.id,
-        remoteJid: data.key?.remoteJid || '',
-        fromMe: data.key?.fromMe || false,
-        participant: data.key?.participant
-      },
+      key,
       message: data.message || {},
       messageTimestamp: data.messageTimestamp,
       pushName: data.pushName

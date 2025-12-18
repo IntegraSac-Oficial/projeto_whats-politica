@@ -271,7 +271,7 @@ class ExecuteFlowBuilderService {
       // Verificar se o fluxo foi permanentemente parado para este ticket
       if (ticket.flowStopped) {
         logger.info(`[EXECUTE] Flow execution blocked: flow is permanently stopped for ticket ${ticket.id}`);
-        throw new AppError(`Flow is permanently stopped for ticket ${ticket.id}`, 400);
+        return; // Retornar silenciosamente sem executar o fluxo
       }
 
       // Initialize context

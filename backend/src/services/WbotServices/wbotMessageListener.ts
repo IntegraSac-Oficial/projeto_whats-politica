@@ -1692,8 +1692,23 @@ const verifyContact = async (
           updates.name = contactData.name;
         }
 
-        if (contactData.remoteJid && !existingContact.remoteJid) {
+        // Atualizar remoteJid se:
+        // 1. Não tiver remoteJid ainda, OU
+        // 2. O remoteJid atual for um @lid e o novo for um JID válido (resolvido via senderPn)
+        const currentRemoteJid = existingContact.remoteJid || "";
+        const newRemoteJid = contactData.remoteJid || "";
+        const shouldUpdateRemoteJid = 
+          (!existingContact.remoteJid) ||
+          (currentRemoteJid.includes("@lid") && newRemoteJid.includes("@s.whatsapp.net")) ||
+          (currentRemoteJid.includes("@lid") && newRemoteJid.includes("@g.us"));
+        
+        if (contactData.remoteJid && shouldUpdateRemoteJid) {
           updates.remoteJid = contactData.remoteJid;
+          try {
+            logger.debug(
+              `[WPP][CONTACT][verifyContact] Atualizando remoteJid de ${currentRemoteJid} para ${newRemoteJid} (LID resolvido)`
+            );
+          } catch {}
         }
 
         if (
@@ -2083,7 +2098,8 @@ export const verifyMediaMessage = async (
           "userId",
           "amountUsedBotQueuesNPS",
           "lgpdSendMessageAt",
-          "isBot"
+          "isBot",
+          "flowStopped"
         ],
         include: [
           { model: Queue, as: "queue" },
