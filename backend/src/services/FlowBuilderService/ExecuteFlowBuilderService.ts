@@ -4,7 +4,7 @@ import Ticket from "../../models/Ticket";
 import Contact from "../../models/Contact";
 import Message from "../../models/Message";
 import SendWhatsAppMessage from "../WbotServices/SendWhatsAppMessage";
-import SendWebsiteMessage from "../WebsiteServices/SendWebsiteMessage";
+import SendWebsiteMessage from "../WebsiteServices/sendWebsiteMessage";
 import { getIO } from "../../libs/socket";
 import logger from "../../utils/logger";
 import moment from "moment";
