@@ -166,7 +166,7 @@ const TicketInfo = ({
 
         <Avatar
           className={classes.avatar}
-          src={resolveContactAvatar(contact)}
+          src={resolveContactAvatar(contact, ticket?.channel, ticket)}
           alt={contactName}
         />
 

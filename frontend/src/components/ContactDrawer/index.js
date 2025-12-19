@@ -687,14 +687,18 @@ const ContactDrawer = ({
                       }}
                       badgeContent={<div className={classes.avatarBadge} />}
                     >
-                      {resolveContactAvatar(contact) &&
-                      resolveContactAvatar(contact) !== "/nopicture.png" ? (
+                      {resolveContactAvatar(contact, ticket?.channel, ticket) &&
+                      resolveContactAvatar(contact, ticket?.channel, ticket) !== "/nopicture.png" &&
+                      resolveContactAvatar(contact, ticket?.channel, ticket) !== "/webchat-avatar.svg" ? (
                         <ModalImageCors
-                          imageUrl={resolveContactAvatar(contact)}
+                          imageUrl={resolveContactAvatar(contact, ticket?.channel, ticket)}
                           avatarClassName={classes.profileAvatar}
                         />
                       ) : (
-                        <Avatar className={classes.profileAvatar}>
+                        <Avatar 
+                          className={classes.profileAvatar}
+                          src={resolveContactAvatar(contact, ticket?.channel, ticket)}
+                        >
                           <User size={24} />
                         </Avatar>
                       )}

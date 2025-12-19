@@ -2073,6 +2073,43 @@ export const verifyMediaMessage = async (
       Sentry.captureException(rabbitError);
     }
 
+    // Recarregar ticket para ter dados atualizados (incluindo unreadMessages)
+    await ticket.reload({
+      attributes: [
+        "id",
+        "uuid",
+        "queueId",
+        "isGroup",
+        "channel",
+        "status",
+        "contactId",
+        "useIntegration",
+        "lastMessage",
+        "updatedAt",
+        "unreadMessages",
+        "companyId",
+        "whatsappId",
+        "imported",
+        "lgpdAcceptedAt",
+        "amountUsedBotQueues",
+        "useIntegration",
+        "integrationId",
+        "userId",
+        "amountUsedBotQueuesNPS",
+        "lgpdSendMessageAt",
+        "isBot",
+        "flowStopped"
+      ],
+      include: [
+        { model: Queue, as: "queue" },
+        { model: User, as: "user" },
+        { model: Contact, as: "contact", include: ["tags", "extraInfo"] },
+        { model: Whatsapp, as: "whatsapp" },
+        { model: Tag, as: "tags" }
+      ]
+    });
+
+    // Se ticket estava fechado e mensagem não é do sistema, reabrir
     if (!msg.key.fromMe && ticket.status === "closed") {
       await ticket.update({ status: "pending" });
       await ticket.reload({
@@ -2104,8 +2141,9 @@ export const verifyMediaMessage = async (
         include: [
           { model: Queue, as: "queue" },
           { model: User, as: "user" },
-          { model: Contact, as: "contact" },
-          { model: Whatsapp, as: "whatsapp" }
+          { model: Contact, as: "contact", include: ["tags", "extraInfo"] },
+          { model: Whatsapp, as: "whatsapp" },
+          { model: Tag, as: "tags" }
         ]
       });
 
@@ -2114,6 +2152,10 @@ export const verifyMediaMessage = async (
         ticket,
         ticketId: ticket.id
       });
+    }
+
+    // Emitir evento ticket sempre após criar mensagem (para atualizar unreadMessages no frontend)
+    if (!ticket.imported) {
       io.of(String(companyId)).emit(`company-${companyId}-ticket`, {
         action: "update",
         ticket,
@@ -2289,24 +2331,38 @@ export const verifyMessage = async (
     throw persistErr;
   }
 
+  // Recarregar ticket para ter dados atualizados (incluindo unreadMessages)
+  await ticket.reload({
+    include: [
+      { model: Queue, as: "queue" },
+      { model: User, as: "user" },
+      { model: Contact, as: "contact", include: ["tags", "extraInfo"] },
+      { model: Whatsapp, as: "whatsapp" },
+      { model: Tag, as: "tags" }
+    ]
+  });
+
+  // Se ticket estava fechado e mensagem não é do sistema, reabrir
   if (!msg.key.fromMe && ticket.status === "closed") {
     await ticket.update({ status: "pending" });
     await ticket.reload({
       include: [
         { model: Queue, as: "queue" },
         { model: User, as: "user" },
-        { model: Contact, as: "contact" },
-        { model: Whatsapp, as: "whatsapp" }
+        { model: Contact, as: "contact", include: ["tags", "extraInfo"] },
+        { model: Whatsapp, as: "whatsapp" },
+        { model: Tag, as: "tags" }
       ]
     });
+  }
 
-    if (!ticket.imported) {
-      io.of(String(companyId)).emit(`company-${companyId}-ticket`, {
-        action: "update",
-        ticket,
-        ticketId: ticket.id
-      });
-    }
+  // Emitir evento ticket sempre após criar mensagem (para atualizar unreadMessages no frontend)
+  if (!ticket.imported) {
+    io.of(String(companyId)).emit(`company-${companyId}-ticket`, {
+      action: "update",
+      ticket,
+      ticketId: ticket.id
+    });
   }
 };
 

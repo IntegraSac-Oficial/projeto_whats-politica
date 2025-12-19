@@ -314,8 +314,9 @@ export const handleWebsiteMessage = async (
           }
         }
 
+        // Não incrementar unreadMessages aqui - será incrementado depois quando a mensagem for criada
+        // Apenas atualizar lastMessage e isBot
         await existingTicket.update({
-          unreadMessages: existingTicket.unreadMessages + unreadCount,
           lastMessage: message.substring(0, 100),
           isBot: false
         });

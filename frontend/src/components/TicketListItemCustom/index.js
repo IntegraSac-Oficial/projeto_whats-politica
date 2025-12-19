@@ -728,7 +728,7 @@ const TicketListItemCustom = ({ setTabOpen, ticket }) => {
               height: "50px",
               borderRadius: "50%",
             }}
-            src={resolveContactAvatar(ticket?.contact)}
+            src={resolveContactAvatar(ticket?.contact, ticket?.channel, ticket)}
             alt={ticket?.contact?.name}
           />
         </ListItemAvatar>

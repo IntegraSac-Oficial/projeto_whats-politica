@@ -329,13 +329,11 @@ export const showFromUUID = async (
 
   const ticket: Ticket = await ShowTicketUUIDService(uuid, companyId);
 
-  if (
-    ticket.channel === "whatsapp" &&
-    ticket.whatsappId &&
-    ticket.unreadMessages > 0
-  ) {
+  // Marcar mensagens como lidas para todos os canais (WhatsApp, webchat, etc)
+  if (ticket.unreadMessages > 0) {
     SetTicketMessagesAsRead(ticket);
   }
+
   await CreateLogTicketService({
     userId,
     ticketId: ticket.id,

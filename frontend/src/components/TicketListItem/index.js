@@ -616,7 +616,7 @@ const TicketListItem = ({
             width: 32,
             height: 32,
           }}
-          src={resolveContactAvatar(ticket?.contact)}
+          src={resolveContactAvatar(ticket?.contact, ticket?.channel, ticket)}
           alt={ticket?.contact?.name}
         />
 

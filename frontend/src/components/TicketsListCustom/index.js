@@ -139,9 +139,15 @@ const reducer = (state, action) => {
     const ticketIndex = ticketList.findIndex((t) => t.id === ticket.id);
 
     if (ticketIndex !== -1) {
+      // Preservar unreadMessages se não estiver no payload (para evitar sobrescrever com undefined)
+      const unreadMessages = ticket.unreadMessages !== undefined 
+        ? ticket.unreadMessages 
+        : ticketList[ticketIndex].unreadMessages;
+      
       ticketList[ticketIndex] = {
         ...ticketList[ticketIndex],
         ...ticket,
+        unreadMessages, // Usar valor preservado ou do payload
         queue: ticket.queue || ticketList[ticketIndex].queue,
         user: ticket.user || ticketList[ticketIndex].user,
         contact: ticket.contact || ticketList[ticketIndex].contact,
@@ -163,11 +169,17 @@ const reducer = (state, action) => {
 
     const ticketIndex = ticketList.findIndex((t) => t.id === ticket.id);
     if (ticketIndex !== -1) {
+      // Usar o valor do ticket se existir, senão incrementar o valor atual
+      // Usar !== undefined/null para não tratar 0 como falsy
+      const newUnreadMessages = 
+        ticket.unreadMessages !== undefined && ticket.unreadMessages !== null
+          ? ticket.unreadMessages
+          : (ticketList[ticketIndex].unreadMessages || 0) + 1;
+      
       ticketList[ticketIndex] = {
         ...ticketList[ticketIndex],
         ...ticket,
-        unreadMessages:
-          ticket.unreadMessages || ticketList[ticketIndex].unreadMessages + 1,
+        unreadMessages: newUnreadMessages,
       };
       ticketList.unshift(ticketList.splice(ticketIndex, 1)[0]);
     } else {
@@ -393,9 +405,14 @@ const TicketsListCustom = (props) => {
         shouldUpdateTicket(data.ticket) &&
         data.ticket.status === status
       ) {
+        // Não processar unreadMessages aqui - o evento 'ticket' com action 'update'
+        // já atualiza o contador corretamente. Este evento só deve atualizar a última mensagem.
+        // Remover unreadMessages do payload para que o reducer preserve o valor atual
+        const { unreadMessages, ...ticketWithoutUnread } = data.ticket;
+        
         dispatch({
-          type: "UPDATE_TICKET_UNREAD_MESSAGES",
-          payload: data.ticket,
+          type: "UPDATE_TICKET",
+          payload: ticketWithoutUnread, // Sem unreadMessages, o reducer preserva o valor atual
           status: status,
           userId: user.id,
           userProfile: user?.profile,
