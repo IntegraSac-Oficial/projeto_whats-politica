@@ -167,7 +167,8 @@ const useAuth = () => {
             data.user.allTicket !== user.allTicket ||
             data.user.allUserChat !== user.allUserChat ||
             data.user.allHistoric !== user.allHistoric ||
-            data.user.allowGroup !== user.allowGroup;
+            data.user.allowGroup !== user.allowGroup ||
+            data.user.showGroupNotifications !== user.showGroupNotifications;
 
           setUser((prevUser) => ({
             ...prevUser,

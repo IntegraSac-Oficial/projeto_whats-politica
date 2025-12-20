@@ -19,6 +19,7 @@ interface SerializedUser {
   companyId: number;
   allTicket: string;
   allowGroup?: boolean;
+  showGroupNotifications?: boolean;
   allHistoric?: string;
   allUserChat?: string;
   userClosePendingTicket?: string;

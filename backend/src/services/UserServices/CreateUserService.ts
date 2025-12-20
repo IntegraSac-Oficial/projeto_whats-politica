@@ -17,6 +17,7 @@ interface Request {
   whatsappId?: number;
   allTicket?: string;
   allowGroup?: boolean;
+  showGroupNotifications?: boolean;
   allHistoric?: string;
   allUserChat?: string;
   userClosePendingTicket?: string;
@@ -42,11 +43,12 @@ const CreateUserService = async ({
   profile = "admin",
   startWork,
   endWork,
-  whatsappId,
-  allTicket,
-  allowGroup,
-  allHistoric,
-  allUserChat,
+    whatsappId,
+    allTicket,
+    allowGroup,
+    showGroupNotifications,
+    allHistoric,
+    allUserChat,
   userClosePendingTicket,
   showDashboard,
   defaultTicketsManagerWidth = 550,
@@ -114,6 +116,7 @@ const CreateUserService = async ({
       whatsappId: whatsappId || null,
       allTicket,
       allowGroup,
+      showGroupNotifications,
       allHistoric,
       allUserChat,
       userClosePendingTicket,

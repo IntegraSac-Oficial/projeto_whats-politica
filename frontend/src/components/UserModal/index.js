@@ -194,6 +194,7 @@ const UserModal = ({ open, onClose, userId, onImageUpdate }) => {
     farewellMessage: "",
     allTicket: "disabled",
     allowGroup: false,
+    showGroupNotifications: true,
     allHistoric: "disabled",
     allUserChat: "disabled",
     userClosePendingTicket: "enabled",
@@ -751,6 +752,38 @@ const UserModal = ({ open, onClose, userId, onImageUpdate }) => {
                                 as={Select}
                                 label={i18n.t("userModal.form.allowGroup")}
                                 name="allowGroup"
+                                required
+                              >
+                                <MenuItem value={true}>
+                                  {i18n.t("userModal.form.allTicketEnable")}
+                                </MenuItem>
+                                <MenuItem value={false}>
+                                  {i18n.t("userModal.form.allTicketDisable")}
+                                </MenuItem>
+                              </Field>
+                            </FormControl>
+                          </Tooltip>
+                        </Grid>
+                        <Grid item xs={12} md={6}>
+                          <Tooltip
+                            title="Quando desativado, o usuário não receberá notificações sonoras e alertas de mensagens recebidas em grupos do WhatsApp. Os grupos ainda poderão ser visualizados se a permissão 'Permitir Grupos' estiver habilitada."
+                            arrow
+                            placement="top"
+                          >
+                            <FormControl
+                              variant="outlined"
+                              margin="normal"
+                              fullWidth
+                              size="small"
+                              className={classes.roundedSelect}
+                            >
+                              <InputLabel>
+                                {i18n.t("userModal.form.showGroupNotifications")}
+                              </InputLabel>
+                              <Field
+                                as={Select}
+                                label={i18n.t("userModal.form.showGroupNotifications")}
+                                name="showGroupNotifications"
                                 required
                               >
                                 <MenuItem value={true}>

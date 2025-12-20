@@ -17,6 +17,7 @@ interface UserData {
   whatsappId?: number;
   allTicket?: string;
   allowGroup?: boolean;
+  showGroupNotifications?: boolean;
   allHistoric?: string;
   allUserChat?: string;
   userClosePendingTicket?: string;
@@ -77,6 +78,7 @@ const UpdateUserService = async ({
     whatsappId,
     allTicket,
     allowGroup,
+    showGroupNotifications,
     allHistoric,
     allUserChat,
     userClosePendingTicket,
@@ -104,6 +106,7 @@ const UpdateUserService = async ({
     whatsappId: whatsappId || null,
     allTicket,
     allowGroup,
+    showGroupNotifications,
     allHistoric,
     allUserChat,
     userClosePendingTicket,
@@ -140,6 +143,7 @@ const UpdateUserService = async ({
     greetingMessage: user.farewellMessage,
     allTicket: user.allTicket,
     allowGroup: user.allowGroup,
+    showGroupNotifications: user.showGroupNotifications,
     allHistoric: user.allHistoric,
     userClosePendingTicket: user.userClosePendingTicket,
     showDashboard: user.showDashboard,

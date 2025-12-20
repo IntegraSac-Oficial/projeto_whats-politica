@@ -120,6 +120,7 @@ const NotificationsPopOver = React.memo(({ volume }) => {
   const [showTicketWithoutQueue, setShowTicketWithoutQueue] = useState(false);
   const [showNotificationPending, setShowNotificationPending] = useState(true);
   const [showGroupNotification, setShowGroupNotification] = useState(false);
+  const showGroupNotificationRef = useRef(false); // Ref para manter valor atualizado
 
   const [desktopNotifications, setDesktopNotifications] = useState([]);
 
@@ -199,8 +200,17 @@ const NotificationsPopOver = React.memo(({ volume }) => {
         if (user.allTicket === "enabled") {
           setShowTicketWithoutQueue(true);
         }
-        if (user.allowGroup === true) {
-          setShowGroupNotification(true);
+        // Usar showGroupNotifications se disponível, caso contrário usar allowGroup (retrocompatibilidade)
+        if (user.showGroupNotifications !== undefined) {
+          // Campo existe: usar o valor diretamente
+          const shouldShow = user.showGroupNotifications === true;
+          setShowGroupNotification(shouldShow);
+          showGroupNotificationRef.current = shouldShow; // Atualizar ref também
+        } else {
+          // Retrocompatibilidade: se showGroupNotifications não existe, usar allowGroup
+          const shouldShow = user.allowGroup === true;
+          setShowGroupNotification(shouldShow);
+          showGroupNotificationRef.current = shouldShow; // Atualizar ref também
         }
       } catch (err) {
         toastError(err);
@@ -208,11 +218,23 @@ const NotificationsPopOver = React.memo(({ volume }) => {
     };
 
     fetchSettings();
-  }, [getSetting, user]);
+  }, [getSetting, user, user?.showGroupNotifications, user?.allowGroup]);
 
   const handleNotifications = useCallback(
     (data) => {
       const { message, contact, ticket } = data;
+
+      // Verificar se é grupo e se notificações de grupos estão desabilitadas
+      if (ticket?.isGroup) {
+        const userShowGroupNotifications = user?.showGroupNotifications !== undefined 
+          ? user.showGroupNotifications === true 
+          : (user?.allowGroup === true); // Retrocompatibilidade
+        
+        if (!userShowGroupNotifications || showGroupNotification === false) {
+          // Não notificar grupos se showGroupNotifications estiver desabilitado
+          return;
+        }
+      }
 
       const options = {
         body: `${message.body} - ${format(new Date(), "HH:mm")}`,
@@ -248,7 +270,7 @@ const NotificationsPopOver = React.memo(({ volume }) => {
       }
     },
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [setTabOpen, historyRef, normalizedVolume]
+    [setTabOpen, historyRef, normalizedVolume, user, showGroupNotification]
   );
 
   useEffect(() => {
@@ -324,25 +346,43 @@ const NotificationsPopOver = React.memo(({ volume }) => {
       };
 
       const onCompanyAppMessageNotificationsPopover = (data) => {
+        // BLOQUEIO PRINCIPAL: Verificar grupos ANTES de qualquer processamento
+        if (data.ticket?.isGroup) {
+          // Verificar showGroupNotifications diretamente do user (sempre usar valor mais atualizado)
+          const userShowGroupNotifications = user?.showGroupNotifications !== undefined 
+            ? user.showGroupNotifications === true 
+            : (user?.allowGroup === true); // Retrocompatibilidade
+          
+          // Usar ref para garantir valor atualizado (não depende de closure)
+          const currentShowGroupNotification = showGroupNotificationRef.current;
+          
+          // Se notificações de grupos estiverem desabilitadas, bloquear COMPLETAMENTE
+          // Verificar AMBOS: ref (valor atualizado) E valor do user (para garantir)
+          if (currentShowGroupNotification === false || !userShowGroupNotifications) {
+            // Bloquear completamente - não processar nada, não tocar som, não mostrar notificação
+            return;
+          }
+        }
+
         let pendingBeepPlayed = false;
+
+        // Para grupos, aceitar status "group" ou "pending"
+        // Para não-grupos, aceitar apenas "pending"
+        const isGroup = data.ticket?.isGroup === true;
+        const validStatus = isGroup 
+          ? (data.ticket?.status === "pending" || data.ticket?.status === "group")
+          : (data.ticket?.status === "pending");
 
         if (
           data.action === "create" &&
-          data.ticket?.status === "pending" &&
+          validStatus &&
           !data.message.fromMe &&
           (data.ticket?.userId === user?.id || !data.ticket?.userId) &&
           (user?.queues?.some((queue) => queue.id === data.ticket.queueId) ||
             (!data.ticket.queueId && showTicketWithoutQueue === true)) &&
           !["lgpd", "nps"].includes(data.ticket?.status) &&
-          showNotificationPending === true
+          (isGroup ? showGroupNotificationRef.current : showNotificationPending === true)
         ) {
-          if (
-            data.ticket.isGroup &&
-            (!showGroupNotification ||
-              data.ticket?.whatsapp?.groupAsTicket !== "enabled")
-          ) {
-            return;
-          }
 
           setNotifications((prevState) => {
             const ticketIndex = prevState.findIndex(
@@ -359,10 +399,7 @@ const NotificationsPopOver = React.memo(({ volume }) => {
           const shouldNotNotificate =
             (data.message.ticketId === ticketIdRef.current &&
               document.visibilityState === "visible") ||
-            (data.ticket.userId && data.ticket.userId !== user?.id) ||
-            (data.ticket.isGroup &&
-              data.ticket?.whatsapp?.groupAsTicket === "disabled" &&
-              showGroupNotification === false);
+            (data.ticket.userId && data.ticket.userId !== user?.id);
 
           if (shouldNotNotificate !== true && handleNotificationsRef.current) {
             handleNotificationsRef.current(data);

@@ -89,6 +89,10 @@ class User extends Model<User> {
   @Column
   allowGroup: boolean;
 
+  @Default(true)
+  @Column
+  showGroupNotifications: boolean;
+
   @Default("")
   @Column(DataType.TEXT)
   farewellMessage: string;

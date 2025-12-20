@@ -76,6 +76,7 @@ const CreateMessageService = async ({
       {
         model: Ticket,
         as: "ticket",
+        attributes: ["id", "uuid", "status", "channel", "contactId", "companyId", "whatsappId", "queueId", "userId", "lastMessage", "unreadMessages", "isGroup"],
         include: [
           {
             model: Contact,
@@ -142,7 +143,7 @@ const CreateMessageService = async ({
         model: Ticket,
         as: "ticket",
         // Incluir uuid explicitamente para garantir que seja retornado
-        attributes: ["id", "uuid", "status", "channel", "contactId", "companyId", "whatsappId", "queueId", "userId", "lastMessage", "unreadMessages"],
+        attributes: ["id", "uuid", "status", "channel", "contactId", "companyId", "whatsappId", "queueId", "userId", "lastMessage", "unreadMessages", "isGroup"],
         include: [
           {
             model: Contact,

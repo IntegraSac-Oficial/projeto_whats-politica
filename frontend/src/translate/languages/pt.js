@@ -757,6 +757,7 @@ const messages = {
           allTicketDisable: "Desabilitado",
           allTicket: "Visualizar chamados sem fila",
           allowGroup: "Permitir Grupos",
+          showGroupNotifications: "Notificações de Grupos",
           allHistoric: "Ver conversas de outras filas",
           allHistoricEnabled: "Habilitado",
           allHistoricDisabled: "Desabilitado",

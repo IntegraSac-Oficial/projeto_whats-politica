@@ -28,6 +28,7 @@ const ShowUserService = async (
       "companyId",
       "tokenVersion",
       "allowGroup",
+      "showGroupNotifications",
       "farewellMessage",
       "userClosePendingTicket",
       "showDashboard",

@@ -25,6 +25,7 @@ interface SerializedUser {
   token?: string;
   refreshToken?: string;
   allowGroup: boolean;
+  showGroupNotifications: boolean;
   allowRealTime: string;
   allowConnections: string;
 }
@@ -67,6 +68,7 @@ export const SerializeUser = async (user: User): Promise<SerializedUser> => {
     token: generateToken(user.id),
     refreshToken: generateRefreshToken(user.id),
     allowGroup: user.allowGroup,
+    showGroupNotifications: user.showGroupNotifications !== undefined ? user.showGroupNotifications : true, // Default true para retrocompatibilidade
     allowRealTime: user.allowRealTime,
     allowConnections: user.allowConnections
   };
