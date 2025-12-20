@@ -649,7 +649,43 @@ export async function setupProviderMessageListener(
           
           // Buscar foto de perfil usando o endpoint do WhatsMeow
           if (provider.getContactPicture) {
-            const pictureInfo = await provider.getContactPicture(whatsappId, pushNameData.jid);
+            // IMPORTANTE: Se for @lid, não podemos buscar foto diretamente
+            // Precisamos resolver para o JID real (@s.whatsapp.net) primeiro
+            let jidForPicture = pushNameData.jid;
+            const isLid = pushNameData.jid?.endsWith("@lid");
+            
+            if (isLid) {
+              // Tentar encontrar o contato existente que pode ter o número real salvo
+              const Contact = (await import("../../models/Contact")).default;
+              const existingContact = await Contact.findOne({
+                where: { 
+                  remoteJid: pushNameData.jid, 
+                  companyId 
+                }
+              });
+              
+              if (existingContact?.number && existingContact.number.length >= 8) {
+                // Usar o número real do contato para buscar foto
+                jidForPicture = `${existingContact.number}@s.whatsapp.net`;
+                logger.info({ 
+                  whatsappId, 
+                  originalJid: pushNameData.jid,
+                  resolvedJid: jidForPicture,
+                  contactNumber: existingContact.number
+                }, '🔄 LID detectado em PushName - usando número real para buscar foto');
+              } else {
+                // Se não temos o número real, não podemos buscar foto
+                logger.debug({ 
+                  whatsappId, 
+                  jid: pushNameData.jid,
+                  hasExistingContact: !!existingContact,
+                  existingNumber: existingContact?.number
+                }, '⏭️ LID sem número real salvo - pulando busca de foto');
+                return;
+              }
+            }
+            
+            const pictureInfo = await provider.getContactPicture(whatsappId, jidForPicture);
             
             if (pictureInfo && pictureInfo.exists && pictureInfo.url) {
               logger.info({ 

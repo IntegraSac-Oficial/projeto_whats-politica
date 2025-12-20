@@ -106,11 +106,28 @@ const GetProfilePicUrl = async (
       
       // Determinar JID correto: usar remoteJid do contato se disponível, ou construir baseado no tipo
       let jid: string;
-      if (contact?.remoteJid) {
+      
+      // IMPORTANTE: Se o remoteJid for um @lid (Link ID), NÃO usar para buscar foto
+      // LIDs não são números de telefone reais e a busca de foto falhará
+      // Neste caso, usar o número real do contato para construir o JID correto
+      const isLid = contact?.remoteJid?.endsWith("@lid");
+      
+      if (contact?.isGroup) {
+        // Se for grupo, usar remoteJid diretamente ou construir com @g.us
+        jid = contact.remoteJid || `${number}@g.us`;
+      } else if (isLid) {
+        // Se for LID, usar o número real do contato para buscar foto
+        // O número real deve estar salvo em contact.number (resolvido de senderPn/participantPn)
+        const realNumber = contact?.number || number;
+        jid = `${realNumber}@s.whatsapp.net`;
+        logger.info({ 
+          originalRemoteJid: contact?.remoteJid,
+          resolvedJid: jid,
+          contactNumber: contact?.number,
+          paramNumber: number
+        }, '🔄 LID detectado - usando número real para buscar foto');
+      } else if (contact?.remoteJid) {
         jid = contact.remoteJid;
-      } else if (contact?.isGroup) {
-        // Se for grupo mas não tiver remoteJid, construir com @g.us
-        jid = `${number}@g.us`;
       } else {
         // Contato individual padrão
         jid = `${number}@s.whatsapp.net`;

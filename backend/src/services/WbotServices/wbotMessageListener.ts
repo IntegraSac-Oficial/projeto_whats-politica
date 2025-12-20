@@ -1504,7 +1504,41 @@ const verifyContact = async (
     if (useProvider && whatsapp?.id) {
       // Usar GetProfilePicUrl do serviço que tem suporte a WhatsMeow (incluindo grupos)
       const GetProfilePicUrl = (await import("./GetProfilePicUrl")).default;
-      const number = msgContact.id.replace(/@.*$/, '').replace(/\D/g, '');
+      let number = msgContact.id.replace(/@.*$/, '').replace(/\D/g, '');
+      
+      // IMPORTANTE: Se for @lid, resolver para o número real ANTES de buscar foto
+      // LIDs não são números de telefone reais e a busca de foto falhará
+      const isLid = msgContact.id?.endsWith("@lid");
+      if (isLid && rawMsg?.key) {
+        const keyAny: any = rawMsg.key;
+        const senderPn: string | undefined = keyAny.senderPn || keyAny.sender_pn;
+        const participantPn: string | undefined = keyAny.participantPn || keyAny.participant_pn;
+        const peerRecipientPn: string | undefined = keyAny.peerRecipientPn || keyAny.peer_recipient_pn;
+        
+        // Procurar por um JID real (@s.whatsapp.net)
+        const realJid = [senderPn, participantPn, peerRecipientPn].find(
+          v => typeof v === "string" && /@s\.whatsapp\.net$/.test(v)
+        );
+        
+        if (realJid) {
+          number = realJid.replace(/\D/g, "");
+          logger.info({ 
+            originalId: msgContact.id, 
+            resolvedNumber: number,
+            realJid,
+            senderPn,
+            participantPn,
+            peerRecipientPn
+          }, '🔄 LID detectado em verifyContact - usando número real para buscar foto');
+        } else {
+          logger.warn({ 
+            originalId: msgContact.id,
+            senderPn,
+            participantPn,
+            peerRecipientPn
+          }, '⚠️ LID detectado mas não foi possível resolver número real para foto');
+        }
+      }
       
       // Para grupos, passar o remoteJid completo para GetProfilePicUrl
       if (isGroup) {
@@ -1514,7 +1548,12 @@ const verifyContact = async (
         });
         profilePicUrl = await GetProfilePicUrl(number, companyId, contact || undefined);
       } else {
-        profilePicUrl = await GetProfilePicUrl(number, companyId);
+        // Buscar contato existente para passar para GetProfilePicUrl (ajuda na resolução de LID)
+        const Contact = (await import("../../models/Contact")).default;
+        const existingContact = await Contact.findOne({
+          where: { number, companyId }
+        });
+        profilePicUrl = await GetProfilePicUrl(number, companyId, existingContact || undefined);
       }
     } else if (isGroup) {
       // Para Baileys, grupos ainda não têm suporte completo para foto
