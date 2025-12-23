@@ -866,7 +866,7 @@ const TicketListItemCustom = ({ setTabOpen, ticket }) => {
             )}
           </div>
 
-          {ticket.channel && (
+          {ticket.channel && ticket.whatsapp?.name && (
             <div className={classes.chipContainer}>
               <CustomChip
                 label={ticket.whatsapp?.name.toUpperCase()}
@@ -882,6 +882,8 @@ const TicketListItemCustom = ({ setTabOpen, ticket }) => {
                     ? "rgba(37, 211, 102, 0.1)"
                     : ticket.channel === "instagram"
                     ? "rgba(225, 48, 108, 0.1)"
+                    : ticket.channel === "website"
+                    ? "rgba(91, 155, 213, 0.1)"
                     : "rgba(59, 89, 152, 0.1)"
                 }
                 textColor={
@@ -889,6 +891,8 @@ const TicketListItemCustom = ({ setTabOpen, ticket }) => {
                     ? "#25D366"
                     : ticket.channel === "instagram"
                     ? "#e1306c"
+                    : ticket.channel === "website"
+                    ? "#5B9BD5"
                     : "#3b5998"
                 }
                 borderColor={
@@ -896,6 +900,8 @@ const TicketListItemCustom = ({ setTabOpen, ticket }) => {
                     ? "#25D366"
                     : ticket.channel === "instagram"
                     ? "#e1306c"
+                    : ticket.channel === "website"
+                    ? "#5B9BD5"
                     : "#3b5998"
                 }
                 withTooltip
