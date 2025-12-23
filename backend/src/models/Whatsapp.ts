@@ -283,6 +283,10 @@ class Whatsapp extends Model<Whatsapp> {
   @AllowNull(true)
   @Column(DataType.TEXT)
   websiteUrl: string;
+
+  @AllowNull(true)
+  @Column(DataType.STRING(7))
+  tagColor: string;
 }
 
 export default Whatsapp;

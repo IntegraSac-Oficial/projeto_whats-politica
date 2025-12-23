@@ -99,7 +99,7 @@ const CreateMessageService = async ({
           },
           {
             model: Whatsapp,
-            attributes: ["id", "name", "groupAsTicket"]
+            attributes: ["id", "name", "groupAsTicket", "tagColor"]
           },
           {
             model: User,
@@ -166,7 +166,7 @@ const CreateMessageService = async ({
           },
           {
             model: Whatsapp,
-            attributes: ["id", "name", "groupAsTicket"]
+            attributes: ["id", "name", "groupAsTicket", "tagColor"]
           },
           {
             model: User,

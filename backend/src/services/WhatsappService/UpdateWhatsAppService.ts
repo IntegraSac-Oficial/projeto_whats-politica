@@ -50,6 +50,7 @@ interface WhatsappData {
   metaAppId?: string;
   metaAppSecret?: string;
   websiteUrl?: string;
+  tagColor?: string;
 }
 
 interface Request {
@@ -116,7 +117,8 @@ const UpdateWhatsAppService = async ({
     flowIdNotPhrase,
     metaAppId,
     metaAppSecret,
-    websiteUrl
+    websiteUrl,
+    tagColor
   } = whatsappData;
 
   try {
@@ -218,6 +220,11 @@ const UpdateWhatsAppService = async ({
   // Website URL (apenas atualizar se fornecido)
   if (websiteUrl !== undefined) {
     updateData.websiteUrl = websiteUrl || null;
+  }
+
+  // Tag Color (apenas atualizar se fornecido)
+  if (tagColor !== undefined) {
+    updateData.tagColor = tagColor || null;
   }
 
   await whatsapp.update(updateData);

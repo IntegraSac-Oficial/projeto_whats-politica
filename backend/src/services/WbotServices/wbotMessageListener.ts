@@ -6075,7 +6075,7 @@ const handleMsgAck = async (
             },
             {
               model: Whatsapp,
-              attributes: ["id", "name", "groupAsTicket"]
+              attributes: ["id", "name", "groupAsTicket", "tagColor"]
             },
             {
               model: User,

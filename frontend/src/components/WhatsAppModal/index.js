@@ -33,6 +33,7 @@ import {
   Accordion,
   AccordionSummary,
   AccordionDetails,
+  InputAdornment,
 } from "@material-ui/core";
 
 import {
@@ -40,6 +41,7 @@ import {
   FileCopy,
   Settings as SettingsIcon,
   ExpandMore as ExpandMoreIcon,
+  Colorize,
 } from "@material-ui/icons";
 
 import api from "../../services/api";
@@ -54,6 +56,7 @@ import StandardModal from "../ui/StandardModal";
 import MetaConfigModal from "../MetaConfigModal";
 import { Alert } from "@material-ui/lab";
 import { Facebook } from "@material-ui/icons";
+import ColorBoxModal from "../ColorBoxModal";
 
 const useStyles = makeStyles((theme) => ({
   root: {
@@ -206,6 +209,7 @@ const WhatsAppModal = ({ open, onClose, whatsAppId }) => {
     // Meta API fields
     metaAppId: "",
     metaAppSecret: "",
+    tagColor: "",
   };
   const [whatsApp, setWhatsApp] = useState(initialState);
   const [selectedQueueIds, setSelectedQueueIds] = useState([]);
@@ -239,6 +243,7 @@ const WhatsAppModal = ({ open, onClose, whatsAppId }) => {
   const [metaAdvancedAccessToken, setMetaAdvancedAccessToken] = useState("");
   const [metaAdvancedPhoneNumberId, setMetaAdvancedPhoneNumberId] = useState("");
   const [metaAdvancedWabaId, setMetaAdvancedWabaId] = useState("");
+  const [colorPickerModalOpen, setColorPickerModalOpen] = useState(false);
 
   const [schedules, setSchedules] = useState([
     {
@@ -398,6 +403,7 @@ const WhatsAppModal = ({ open, onClose, whatsAppId }) => {
 
       try {
         const { data } = await api.get(`whatsapp/${whatsAppId}?session=0`);
+        console.log('📥 [WhatsAppModal] Dados recebidos do backend:', { tagColor: data.tagColor, data });
         setWhatsApp(data);
         setAttachmentName(data.greetingMediaAttachment);
         setAutoToken(data.token);
@@ -641,6 +647,8 @@ const WhatsAppModal = ({ open, onClose, whatsAppId }) => {
       // Meta API fields (se preenchidos)
       metaAppId: values.metaAppId || whatsApp?.metaAppId || null,
       metaAppSecret: values.metaAppSecret || whatsApp?.metaAppSecret || null,
+      // Tag Color
+      tagColor: values.tagColor || null,
     };
     delete whatsappData["queues"];
     delete whatsappData["session"];
@@ -657,6 +665,11 @@ const WhatsAppModal = ({ open, onClose, whatsAppId }) => {
         tipoOriginal: typeof flowIdNotPhrase,
         valorEnviado: whatsappData.flowIdNotPhrase,
         tipoEnviado: typeof whatsappData.flowIdNotPhrase
+      },
+      tagColor: {
+        valuesTagColor: values.tagColor,
+        whatsappDataTagColor: whatsappData.tagColor,
+        tipo: typeof whatsappData.tagColor
       }
     });
 
@@ -892,7 +905,7 @@ const WhatsAppModal = ({ open, onClose, whatsAppId }) => {
     };
   }, []);
 
-  const renderDialogContent = ({ touched, errors, values }) => {
+  const renderDialogContent = ({ touched, errors, values, setFieldValue }) => {
     return (
       <Box>
         <Box>
@@ -1061,6 +1074,55 @@ const WhatsAppModal = ({ open, onClose, whatsAppId }) => {
                       <MenuItem value={"meta"}>Meta API (Oficial)</MenuItem>
                     </Field>
                   </FormControl>
+                </Grid>
+                <Grid item xs={12} md={4}>
+                  <Field
+                    as={TextField}
+                    label="Cor da Tag"
+                    name="tagColor"
+                    fullWidth
+                    variant="outlined"
+                    margin="dense"
+                    size="small"
+                    className={classes.textField}
+                    InputProps={{
+                      startAdornment: (
+                        <InputAdornment position="start">
+                          <div
+                            style={{
+                              backgroundColor: values.tagColor || "#7D7D7D",
+                              width: 20,
+                              height: 20,
+                              borderRadius: 4,
+                              border: "1px solid #ccc",
+                            }}
+                          ></div>
+                        </InputAdornment>
+                      ),
+                      endAdornment: (
+                        <InputAdornment position="end">
+                          <IconButton
+                            size="small"
+                            color="default"
+                            onClick={() => setColorPickerModalOpen(!colorPickerModalOpen)}
+                          >
+                            <Colorize />
+                          </IconButton>
+                        </InputAdornment>
+                      ),
+                    }}
+                    helperText="Cor da tag que aparece na lista de tickets"
+                  />
+                  {colorPickerModalOpen && (
+                    <ColorBoxModal
+                      open={colorPickerModalOpen}
+                      currentColor={values.tagColor || ""}
+                      onChange={(val) => {
+                        setFieldValue("tagColor", `#${val.hex}`);
+                      }}
+                      handleClose={() => setColorPickerModalOpen(false)}
+                    />
+                  )}
                 </Grid>
               </Grid>
               
@@ -2144,7 +2206,7 @@ const WhatsAppModal = ({ open, onClose, whatsAppId }) => {
               values={values}
               setFieldValue={setFieldValue}
             />
-            {renderDialogContent({ touched, errors, values })}
+            {renderDialogContent({ touched, errors, values, setFieldValue })}
           </Form>
         </StandardModal>
       )}

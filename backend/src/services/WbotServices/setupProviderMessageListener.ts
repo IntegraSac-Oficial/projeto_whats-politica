@@ -1062,7 +1062,7 @@ export async function setupProviderMessageListener(
                       },
                       {
                         model: (await import("../../models/Whatsapp")).default,
-                        attributes: ["id", "name", "groupAsTicket"]
+                        attributes: ["id", "name", "groupAsTicket", "tagColor"]
                       },
                       {
                         model: (await import("../../models/User")).default,
@@ -1196,7 +1196,7 @@ export async function setupProviderMessageListener(
                       },
                       {
                         model: (await import("../../models/Whatsapp")).default,
-                        attributes: ["id", "name", "groupAsTicket"]
+                        attributes: ["id", "name", "groupAsTicket", "tagColor"]
                       },
                       {
                         model: (await import("../../models/User")).default,
@@ -1280,7 +1280,7 @@ export async function setupProviderMessageListener(
                           },
                           {
                             model: (await import("../../models/Whatsapp")).default,
-                            attributes: ["id", "name", "groupAsTicket"]
+                            attributes: ["id", "name", "groupAsTicket", "tagColor"]
                           },
                           {
                             model: (await import("../../models/User")).default,
@@ -1367,7 +1367,7 @@ export async function setupProviderMessageListener(
                       include: ["extraInfo", "tags"]
                     },
                     { model: (await import("../../models/Queue")).default, attributes: ["id", "name", "color"] },
-                    { model: (await import("../../models/Whatsapp")).default, attributes: ["id", "name", "groupAsTicket"] },
+                    { model: (await import("../../models/Whatsapp")).default, attributes: ["id", "name", "groupAsTicket", "tagColor"] },
                     { model: (await import("../../models/User")).default, attributes: ["id", "name"] },
                     { model: (await import("../../models/Tag")).default, as: "tags", attributes: ["id", "name", "color"] }
                   ]
@@ -1432,7 +1432,7 @@ export async function setupProviderMessageListener(
                   },
                   {
                     model: (await import("../../models/Whatsapp")).default,
-                    attributes: ["id", "name", "groupAsTicket"]
+                    attributes: ["id", "name", "groupAsTicket", "tagColor"]
                   },
                   {
                     model: (await import("../../models/User")).default,

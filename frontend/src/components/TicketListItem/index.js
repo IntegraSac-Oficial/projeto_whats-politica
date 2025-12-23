@@ -419,7 +419,31 @@ const TicketListItem = ({
     return str;
   };
 
+  // Função auxiliar para converter hex para rgba com opacidade
+  const hexToRgba = (hex, opacity = 0.1) => {
+    if (!hex) return null;
+    const result = /^#?([a-f\d]{2})([a-f\d]{2})([a-f\d]{2})$/i.exec(hex);
+    if (!result) return null;
+    const r = parseInt(result[1], 16);
+    const g = parseInt(result[2], 16);
+    const b = parseInt(result[3], 16);
+    return `rgba(${r}, ${g}, ${b}, ${opacity})`;
+  };
+
   const getConnectionProps = useMemo(() => {
+    // Se tiver cor personalizada, usar ela
+    const customColor = ticket.whatsapp?.tagColor;
+    
+    if (customColor) {
+      return {
+        label: truncate(ticket.whatsapp?.name || "Conexão", 20),
+        backgroundColor: hexToRgba(customColor, 0.1) || "rgba(125, 125, 125, 0.1)",
+        textColor: customColor,
+        borderColor: customColor,
+      };
+    }
+
+    // Cores padrão por canal
     if (ticket.channel === "whatsapp") {
       return {
         label: truncate(ticket.whatsapp?.name || "WhatsApp", 20),
@@ -671,6 +695,7 @@ const TicketListItem = ({
                 <ConnectionIcon
                   connectionType={ticket.channel}
                   style={{ fontSize: "0.65rem" }}
+                  color={ticket.whatsapp?.tagColor || getConnectionProps.textColor}
                 />
               }
               backgroundColor={getConnectionProps.backgroundColor}

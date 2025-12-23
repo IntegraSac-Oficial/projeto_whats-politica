@@ -73,6 +73,7 @@ interface WhatsappData {
   collectiveVacationEnd?: string;
   queueIdImportMessages?: number;
   websiteUrl?: string;
+  tagColor?: string;
 }
 
 interface QueryParams {

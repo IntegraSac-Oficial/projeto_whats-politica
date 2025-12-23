@@ -27,12 +27,14 @@ import {
   FileCopy,
   Refresh,
   Language,
+  Colorize,
 } from "@material-ui/icons";
 import api from "../../services/api";
 import { i18n } from "../../translate/i18n";
 import toastError from "../../errors/toastError";
 import QueueSelect from "../QueueSelect";
 import { getBackendUrl } from "../../config";
+import ColorBoxModal from "../ColorBoxModal";
 
 const useStyles = makeStyles((theme) => ({
   root: {
@@ -103,6 +105,7 @@ const WebsiteModal = ({ open, onClose, whatsAppId }) => {
   const [copied, setCopied] = useState(false);
   const [flows, setFlows] = useState([]);
   const [flowIdWelcome, setFlowIdWelcome] = useState(null);
+  const [colorPickerModalOpen, setColorPickerModalOpen] = useState(false);
 
   useEffect(() => {
     if (open && whatsAppId) {
@@ -192,6 +195,7 @@ const WebsiteModal = ({ open, onClose, whatsAppId }) => {
         status: "CONNECTED",
         websiteUrl: values.websiteUrl || null,
         flowIdWelcome: flowIdWelcomeValue,
+        tagColor: values.tagColor || null,
       };
 
       if (whatsAppId) {
@@ -227,6 +231,7 @@ const WebsiteModal = ({ open, onClose, whatsAppId }) => {
         initialValues={{
           name: whatsApp?.name || "",
           websiteUrl: whatsApp?.websiteUrl || "",
+          tagColor: whatsApp?.tagColor || "",
         }}
         enableReinitialize
         validationSchema={validationSchema}
@@ -272,6 +277,54 @@ const WebsiteModal = ({ open, onClose, whatsAppId }) => {
                       ),
                     }}
                   />
+                </Grid>
+
+                <Grid item xs={12}>
+                  <Field
+                    as={TextField}
+                    label="Cor da Tag"
+                    name="tagColor"
+                    fullWidth
+                    variant="outlined"
+                    className={classes.textField}
+                    InputProps={{
+                      startAdornment: (
+                        <InputAdornment position="start">
+                          <div
+                            style={{
+                              backgroundColor: values.tagColor || "#5B9BD5",
+                              width: 20,
+                              height: 20,
+                              borderRadius: 4,
+                              border: "1px solid #ccc",
+                            }}
+                          ></div>
+                        </InputAdornment>
+                      ),
+                      endAdornment: (
+                        <InputAdornment position="end">
+                          <IconButton
+                            size="small"
+                            color="default"
+                            onClick={() => setColorPickerModalOpen(!colorPickerModalOpen)}
+                          >
+                            <Colorize />
+                          </IconButton>
+                        </InputAdornment>
+                      ),
+                    }}
+                    helperText="Cor da tag que aparece na lista de tickets"
+                  />
+                  {colorPickerModalOpen && (
+                    <ColorBoxModal
+                      open={colorPickerModalOpen}
+                      currentColor={values.tagColor || ""}
+                      onChange={(val) => {
+                        setFieldValue("tagColor", `#${val.hex}`);
+                      }}
+                      handleClose={() => setColorPickerModalOpen(false)}
+                    />
+                  )}
                 </Grid>
 
                 {/* Seleção de Chatbot/FlowBuilder */}

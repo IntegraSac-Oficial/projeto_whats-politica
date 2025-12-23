@@ -866,50 +866,69 @@ const TicketListItemCustom = ({ setTabOpen, ticket }) => {
             )}
           </div>
 
-          {ticket.channel && ticket.whatsapp?.name && (
-            <div className={classes.chipContainer}>
-              <CustomChip
-                label={ticket.whatsapp?.name.toUpperCase()}
-                size="small"
-                icon={
-                  <ConnectionIcon
-                    connectionType={ticket.channel}
-                    style={{ fontSize: "0.7rem" }}
-                  />
-                }
-                backgroundColor={
-                  ticket.channel === "whatsapp"
-                    ? "rgba(37, 211, 102, 0.1)"
-                    : ticket.channel === "instagram"
-                    ? "rgba(225, 48, 108, 0.1)"
-                    : ticket.channel === "website"
-                    ? "rgba(91, 155, 213, 0.1)"
-                    : "rgba(59, 89, 152, 0.1)"
-                }
-                textColor={
-                  ticket.channel === "whatsapp"
-                    ? "#25D366"
-                    : ticket.channel === "instagram"
-                    ? "#e1306c"
-                    : ticket.channel === "website"
-                    ? "#5B9BD5"
-                    : "#3b5998"
-                }
-                borderColor={
-                  ticket.channel === "whatsapp"
-                    ? "#25D366"
-                    : ticket.channel === "instagram"
-                    ? "#e1306c"
-                    : ticket.channel === "website"
-                    ? "#5B9BD5"
-                    : "#3b5998"
-                }
-                withTooltip
-                tooltipTitle={i18n.t("messageVariablesPicker.vars.connection")}
-                customStyles={{ height: "16px", padding: "0 4px" }}
-              />
-            </div>
-          )}
+          {ticket.channel && ticket.whatsapp?.name && (() => {
+            // Função auxiliar para converter hex para rgba com opacidade
+            const hexToRgba = (hex, opacity = 0.1) => {
+              if (!hex) return null;
+              const result = /^#?([a-f\d]{2})([a-f\d]{2})([a-f\d]{2})$/i.exec(hex);
+              if (!result) return null;
+              const r = parseInt(result[1], 16);
+              const g = parseInt(result[2], 16);
+              const b = parseInt(result[3], 16);
+              return `rgba(${r}, ${g}, ${b}, ${opacity})`;
+            };
+
+            // Se tiver cor personalizada, usar ela
+            const customColor = ticket.whatsapp?.tagColor;
+            let backgroundColor, textColor, borderColor;
+
+            if (customColor) {
+              backgroundColor = hexToRgba(customColor, 0.1) || "rgba(125, 125, 125, 0.1)";
+              textColor = customColor;
+              borderColor = customColor;
+            } else {
+              // Cores padrão por canal
+              if (ticket.channel === "whatsapp") {
+                backgroundColor = "rgba(37, 211, 102, 0.1)";
+                textColor = "#25D366";
+                borderColor = "#25D366";
+              } else if (ticket.channel === "instagram") {
+                backgroundColor = "rgba(225, 48, 108, 0.1)";
+                textColor = "#e1306c";
+                borderColor = "#e1306c";
+              } else if (ticket.channel === "website") {
+                backgroundColor = "rgba(91, 155, 213, 0.1)";
+                textColor = "#5B9BD5";
+                borderColor = "#5B9BD5";
+              } else {
+                backgroundColor = "rgba(59, 89, 152, 0.1)";
+                textColor = "#3b5998";
+                borderColor = "#3b5998";
+              }
+            }
+
+            return (
+              <div className={classes.chipContainer}>
+                <CustomChip
+                  label={ticket.whatsapp?.name.toUpperCase()}
+                  size="small"
+                  icon={
+                    <ConnectionIcon
+                      connectionType={ticket.channel}
+                      style={{ fontSize: "0.7rem" }}
+                      color={customColor || textColor}
+                    />
+                  }
+                  backgroundColor={backgroundColor}
+                  textColor={textColor}
+                  borderColor={borderColor}
+                  withTooltip
+                  tooltipTitle={i18n.t("messageVariablesPicker.vars.connection")}
+                  customStyles={{ height: "16px", padding: "0 4px" }}
+                />
+              </div>
+            );
+          })()}
 
           <div className={classes.buttonsContainer}>
             <ButtonGroup
