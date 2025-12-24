@@ -11,7 +11,7 @@ import useSettingsStyles from "../../components/Settings/useSettingsStyles";
 import SchedulesForm from "../../components/SchedulesForm";
 import CompaniesManager from "../../components/CompaniesManager";
 import PlansManager from "../../components/PlansManager";
-import HelpsManager from "../../components/HelpsManager";
+import { ContextualHelpsManagerContent } from "../Helps/ContextualHelpsManager";
 import Options from "../../components/Settings/Options";
 import Whitelabel from "../../components/Settings/Whitelabel";
 
@@ -215,7 +215,7 @@ const SettingsCustom = () => {
                         value={tab}
                         name={"helps"}
                       >
-                        <HelpsManager />
+                        <ContextualHelpsManagerContent />
                       </TabPanel>
                       <TabPanel
                         className={`${classes.container} ${sClasses.tabScroll}`}

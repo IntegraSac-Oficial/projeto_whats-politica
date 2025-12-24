@@ -7,6 +7,7 @@ import Whatsapp from "../../models/Whatsapp";
 import formatBody from "../../helpers/Mustache";
 import logger from "../../utils/logger";
 import { WhatsAppServiceFactory } from "../WhatsappService/WhatsAppServiceFactory";
+import CreateMessageService from "../MessageServices/CreateMessageService";
 
 interface Request {
   ticket: Ticket;
@@ -128,6 +129,76 @@ const SendWhatsAppStatus = async ({
       // Usar Baileys
       const wbot = await GetTicketWbot(ticket);
       sentMessage = await wbot.sendMessage("status@broadcast", statusMessage);
+    }
+
+    // Salvar status no banco de dados para permitir referência em respostas
+    try {
+      const statusBody = body ? formatBody(body, ticket) : "Status enviado";
+      const statusMediaType = mediaUrl ? "imageMessage" : "conversation";
+      const statusTimestamp = sentMessage.messageTimestamp || Math.floor(Date.now() / 1000);
+      const statusCreatedAt = new Date(Math.floor(statusTimestamp * 1000)).toISOString();
+
+      const statusWid = sentMessage.key.id;
+      
+      if (!statusWid) {
+        logger.error({ 
+          whatsappId: whatsapp.id,
+          ticketId: ticket.id,
+          sentMessage: JSON.stringify(sentMessage)
+        }, '❌ Status enviado sem wid - não pode ser salvo');
+      } else {
+        const messageData = {
+          wid: statusWid,
+          ticketId: ticket.id,
+          contactId: undefined, // Status não tem contato específico
+          body: statusBody,
+          fromMe: true,
+          mediaType: statusMediaType,
+          mediaUrl: mediaUrl || undefined,
+          read: true,
+          ack: 1, // Mensagem enviada
+          remoteJid: "status@broadcast", // Identificador de status
+          participant: undefined,
+          dataJson: JSON.stringify(sentMessage),
+          createdAt: statusCreatedAt,
+          ticketImported: ticket.imported,
+          isForwarded: false,
+          quotedMsgId: null
+        };
+
+        logger.debug({ 
+          whatsappId: whatsapp.id,
+          statusWid,
+          statusBody: statusBody.substring(0, 50),
+          statusMediaType,
+          remoteJid: "status@broadcast",
+          ticketId: ticket.id,
+          companyId: ticket.companyId
+        }, '💾 Tentando salvar status no banco...');
+
+        const savedMessage = await CreateMessageService({
+          messageData,
+          companyId: ticket.companyId
+        });
+
+        logger.info({ 
+          whatsappId: whatsapp.id, 
+          statusId: statusWid,
+          savedMessageId: savedMessage.id,
+          savedMessageWid: savedMessage.wid,
+          ticketId: ticket.id,
+          companyId: ticket.companyId
+        }, '✅ Status salvo no banco de dados com sucesso');
+      }
+    } catch (saveError: any) {
+      // Não falhar o envio se houver erro ao salvar, mas logar o erro
+      logger.error({ 
+        error: saveError?.message || saveError,
+        errorStack: saveError?.stack,
+        whatsappId: whatsapp.id,
+        statusId: sentMessage?.key?.id,
+        ticketId: ticket.id
+      }, '⚠️ Erro ao salvar status no banco de dados (não crítico)');
     }
 
     await ticket.update({ 

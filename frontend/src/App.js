@@ -6,6 +6,7 @@ import { createTheme, ThemeProvider } from "@material-ui/core/styles";
 import { useMediaQuery } from "@material-ui/core";
 import ColorModeContext from "./layout/themeContext";
 import { ActiveMenuProvider } from "./context/ActiveMenuContext";
+import { HelpProvider } from "./context/Help";
 import { Helmet, HelmetProvider } from "react-helmet-async";
 import { getBackendUrl } from "./config";
 import Routes from "./routes";
@@ -14,6 +15,7 @@ import defaultLogoDark from "./assets/logo-black.png";
 import defaultLogoFavicon from "./assets/favicon.ico";
 import useSettings from "./hooks/useSettings";
 import ServiceWorkerUpdate from "./components/ServiceWorkerUpdate";
+import { HelpButton, HelpDrawer } from "./components/Help";
 
 const queryClient = new QueryClient();
 

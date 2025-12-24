@@ -11,6 +11,9 @@ import {
   Image as ImageIcon,
   Videocam,
   InsertDriveFile,
+  PhotoCamera,
+  Mic,
+  MusicNote,
 } from "@material-ui/icons";
 
 const useStyles = makeStyles((theme) => ({
@@ -168,10 +171,64 @@ const useStyles = makeStyles((theme) => ({
     "-webkit-line-clamp": "3",
     "-webkit-box-orient": "vertical",
   },
+
+  statusBadge: {
+    display: "flex",
+    alignItems: "center",
+    gap: "4px",
+    fontSize: "0.75rem",
+    fontWeight: 600,
+    color: theme.mode === "light" ? "#25D366" : "#25D366",
+    marginBottom: "4px",
+    padding: "2px 6px",
+    backgroundColor:
+      theme.mode === "light"
+        ? "rgba(37, 211, 102, 0.1)"
+        : "rgba(37, 211, 102, 0.15)",
+    borderRadius: "4px",
+    width: "fit-content",
+  },
+
+  statusIcon: {
+    fontSize: "14px",
+  },
 }));
 
 const QuotedMessage = ({ message }) => {
   const classes = useStyles();
+
+  // Verificar se a mensagem citada é um status
+  const isStatusReply =
+    message.quotedMsg?.remoteJid === "status@broadcast";
+  
+  // Verificar se o status tem thumbnail (imagem em base64)
+  // Pode estar no mediaUrl ou no dataJson.statusThumbnail
+  const isBase64Image = (url) => url && url.startsWith('data:image');
+  
+  // Tentar extrair thumbnail do dataJson se existir
+  const getStatusThumbnail = () => {
+    // Primeiro verificar mediaUrl
+    if (isBase64Image(message.quotedMsg?.mediaUrl)) {
+      return message.quotedMsg.mediaUrl;
+    }
+    // Se não, tentar extrair do dataJson
+    if (message.quotedMsg?.dataJson) {
+      try {
+        const dataJson = typeof message.quotedMsg.dataJson === 'string' 
+          ? JSON.parse(message.quotedMsg.dataJson) 
+          : message.quotedMsg.dataJson;
+        if (dataJson?.statusThumbnail && isBase64Image(dataJson.statusThumbnail)) {
+          return dataJson.statusThumbnail;
+        }
+      } catch (e) {
+        // Ignorar erro de parse
+      }
+    }
+    return null;
+  };
+  
+  const statusThumbnail = isStatusReply ? getStatusThumbnail() : null;
+  const statusHasThumbnail = !!statusThumbnail;
 
   const getBasename = (url) => {
     if (!url) return "";
@@ -211,21 +268,39 @@ const QuotedMessage = ({ message }) => {
     }
   };
 
+  // Para status com imagem, verificar se tem thumbnail
+  const statusMediaType = message.quotedMsg?.mediaType;
+  const isImageOrVideo = statusMediaType === "image" || 
+                         statusMediaType === "video" || 
+                         statusMediaType === "imageMessage" || 
+                         statusMediaType === "videoMessage";
+  
+  // Verificar se é status de áudio
+  const isStatusAudio = isStatusReply && statusMediaType === "audio";
+
+  // Status com thumbnail tem tratamento especial
   const hasMediaAndText =
-    (message.quotedMsg.mediaType === "image" ||
-      message.quotedMsg.mediaType === "video") &&
+    !statusHasThumbnail && // Status com thumbnail não entra aqui
+    !isStatusAudio && // Áudio não entra aqui
+    isImageOrVideo &&
     message.quotedMsg.body &&
     message.quotedMsg.body.trim() !== "" &&
+    message.quotedMsg.body.trim() !== "Status com foto" &&
+    message.quotedMsg.body.trim() !== "Status com vídeo" &&
+    !isBase64Image(message.quotedMsg.mediaUrl) &&
     getBasename(message.quotedMsg.mediaUrl).trim() !==
       message.quotedMsg.body.trim();
 
   const hasOnlyMedia =
-    (message.quotedMsg.mediaType === "image" ||
-      message.quotedMsg.mediaType === "video") &&
-    (!message.quotedMsg.body ||
+    statusHasThumbnail || // Status com thumbnail sempre exibe como "só mídia"
+    isStatusAudio || // Status de áudio exibe como "só mídia"
+    (isImageOrVideo &&
+     (!message.quotedMsg.body ||
       message.quotedMsg.body.trim() === "" ||
-      getBasename(message.quotedMsg.mediaUrl).trim() ===
-        message.quotedMsg.body.trim());
+      message.quotedMsg.body.trim() === "Status com foto" ||
+      message.quotedMsg.body.trim() === "Status com vídeo" ||
+      getBasename(message.quotedMsg.mediaUrl || "").trim() ===
+        message.quotedMsg.body.trim()));
 
   return (
     <div
@@ -233,6 +308,18 @@ const QuotedMessage = ({ message }) => {
         [classes.quotedContainerRight]: message.fromMe,
       })}
     >
+      {/* Badge indicando que é resposta a status */}
+      {isStatusReply && (
+        <div className={classes.statusBadge}>
+          {isStatusAudio ? (
+            <Mic className={classes.statusIcon} />
+          ) : (
+            <PhotoCamera className={classes.statusIcon} />
+          )}
+          <span>Resposta ao Status</span>
+        </div>
+      )}
+
       {hasMediaAndText && (
         <div className={classes.withMediaAndText}>
           <div className={classes.textColumn}>
@@ -241,12 +328,19 @@ const QuotedMessage = ({ message }) => {
             </div>
           </div>
           <div className={classes.mediaColumn}>
-            {message.quotedMsg.mediaType === "image" ? (
+            {/* Status com thumbnail base64 */}
+            {statusHasThumbnail ? (
+              <img
+                src={statusThumbnail}
+                alt="Status"
+                className={classes.thumbnailImage}
+              />
+            ) : (message.quotedMsg.mediaType === "image" || message.quotedMsg.mediaType === "imageMessage") ? (
               <ModalImageCors
                 imageUrl={message.quotedMsg.mediaUrl}
                 className={classes.thumbnailImage}
               />
-            ) : message.quotedMsg.mediaType === "video" ? (
+            ) : (message.quotedMsg.mediaType === "video" || message.quotedMsg.mediaType === "videoMessage") ? (
               <ModalVideoCors
                 videoUrl={message.quotedMsg.mediaUrl}
                 thumbnail={true}
@@ -265,27 +359,67 @@ const QuotedMessage = ({ message }) => {
       {hasOnlyMedia && (
         <div className={classes.onlyMediaContainer}>
           <div className={classes.mediaLabel}>
-            {getMediaType(message.quotedMsg.mediaType).icon}
-            {getMediaType(message.quotedMsg.mediaType).label}
+            {isStatusReply ? (
+              <>
+                {isStatusAudio ? (
+                  <Mic className={classes.mediaIcon} />
+                ) : (
+                  <PhotoCamera className={classes.mediaIcon} />
+                )}
+                {isStatusAudio ? "Status de Áudio" : "Status"}
+              </>
+            ) : (
+              <>
+                {getMediaType(message.quotedMsg.mediaType).icon}
+                {getMediaType(message.quotedMsg.mediaType).label}
+              </>
+            )}
           </div>
-          <div className={classes.mediaPreview}>
-            {message.quotedMsg.mediaType === "image" ? (
-              <ModalImageCors
-                imageUrl={message.quotedMsg.mediaUrl}
-                className={classes.imageContent}
-              />
-            ) : message.quotedMsg.mediaType === "video" ? (
-              <ModalVideoCors
-                videoUrl={message.quotedMsg.mediaUrl}
-                thumbnail={true}
-                style={{
-                  width: "100%",
-                  height: "100%",
-                  objectFit: "cover",
-                }}
-              />
-            ) : null}
-          </div>
+          {/* Preview de mídia */}
+          {isStatusAudio ? (
+            // Status de áudio - mostrar ícone grande e duração
+            <div className={classes.mediaPreview} style={{ 
+              display: 'flex', 
+              alignItems: 'center', 
+              justifyContent: 'center',
+              flexDirection: 'column',
+              gap: '8px',
+              backgroundColor: 'rgba(37, 211, 102, 0.15)',
+              padding: '16px'
+            }}>
+              <Mic style={{ fontSize: 48, color: '#25D366' }} />
+              <span style={{ fontSize: '0.9rem', color: '#25D366', fontWeight: 500 }}>
+                {message.quotedMsg.body || "Áudio"}
+              </span>
+            </div>
+          ) : (
+            <div className={classes.mediaPreview}>
+              {/* Status com thumbnail base64 - exibir diretamente */}
+              {statusHasThumbnail ? (
+                <img
+                  src={statusThumbnail}
+                  alt="Status"
+                  className={classes.imageContent}
+                  style={{ cursor: 'pointer' }}
+                />
+              ) : (message.quotedMsg.mediaType === "image" || message.quotedMsg.mediaType === "imageMessage") ? (
+                <ModalImageCors
+                  imageUrl={message.quotedMsg.mediaUrl}
+                  className={classes.imageContent}
+                />
+              ) : (message.quotedMsg.mediaType === "video" || message.quotedMsg.mediaType === "videoMessage") ? (
+                <ModalVideoCors
+                  videoUrl={message.quotedMsg.mediaUrl}
+                  thumbnail={true}
+                  style={{
+                    width: "100%",
+                    height: "100%",
+                    objectFit: "cover",
+                  }}
+                />
+              ) : null}
+            </div>
+          )}
         </div>
       )}
 

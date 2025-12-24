@@ -10,6 +10,8 @@ import {
   LinearProgress,
   Tooltip,
   Chip,
+  Box,
+  Button,
 } from "@material-ui/core";
 import MainContainer from "../../components/MainContainer";
 import MainHeader from "../../components/MainHeader";
@@ -18,6 +20,8 @@ import Title from "../../components/Title";
 import { i18n } from "../../translate/i18n";
 import useHelps from "../../hooks/useHelps";
 import { Search, X, Play, LayoutGrid, List as ListIcon } from "lucide-react";
+import { useHistory } from "react-router-dom";
+import { Settings as SettingsIcon, HelpOutline as HelpIcon } from "@material-ui/icons";
 
 const useStyles = makeStyles((theme) => ({
   mainPaperVideo: {
@@ -193,6 +197,7 @@ const useStyles = makeStyles((theme) => ({
 
 const Helps = () => {
   const classes = useStyles();
+  const history = useHistory();
   const [records, setRecords] = useState([]);
   const { list } = useHelps();
   const [selectedVideo, setSelectedVideo] = useState(null);
@@ -210,7 +215,9 @@ const Helps = () => {
       setLoading(true);
       try {
         const helps = await list();
-        setRecords(helps);
+        // Filtra apenas ajuda geral (não contextual) para exibir vídeos
+        const generalHelps = helps.filter((h) => !h.helpType || h.helpType === 'general');
+        setRecords(generalHelps);
       } finally {
         setLoading(false);
       }
@@ -219,7 +226,9 @@ const Helps = () => {
     const handler = async () => {
       try {
         const helps = await list();
-        setRecords(helps);
+        // Filtra apenas ajuda geral (não contextual)
+        const generalHelps = helps.filter((h) => !h.helpType || h.helpType === 'general');
+        setRecords(generalHelps);
       } catch (_) {}
     };
     document.addEventListener("helps:changed", handler);
@@ -542,6 +551,15 @@ const Helps = () => {
           </Title>
         </div>
         <MainHeaderButtonsWrapper>
+          <Button
+            variant="contained"
+            color="primary"
+            startIcon={<HelpIcon />}
+            onClick={() => history.push("/helps/contextual")}
+            style={{ marginRight: 8 }}
+          >
+            Ajuda Contextual
+          </Button>
           <TextField
             inputRef={searchRef}
             variant="outlined"
@@ -585,10 +603,44 @@ const Helps = () => {
               <ListIcon size={18} />
             </IconButton>
           </Tooltip>
+          <Tooltip title="Gerenciar Ajuda Contextual">
+            <IconButton
+              color="primary"
+              onClick={() => history.push("/helps/contextual")}
+            >
+              <SettingsIcon />
+            </IconButton>
+          </Tooltip>
         </MainHeaderButtonsWrapper>
       </MainHeader>
       <Paper className={classes.mainPaper} variant="outlined">
-        {renderHelps()}
+        {/* Seção de Ajuda Contextual */}
+        <Box style={{ marginBottom: 24, padding: 16, backgroundColor: '#f5f5f5', borderRadius: 8, border: '1px solid #e0e0e0' }}>
+          <Box display="flex" justifyContent="space-between" alignItems="center" style={{ marginBottom: 8 }}>
+            <Typography variant="h6" style={{ fontWeight: 600 }}>
+              💡 Ajuda Contextual
+            </Typography>
+            <Button
+              variant="contained"
+              color="primary"
+              startIcon={<HelpIcon />}
+              onClick={() => history.push("/helps/contextual")}
+            >
+              Gerenciar Ajuda Contextual
+            </Button>
+          </Box>
+          <Typography variant="body2" color="textSecondary">
+            Crie documentação específica para cada página do sistema. A ajuda aparecerá automaticamente como um botão flutuante quando houver conteúdo cadastrado.
+          </Typography>
+        </Box>
+
+        {/* Seção de Ajuda Geral (Vídeos) */}
+        <Box>
+          <Typography variant="h6" style={{ marginBottom: 16, fontWeight: 600 }}>
+            📹 Ajuda Geral (Vídeos)
+          </Typography>
+          {renderHelps()}
+        </Box>
       </Paper>
       {renderVideoModal()}
     </MainContainer>

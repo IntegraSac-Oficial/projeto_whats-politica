@@ -5,7 +5,6 @@
 
 import { IWhatsAppProvider } from "../WhatsappService/interfaces/IWhatsAppProvider";
 import { convertToWAMessage } from "../WhatsappService/helpers/messageConverter";
-import { handleMessage } from "./wbotMessageListener";
 import logger from "../../utils/logger";
 import * as Sentry from "@sentry/node";
 import { proto } from "baileys";
@@ -43,6 +42,8 @@ export async function setupProviderMessageListener(
         }
 
         // Ignorar mensagens de broadcast/newsletter/status
+        // NOTA: Status enviados pelo celular NÃO geram eventos no provider
+        // Respostas a status têm remoteJid do cliente e são processadas normalmente
         const remoteJid = message.key.remoteJid || "";
         if (
           remoteJid === "status@broadcast" ||

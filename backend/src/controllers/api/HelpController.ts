@@ -5,6 +5,7 @@ import CreateService from "../../services/HelpServices/CreateService";
 import ShowService from "../../services/HelpServices/ShowService";
 import UpdateService from "../../services/HelpServices/UpdateService";
 import DeleteService from "../../services/HelpServices/DeleteService";
+import FindContextualService from "../../services/HelpServices/FindContextualService";
 
 import AppError from "../../errors/AppError";
 
@@ -18,6 +19,15 @@ type StoreData = {
   description: string;
   video?: string;
   link?: string;
+  tags?: string;
+  helpType?: 'general' | 'contextual';
+  pageKey?: string;
+  imageUrl?: string;
+  textContent?: string;
+  textItems?: Array<any>;
+  imageItems?: Array<any>;
+  videoItems?: Array<any>;
+  contentBlocks?: Array<any>;
 };
 
 export const index = async (req: Request, res: Response): Promise<Response> => {
@@ -35,9 +45,18 @@ export const store = async (req: Request, res: Response): Promise<Response> => {
 
   const schema = Yup.object().shape({
     title: Yup.string().required(),
-    description: Yup.string().required(),
+    description: Yup.string().nullable(),
     video: Yup.string().nullable(),
-    link: Yup.string().nullable()
+    link: Yup.string().nullable(),
+    tags: Yup.string().nullable(),
+    helpType: Yup.string().oneOf(['general', 'contextual']).nullable(),
+    pageKey: Yup.string().nullable(),
+    imageUrl: Yup.string().nullable(),
+    textContent: Yup.string().nullable(),
+    textItems: Yup.array().nullable(),
+    imageItems: Yup.array().nullable(),
+    videoItems: Yup.array().nullable(),
+    contentBlocks: Yup.array().nullable()
   });
 
   try {
@@ -69,9 +88,18 @@ export const update = async (
 
   const schema = Yup.object().shape({
     title: Yup.string().required(),
-    description: Yup.string().required(),
+    description: Yup.string().nullable(),
     video: Yup.string().nullable(),
-    link: Yup.string().nullable()
+    link: Yup.string().nullable(),
+    tags: Yup.string().nullable(),
+    helpType: Yup.string().oneOf(['general', 'contextual']).nullable(),
+    pageKey: Yup.string().nullable(),
+    imageUrl: Yup.string().nullable(),
+    textContent: Yup.string().nullable(),
+    textItems: Yup.array().nullable(),
+    imageItems: Yup.array().nullable(),
+    videoItems: Yup.array().nullable(),
+    contentBlocks: Yup.array().nullable()
   });
 
   try {
@@ -99,4 +127,19 @@ export const remove = async (
   const help = await DeleteService(id);
 
   return res.status(200).json(help);
+};
+
+export const findContextual = async (
+  req: Request,
+  res: Response
+): Promise<Response> => {
+  const { pageKey } = req.params;
+
+  const record = await FindContextualService(pageKey);
+
+  if (!record) {
+    return res.status(404).json({ message: "Contextual help not found for this page" });
+  }
+
+  return res.status(200).json(record);
 };

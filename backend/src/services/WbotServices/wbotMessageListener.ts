@@ -1794,18 +1794,340 @@ const verifyContact = async (
 };
 
 const verifyQuotedMessage = async (
-  msg: proto.IWebMessageInfo
+  msg: proto.IWebMessageInfo,
+  ticket?: Ticket,
+  companyId?: number
 ): Promise<Message | null> => {
   if (!msg) return null;
   const quoted = getQuotedMessageId(msg);
 
   if (!quoted) return null;
 
-  const quotedMsg = await Message.findOne({
+  let quotedMsg = await Message.findOne({
     where: { wid: quoted }
   });
 
-  if (!quotedMsg) return null;
+  // Verificar se é placeholder de status sem thumbnail que precisa ser atualizado
+  const needsUpdateThumbnail = quotedMsg && 
+    quotedMsg.remoteJid === "status@broadcast" && 
+    !quotedMsg.mediaUrl;
+
+  if (!quotedMsg || needsUpdateThumbnail) {
+    // Tentar extrair informações do contextInfo para verificar se é resposta a status
+    try {
+      const messageContent = extractMessageContent(msg.message);
+      const firstKey = Object.keys(messageContent || {})[0];
+      const body = messageContent?.[firstKey];
+      const contextInfo = body?.contextInfo || {};
+      const isStatusReply = contextInfo.participant === "status@broadcast" || 
+                           contextInfo.remoteJid === "status@broadcast";
+      
+      if (isStatusReply && ticket && companyId) {
+        // É resposta a status não salvo - criar placeholder para o status
+        logger.info({ 
+          stanzaId: quoted,
+          remoteJid: msg.key.remoteJid,
+          messageId: msg.key.id,
+          ticketId: ticket.id,
+          companyId
+        }, '📸 Criando placeholder para status não salvo (postado pelo celular)');
+
+        // Extrair conteúdo do status citado do contextInfo (se disponível)
+        let statusBody = "Status";
+        let statusMediaType = "conversation";
+        let statusMediaUrl: string | undefined = undefined;
+        let statusThumbnail: string | undefined = undefined;
+
+        // O quotedMessage no contextInfo contém informações do status original
+        if (contextInfo.quotedMessage) {
+          const quotedContent = contextInfo.quotedMessage;
+          
+          // Log para debug - ver estrutura do quotedMessage
+          logger.info({
+            stanzaId: quoted,
+            quotedMessageKeys: Object.keys(quotedContent || {}),
+            hasImageMessage: !!quotedContent.imageMessage,
+            hasVideoMessage: !!quotedContent.videoMessage,
+            imageMessageKeys: quotedContent.imageMessage ? Object.keys(quotedContent.imageMessage) : [],
+            hasJpegThumbnail: !!quotedContent.imageMessage?.jpegThumbnail,
+            jpegThumbnailType: quotedContent.imageMessage?.jpegThumbnail ? typeof quotedContent.imageMessage.jpegThumbnail : 'undefined',
+            jpegThumbnailLength: quotedContent.imageMessage?.jpegThumbnail?.length || 0
+          }, '🔍 Debug: Estrutura do quotedMessage');
+          
+          if (quotedContent.conversation) {
+            statusBody = quotedContent.conversation;
+          } else if (quotedContent.extendedTextMessage?.text) {
+            statusBody = quotedContent.extendedTextMessage.text;
+          } else if (quotedContent.imageMessage) {
+            statusBody = quotedContent.imageMessage.caption || "Status com foto";
+            statusMediaType = "image"; // Usar "image" para compatibilidade com frontend
+            
+            // Tentar extrair thumbnail da imagem
+            const imgThumb = quotedContent.imageMessage.jpegThumbnail;
+            const thumbnailDirectPath = quotedContent.imageMessage.thumbnailDirectPath;
+            const directPath = quotedContent.imageMessage.directPath;
+            
+            logger.info({
+              hasImgThumb: !!imgThumb,
+              hasThumbnailDirectPath: !!thumbnailDirectPath,
+              hasDirectPath: !!directPath,
+              imgThumbType: imgThumb ? typeof imgThumb : 'undefined'
+            }, '🔍 Debug: Informações do thumbnail');
+            
+            // Tentar usar jpegThumbnail se disponível
+            if (imgThumb) {
+              try {
+                if (Buffer.isBuffer(imgThumb)) {
+                  statusThumbnail = `data:image/jpeg;base64,${imgThumb.toString('base64')}`;
+                } else if (imgThumb instanceof Uint8Array) {
+                  statusThumbnail = `data:image/jpeg;base64,${Buffer.from(imgThumb).toString('base64')}`;
+                } else if (typeof imgThumb === 'string') {
+                  statusThumbnail = imgThumb.startsWith('data:') ? imgThumb : `data:image/jpeg;base64,${imgThumb}`;
+                } else if (imgThumb && typeof imgThumb === 'object') {
+                  const data = (imgThumb as any).data || (imgThumb as any).buffer || imgThumb;
+                  if (data) {
+                    statusThumbnail = `data:image/jpeg;base64,${Buffer.from(data).toString('base64')}`;
+                  }
+                }
+              } catch (thumbErr) {
+                logger.warn({ error: thumbErr }, '⚠️ Erro ao converter jpegThumbnail');
+              }
+            }
+            
+            // Se não tem jpegThumbnail, tentar baixar via thumbnailDirectPath ou directPath
+            if (!statusThumbnail && (thumbnailDirectPath || directPath)) {
+              try {
+                const pathToUse = thumbnailDirectPath || directPath;
+                const mediaUrl = `https://mmg.whatsapp.net${pathToUse}`;
+                
+                logger.info({ mediaUrl: mediaUrl.substring(0, 80) + '...' }, '🔍 Tentando baixar thumbnail via URL');
+                
+                // Tentar baixar o thumbnail
+                const https = require('https');
+                const response = await new Promise<Buffer>((resolve, reject) => {
+                  const req = https.get(mediaUrl, { 
+                    timeout: 5000,
+                    headers: {
+                      'User-Agent': 'WhatsApp/2.21.4.22 A',
+                      'Accept': 'image/*'
+                    }
+                  }, (res: any) => {
+                    if (res.statusCode !== 200) {
+                      reject(new Error(`HTTP ${res.statusCode}`));
+                      return;
+                    }
+                    const chunks: Buffer[] = [];
+                    res.on('data', (chunk: Buffer) => chunks.push(chunk));
+                    res.on('end', () => resolve(Buffer.concat(chunks)));
+                    res.on('error', reject);
+                  });
+                  req.on('error', reject);
+                  req.on('timeout', () => {
+                    req.destroy();
+                    reject(new Error('Timeout'));
+                  });
+                });
+                
+                if (response && response.length > 0) {
+                  statusThumbnail = `data:image/jpeg;base64,${response.toString('base64')}`;
+                  logger.info({ 
+                    thumbnailSize: response.length 
+                  }, '✅ Thumbnail baixado com sucesso via URL');
+                }
+              } catch (downloadErr: any) {
+                logger.warn({ 
+                  error: downloadErr?.message || downloadErr 
+                }, '⚠️ Não foi possível baixar thumbnail via URL (mídia pode estar encriptada)');
+              }
+            }
+          } else if (quotedContent.videoMessage) {
+            statusBody = quotedContent.videoMessage.caption || "Status com vídeo";
+            statusMediaType = "video"; // Usar "video" para compatibilidade com frontend
+            
+            // Tentar extrair thumbnail do vídeo
+            const vidThumb = quotedContent.videoMessage.jpegThumbnail;
+            const thumbnailDirectPath = quotedContent.videoMessage.thumbnailDirectPath;
+            
+            if (vidThumb) {
+              try {
+                if (Buffer.isBuffer(vidThumb)) {
+                  statusThumbnail = `data:image/jpeg;base64,${vidThumb.toString('base64')}`;
+                } else if (vidThumb instanceof Uint8Array) {
+                  statusThumbnail = `data:image/jpeg;base64,${Buffer.from(vidThumb).toString('base64')}`;
+                } else if (typeof vidThumb === 'string') {
+                  statusThumbnail = vidThumb.startsWith('data:') ? vidThumb : `data:image/jpeg;base64,${vidThumb}`;
+                } else if (vidThumb && typeof vidThumb === 'object') {
+                  const data = (vidThumb as any).data || (vidThumb as any).buffer || vidThumb;
+                  if (data) {
+                    statusThumbnail = `data:image/jpeg;base64,${Buffer.from(data).toString('base64')}`;
+                  }
+                }
+              } catch (thumbErr) {
+                logger.warn({ error: thumbErr }, '⚠️ Erro ao converter thumbnail de vídeo');
+              }
+            }
+            
+            // Se não tem jpegThumbnail, tentar baixar via thumbnailDirectPath
+            if (!statusThumbnail && thumbnailDirectPath) {
+              try {
+                const mediaUrl = `https://mmg.whatsapp.net${thumbnailDirectPath}`;
+                const https = require('https');
+                const response = await new Promise<Buffer>((resolve, reject) => {
+                  const req = https.get(mediaUrl, { 
+                    timeout: 5000,
+                    headers: {
+                      'User-Agent': 'WhatsApp/2.21.4.22 A',
+                      'Accept': 'image/*'
+                    }
+                  }, (res: any) => {
+                    if (res.statusCode !== 200) {
+                      reject(new Error(`HTTP ${res.statusCode}`));
+                      return;
+                    }
+                    const chunks: Buffer[] = [];
+                    res.on('data', (chunk: Buffer) => chunks.push(chunk));
+                    res.on('end', () => resolve(Buffer.concat(chunks)));
+                    res.on('error', reject);
+                  });
+                  req.on('error', reject);
+                  req.on('timeout', () => {
+                    req.destroy();
+                    reject(new Error('Timeout'));
+                  });
+                });
+                
+                if (response && response.length > 0) {
+                  statusThumbnail = `data:image/jpeg;base64,${response.toString('base64')}`;
+                  logger.info({ thumbnailSize: response.length }, '✅ Thumbnail de vídeo baixado com sucesso');
+                }
+              } catch (downloadErr: any) {
+                logger.warn({ error: downloadErr?.message }, '⚠️ Não foi possível baixar thumbnail de vídeo');
+              }
+            }
+          } else if (quotedContent.audioMessage) {
+            // Status de áudio
+            const audioDuration = quotedContent.audioMessage.seconds || 0;
+            const isPtt = quotedContent.audioMessage.ptt || false; // Push-to-talk (mensagem de voz)
+            
+            statusBody = isPtt 
+              ? `🎤 Áudio de voz (${audioDuration}s)` 
+              : `🎵 Áudio (${audioDuration}s)`;
+            statusMediaType = "audio";
+            
+            logger.info({
+              audioDuration,
+              isPtt,
+              mimetype: quotedContent.audioMessage.mimetype
+            }, '🎵 Status de áudio detectado');
+          }
+        }
+        
+        logger.info({
+          stanzaId: quoted,
+          statusBody: statusBody.substring(0, 50),
+          statusMediaType,
+          hasThumbnail: !!statusThumbnail,
+          thumbnailLength: statusThumbnail?.length || 0,
+          needsUpdate: needsUpdateThumbnail
+        }, '📸 Conteúdo extraído do status');
+
+        try {
+          // Preparar dataJson com thumbnail (campo TEXT suporta strings longas)
+          const dataJsonObj = { 
+            key: { id: quoted, remoteJid: "status@broadcast", fromMe: true },
+            statusThumbnail, // Thumbnail em base64 no dataJson
+            _placeholder: true 
+          };
+
+          // Se já existe placeholder sem thumbnail, atualizar
+          if (needsUpdateThumbnail && quotedMsg && statusThumbnail) {
+            logger.info({ 
+              quotedMsgId: quotedMsg.id,
+              hasThumbnail: !!statusThumbnail
+            }, '🔄 Atualizando placeholder de status com thumbnail');
+            
+            await quotedMsg.update({
+              mediaType: statusMediaType,
+              body: statusBody !== "Status" ? statusBody : quotedMsg.body,
+              dataJson: JSON.stringify(dataJsonObj)
+            });
+            
+            logger.info({ 
+              quotedMsgId: quotedMsg.id,
+              quotedMsgWid: quotedMsg.wid
+            }, '✅ Placeholder de status atualizado com thumbnail');
+          } else if (!quotedMsg) {
+            // Criar novo placeholder
+            const messageData = {
+              wid: quoted, // ID original do status
+              ticketId: ticket.id,
+              contactId: undefined,
+              body: statusBody,
+              fromMe: true, // Status foi postado por nós
+              mediaType: statusMediaType,
+              mediaUrl: undefined, // Não usar mediaUrl (VARCHAR 255 é muito pequeno)
+              read: true,
+              ack: 1,
+              remoteJid: "status@broadcast", // Identificador crucial para o frontend
+              participant: undefined,
+              dataJson: JSON.stringify(dataJsonObj), // Thumbnail vai no dataJson
+              createdAt: new Date().toISOString(),
+              ticketImported: null,
+              isForwarded: false,
+              quotedMsgId: null
+            };
+
+            quotedMsg = await CreateMessageService({
+              messageData,
+              companyId
+            });
+
+            logger.info({ 
+              quotedMsgId: quotedMsg.id,
+              quotedMsgWid: quotedMsg.wid,
+              quotedMsgBody: statusBody.substring(0, 50),
+              remoteJid: "status@broadcast",
+              hasThumbnail: !!statusThumbnail
+            }, '✅ Placeholder de status criado com sucesso');
+          }
+
+        } catch (createErr: any) {
+          logger.error({ 
+            error: createErr?.message || createErr,
+            stanzaId: quoted 
+          }, '⚠️ Erro ao criar/atualizar placeholder de status');
+          return needsUpdateThumbnail ? quotedMsg : null;
+        }
+      } else if (isStatusReply) {
+        // É resposta a status mas não temos ticket/companyId para criar placeholder
+        logger.warn({ 
+          stanzaId: quoted,
+          remoteJid: msg.key.remoteJid,
+          messageId: msg.key.id,
+          hasTicket: !!ticket,
+          hasCompanyId: !!companyId
+        }, '⚠️ Status citado não encontrado - sem ticket para criar placeholder');
+        return null;
+      } else {
+        // Não é resposta a status, apenas mensagem normal não encontrada
+        return null;
+      }
+    } catch (err) {
+      // Ignorar erros de parsing
+      return null;
+    }
+  }
+
+  // Log quando encontrar quotedMsg (especialmente para status)
+  if (quotedMsg && quotedMsg.remoteJid === "status@broadcast") {
+    logger.info({ 
+      quotedMsgId: quotedMsg.id,
+      quotedMsgWid: quotedMsg.wid,
+      quotedMsgRemoteJid: quotedMsg.remoteJid,
+      quotedMsgBody: quotedMsg.body?.substring(0, 50),
+      messageId: msg.key.id
+    }, '✅ Status encontrado como quotedMsg');
+  }
 
   return quotedMsg;
 };
@@ -1821,8 +2143,8 @@ export const verifyMediaMessage = async (
 ): Promise<Message> => {
   const t = getTypeMessage(msg);
   const io = getIO();
-  const quotedMsg = await verifyQuotedMessage(msg);
   const companyId = ticket.companyId;
+  const quotedMsg = await verifyQuotedMessage(msg, ticket, companyId);
   const fallbackParticipant = getGroupParticipantFallbackFromContact(contact);
   try {
     try {
@@ -2218,7 +2540,8 @@ export const verifyMessage = async (
   isForwarded: boolean = false
 ) => {
   const io = getIO();
-  const quotedMsg = await verifyQuotedMessage(msg);
+  const companyId = ticket.companyId;
+  const quotedMsg = await verifyQuotedMessage(msg, ticket, companyId);
   let body = getBodyMessage(msg);
   try {
     const msgType = getTypeMessage(msg);
@@ -2267,7 +2590,6 @@ export const verifyMessage = async (
       }
     }
   } catch {}
-  const companyId = ticket.companyId;
   const fallbackParticipant = getGroupParticipantFallbackFromContact(contact);
 
   try {
@@ -3946,7 +4268,7 @@ const getGroupMetadata = async (
   jid: string
 ): Promise<GroupMetadata> => getGroupMetadataCached(wbot as any, jid);
 
-const handleMessage = async (
+export const handleMessage = async (
   msg: proto.IWebMessageInfo,
   wbot: Session,
   companyId: number,
@@ -3989,7 +4311,10 @@ const handleMessage = async (
   }
 
   // Ignorar mensagens de broadcast/newsletter/status
-  // remoteJid já foi declarado acima, reutilizar
+  // NOTA: Status enviados pelo celular NÃO geram eventos no Baileys
+  // Status enviados pelo sistema são salvos diretamente em SendWhatsAppStatus
+  // Respostas a status têm remoteJid do cliente (não status@broadcast) e são processadas normalmente
+  // Quando uma resposta a status chega, verifyQuotedMessage cria um placeholder se necessário
   if (
     remoteJid === "status@broadcast" ||
     remoteJid.endsWith("@newsletter") ||
@@ -3997,7 +4322,8 @@ const handleMessage = async (
   ) {
     logger.debug({ 
       messageId: msg.key.id,
-      remoteJid
+      remoteJid,
+      fromMe: msg.key.fromMe
     }, '⏭️ Ignoring broadcast/newsletter/status message in handleMessage');
     return;
   }
@@ -6260,6 +6586,9 @@ const filterMessages = (msg: WAMessage): boolean => {
     __type = getTypeMessage(msg as any) as any;
   } catch {}
 
+  // Status enviados pelo celular NÃO geram eventos no Baileys
+  // Status enviados pelo sistema são salvos em SendWhatsAppStatus
+  // Respostas a status são processadas normalmente (remoteJid é do cliente, não status@broadcast)
   if (msg.key.remoteJid === "status@broadcast") {
     try {
       logger.debug(

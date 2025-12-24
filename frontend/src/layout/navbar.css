@@ -164,6 +164,7 @@
 .notifications-volume,
 .notifications,
 .announcements,
+.help-button,
 .user-profile,
 .connection-status-container {
   display: flex;
@@ -695,8 +696,12 @@
   height: 100%;
   padding: 16px;
   width: 100%;
-  margin: 0 auto;
+  margin: 0;
+  box-sizing: border-box;
 }
+
+/* Quando drawer está fixado, não precisa ajustar o content-container,
+   pois o main-content já tem margin-right que faz o ajuste */
 
 @keyframes fadeIn {
   from {

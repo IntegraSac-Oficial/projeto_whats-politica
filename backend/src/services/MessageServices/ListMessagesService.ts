@@ -203,7 +203,10 @@ const ListMessagesService = async ({
           "body",
           "mediaType",
           "companyId",
-          "reaction"
+          "reaction",
+          "remoteJid", // Adicionado para identificar status (status@broadcast)
+          "wid", // Adicionado para referência completa
+          "dataJson" // Adicionado para thumbnail de status
         ],
         as: "quotedMsg",
         include: [

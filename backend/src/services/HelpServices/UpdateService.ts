@@ -8,6 +8,14 @@ interface Data {
   video?: string;
   link?: string;
   tags?: string;
+  helpType?: 'general' | 'contextual';
+  pageKey?: string;
+  imageUrl?: string;
+  textContent?: string;
+  textItems?: Array<any>;
+  imageItems?: Array<any>;
+  videoItems?: Array<any>;
+  contentBlocks?: Array<any>;
 }
 
 const UpdateService = async (data: Data): Promise<Help> => {

@@ -25,6 +25,7 @@ import ColorModeContext from "../layout/themeContext";
 import { getBackendUrl } from "../config";
 import Logo from "../components/Logo/";
 import IconButtonWithTooltip from "../components/ui/IconButtonWithTooltip";
+import { HelpNavButton } from "../components/Help";
 import "./navbar.css";
 import api from "../services/api";
 
@@ -372,6 +373,10 @@ const LoggedInLayout = ({ children }) => {
 
             <div className="announcements">
               <AnnouncementsPopover />
+            </div>
+
+            <div className="help-button">
+              <HelpNavButton />
             </div>
 
             <div className="user-profile">

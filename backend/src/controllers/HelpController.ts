@@ -7,6 +7,7 @@ import ShowService from "../services/HelpServices/ShowService";
 import UpdateService from "../services/HelpServices/UpdateService";
 import DeleteService from "../services/HelpServices/DeleteService";
 import FindService from "../services/HelpServices/FindService";
+import FindContextualService from "../services/HelpServices/FindContextualService";
 import Help from "../models/Help";
 import AppError from "../errors/AppError";
 
@@ -126,4 +127,19 @@ export const findList = async (
   const records: Help[] = await FindService();
 
   return res.status(200).json(records);
+};
+
+export const findContextual = async (
+  req: Request,
+  res: Response
+): Promise<Response> => {
+  const { pageKey } = req.params;
+
+  const record = await FindContextualService(pageKey);
+
+  if (!record) {
+    return res.status(404).json({ message: "Contextual help not found for this page" });
+  }
+
+  return res.status(200).json(record);
 };

@@ -17,6 +17,7 @@ import Queues from "../pages/Queues/";
 import Tags from "../pages/Tags/";
 import MessagesAPI from "../pages/MessagesAPI/";
 import Helps from "../pages/Helps/";
+import ContextualHelpsManager from "../pages/Helps/ContextualHelpsManager";
 import ContactLists from "../pages/ContactLists/";
 import ContactListItems from "../pages/ContactListItems/";
 import Companies from "../pages/Companies/";
@@ -25,6 +26,8 @@ import { AuthProvider, AuthContext } from "../context/Auth/AuthContext";
 import { TicketsContextProvider } from "../context/Tickets/TicketsContext";
 import { WhatsAppsProvider } from "../context/WhatsApp/WhatsAppsContext";
 import { ToastProvider, ToastContainer } from "../components/Toast";
+import { HelpProvider } from "../context/Help";
+import { HelpDrawer } from "../components/Help";
 import Route from "./Route";
 import Schedules from "../pages/Schedules";
 import Campaigns from "../pages/Campaigns";
@@ -77,21 +80,22 @@ const Routes = () => {
                   authLoading ? (
                     <BackdropLoading />
                   ) : isAuth ? (
-                    <WhatsAppsProvider>
-                      <LoggedInLayout>
-                        {/* <Route
-                          exact
-                          path="/financeiro"
-                          component={Financeiro}
-                          isPrivate
-                        /> */}
+                    <HelpProvider>
+                      <WhatsAppsProvider>
+                        <LoggedInLayout>
+                          {/* <Route
+                            exact
+                            path="/financeiro"
+                            component={Financeiro}
+                            isPrivate
+                          /> */}
 
-                        <Route
-                          exact
-                          path="/companies"
-                          component={Companies}
-                          isPrivate
-                        />
+                          <Route
+                            exact
+                            path="/companies"
+                            component={Companies}
+                            isPrivate
+                          />
                         <Route exact path="/" component={Dashboard} isPrivate />
                         <Route
                           exact
@@ -140,6 +144,12 @@ const Routes = () => {
                           exact
                           path="/helps"
                           component={Helps}
+                          isPrivate
+                        />
+                        <Route
+                          exact
+                          path="/helps/contextual"
+                          component={ContextualHelpsManager}
                           isPrivate
                         />
                         <Route
@@ -268,8 +278,10 @@ const Routes = () => {
                             />
                           </>
                         )}
-                      </LoggedInLayout>
-                    </WhatsAppsProvider>
+                        </LoggedInLayout>
+                        <HelpDrawer />
+                      </WhatsAppsProvider>
+                    </HelpProvider>
                   ) : (
                     <Redirect to="/login" />
                   )

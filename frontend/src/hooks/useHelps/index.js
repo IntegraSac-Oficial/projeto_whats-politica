@@ -1,6 +1,6 @@
 import api from "../../services/api";
 
-const usePlans = () => {
+const useHelps = () => {
   const findAll = async (params) => {
     const { data } = await api.request({
       url: `/helps`,
@@ -17,6 +17,22 @@ const usePlans = () => {
       params,
     });
     return data;
+  };
+
+  const getContextualHelps = async (pageKey) => {
+    try {
+      const { data } = await api.request({
+        url: `/helps/contextual/${pageKey}`,
+        method: "GET",
+      });
+      return data;
+    } catch (error) {
+      // 404 significa que não há conteúdo para essa página (não é erro)
+      if (error?.response?.status === 404) {
+        return null;
+      }
+      throw error;
+    }
   };
 
   const save = async (data) => {
@@ -73,10 +89,11 @@ const usePlans = () => {
   return {
     findAll,
     list,
+    getContextualHelps,
     save,
     update,
     remove,
   };
 };
 
-export default usePlans;
+export default useHelps;
