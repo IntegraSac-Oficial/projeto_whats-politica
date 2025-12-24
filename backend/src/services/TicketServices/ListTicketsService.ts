@@ -39,10 +39,17 @@ interface Request {
   searchOnMessages?: string;
 }
 
+interface MatchingMessage {
+  id: number;
+  body: string;
+  createdAt: Date;
+}
+
 interface Response {
   tickets: Ticket[];
   count: number;
   hasMore: boolean;
+  matchingMessages?: { [ticketId: number]: MatchingMessage[] };
 }
 
 const ListTicketsService = async ({
@@ -277,14 +284,23 @@ const ListTicketsService = async ({
         ]
       };
       if (searchOnMessages === "true") {
-        includeCondition.push({
-          model: Message, as: "messages", attributes: [],
-          where: { body: where(fn("LOWER", fn('unaccent', col("body"))), "LIKE", `%${sanitizedSearchParam}%`) },
-          required: true
+        // Buscar tickets que tenham mensagens correspondentes
+        const ticketsWithMessages = await Message.findAll({
+          where: {
+            body: where(fn("LOWER", fn('unaccent', col("body"))), "LIKE", `%${sanitizedSearchParam}%`),
+            companyId
+          },
+          attributes: ["ticketId"],
+          group: ["ticketId"]
         });
+        const ticketIdsWithMessages = ticketsWithMessages.map(m => m.ticketId);
+        
+        // Combinar: tickets com mensagens correspondentes OU contato correspondente
         (whereCondition as any)[Op.or] = [
           ...(((whereCondition as any)[Op.or] as any[]) || []),
-          contactSearchCondition
+          contactSearchCondition,
+          // Adiciona condição para tickets com mensagens correspondentes
+          ...(ticketIdsWithMessages.length > 0 ? [{ id: { [Op.in]: ticketIdsWithMessages } }] : [])
         ];
       } else {
         (whereCondition as any)[Op.or] = [
@@ -355,10 +371,43 @@ const ListTicketsService = async ({
 
   const hasMore = count > offset + tickets.length;
 
+  // Se buscando em mensagens, buscar os IDs das mensagens que correspondem
+  let matchingMessages: { [ticketId: number]: MatchingMessage[] } | undefined;
+  
+  if (searchOnMessages === "true" && searchParam && tickets.length > 0) {
+    const sanitizedSearchParam = removeAccents(searchParam.toLocaleLowerCase().trim());
+    const ticketIds = tickets.map(t => t.id);
+    
+    // Buscar mensagens que correspondem ao termo de busca
+    const messages = await Message.findAll({
+      where: {
+        ticketId: { [Op.in]: ticketIds },
+        body: where(fn("LOWER", fn('unaccent', col("body"))), "LIKE", `%${sanitizedSearchParam}%`)
+      },
+      attributes: ["id", "ticketId", "body", "createdAt"],
+      order: [["createdAt", "DESC"]] // Mais recentes primeiro
+    });
+    
+    // Agrupar mensagens por ticketId
+    matchingMessages = {};
+    for (const msg of messages) {
+      const ticketId = msg.ticketId;
+      if (!matchingMessages[ticketId]) {
+        matchingMessages[ticketId] = [];
+      }
+      matchingMessages[ticketId].push({
+        id: msg.id,
+        body: msg.body.length > 100 ? msg.body.substring(0, 100) + "..." : msg.body,
+        createdAt: msg.createdAt
+      });
+    }
+  }
+
   return {
     tickets,
     count,
-    hasMore
+    hasMore,
+    matchingMessages
   };
 };
 

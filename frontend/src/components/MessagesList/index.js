@@ -64,9 +64,10 @@ import { AuthContext } from "../../context/Auth/AuthContext";
 import { EditMessageContext } from "../../context/EditingMessage/EditingMessageContext";
 import { QueueSelectedContext } from "../../context/QueuesSelected/QueuesSelectedContext";
 import AudioModal from "../AudioModal";
-import { useParams, useHistory } from "react-router-dom";
+import { useParams, useHistory, useLocation } from "react-router-dom";
 import { downloadResource } from "../../utils";
 import { useToast } from "../../hooks/useToast";
+import { KeyboardArrowUp, KeyboardArrowDown, Search as SearchIcon } from "@material-ui/icons";
 
 const GROUP_FALLBACK_KEY = "__groupParticipantFallback";
 
@@ -887,6 +888,117 @@ const useStyles = makeStyles((theme) => ({
     justifyContent: "flex-end",
     alignSelf: "flex-end",
   },
+  
+  // Estilos para busca e navegação de mensagens
+  searchNavigationBar: {
+    position: "absolute",
+    top: 10,
+    left: "50%",
+    transform: "translateX(-50%)",
+    display: "flex",
+    alignItems: "center",
+    gap: 8,
+    padding: "8px 16px",
+    backgroundColor: theme.mode === "light" 
+      ? "rgba(255, 255, 255, 0.95)" 
+      : "rgba(32, 44, 51, 0.95)",
+    borderRadius: 24,
+    boxShadow: theme.mode === "light"
+      ? "0 4px 12px rgba(0, 0, 0, 0.15)"
+      : "0 4px 12px rgba(0, 0, 0, 0.4)",
+    backdropFilter: "blur(8px)",
+    zIndex: 100,
+    border: theme.mode === "light"
+      ? "1px solid rgba(0, 0, 0, 0.1)"
+      : "1px solid rgba(255, 255, 255, 0.1)",
+  },
+  searchNavigationText: {
+    display: "flex",
+    alignItems: "center",
+    gap: 6,
+    fontSize: "0.875rem",
+    color: theme.palette.text.primary,
+    fontWeight: 500,
+  },
+  searchNavigationTerm: {
+    backgroundColor: "#fff3cd",
+    padding: "2px 8px",
+    borderRadius: 4,
+    color: "#856404",
+    fontWeight: 600,
+    maxWidth: 150,
+    overflow: "hidden",
+    textOverflow: "ellipsis",
+    whiteSpace: "nowrap",
+  },
+  searchNavigationCount: {
+    color: theme.palette.text.secondary,
+    fontSize: "0.8rem",
+  },
+  searchNavigationButton: {
+    minWidth: 32,
+    width: 32,
+    height: 32,
+    padding: 0,
+    borderRadius: "50%",
+    backgroundColor: theme.palette.primary.main,
+    color: "#fff",
+    "&:hover": {
+      backgroundColor: theme.palette.primary.dark,
+    },
+    "&:disabled": {
+      backgroundColor: theme.palette.action.disabledBackground,
+      color: theme.palette.action.disabled,
+    },
+  },
+  searchNavigationClose: {
+    minWidth: 24,
+    width: 24,
+    height: 24,
+    padding: 0,
+    marginLeft: 4,
+    color: theme.palette.text.secondary,
+    "&:hover": {
+      color: theme.palette.error.main,
+      backgroundColor: "transparent",
+    },
+  },
+  
+  // Estilos para mensagem destacada
+  highlightedMessage: {
+    backgroundColor: "#fff3cd !important",
+    borderLeft: "4px solid #ffc107 !important",
+    animation: "$highlightPulse 0.5s ease-in-out",
+  },
+  "@keyframes highlightPulse": {
+    "0%": {
+      backgroundColor: "#ffc107",
+    },
+    "100%": {
+      backgroundColor: "#fff3cd",
+    },
+  },
+  
+  // Classe global para animação de flash
+  "@global": {
+    ".highlight-flash": {
+      animation: "$highlightFlash 2s ease-in-out",
+    },
+    "@keyframes highlightFlash": {
+      "0%": {
+        backgroundColor: "#ffc107",
+        boxShadow: "0 0 20px rgba(255, 193, 7, 0.5)",
+      },
+      "50%": {
+        backgroundColor: "#fff3cd",
+        boxShadow: "0 0 10px rgba(255, 193, 7, 0.3)",
+      },
+      "100%": {
+        backgroundColor: "inherit",
+        boxShadow: "none",
+      },
+    },
+  },
 }));
 
 const getBasename = (url) => {
@@ -1059,8 +1171,17 @@ const MessagesList = ({ isGroup, onDrop, whatsappId, queueId, channel, websiteUr
   const [anchorEl, setAnchorEl] = useState(null);
   const messageOptionsMenuOpen = Boolean(anchorEl);
   const { ticketId } = useParams();
+  const location = useLocation();
   const [messageWithReactionOpen, setMessageWithReactionOpen] = useState(null);
   const [reactionAnchorEl, setReactionAnchorEl] = useState(null);
+
+  // Estados para busca e navegação de mensagens
+  const [highlightedMessageId, setHighlightedMessageId] = useState(null);
+  const [searchTerm, setSearchTerm] = useState(null);
+  const [currentMatchIndex, setCurrentMatchIndex] = useState(0);
+  const [totalMatches, setTotalMatches] = useState(0);
+  const [matchingMessageIds, setMatchingMessageIds] = useState([]);
+  const highlightedMessageRef = useRef(null);
 
   const currentTicketId = useRef(ticketId);
   const { getAll } = useCompanySettings();
@@ -1126,20 +1247,46 @@ const MessagesList = ({ isGroup, onDrop, whatsappId, queueId, channel, websiteUr
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
+  // Ler parâmetros de busca da URL e resetar quando muda o ticket
   useEffect(() => {
     dispatch({ type: "RESET" });
     setPageNumber(1);
-
     currentTicketId.current = ticketId;
-  }, [ticketId, selectedQueuesMessage]);
+
+    // Ler parâmetros de busca da URL
+    const urlParams = new URLSearchParams(location.search);
+    const highlightMessageParam = urlParams.get("highlightMessage");
+    const searchTermParam = urlParams.get("searchTerm");
+    const totalMatchesParam = urlParams.get("totalMatches");
+
+    // Se há parâmetros de busca na URL, usar eles
+    if (highlightMessageParam) {
+      const messageId = Number(highlightMessageParam);
+      setHighlightedMessageId(messageId);
+      setSearchTerm(searchTermParam ? decodeURIComponent(searchTermParam) : null);
+      setTotalMatches(totalMatchesParam ? Number(totalMatchesParam) : 0);
+      setCurrentMatchIndex(0);
+      setMatchingMessageIds([]);
+    } else {
+      // Resetar estados de busca quando muda o ticket sem parâmetros de busca
+      setHighlightedMessageId(null);
+      setSearchTerm(null);
+      setCurrentMatchIndex(0);
+      setTotalMatches(0);
+      setMatchingMessageIds([]);
+    }
+  }, [ticketId, selectedQueuesMessage, location.search]);
 
   useEffect(() => {
     const timer = setTimeout(() => {
-      scrollToBottom();
+      // Só fazer scroll para baixo se não houver mensagem destacada
+      if (!highlightedMessageId) {
+        scrollToBottom();
+      }
     }, 100);
 
     return () => clearTimeout(timer);
-  }, []);
+  }, [highlightedMessageId]);
 
   useEffect(() => {
     setLoading(true);
@@ -1161,6 +1308,11 @@ const MessagesList = ({ isGroup, onDrop, whatsappId, queueId, channel, websiteUr
           ) {
             params.selectedQueues = JSON.stringify(selectedQueuesMessage);
           }
+          
+          // Se há uma mensagem destacada e é a primeira página, carregar ao redor dela
+          if (highlightedMessageId && pageNumber === 1) {
+            params.aroundMessageId = highlightedMessageId;
+          }
 
           const { data } = await api.get("/messages/" + ticketId, {
             params,
@@ -1174,8 +1326,13 @@ const MessagesList = ({ isGroup, onDrop, whatsappId, queueId, channel, websiteUr
 
             if (pageNumber === 1) {
               setTimeout(() => {
-                scrollToBottom();
-              }, 100);
+                // Se há mensagem destacada, fazer scroll até ela
+                if (highlightedMessageId) {
+                  scrollToHighlightedMessage(highlightedMessageId);
+                } else {
+                  scrollToBottom();
+                }
+              }, 200);
             }
           }
         } catch (err) {
@@ -1190,7 +1347,7 @@ const MessagesList = ({ isGroup, onDrop, whatsappId, queueId, channel, websiteUr
     return () => {
       clearTimeout(delayDebounceFn);
     };
-  }, [pageNumber, ticketId, selectedQueuesMessage, history, user.allUserChat]);
+  }, [pageNumber, ticketId, selectedQueuesMessage, history, user.allUserChat, highlightedMessageId]);
 
   useEffect(() => {
     if (ticketId === "undefined") {
@@ -1366,6 +1523,109 @@ const MessagesList = ({ isGroup, onDrop, whatsappId, queueId, channel, websiteUr
       messagesList.scrollTo({ top: 0, behavior: "smooth" });
     }
   };
+
+  // Scroll para mensagem destacada
+  const scrollToHighlightedMessage = useCallback((messageIdToHighlight = null) => {
+    const targetId = messageIdToHighlight || highlightedMessageId;
+    if (!targetId) return;
+    
+    setTimeout(() => {
+      const element = document.getElementById(`message-${targetId}`);
+      if (element) {
+        element.scrollIntoView({ behavior: "smooth", block: "center" });
+        // Adicionar classe de animação
+        element.classList.add("highlight-flash");
+        setTimeout(() => {
+          element.classList.remove("highlight-flash");
+        }, 2000);
+      }
+    }, 300);
+  }, [highlightedMessageId]);
+
+  // Navegar para próxima ocorrência
+  const navigateToNextMatch = useCallback(async () => {
+    if (!searchTerm || matchingMessageIds.length === 0) return;
+    
+    const nextIndex = (currentMatchIndex + 1) % matchingMessageIds.length;
+    setCurrentMatchIndex(nextIndex);
+    const nextMessageId = matchingMessageIds[nextIndex];
+    
+    // Verificar se a mensagem já está carregada
+    const messageInList = messagesList.find(m => m.id === nextMessageId);
+    if (messageInList) {
+      setHighlightedMessageId(nextMessageId);
+      setTimeout(() => {
+        const element = document.getElementById(`message-${nextMessageId}`);
+        if (element) {
+          element.scrollIntoView({ behavior: "smooth", block: "center" });
+        }
+      }, 100);
+    } else {
+      // Carregar mensagens ao redor da próxima
+      setHighlightedMessageId(nextMessageId);
+      dispatch({ type: "RESET" });
+      setPageNumber(1);
+    }
+  }, [searchTerm, matchingMessageIds, currentMatchIndex, messagesList]);
+
+  // Navegar para ocorrência anterior
+  const navigateToPrevMatch = useCallback(async () => {
+    if (!searchTerm || matchingMessageIds.length === 0) return;
+    
+    const prevIndex = currentMatchIndex === 0 ? matchingMessageIds.length - 1 : currentMatchIndex - 1;
+    setCurrentMatchIndex(prevIndex);
+    const prevMessageId = matchingMessageIds[prevIndex];
+    
+    // Verificar se a mensagem já está carregada
+    const messageInList = messagesList.find(m => m.id === prevMessageId);
+    if (messageInList) {
+      setHighlightedMessageId(prevMessageId);
+      setTimeout(() => {
+        const element = document.getElementById(`message-${prevMessageId}`);
+        if (element) {
+          element.scrollIntoView({ behavior: "smooth", block: "center" });
+        }
+      }, 100);
+    } else {
+      // Carregar mensagens ao redor da anterior
+      setHighlightedMessageId(prevMessageId);
+      dispatch({ type: "RESET" });
+      setPageNumber(1);
+    }
+  }, [searchTerm, matchingMessageIds, currentMatchIndex, messagesList]);
+
+  // Limpar busca
+  const clearSearch = useCallback(() => {
+    setHighlightedMessageId(null);
+    setSearchTerm(null);
+    setCurrentMatchIndex(0);
+    setTotalMatches(0);
+    setMatchingMessageIds([]);
+    
+    // Remover parâmetros da URL
+    history.replace(`/tickets/${ticketId}`);
+  }, [history, ticketId]);
+
+  // Buscar todas as mensagens que correspondem ao termo de busca quando as mensagens carregam
+  useEffect(() => {
+    if (!searchTerm || messagesList.length === 0) return;
+    
+    const termLower = searchTerm.toLowerCase();
+    const matches = messagesList
+      .filter(m => m.body && m.body.toLowerCase().includes(termLower))
+      .map(m => m.id)
+      .sort((a, b) => b - a); // Ordenar do mais recente para o mais antigo
+    
+    setMatchingMessageIds(matches);
+    
+    // Encontrar o índice da mensagem destacada atual
+    if (highlightedMessageId) {
+      const currentIndex = matches.indexOf(highlightedMessageId);
+      if (currentIndex >= 0) {
+        setCurrentMatchIndex(currentIndex);
+      }
+    }
+  }, [messagesList, searchTerm, highlightedMessageId]);
 
   const handleScroll = (e) => {
     if (!hasMore) return;
@@ -1713,10 +1973,12 @@ const MessagesList = ({ isGroup, onDrop, whatsappId, queueId, channel, websiteUr
               {renderTicketsSeparator(message, index, processedMessages)}
               {renderMessageDivider(message, index)}
               <div
+                id={`message-${message.id}`}
                 className={clsx(
                   classes.messageWrapper,
                   message.fromMe ? classes.messageWrapperRight : null,
-                  message.reaction ? classes.messageWrapperWithReaction : null
+                  message.reaction ? classes.messageWrapperWithReaction : null,
+                  highlightedMessageId === message.id && classes.highlightedMessage
                 )}
                 style={{
                   justifyContent: message.fromMe ? "flex-end" : "flex-start",
@@ -1838,10 +2100,12 @@ const MessagesList = ({ isGroup, onDrop, whatsappId, queueId, channel, websiteUr
               {renderTicketsSeparator(message, index, processedMessages)}
               {renderMessageDivider(message, index)}
               <div
+                id={`message-${message.id}`}
                 className={clsx(
                   classes.messageWrapper,
                   message.fromMe ? classes.messageWrapperRight : null,
-                  message.reaction ? classes.messageWrapperWithReaction : null
+                  message.reaction ? classes.messageWrapperWithReaction : null,
+                  highlightedMessageId === message.id && classes.highlightedMessage
                 )}
                 style={{
                   justifyContent: message.fromMe ? "flex-end" : "flex-start",
@@ -1980,10 +2244,12 @@ const MessagesList = ({ isGroup, onDrop, whatsappId, queueId, channel, websiteUr
               {renderTicketsSeparator(message, index, processedMessages)}
               {renderMessageDivider(message, index)}
               <div
+                id={`message-${message.id}`}
                 className={clsx(
                   classes.messageWrapper,
                   message.fromMe ? classes.messageWrapperRight : null,
-                  message.reaction ? classes.messageWrapperWithReaction : null
+                  message.reaction ? classes.messageWrapperWithReaction : null,
+                  highlightedMessageId === message.id && classes.highlightedMessage
                 )}
               >
                 {message.isPrivate ? (
@@ -2294,10 +2560,12 @@ const MessagesList = ({ isGroup, onDrop, whatsappId, queueId, channel, websiteUr
               {renderTicketsSeparator(message, index, processedMessages)}
               {renderMessageDivider(message, index)}
               <div
+                id={`message-${message.id}`}
                 className={clsx(
                   classes.messageWrapper,
                   message.fromMe ? classes.messageWrapperRight : null,
-                  message.reaction ? classes.messageWrapperWithReaction : null
+                  message.reaction ? classes.messageWrapperWithReaction : null,
+                  highlightedMessageId === message.id && classes.highlightedMessage
                 )}
               >
                 {message.isPrivate ? (
@@ -2686,6 +2954,60 @@ const MessagesList = ({ isGroup, onDrop, whatsappId, queueId, channel, websiteUr
       onDragEnter={(e) => handleDrag(e, setDragActive)}
       ref={messagesListRef}
     >
+      {/* Barra de navegação de busca */}
+      {searchTerm && (
+        <div className={classes.searchNavigationBar}>
+          <div className={classes.searchNavigationText}>
+            <SearchIcon style={{ fontSize: 18, color: "#666" }} />
+            <span className={classes.searchNavigationTerm} title={searchTerm}>
+              {searchTerm}
+            </span>
+            <span className={classes.searchNavigationCount}>
+              {matchingMessageIds.length > 0 
+                ? `${currentMatchIndex + 1} de ${matchingMessageIds.length}`
+                : "0 resultados"
+              }
+            </span>
+          </div>
+          
+          <Tooltip title="Anterior (mais antigo)">
+            <span>
+              <IconButton
+                className={classes.searchNavigationButton}
+                onClick={navigateToPrevMatch}
+                disabled={matchingMessageIds.length <= 1}
+                size="small"
+              >
+                <KeyboardArrowUp fontSize="small" />
+              </IconButton>
+            </span>
+          </Tooltip>
+          
+          <Tooltip title="Próximo (mais recente)">
+            <span>
+              <IconButton
+                className={classes.searchNavigationButton}
+                onClick={navigateToNextMatch}
+                disabled={matchingMessageIds.length <= 1}
+                size="small"
+              >
+                <KeyboardArrowDown fontSize="small" />
+              </IconButton>
+            </span>
+          </Tooltip>
+          
+          <Tooltip title="Fechar busca">
+            <IconButton
+              className={classes.searchNavigationClose}
+              onClick={clearSearch}
+              size="small"
+            >
+              ✕
+            </IconButton>
+          </Tooltip>
+        </div>
+      )}
+
       {dragActive && (
         <div
           className={classes.dragElement}

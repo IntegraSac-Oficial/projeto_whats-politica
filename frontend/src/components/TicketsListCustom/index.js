@@ -271,7 +271,7 @@ const TicketsListCustom = (props) => {
     user?.allTicket,
   ]);
 
-  const { tickets, hasMore, loading } = useTickets({
+  const { tickets, hasMore, loading, matchingMessages } = useTickets({
     pageNumber,
     searchParam,
     status,
@@ -569,15 +569,20 @@ const TicketsListCustom = (props) => {
     return filteredTicketsByStatus.map((ticket, index) => {
       if (!ticket) return null;
       const key = ticket.id || `temp-${index}`;
+      // Passar mensagens encontradas para navegação ao clicar
+      const ticketMatchingMessages = matchingMessages?.[ticket.id] || [];
+      const searchTermToPass = searchOnMessages && searchParam ? searchParam : null;
       return (
         <TicketListItemCustom
           ticket={ticket}
           key={key}
           setTabOpen={setTabOpen}
+          matchingMessages={ticketMatchingMessages}
+          searchTerm={searchTermToPass}
         />
       );
     });
-  }, [filteredTicketsByStatus, setTabOpen]);
+  }, [filteredTicketsByStatus, setTabOpen, matchingMessages, searchOnMessages, searchParam]);
 
   useEffect(() => {
     if (typeof onTicketStatusChange !== "function") return;

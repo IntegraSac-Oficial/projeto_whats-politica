@@ -37,7 +37,17 @@ const TicketsContextProvider = ({ children }) => {
 
   useEffect(() => {
     if (state.currentTicket.id !== null) {
-      history.push(`/tickets/${state.currentTicket.uuid}`);
+      // Preservar parâmetros da URL se já estivermos na mesma rota (busca, highlight, etc)
+      const currentPath = history.location.pathname;
+      const currentSearch = history.location.search;
+      const targetPath = `/tickets/${state.currentTicket.uuid}`;
+      
+      // Se já estamos no ticket correto com parâmetros de busca, não sobrescrever
+      if (currentPath === targetPath && currentSearch) {
+        return;
+      }
+      
+      history.push(targetPath);
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [state.currentTicket]);

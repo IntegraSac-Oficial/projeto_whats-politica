@@ -100,6 +100,7 @@ type IndexQuery = {
   processed?: string;
   allTickets?: string;
   limit?: string;
+  aroundMessageId?: string; // Para busca: carregar mensagens ao redor deste ID
 };
 
 type MessageData = {
@@ -119,7 +120,8 @@ export const index = async (req: Request, res: Response): Promise<Response> => {
     selectedQueues: queueIdsStringified,
     includePrivate,
     processed,
-    allTickets
+    allTickets,
+    aroundMessageId
   } = req.query as IndexQuery;
   const { companyId } = req.user;
   let queues: number[] = [];
@@ -153,7 +155,9 @@ export const index = async (req: Request, res: Response): Promise<Response> => {
   const limit =
     Number.isFinite(parsedLimit) && parsedLimit > 0 ? parsedLimit : undefined;
 
-  const { count, messages, ticket, hasMore } = await ListMessagesService({
+  const parsedAroundMessageId = aroundMessageId ? Number(aroundMessageId) : undefined;
+
+  const { count, messages, ticket, hasMore, hasMoreBefore, hasMoreAfter } = await ListMessagesService({
     pageNumber,
     ticketId,
     companyId,
@@ -163,14 +167,15 @@ export const index = async (req: Request, res: Response): Promise<Response> => {
     strictTicketOnly: processedMode && !allTicketsMode,
     order: processedMode ? "ASC" : "DESC",
     limit,
-    allTickets: allTicketsMode
+    allTickets: allTicketsMode,
+    aroundMessageId: parsedAroundMessageId
   });
 
   if (ticket.channel === "whatsapp" && ticket.whatsappId) {
     SetTicketMessagesAsRead(ticket);
   }
 
-  return res.json({ count, messages, ticket, hasMore });
+  return res.json({ count, messages, ticket, hasMore, hasMoreBefore, hasMoreAfter });
 };
 
 function obterNomeEExtensaoDoArquivo(url) {

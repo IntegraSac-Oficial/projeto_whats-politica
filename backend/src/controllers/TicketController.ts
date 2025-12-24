@@ -115,7 +115,7 @@ export const index = async (req: Request, res: Response): Promise<Response> => {
     statusFilters = JSON.parse(statusStringfied);
   }
 
-  const { tickets, count, hasMore } = await ListTicketsService({
+  const { tickets, count, hasMore, matchingMessages } = await ListTicketsService({
     searchParam,
     tags: tagsIds,
     users: usersIds,
@@ -136,7 +136,7 @@ export const index = async (req: Request, res: Response): Promise<Response> => {
     searchOnMessages
   });
 
-  return res.status(200).json({ tickets, count, hasMore });
+  return res.status(200).json({ tickets, count, hasMore, matchingMessages });
 };
 
 export const report = async (

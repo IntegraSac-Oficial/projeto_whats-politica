@@ -28,6 +28,7 @@ const useTickets = ({
   const [hasMore, setHasMore] = useState(false);
   const [tickets, setTickets] = useState([]);
   const [count, setCount] = useState(0);
+  const [matchingMessages, setMatchingMessages] = useState({}); // Mensagens encontradas por ticketId
   const { user } = useContext(AuthContext);
 
   const debouncedSearchParam = useDebounce(searchParam, 500);
@@ -105,6 +106,15 @@ const useTickets = ({
             }
             return arr;
           };
+
+          // Armazenar mensagens encontradas para navegação ANTES de setar os tickets
+          // para garantir que estejam disponíveis quando os tickets forem renderizados
+          if (data.matchingMessages) {
+            setMatchingMessages((prev) => ({
+              ...prev,
+              ...data.matchingMessages,
+            }));
+          }
 
           setTickets((prevTickets) => {
             if (pageNumber === 1) {
@@ -241,7 +251,7 @@ const useTickets = ({
     return tickets;
   }, [tickets]);
 
-  return { tickets: processedTickets, loading, hasMore, count };
+  return { tickets: processedTickets, loading, hasMore, count, matchingMessages };
 };
 
 export default useTickets;

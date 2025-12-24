@@ -272,7 +272,7 @@ const ActionButtonWrapper = ({ children, onClick }) => {
   );
 };
 
-const TicketListItemCustom = ({ setTabOpen, ticket }) => {
+const TicketListItemCustom = ({ setTabOpen, ticket, matchingMessages = [], searchTerm = null }) => {
   const classes = useStyles();
 
   const getLastMessagePlainText = (msg) => {
@@ -617,7 +617,17 @@ const TicketListItemCustom = ({ setTabOpen, ticket }) => {
           }
 
           setTabOpen(ticket.isGroup ? "group" : "open");
-          history.push(`/tickets/${ticket.uuid}`);
+          
+          // Se há mensagens encontradas na busca, navegar com o messageId mais recente
+          console.log(`[Search] Navegando para ticket ${ticket.id}. matchingMessages:`, matchingMessages, 'searchTerm:', searchTerm);
+          if (matchingMessages && matchingMessages.length > 0 && searchTerm) {
+            const mostRecentMessage = matchingMessages[0]; // Já ordenado por mais recente
+            const url = `/tickets/${ticket.uuid}?highlightMessage=${mostRecentMessage.id}&searchTerm=${encodeURIComponent(searchTerm)}&totalMatches=${matchingMessages.length}`;
+            console.log(`[Search] Navegando para: ${url}`);
+            history.push(url);
+          } else {
+            history.push(`/tickets/${ticket.uuid}`);
+          }
         }
       } catch (err) {
         if (isMounted.current) {
@@ -634,6 +644,8 @@ const TicketListItemCustom = ({ setTabOpen, ticket }) => {
       history,
       setTabOpen,
       setLoading,
+      matchingMessages,
+      searchTerm,
     ]
   );
 
@@ -650,9 +662,18 @@ const TicketListItemCustom = ({ setTabOpen, ticket }) => {
 
       const code = uuidv4();
       const { id, uuid } = ticket;
-      setCurrentTicket({ id, uuid, code });
+      
+      // Se há mensagens encontradas na busca, navegar diretamente com o messageId
+      if (matchingMessages && matchingMessages.length > 0 && searchTerm) {
+        const mostRecentMessage = matchingMessages[0]; // Já ordenado por mais recente
+        const url = `/tickets/${uuid}?highlightMessage=${mostRecentMessage.id}&searchTerm=${encodeURIComponent(searchTerm)}&totalMatches=${matchingMessages.length}`;
+        setCurrentTicket({ id, uuid, code });
+        history.push(url);
+      } else {
+        setCurrentTicket({ id, uuid, code });
+      }
     },
-    [setCurrentTicket]
+    [setCurrentTicket, matchingMessages, searchTerm, history]
   );
 
   const stopPropagation = useCallback((e) => {
