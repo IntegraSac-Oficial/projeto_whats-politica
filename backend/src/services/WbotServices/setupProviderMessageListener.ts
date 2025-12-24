@@ -5,6 +5,7 @@
 
 import { IWhatsAppProvider } from "../WhatsappService/interfaces/IWhatsAppProvider";
 import { convertToWAMessage } from "../WhatsappService/helpers/messageConverter";
+import { handleMessage } from "./wbotMessageListener";
 import logger from "../../utils/logger";
 import * as Sentry from "@sentry/node";
 import { proto } from "baileys";

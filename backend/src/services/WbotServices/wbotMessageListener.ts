@@ -7056,7 +7056,6 @@ const wbotMessageListener = (wbot: Session, companyId: number): void => {
 
 export {
   wbotMessageListener,
-  handleMessage,
   isValidMsg,
   getTypeMessage,
   handleMsgAck
