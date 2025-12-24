@@ -96,10 +96,28 @@ const SendWhatsAppStatus = async ({
             statusData
           );
 
+          // Log detalhado para debug
+          logger.info({ 
+            whatsappId: whatsapp.id, 
+            provider: whatsapp.provider,
+            providerMessageKey: providerMessage.key,
+            providerMessageId: providerMessage.key?.id,
+            hasMessageId: !!providerMessage.key?.id
+          }, '📸 Provider message recebido após envio de status');
+
+          // Verificar se messageId está presente
+          if (!providerMessage.key?.id) {
+            logger.error({ 
+              whatsappId: whatsapp.id,
+              provider: whatsapp.provider,
+              providerMessage: JSON.stringify(providerMessage)
+            }, '❌ Status enviado via provider SEM messageId');
+          }
+
           // Converter IWhatsAppMessage para WAMessage para compatibilidade
           sentMessage = {
             key: {
-              id: providerMessage.key.id,
+              id: providerMessage.key.id || `STATUS_${Date.now()}_${whatsapp.id}`, // Fallback se não tiver ID
               remoteJid: "status@broadcast",
               fromMe: true
             },
@@ -107,7 +125,12 @@ const SendWhatsAppStatus = async ({
             messageTimestamp: providerMessage.messageTimestamp || Math.floor(Date.now() / 1000)
           } as WAMessage;
 
-          logger.info({ whatsappId: whatsapp.id, messageId: sentMessage.key.id }, '✅ Status enviado via provider');
+          logger.info({ 
+            whatsappId: whatsapp.id, 
+            messageId: sentMessage.key.id,
+            provider: whatsapp.provider,
+            hasValidId: !!sentMessage.key.id && !sentMessage.key.id.startsWith('STATUS_')
+          }, '✅ Status enviado via provider');
         } else {
           // Provider não suporta status, usar Baileys como fallback
           logger.warn({ whatsappId: whatsapp.id, provider: whatsapp.provider }, '⚠️ Provider não suporta status, usando Baileys como fallback');

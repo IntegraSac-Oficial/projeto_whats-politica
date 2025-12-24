@@ -78,6 +78,29 @@ export async function setupProviderMessageListener(
         const waMessage = convertToWAMessage(message);
         (waMessage as any)._fromQueue = true;
         
+        // Verificar se há contextInfo na mensagem (importante para respostas a status)
+        let hasContextInfo = false;
+        let contextInfoStanzaId = null;
+        let contextInfoParticipant = null;
+        let contextInfoRemoteJid = null;
+        const messageContent = waMessage.message ? Object.values(waMessage.message)[0] : null;
+        if (messageContent && typeof messageContent === 'object' && (messageContent as any).contextInfo) {
+          hasContextInfo = true;
+          const contextInfo = (messageContent as any).contextInfo;
+          contextInfoStanzaId = contextInfo?.stanzaId || null;
+          contextInfoParticipant = contextInfo?.participant || null;
+          // WhatsMeow usa "remoteJID" (maiúsculo), Baileys usa "remoteJid" (camelCase)
+          contextInfoRemoteJid = contextInfo?.remoteJid || contextInfo?.remoteJID || null;
+        }
+        
+        // Verificar se é resposta a status de múltiplas formas
+        const isStatusReply = contextInfoStanzaId && (
+          contextInfoParticipant === "status@broadcast" || 
+          contextInfoRemoteJid === "status@broadcast" ||
+          (contextInfoParticipant && contextInfoParticipant.includes("status")) ||
+          (contextInfoRemoteJid && contextInfoRemoteJid.includes("status"))
+        );
+        
         logger.info({ 
           whatsappId, 
           messageId: waMessage.key.id,
@@ -85,7 +108,12 @@ export async function setupProviderMessageListener(
           remoteJid: waMessage.key.remoteJid,
           hasConversation: !!waMessage.message?.conversation,
           hasExtendedText: !!waMessage.message?.extendedTextMessage,
-          messageType: Object.keys(waMessage.message || {})
+          messageType: Object.keys(waMessage.message || {}),
+          hasContextInfo,
+          contextInfoStanzaId,
+          contextInfoParticipant,
+          contextInfoRemoteJid,
+          isStatusReply
         }, '🔄 Converted message to Baileys format - PROCESSING NOW');
         
         const downloadMediaFromWhatsMeow = async (

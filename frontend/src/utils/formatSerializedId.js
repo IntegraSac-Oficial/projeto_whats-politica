@@ -1,10 +1,19 @@
 import { FormatMask } from './FormatMask';
 
 const formatSerializedId = (serializedId) => {
+  if (!serializedId) {
+    return null;
+  }
+  
   const formatMask = new FormatMask();
-  const number = serializedId?.replace('@c.us', '');
+  const number = serializedId.replace('@c.us', '');
 
-  return formatMask.setPhoneFormatMask(number)?.replace('+55', '🇧🇷');
+  if (!number || number.length < 12) {
+    return serializedId;
+  }
+
+  const formatted = formatMask.setPhoneFormatMask(number);
+  return formatted ? formatted.replace('+55', '🇧🇷') : serializedId;
 };
 
 export default formatSerializedId;

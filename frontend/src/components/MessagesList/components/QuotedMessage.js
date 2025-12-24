@@ -1,4 +1,4 @@
-import React from "react";
+import React, { useEffect, useRef } from "react";
 import { makeStyles } from "@material-ui/core";
 import clsx from "clsx";
 import ModalImageCors from "../../ModalImageCors";
@@ -194,6 +194,69 @@ const useStyles = makeStyles((theme) => ({
   },
 }));
 
+// Componente separado para renderizar thumbnail de status
+const StatusThumbnailImage = ({ statusThumbnail, messageId, classes, className }) => {
+  const [imageSrc, setImageSrc] = React.useState(null);
+  
+  useEffect(() => {
+    
+    // Garantir que o base64 está completo e válido
+    let finalThumbnail = statusThumbnail;
+    
+    // Se não começa com data:, adicionar
+    if (!finalThumbnail.startsWith('data:')) {
+      finalThumbnail = `data:image/jpeg;base64,${finalThumbnail}`;
+    }
+    
+    // Extrair apenas a parte base64
+    let base64Data = finalThumbnail.includes(',') ? finalThumbnail.split(',')[1] : finalThumbnail.replace(/^data:image\/[^;]+;base64,/, '');
+    
+    // Remover espaços e quebras de linha
+    base64Data = base64Data.replace(/\s/g, '');
+    
+    // Verificar e corrigir padding (base64 deve ter comprimento múltiplo de 4)
+    const paddingNeeded = (4 - (base64Data.length % 4)) % 4;
+    if (paddingNeeded > 0) {
+      base64Data = base64Data + '='.repeat(paddingNeeded);
+    }
+    
+    // Usar data URI diretamente
+    const src = `data:image/jpeg;base64,${base64Data}`;
+    setImageSrc(src);
+  }, [statusThumbnail]);
+  
+  if (!imageSrc) {
+    return <div style={{ padding: '20px', textAlign: 'center' }}>Carregando...</div>;
+  }
+  
+  return (
+    <img
+      key={`status-thumb-${messageId || 'unknown'}`}
+      src={imageSrc}
+      alt="Status"
+      className={className || classes.imageContent}
+      style={{ 
+        cursor: 'pointer',
+        display: 'block',
+        width: '100%',
+        height: '100%',
+        objectFit: 'cover',
+        minHeight: '100px',
+        backgroundColor: '#f0f0f0',
+        position: 'relative',
+        zIndex: 1
+      }}
+      onError={(e) => {
+        e.target.style.border = '2px solid red';
+        e.target.style.backgroundColor = '#ffcccc';
+      }}
+      onLoad={(e) => {
+        e.target.style.border = 'none';
+      }}
+    />
+  );
+};
+
 const QuotedMessage = ({ message }) => {
   const classes = useStyles();
 
@@ -217,11 +280,51 @@ const QuotedMessage = ({ message }) => {
         const dataJson = typeof message.quotedMsg.dataJson === 'string' 
           ? JSON.parse(message.quotedMsg.dataJson) 
           : message.quotedMsg.dataJson;
+        
+        // Log para debug e validação
+        if (isStatusReply && dataJson?.statusThumbnail) {
+          const thumbnail = dataJson.statusThumbnail;
+          const isValidBase64 = thumbnail && thumbnail.length > 100 && thumbnail.startsWith('data:image');
+          
+          // Verificar se não está truncado (base64 válido geralmente termina com =, == ou caracteres alfanuméricos)
+          const lastChars = thumbnail?.substring(thumbnail.length - 10) || '';
+          const hasValidEnding = /[A-Za-z0-9+/=]{1,10}$/.test(lastChars);
+          
+          // Extrair base64 para validação
+          const base64Data = thumbnail.includes(',') ? thumbnail.split(',')[1] : thumbnail.replace(/^data:image\/[^;]+;base64,/, '');
+          
+          // Verificar se o base64 está completo (deve ter comprimento múltiplo de 4 após padding)
+          const paddingNeeded = (4 - (base64Data.length % 4)) % 4;
+          const expectedLength = base64Data.length + paddingNeeded;
+          const isComplete = paddingNeeded === 0 || base64Data.endsWith('='.repeat(paddingNeeded));
+          
+          if (thumbnail && isValidBase64) {
+            // Tentar decodificar para verificar se é válido
+            try {
+              // Corrigir padding se necessário
+              let correctedBase64 = base64Data;
+              if (paddingNeeded > 0) {
+                correctedBase64 = base64Data + '='.repeat(paddingNeeded);
+              }
+              
+              const decoded = atob(correctedBase64);
+              if (decoded.length > 0) {
+                // Reconstruir o data URI com o base64 corrigido
+                const correctedThumbnail = `data:image/jpeg;base64,${correctedBase64}`;
+                return correctedThumbnail;
+              }
+            } catch (e) {
+              // Ignorar erro silenciosamente
+            }
+          }
+        }
+        
+        // Fallback: tentar usar statusThumbnail diretamente se existir
         if (dataJson?.statusThumbnail && isBase64Image(dataJson.statusThumbnail)) {
           return dataJson.statusThumbnail;
         }
       } catch (e) {
-        // Ignorar erro de parse
+        // Ignorar erro silenciosamente
       }
     }
     return null;
@@ -330,9 +433,10 @@ const QuotedMessage = ({ message }) => {
           <div className={classes.mediaColumn}>
             {/* Status com thumbnail base64 */}
             {statusHasThumbnail ? (
-              <img
-                src={statusThumbnail}
-                alt="Status"
+              <StatusThumbnailImage 
+                statusThumbnail={statusThumbnail}
+                messageId={message.quotedMsg?.id}
+                classes={classes}
                 className={classes.thumbnailImage}
               />
             ) : (message.quotedMsg.mediaType === "image" || message.quotedMsg.mediaType === "imageMessage") ? (
@@ -396,11 +500,10 @@ const QuotedMessage = ({ message }) => {
             <div className={classes.mediaPreview}>
               {/* Status com thumbnail base64 - exibir diretamente */}
               {statusHasThumbnail ? (
-                <img
-                  src={statusThumbnail}
-                  alt="Status"
-                  className={classes.imageContent}
-                  style={{ cursor: 'pointer' }}
+                <StatusThumbnailImage 
+                  statusThumbnail={statusThumbnail}
+                  messageId={message.quotedMsg?.id}
+                  classes={classes}
                 />
               ) : (message.quotedMsg.mediaType === "image" || message.quotedMsg.mediaType === "imageMessage") ? (
                 <ModalImageCors

@@ -1819,8 +1819,28 @@ const verifyQuotedMessage = async (
       const firstKey = Object.keys(messageContent || {})[0];
       const body = messageContent?.[firstKey];
       const contextInfo = body?.contextInfo || {};
-      const isStatusReply = contextInfo.participant === "status@broadcast" || 
-                           contextInfo.remoteJid === "status@broadcast";
+      
+      // WhatsMeow usa "remoteJID" (maiúsculo), Baileys usa "remoteJid" (camelCase)
+      const contextInfoRemoteJid = contextInfo.remoteJid || contextInfo.remoteJID || null;
+      const contextInfoParticipant = contextInfo.participant || null;
+      
+      // Verificar se é resposta a status de múltiplas formas
+      const isStatusReply = contextInfoParticipant === "status@broadcast" || 
+                           contextInfoRemoteJid === "status@broadcast" ||
+                           (contextInfoParticipant && contextInfoParticipant.includes("status")) ||
+                           (contextInfoRemoteJid && contextInfoRemoteJid.includes("status"));
+      
+      logger.info({
+        stanzaId: quoted,
+        participant: contextInfoParticipant,
+        remoteJid: contextInfoRemoteJid,
+        remoteJidValue: contextInfoRemoteJid || "não encontrado",
+        remoteJIDValue: contextInfo.remoteJID || "não encontrado",
+        isStatusReply,
+        contextInfoKeys: Object.keys(contextInfo || {}),
+        hasQuotedMessage: !!contextInfo.quotedMessage,
+        contextInfoFull: JSON.stringify(contextInfo).substring(0, 500)
+      }, '🔍 Verificando se é resposta a status');
       
       if (isStatusReply && ticket && companyId) {
         // É resposta a status não salvo - criar placeholder para o status
@@ -1842,18 +1862,6 @@ const verifyQuotedMessage = async (
         if (contextInfo.quotedMessage) {
           const quotedContent = contextInfo.quotedMessage;
           
-          // Log para debug - ver estrutura do quotedMessage
-          logger.info({
-            stanzaId: quoted,
-            quotedMessageKeys: Object.keys(quotedContent || {}),
-            hasImageMessage: !!quotedContent.imageMessage,
-            hasVideoMessage: !!quotedContent.videoMessage,
-            imageMessageKeys: quotedContent.imageMessage ? Object.keys(quotedContent.imageMessage) : [],
-            hasJpegThumbnail: !!quotedContent.imageMessage?.jpegThumbnail,
-            jpegThumbnailType: quotedContent.imageMessage?.jpegThumbnail ? typeof quotedContent.imageMessage.jpegThumbnail : 'undefined',
-            jpegThumbnailLength: quotedContent.imageMessage?.jpegThumbnail?.length || 0
-          }, '🔍 Debug: Estrutura do quotedMessage');
-          
           if (quotedContent.conversation) {
             statusBody = quotedContent.conversation;
           } else if (quotedContent.extendedTextMessage?.text) {
@@ -1863,18 +1871,13 @@ const verifyQuotedMessage = async (
             statusMediaType = "image"; // Usar "image" para compatibilidade com frontend
             
             // Tentar extrair thumbnail da imagem
-            const imgThumb = quotedContent.imageMessage.jpegThumbnail;
+            // WhatsMeow pode usar JPEGThumbnail (com P maiúsculo) ou jpegThumbnail (com j minúsculo)
+            const imgThumb = quotedContent.imageMessage.jpegThumbnail || quotedContent.imageMessage.JPEGThumbnail;
             const thumbnailDirectPath = quotedContent.imageMessage.thumbnailDirectPath;
             const directPath = quotedContent.imageMessage.directPath;
+            const imageUrl = quotedContent.imageMessage.URL; // URL completa da imagem
             
-            logger.info({
-              hasImgThumb: !!imgThumb,
-              hasThumbnailDirectPath: !!thumbnailDirectPath,
-              hasDirectPath: !!directPath,
-              imgThumbType: imgThumb ? typeof imgThumb : 'undefined'
-            }, '🔍 Debug: Informações do thumbnail');
-            
-            // Tentar usar jpegThumbnail se disponível
+            // Tentar usar jpegThumbnail/JPEGThumbnail se disponível
             if (imgThumb) {
               try {
                 if (Buffer.isBuffer(imgThumb)) {
@@ -1882,7 +1885,21 @@ const verifyQuotedMessage = async (
                 } else if (imgThumb instanceof Uint8Array) {
                   statusThumbnail = `data:image/jpeg;base64,${Buffer.from(imgThumb).toString('base64')}`;
                 } else if (typeof imgThumb === 'string') {
-                  statusThumbnail = imgThumb.startsWith('data:') ? imgThumb : `data:image/jpeg;base64,${imgThumb}`;
+                  // Pode ser base64 direto ou data URI
+                  if (imgThumb.startsWith('data:')) {
+                    statusThumbnail = imgThumb;
+                  } else {
+                    // Tentar decodificar base64 e verificar se é JPEG
+                    try {
+                      const decoded = Buffer.from(imgThumb, 'base64');
+                      const isJPEG = decoded.length >= 3 && decoded[0] === 0xFF && decoded[1] === 0xD8 && decoded[2] === 0xFF;
+                      if (isJPEG) {
+                        statusThumbnail = `data:image/jpeg;base64,${imgThumb}`;
+                      }
+                    } catch (decodeErr) {
+                      // Ignorar erro silenciosamente
+                    }
+                  }
                 } else if (imgThumb && typeof imgThumb === 'object') {
                   const data = (imgThumb as any).data || (imgThumb as any).buffer || imgThumb;
                   if (data) {
@@ -1890,17 +1907,93 @@ const verifyQuotedMessage = async (
                   }
                 }
               } catch (thumbErr) {
-                logger.warn({ error: thumbErr }, '⚠️ Erro ao converter jpegThumbnail');
+                // Ignorar erro silenciosamente
               }
             }
             
-            // Se não tem jpegThumbnail, tentar baixar via thumbnailDirectPath ou directPath
+            // Se não tem jpegThumbnail, tentar baixar via API do WhatsMeow (descriptografado)
+            // Primeiro, tentar obter whatsappId do ticket
+            let whatsappId: number | null = null;
+            if (ticket?.whatsappId) {
+              whatsappId = ticket.whatsappId;
+            } else if (ticket) {
+              // Se ticket existe mas não tem whatsappId, tentar buscar
+              try {
+                const ticketWithWhatsapp = await Ticket.findByPk(ticket.id, {
+                  attributes: ['whatsappId']
+                });
+                whatsappId = ticketWithWhatsapp?.whatsappId || null;
+              } catch (err) {
+                logger.warn({ error: err }, '⚠️ Erro ao buscar whatsappId do ticket');
+              }
+            }
+            
+            // Tentar baixar via API do WhatsMeow se tiver whatsappId
+            if (!statusThumbnail && whatsappId && quotedContent.imageMessage) {
+              try {
+                const axios = (await import("axios")).default;
+                const { WHATSMEOW_API_URL, WHATSMEOW_API_KEY } = await import("../../config/whatsmeow");
+                
+                // Criar uma mensagem mock para usar na API de download
+                const mockMessage: any = {
+                  key: { id: quoted, remoteJid: "status@broadcast" },
+                  message: {
+                    imageMessage: quotedContent.imageMessage
+                  }
+                };
+                
+                const response = await axios.post(
+                  `${WHATSMEOW_API_URL}/api/v1/sessions/${whatsappId}/download-media`,
+                  {
+                    message: mockMessage.message
+                  },
+                  {
+                    headers: {
+                      "X-API-Key": WHATSMEOW_API_KEY
+                    },
+                    timeout: 10000
+                  }
+                );
+                
+                // A API do WhatsMeow pode retornar { data: "base64..." } ou dados binários
+                let buffer: Buffer;
+                if (response.data && typeof response.data === 'object' && response.data.data) {
+                  // Resposta JSON com campo data em base64
+                  buffer = Buffer.from(response.data.data, 'base64');
+                } else if (response.data && typeof response.data === 'string') {
+                  // Resposta é base64 direto
+                  buffer = Buffer.from(response.data, 'base64');
+                } else if (Buffer.isBuffer(response.data)) {
+                  // Resposta é Buffer direto
+                  buffer = response.data;
+                } else {
+                  // Tentar converter para Buffer
+                  buffer = Buffer.from(response.data);
+                }
+                
+                if (buffer && buffer.length > 0) {
+                  
+                  // Verificar se os primeiros bytes são de uma imagem JPEG (FF D8 FF)
+                  const firstByte = buffer[0];
+                  const secondByte = buffer[1];
+                  const thirdByte = buffer[2];
+                  const isJPEG = firstByte === 0xFF && secondByte === 0xD8 && thirdByte === 0xFF;
+                  
+                  if (isJPEG) {
+                    const base64String = buffer.toString('base64');
+                    statusThumbnail = `data:image/jpeg;base64,${base64String}`;
+                  }
+                }
+              } catch (apiErr: any) {
+                // Ignorar erro silenciosamente
+              }
+            }
+            
+            // Se ainda não tem thumbnail, tentar via thumbnailDirectPath ou directPath (pode estar criptografado)
             if (!statusThumbnail && (thumbnailDirectPath || directPath)) {
               try {
                 const pathToUse = thumbnailDirectPath || directPath;
                 const mediaUrl = `https://mmg.whatsapp.net${pathToUse}`;
-                
-                logger.info({ mediaUrl: mediaUrl.substring(0, 80) + '...' }, '🔍 Tentando baixar thumbnail via URL');
                 
                 // Tentar baixar o thumbnail
                 const https = require('https');
@@ -1929,15 +2022,33 @@ const verifyQuotedMessage = async (
                 });
                 
                 if (response && response.length > 0) {
-                  statusThumbnail = `data:image/jpeg;base64,${response.toString('base64')}`;
-                  logger.info({ 
-                    thumbnailSize: response.length 
-                  }, '✅ Thumbnail baixado com sucesso via URL');
+                  // Verificar se os primeiros bytes são de uma imagem JPEG (FF D8 FF)
+                  const firstByte = response[0];
+                  const secondByte = response[1];
+                  const thirdByte = response[2];
+                  const isJPEG = firstByte === 0xFF && secondByte === 0xD8 && thirdByte === 0xFF;
+                  
+                  const base64String = response.toString('base64');
+                  
+                  // Verificar se o base64 está completo (deve ter comprimento múltiplo de 4 após padding)
+                  const paddingNeeded = (4 - (base64String.length % 4)) % 4;
+                  const isComplete = paddingNeeded === 0 || base64String.endsWith('='.repeat(paddingNeeded));
+                  
+                  if (!isComplete) {
+                    // Corrigir padding se necessário
+                    const correctedBase64 = base64String + '='.repeat(paddingNeeded);
+                    statusThumbnail = `data:image/jpeg;base64,${correctedBase64}`;
+                  } else {
+                    statusThumbnail = `data:image/jpeg;base64,${base64String}`;
+                  }
+                  
+                  // Se não for JPEG válido, não usar o thumbnail
+                  if (!isJPEG) {
+                    statusThumbnail = null;
+                  }
                 }
               } catch (downloadErr: any) {
-                logger.warn({ 
-                  error: downloadErr?.message || downloadErr 
-                }, '⚠️ Não foi possível baixar thumbnail via URL (mídia pode estar encriptada)');
+                // Ignorar erro silenciosamente
               }
             }
           } else if (quotedContent.videoMessage) {
@@ -1998,10 +2109,9 @@ const verifyQuotedMessage = async (
                 
                 if (response && response.length > 0) {
                   statusThumbnail = `data:image/jpeg;base64,${response.toString('base64')}`;
-                  logger.info({ thumbnailSize: response.length }, '✅ Thumbnail de vídeo baixado com sucesso');
                 }
               } catch (downloadErr: any) {
-                logger.warn({ error: downloadErr?.message }, '⚠️ Não foi possível baixar thumbnail de vídeo');
+                // Ignorar erro silenciosamente
               }
             }
           } else if (quotedContent.audioMessage) {
@@ -2013,24 +2123,9 @@ const verifyQuotedMessage = async (
               ? `🎤 Áudio de voz (${audioDuration}s)` 
               : `🎵 Áudio (${audioDuration}s)`;
             statusMediaType = "audio";
-            
-            logger.info({
-              audioDuration,
-              isPtt,
-              mimetype: quotedContent.audioMessage.mimetype
-            }, '🎵 Status de áudio detectado');
           }
         }
         
-        logger.info({
-          stanzaId: quoted,
-          statusBody: statusBody.substring(0, 50),
-          statusMediaType,
-          hasThumbnail: !!statusThumbnail,
-          thumbnailLength: statusThumbnail?.length || 0,
-          needsUpdate: needsUpdateThumbnail
-        }, '📸 Conteúdo extraído do status');
-
         try {
           // Preparar dataJson com thumbnail (campo TEXT suporta strings longas)
           const dataJsonObj = { 
@@ -2038,24 +2133,16 @@ const verifyQuotedMessage = async (
             statusThumbnail, // Thumbnail em base64 no dataJson
             _placeholder: true 
           };
+          
+          const dataJsonString = JSON.stringify(dataJsonObj);
 
           // Se já existe placeholder sem thumbnail, atualizar
           if (needsUpdateThumbnail && quotedMsg && statusThumbnail) {
-            logger.info({ 
-              quotedMsgId: quotedMsg.id,
-              hasThumbnail: !!statusThumbnail
-            }, '🔄 Atualizando placeholder de status com thumbnail');
-            
             await quotedMsg.update({
               mediaType: statusMediaType,
               body: statusBody !== "Status" ? statusBody : quotedMsg.body,
               dataJson: JSON.stringify(dataJsonObj)
             });
-            
-            logger.info({ 
-              quotedMsgId: quotedMsg.id,
-              quotedMsgWid: quotedMsg.wid
-            }, '✅ Placeholder de status atualizado com thumbnail');
           } else if (!quotedMsg) {
             // Criar novo placeholder
             const messageData = {
@@ -2081,14 +2168,6 @@ const verifyQuotedMessage = async (
               messageData,
               companyId
             });
-
-            logger.info({ 
-              quotedMsgId: quotedMsg.id,
-              quotedMsgWid: quotedMsg.wid,
-              quotedMsgBody: statusBody.substring(0, 50),
-              remoteJid: "status@broadcast",
-              hasThumbnail: !!statusThumbnail
-            }, '✅ Placeholder de status criado com sucesso');
           }
 
         } catch (createErr: any) {

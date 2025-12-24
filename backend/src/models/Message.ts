@@ -27,7 +27,7 @@ class Message extends Model<Message> {
   @Column(DataType.STRING)
   participant: string;
 
-  @Column(DataType.STRING)
+  @Column(DataType.TEXT)
   dataJson: string;
 
   @Default(0)

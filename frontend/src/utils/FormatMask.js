@@ -8,6 +8,9 @@ class FormatMask {
 
     if (number.length <= 12) {
       const phoneNumberFormatted = number.match(/^(\d{2})(\d{2})(\d{4})(\d{4})$/);
+      if (!phoneNumberFormatted) {
+        return phoneToFormat;
+      }
       return (
         "+" +
         phoneNumberFormatted[1] +
@@ -20,6 +23,9 @@ class FormatMask {
       );
     } else if (number.length === 13) {
       const phoneNumberFormatted = number.match(/^(\d{2})(\d{2})(\d{5})(\d{4})$/);
+      if (!phoneNumberFormatted) {
+        return phoneToFormat;
+      }
       return (
         "+" +
         phoneNumberFormatted[1] +
