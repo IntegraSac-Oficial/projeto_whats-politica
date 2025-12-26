@@ -56,44 +56,46 @@ class MetaWebhookController {
    * POST - Recebimento de eventos (mensagens, status, etc.)
    */
   async receive(req: Request, res: Response): Promise<Response> {
-    try {
-      // Responder imediatamente com 200 (Meta requer resposta rápida)
-      // Processar em background
-      res.status(200).send("EVENT_RECEIVED");
+    // Responder imediatamente com 200 (Meta requer resposta rápida)
+    // Processar em background
+    res.status(200).send("EVENT_RECEIVED");
 
-      const body = req.body;
-      
-      // Extrair phone_number_id para verificação de assinatura
-      const phoneNumberId = body.entry?.[0]?.changes?.[0]?.value?.metadata?.phone_number_id;
-      
-      // Verificar assinatura (opcional mas recomendado)
-      const signature = req.headers["x-hub-signature-256"] as string;
-      if (signature && !(await this.verifySignature(req, signature, phoneNumberId))) {
-        logger.warn("⚠️ Meta Webhook: Assinatura inválida");
-        return res.status(200).send("EVENT_RECEIVED"); // Ainda retorna 200 para não retry
-      }
-
-      logger.debug({ body: JSON.stringify(body).substring(0, 500) }, "📥 Meta Webhook: Evento recebido");
-
-      // Verificar se é evento do WhatsApp
-      if (body.object !== "whatsapp_business_account") {
-        logger.debug("📥 Meta Webhook: Evento não é do WhatsApp, ignorando");
-        return res.status(200).send("EVENT_RECEIVED");
-      }
-
-      // Processar cada entry
-      if (body.entry && Array.isArray(body.entry)) {
-        for (const entry of body.entry) {
-          await MetaWebhookService.processEntry(entry);
+    // Processar em background (não esperar)
+    (async () => {
+      try {
+        const body = req.body;
+        
+        // Extrair phone_number_id para verificação de assinatura
+        const phoneNumberId = body.entry?.[0]?.changes?.[0]?.value?.metadata?.phone_number_id;
+        
+        // Verificar assinatura (opcional mas recomendado)
+        const signature = req.headers["x-hub-signature-256"] as string;
+        if (signature && !(await this.verifySignature(req, signature, phoneNumberId))) {
+          logger.warn("⚠️ Meta Webhook: Assinatura inválida");
+          return;
         }
-      }
 
-      return res.status(200).send("EVENT_RECEIVED");
-    } catch (error) {
-      logger.error({ error }, "❌ Meta Webhook: Erro ao processar evento");
-      // Mesmo com erro, retornar 200 para evitar retries infinitos
-      return res.status(200).send("EVENT_RECEIVED");
-    }
+        logger.debug({ body: JSON.stringify(body).substring(0, 500) }, "📥 Meta Webhook: Evento recebido");
+
+        // Verificar se é evento do WhatsApp
+        if (body.object !== "whatsapp_business_account") {
+          logger.debug("📥 Meta Webhook: Evento não é do WhatsApp, ignorando");
+          return;
+        }
+
+        // Processar cada entry
+        if (body.entry && Array.isArray(body.entry)) {
+          for (const entry of body.entry) {
+            await MetaWebhookService.processEntry(entry);
+          }
+        }
+      } catch (error) {
+        logger.error({ error }, "❌ Meta Webhook: Erro ao processar evento");
+      }
+    })();
+
+    // Retornar resposta (já enviada acima)
+    return res;
   }
 
   /**
@@ -106,7 +108,6 @@ class MetaWebhookController {
 
       // Se tiver phone_number_id, buscar appSecret do Whatsapp correspondente
       if (phoneNumberId) {
-        const Whatsapp = require("../models/Whatsapp").default;
         const whatsapp = await Whatsapp.findOne({
           where: { metaPhoneNumberId: phoneNumberId }
         });

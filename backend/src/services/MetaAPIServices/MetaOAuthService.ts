@@ -50,7 +50,8 @@ class MetaOAuthService {
       response_type: "code"
     });
 
-    return `https://www.facebook.com/${metaApiConfig.GRAPH_API_VERSION}/dialog/oauth?${params.toString()}`;
+    // URL do OAuth do Facebook não usa versão da API no dialog
+    return `https://www.facebook.com/dialog/oauth?${params.toString()}`;
   }
 
   /**

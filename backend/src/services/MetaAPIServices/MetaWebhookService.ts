@@ -203,14 +203,16 @@ class MetaWebhookService {
       // Atualizar ACK da mensagem
       await message.update({ ack });
 
-      // Emitir evento de status
+      // Emitir evento de status (se provider suportar)
       const provider = WhatsAppServiceFactory.getMetaProvider();
-      provider.emitMessageStatus(whatsapp.id, {
-        messageId: status.id,
-        status: status.status,
-        ack,
-        timestamp: status.timestamp
-      });
+      if (provider.emitMessageStatus) {
+        provider.emitMessageStatus(whatsapp.id, {
+          messageId: status.id,
+          status: status.status,
+          ack,
+          timestamp: status.timestamp
+        });
+      }
 
       // Emitir via socket
       const io = getIO();

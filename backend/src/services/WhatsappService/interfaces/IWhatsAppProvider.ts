@@ -528,5 +528,21 @@ export interface IWhatsAppProvider {
     groupId: string,
     duration: number
   ): Promise<void>;
+
+  /**
+   * Emite evento de status de mensagem (para webhooks e outros sistemas externos)
+   * Usado principalmente pela Meta API para notificar status de mensagens enviadas
+   * @param whatsappId ID da instância WhatsApp
+   * @param status Status da mensagem (messageId, status, ack, timestamp)
+   */
+  emitMessageStatus?(
+    whatsappId: number,
+    status: {
+      messageId: string;
+      status: string;
+      ack: number;
+      timestamp: string;
+    }
+  ): void;
 }
 
