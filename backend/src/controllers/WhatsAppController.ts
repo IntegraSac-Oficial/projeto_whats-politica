@@ -787,7 +787,8 @@ export const connectMeta = async (
       metaAppSecret: appSecret
     });
 
-    const redirectUri = `${process.env.BACKEND_URL || process.env.FRONTEND_URL}/whatsapp/${whatsappId}/meta/callback`;
+    // Usar endpoint fixo sem whatsappId (Facebook não aceita wildcards)
+    const redirectUri = `${process.env.BACKEND_URL || process.env.FRONTEND_URL}/meta/oauth/callback`;
 
     const oauthUrl = await MetaOAuthService.generateOAuthUrl(
       parseInt(whatsappId),

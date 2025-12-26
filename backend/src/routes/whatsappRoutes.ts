@@ -88,11 +88,12 @@ whatsappRoutes.post(
   WhatsAppController.connectMeta
 );
 
-// OAuth - Callback (sem autenticação, chamado pela Meta)
-whatsappRoutes.get(
-  "/whatsapp/:whatsappId/meta/callback",
-  WhatsAppController.metaCallback
-);
+// OAuth - Callback removido (agora usa endpoint fixo /meta/oauth/callback)
+// Mantido apenas para compatibilidade, mas não será usado
+// whatsappRoutes.get(
+//   "/whatsapp/:whatsappId/meta/callback",
+//   WhatsAppController.metaCallback
+// );
 
 // Listar WABAs disponíveis
 whatsappRoutes.get(

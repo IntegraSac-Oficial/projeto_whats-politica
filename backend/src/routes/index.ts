@@ -27,6 +27,7 @@ import queueIntegrationRoutes from "./queueIntegrationRoutes";
 import chatBotRoutes from "./chatBotRoutes";
 import webHookRoutes from "./webHookRoutes";
 import metaWebhookRoutes from "./metaWebhookRoutes";
+import metaOAuthRoutes from "./metaOAuthRoutes";
 import subScriptionRoutes from "./subScriptionRoutes";
 import invoiceRoutes from "./invoicesRoutes";
 import apiRoutes from "./apiRoutes";
@@ -77,8 +78,9 @@ routes.use(campaignSettingRoutes);
 routes.use(announcementRoutes);
 routes.use(chatRoutes);
 routes.use(chatBotRoutes);
-// Webhooks Meta devem ser registrados ANTES do middleware de autenticação
+// Webhooks e OAuth Meta devem ser registrados ANTES do middleware de autenticação
 routes.use("/webhook", metaWebhookRoutes);
+routes.use(metaOAuthRoutes); // OAuth callback (público, sem autenticação)
 routes.use("/webhook", webHookRoutes);
 routes.use(subScriptionRoutes);
 routes.use(invoiceRoutes);
