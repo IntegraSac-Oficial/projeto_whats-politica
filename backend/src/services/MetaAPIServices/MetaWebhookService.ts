@@ -31,12 +31,26 @@ class MetaWebhookService {
   async processEntry(entry: any): Promise<void> {
     const wabaId = entry.id;
     
+    logger.info({ wabaId, hasChanges: !!entry.changes }, "📥 Meta Webhook: Processando entry");
+    
     if (!entry.changes || !Array.isArray(entry.changes)) {
+      logger.warn({ wabaId }, "⚠️ Meta Webhook: Entry sem changes");
       return;
     }
 
+    logger.info({ wabaId, changesCount: entry.changes.length }, "📥 Meta Webhook: Changes encontrados");
+
     for (const change of entry.changes) {
+      logger.info({ 
+        wabaId, 
+        field: change.field,
+        hasValue: !!change.value,
+        hasMetadata: !!change.value?.metadata,
+        phoneNumberId: change.value?.metadata?.phone_number_id
+      }, "📥 Meta Webhook: Processando change");
+
       if (change.field !== "messages") {
+        logger.debug({ wabaId, field: change.field }, "📥 Meta Webhook: Change não é 'messages', ignorando");
         continue;
       }
 
@@ -44,9 +58,11 @@ class MetaWebhookService {
       const phoneNumberId = value.metadata?.phone_number_id;
       
       if (!phoneNumberId) {
-        logger.warn("⚠️ Meta Webhook: phone_number_id não encontrado");
+        logger.warn({ wabaId, value: JSON.stringify(value).substring(0, 200) }, "⚠️ Meta Webhook: phone_number_id não encontrado no metadata");
         continue;
       }
+
+      logger.info({ phoneNumberId }, "📥 Meta Webhook: Buscando WhatsApp por phoneNumberId");
 
       // Encontrar WhatsApp correspondente
       const whatsapp = await Whatsapp.findOne({
@@ -55,18 +71,36 @@ class MetaWebhookService {
 
       if (!whatsapp) {
         logger.warn({ phoneNumberId }, "⚠️ Meta Webhook: WhatsApp não encontrado para phone_number_id");
+        // Log todos os WhatsApps com metaPhoneNumberId para debug
+        const allWhatsapps = await Whatsapp.findAll({ 
+          where: { provider: 'meta' },
+          attributes: ['id', 'name', 'metaPhoneNumberId', 'metaWabaId']
+        });
+        logger.info({ whatsapps: allWhatsapps }, "📋 Meta Webhook: WhatsApps Meta disponíveis");
         continue;
       }
 
+      logger.info({ whatsappId: whatsapp.id, phoneNumberId }, "✅ Meta Webhook: WhatsApp encontrado");
+
       // Processar mensagens
       if (value.messages && Array.isArray(value.messages)) {
+        logger.info({ 
+          whatsappId: whatsapp.id, 
+          messageCount: value.messages.length 
+        }, "📥 Meta Webhook: Processando mensagens");
         for (const message of value.messages) {
           await this.processMessage(whatsapp, message, value.contacts);
         }
+      } else {
+        logger.debug({ whatsappId: whatsapp.id }, "📥 Meta Webhook: Nenhuma mensagem no evento");
       }
 
       // Processar status de mensagens
       if (value.statuses && Array.isArray(value.statuses)) {
+        logger.info({ 
+          whatsappId: whatsapp.id, 
+          statusCount: value.statuses.length 
+        }, "📥 Meta Webhook: Processando statuses");
         for (const status of value.statuses) {
           await this.processStatus(whatsapp, status);
         }

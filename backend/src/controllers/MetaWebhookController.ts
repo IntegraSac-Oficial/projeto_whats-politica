@@ -74,32 +74,54 @@ class MetaWebhookController {
     // Processar em background (não esperar)
     (async () => {
       try {
-        logger.info({ url: req.url, method: req.method, headers: req.headers }, "📥 Meta Webhook: Request recebido");
         const body = req.body;
+        
+        logger.info({ 
+          url: req.url, 
+          method: req.method,
+          hasBody: !!body,
+          bodyObject: body?.object,
+          entryCount: body?.entry?.length || 0,
+          hasSignature: !!req.headers["x-hub-signature-256"]
+        }, "📥 Meta Webhook: POST recebido");
         
         // Extrair phone_number_id para verificação de assinatura
         const phoneNumberId = body.entry?.[0]?.changes?.[0]?.value?.metadata?.phone_number_id;
         
+        logger.info({ 
+          phoneNumberId,
+          hasEntry: !!body.entry,
+          entryLength: body.entry?.length,
+          firstChangeField: body.entry?.[0]?.changes?.[0]?.field,
+          hasMessages: !!body.entry?.[0]?.changes?.[0]?.value?.messages,
+          hasStatuses: !!body.entry?.[0]?.changes?.[0]?.value?.statuses
+        }, "📥 Meta Webhook: Estrutura do evento");
+        
         // Verificar assinatura (opcional mas recomendado)
         const signature = req.headers["x-hub-signature-256"] as string;
         if (signature && !(await this.verifySignature(req, signature, phoneNumberId))) {
-          logger.warn("⚠️ Meta Webhook: Assinatura inválida");
+          logger.warn({ phoneNumberId }, "⚠️ Meta Webhook: Assinatura inválida");
           return;
         }
 
-        logger.debug({ body: JSON.stringify(body).substring(0, 500) }, "📥 Meta Webhook: Evento recebido");
+        logger.info({ 
+          bodyPreview: JSON.stringify(body).substring(0, 1000) 
+        }, "📥 Meta Webhook: Corpo do evento (primeiros 1000 chars)");
 
         // Verificar se é evento do WhatsApp
         if (body.object !== "whatsapp_business_account") {
-          logger.debug("📥 Meta Webhook: Evento não é do WhatsApp, ignorando");
+          logger.warn({ object: body.object }, "⚠️ Meta Webhook: Evento não é do WhatsApp, ignorando");
           return;
         }
 
         // Processar cada entry
         if (body.entry && Array.isArray(body.entry)) {
+          logger.info({ entryCount: body.entry.length }, "📥 Meta Webhook: Processando entries");
           for (const entry of body.entry) {
             await MetaWebhookService.processEntry(entry);
           }
+        } else {
+          logger.warn("⚠️ Meta Webhook: Nenhuma entry encontrada no evento");
         }
       } catch (error) {
         logger.error({ error }, "❌ Meta Webhook: Erro ao processar evento");
