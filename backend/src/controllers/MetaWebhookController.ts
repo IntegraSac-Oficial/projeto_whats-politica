@@ -63,6 +63,7 @@ class MetaWebhookController {
     // Processar em background (não esperar)
     (async () => {
       try {
+        logger.info({ url: req.url, method: req.method, headers: req.headers }, "📥 Meta Webhook: Request recebido");
         const body = req.body;
         
         // Extrair phone_number_id para verificação de assinatura

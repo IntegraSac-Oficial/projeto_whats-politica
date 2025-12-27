@@ -788,7 +788,10 @@ export const connectMeta = async (
     });
 
     // Usar endpoint fixo sem whatsappId (Facebook não aceita wildcards)
-    const redirectUri = `${process.env.BACKEND_URL || process.env.FRONTEND_URL}/meta/oauth/callback`;
+    const backendUrl = process.env.BACKEND_URL || process.env.FRONTEND_URL || "http://localhost:8080";
+    const redirectUri = `${backendUrl}/meta/oauth/callback`;
+
+    logger.info({ backendUrl, redirectUri, whatsappId }, "🔗 Gerando URL OAuth Meta");
 
     const oauthUrl = await MetaOAuthService.generateOAuthUrl(
       parseInt(whatsappId),
@@ -796,6 +799,7 @@ export const connectMeta = async (
       appId
     );
 
+    logger.info({ redirectUri, oauthUrlPreview: oauthUrl.substring(0, 150) }, "✅ Meta OAuth URL gerada");
     return res.status(200).json({ oauthUrl, redirectUri });
   } catch (error: any) {
     logger.error({ error }, "Erro ao gerar URL OAuth Meta");

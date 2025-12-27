@@ -187,7 +187,13 @@ class MetaOAuthService {
     verifyToken: string
   ): Promise<boolean> {
     try {
-      // Configurar webhook fields
+      logger.info({ wabaId, webhookUrl }, "🔧 Tentando configurar webhook na Meta");
+      
+      // IMPORTANTE: Este método apenas assina o app na WABA
+      // A URL do webhook precisa ser configurada MANUALMENTE no Facebook Developer
+      // Ou via API usando a configuração do app (não da WABA)
+      
+      // Configurar webhook fields (apenas assina o app)
       await axios.post(
         `${metaApiConfig.GRAPH_API_BASE_URL}/${metaApiConfig.GRAPH_API_VERSION}/${wabaId}/subscribed_apps`,
         null,
@@ -196,10 +202,11 @@ class MetaOAuthService {
         }
       );
 
-      logger.info({ wabaId }, "✅ Webhook configurado com sucesso");
+      logger.info({ wabaId, webhookUrl, verifyToken }, "✅ App assinado na WABA. ⚠️ Configure a URL do webhook manualmente no Facebook Developer!");
+      logger.warn({ webhookUrl, verifyToken }, "⚠️ IMPORTANTE: Configure o webhook manualmente no Facebook Developer com esta URL e verify token");
       return true;
     } catch (error: any) {
-      logger.error({ error: error.response?.data || error.message }, "Erro ao configurar webhook");
+      logger.error({ error: error.response?.data || error.message, wabaId, webhookUrl }, "Erro ao assinar app na WABA");
       return false;
     }
   }

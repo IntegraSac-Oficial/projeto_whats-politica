@@ -19,6 +19,7 @@ export const metaOAuthCallback = async (
   res: Response
 ): Promise<Response | void> => {
   try {
+    logger.info({ query: req.query, url: req.url }, "📥 Meta OAuth Callback - Request recebido");
     const { code, state } = req.query;
 
     if (!code || !state) {
