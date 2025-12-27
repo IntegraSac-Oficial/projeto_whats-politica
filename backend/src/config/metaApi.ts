@@ -11,7 +11,8 @@ export default {
   OAUTH_BASE_URL: "https://www.facebook.com",
   
   // Token de verificação do webhook (gerado pelo sistema)
-  WEBHOOK_VERIFY_TOKEN: process.env.META_WEBHOOK_VERIFY_TOKEN || "helpchats_meta_verify_token",
+  // Aceita META_WEBHOOK_VERIFY_TOKEN ou VERIFY_TOKEN (fallback)
+  WEBHOOK_VERIFY_TOKEN: process.env.META_WEBHOOK_VERIFY_TOKEN || process.env.VERIFY_TOKEN || "helpchats_meta_verify_token",
   
   // Timeouts
   REQUEST_TIMEOUT: 30000, // 30 segundos

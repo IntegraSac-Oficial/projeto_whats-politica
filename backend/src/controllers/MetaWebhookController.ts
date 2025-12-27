@@ -19,8 +19,6 @@ class MetaWebhookController {
       const token = req.query["hub.verify_token"];
       const challenge = req.query["hub.challenge"];
 
-      logger.info({ mode, token: token ? "***" : "empty" }, "🔍 Meta Webhook: Verificação recebida");
-
       // Verificar se é uma requisição de verificação válida
       // Pode usar token global ou token específico do whatsapp
       const { whatsappId } = req.params;
@@ -39,12 +37,25 @@ class MetaWebhookController {
         }
       }
 
+      logger.info({ 
+        mode, 
+        tokenReceived: token ? "***" : "empty",
+        tokenExpected: verifyToken ? "***" : "empty",
+        tokensMatch: token === verifyToken,
+        hasChallenge: !!challenge
+      }, "🔍 Meta Webhook: Verificação recebida");
+
       if (mode === "subscribe" && token === verifyToken) {
-        logger.info("✅ Meta Webhook: Verificação bem-sucedida");
+        logger.info({ challenge }, "✅ Meta Webhook: Verificação bem-sucedida");
         return res.status(200).send(challenge);
       }
 
-      logger.warn({ mode, token }, "❌ Meta Webhook: Verificação falhou");
+      logger.warn({ 
+        mode, 
+        tokenReceived: token || "empty",
+        tokenExpected: verifyToken || "empty",
+        tokensMatch: token === verifyToken
+      }, "❌ Meta Webhook: Verificação falhou - tokens não coincidem");
       return res.status(403).json({ error: "Verification failed" });
     } catch (error) {
       logger.error({ error }, "❌ Meta Webhook: Erro na verificação");
