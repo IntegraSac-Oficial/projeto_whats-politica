@@ -1,4 +1,4 @@
-import React, { useState, useContext } from "react";
+import React, { useState, useContext, useEffect } from "react";
 import { MenuItem, Menu, makeStyles } from "@material-ui/core";
 import { i18n } from "../../translate/i18n";
 import api from "../../services/api";
@@ -13,12 +13,16 @@ import { AuthContext } from "../../context/Auth/AuthContext";
 import ForwardModal from "../../components/ForwardMessageModal";
 import ShowTicketOpen from "../ShowTicketOpenModal";
 import AcceptTicketWithoutQueue from "../AcceptTicketWithoutQueueModal";
+import useTranscriber from "../../hooks/useTranscriber";
+import usePlans from "../../hooks/usePlans";
+import useCompanySettings from "../../hooks/useSettings/companySettings";
 
 import DeleteIcon from "@material-ui/icons/Delete";
 import EditIcon from "@material-ui/icons/Edit";
 import ReplyIcon from "@material-ui/icons/Reply";
 import ChatIcon from "@material-ui/icons/Chat";
 import GetAppIcon from "@material-ui/icons/GetApp";
+import MicIcon from "@material-ui/icons/Mic";
 
 const useStyles = makeStyles((theme) => ({
   menu: {
@@ -29,13 +33,32 @@ const useStyles = makeStyles((theme) => ({
     },
     backgroundColor: theme.palette.background.paper,
     boxShadow: theme.palette.shadow.medium,
+    maxHeight: "400px",
+    overflowY: "auto",
+    "&::-webkit-scrollbar": {
+      width: "6px",
+    },
+    "&::-webkit-scrollbar-track": {
+      background: "transparent",
+    },
+    "&::-webkit-scrollbar-thumb": {
+      background: theme.palette.divider,
+      borderRadius: "3px",
+    },
   },
   menuItem: {
     borderRadius: theme.borderRadius.medium,
     padding: theme.spacing(1, 1.5),
     margin: theme.spacing(0.3, 0),
+    minHeight: "40px",
+    display: "flex",
+    alignItems: "center",
     "&:hover": {
       backgroundColor: theme.palette.action.hover,
+    },
+    "&:disabled": {
+      opacity: 0.5,
+      cursor: "not-allowed",
     },
     "& .MuiListItemIcon-root": {
       minWidth: "36px",
@@ -100,6 +123,48 @@ const MessageOptionsMenu = ({
     setAcceptTicketWithouSelectQueueOpen,
   ] = useState(false);
   const [ticketOpen, setTicketOpen] = useState(null);
+  const { transcribe, transcribeFromMe, isTranscribing } = useTranscriber();
+  const { getPlanCompany } = usePlans();
+  const { getAll: getCompanySettings } = useCompanySettings();
+  const [aiTranscriberEnabled, setAiTranscriberEnabled] = useState(false);
+  const [useAiTranscriber, setUseAiTranscriber] = useState("disabled");
+  const [loadingTranscriberCheck, setLoadingTranscriberCheck] = useState(false);
+  const [hasCheckedTranscriber, setHasCheckedTranscriber] = useState(false);
+
+  useEffect(() => {
+    // Only check once when component mounts or when companyId changes
+    const checkTranscriberAccess = async () => {
+      if (!user?.companyId || hasCheckedTranscriber) {
+        return;
+      }
+
+      try {
+        setLoadingTranscriberCheck(true);
+        setHasCheckedTranscriber(true);
+        
+        // Check plan permission
+        const planConfigs = await getPlanCompany({}, user.companyId);
+        const planAllows = planConfigs?.plan?.useAiTranscriber || false;
+        setAiTranscriberEnabled(planAllows);
+
+        // Check company settings
+        if (planAllows) {
+          const settings = await getCompanySettings(user.companyId);
+          setUseAiTranscriber(settings?.useAiTranscriber || "disabled");
+        } else {
+          setUseAiTranscriber("disabled");
+        }
+      } catch (error) {
+        console.error("Error checking transcriber access:", error);
+        setAiTranscriberEnabled(false);
+        setUseAiTranscriber("disabled");
+      } finally {
+        setLoadingTranscriberCheck(false);
+      }
+    };
+
+    checkTranscriberAccess();
+  }, [user?.companyId]); // Removed functions from dependencies to prevent re-runs
 
   const {
     showSelectMessageCheckbox,
@@ -178,6 +243,8 @@ const MessageOptionsMenu = ({
   };
 
   const isWithinFifteenMinutes = () => {
+    if (!message || !message.createdAt) return false;
+    
     const fifteenMinutesInMilliseconds = 15 * 60 * 1000;
     const currentTime = new Date();
     const messageTime = new Date(message.createdAt);
@@ -243,6 +310,50 @@ const MessageOptionsMenu = ({
     }
   };
 
+  const handleTranscribeAudio = async () => {
+    if (isTranscribing) return;
+
+    // Close menu immediately to prevent positioning issues
+    handleClose();
+
+    try {
+      await transcribe(message.id);
+    } catch (error) {
+      toastError(error);
+    }
+  };
+
+  const handleTranscribeAudioFromMe = async (privateMode) => {
+    if (isTranscribing) return;
+
+    // Close menu immediately to prevent positioning issues
+    handleClose();
+
+    try {
+      await transcribeFromMe(message.id, privateMode);
+    } catch (error) {
+      toastError(error);
+    }
+  };
+
+  const handleTranscribeWithPrivateMode = async (messageId, privateMode) => {
+    if (isTranscribing) return;
+
+    // Close menu immediately to prevent positioning issues
+    handleClose();
+    
+    try {
+      await transcribeFromMe(messageId, privateMode);
+    } catch (error) {
+      toastError(error);
+    }
+  };
+
+  const shouldShowTranscribeOptions = message &&
+    message.mediaType === "audio" &&
+    useAiTranscriber === "enabled" &&
+    aiTranscriberEnabled;
+
   return (
     <>
       <AcceptTicketWithoutQueue
@@ -273,24 +384,35 @@ const MessageOptionsMenu = ({
           setShowSelectMessageCheckbox(false);
         }}
       />
-      <Menu
-        anchorEl={anchorEl}
-        getContentAnchorEl={null}
-        anchorOrigin={{
-          vertical: "top",
-          horizontal: "right",
-        }}
-        transformOrigin={{
-          vertical: "bottom",
-          horizontal: "right",
-        }}
-        open={menuOpen}
-        onClose={handleClose}
-        classes={{ paper: classes.menu }}
-        elevation={6}
-        MenuListProps={{ autoFocus: false }}
-      >
-        {message.fromMe && (
+      {anchorEl && (
+        <Menu
+          anchorEl={anchorEl}
+          anchorOrigin={{
+            vertical: "bottom",
+            horizontal: "right",
+          }}
+          transformOrigin={{
+            vertical: "top",
+            horizontal: "right",
+          }}
+          open={menuOpen && !!anchorEl}
+          onClose={handleClose}
+          classes={{ paper: classes.menu }}
+          elevation={6}
+          MenuListProps={{ 
+            autoFocus: false,
+            style: { maxHeight: "400px", overflow: "auto" }
+          }}
+          PaperProps={{
+            style: {
+              maxHeight: "400px",
+              overflow: "auto",
+              minWidth: "200px",
+            },
+          }}
+          transitionDuration={0}
+        >
+        {message && message.fromMe && (
           <MenuItem
             key="delete"
             onClick={handleOpenConfirmationModal}
@@ -302,7 +424,7 @@ const MessageOptionsMenu = ({
             </span>
           </MenuItem>
         )}
-        {message.fromMe && isWithinFifteenMinutes() && (
+        {message && message.fromMe && isWithinFifteenMinutes() && (
           <MenuItem
             key="edit"
             onClick={handleEditMessage}
@@ -329,7 +451,7 @@ const MessageOptionsMenu = ({
             {i18n.t("messageOptionsMenu.forward")}
           </span>
         </MenuItem>
-        {!message.fromMe && isGroup && (
+        {message && !message.fromMe && isGroup && (
           <MenuItem
             onClick={() => handleSaveTicket(message?.contact?.id)}
             className={classes.menuItem}
@@ -341,7 +463,7 @@ const MessageOptionsMenu = ({
           </MenuItem>
         )}
 
-        {message.mediaType === "audio" && (
+        {message && message.mediaType === "audio" && (
           <MenuItem
             onClick={() => handleDownloadAudio(message.mediaUrl)}
             className={classes.menuItem}
@@ -352,7 +474,37 @@ const MessageOptionsMenu = ({
             </span>
           </MenuItem>
         )}
-      </Menu>
+
+        {shouldShowTranscribeOptions && (
+          <MenuItem
+            key="transcribe-private"
+            onClick={() => handleTranscribeWithPrivateMode(message.id, true)}
+            className={classes.menuItem}
+            disabled={isTranscribing || loadingTranscriberCheck}
+          >
+            <MicIcon className={classes.itemIcon} />
+            <span className={classes.itemText}>
+              {i18n.t("messageOptionsMenu.transcribeAudioPrivate") ||
+                "Transcrever Áudio (Privado)"}
+            </span>
+          </MenuItem>
+        )}
+        {shouldShowTranscribeOptions && (
+          <MenuItem
+            key="transcribe-public"
+            onClick={() => handleTranscribeWithPrivateMode(message.id, false)}
+            className={classes.menuItem}
+            disabled={isTranscribing || loadingTranscriberCheck}
+          >
+            <MicIcon className={classes.itemIcon} />
+            <span className={classes.itemText}>
+              {i18n.t("messageOptionsMenu.transcribeAudioPublic") ||
+                "Transcrever Áudio (Público)"}
+            </span>
+            </MenuItem>
+          )}
+        </Menu>
+      )}
     </>
   );
 };

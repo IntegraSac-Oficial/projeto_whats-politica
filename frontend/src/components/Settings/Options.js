@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useState, useContext } from "react";
 
 import Grid from "@material-ui/core/Grid";
 import FormControl from "@material-ui/core/FormControl";
@@ -7,6 +7,8 @@ import Radio from "@material-ui/core/Radio";
 import InputLabel from "@material-ui/core/InputLabel";
 import Select from "@material-ui/core/Select";
 import MenuItem from "@material-ui/core/MenuItem";
+import Button from "@material-ui/core/Button";
+import { Settings as SettingsIcon } from "@material-ui/icons";
 
 import useSettings from "../../hooks/useSettings";
 
@@ -17,6 +19,9 @@ import { Tab, Tabs, TextField, Typography, Tooltip } from "@material-ui/core";
 import { i18n } from "../../translate/i18n";
 import useCompanySettings from "../../hooks/useSettings/companySettings";
 import { useToast } from "../../hooks/useToast";
+import AiTranscriberModal from "./AiTranscriberModal";
+import usePlans from "../../hooks/usePlans";
+import { AuthContext } from "../../context/Auth/AuthContext";
 import {
   Users as UsersIcon,
   Star as StarIcon,
@@ -137,29 +142,44 @@ const useStyles = makeStyles((theme) => ({
   },
 }));
 
-const OptionCard = ({ Icon, title, subtitle, checked, onToggle, disabled }) => {
+const OptionCard = ({ Icon, title, subtitle, checked, onToggle, disabled, actionButton }) => {
   const classes = useStyles();
   return (
-    <div
-      className={`${classes.optionCard} ${
-        checked ? classes.optionCardActive : ""
-      }`}
-      onClick={() => (!disabled ? onToggle(!checked) : null)}
-      role="button"
-      aria-pressed={checked}
-    >
-      <div className={classes.optionInfo}>
-        {Icon ? <Icon className={classes.optionIcon} /> : null}
-        <div className={classes.optionTextWrap}>
-          <div className={classes.optionTitle}>{title}</div>
-          {subtitle ? (
-            <Tooltip title={subtitle} arrow placement="top">
-              <div className={classes.optionSubtitle}>{subtitle}</div>
-            </Tooltip>
-          ) : null}
+    <div>
+      <div
+        className={`${classes.optionCard} ${
+          checked ? classes.optionCardActive : ""
+        }`}
+        onClick={() => (!disabled ? onToggle(!checked) : null)}
+        role="button"
+        aria-pressed={checked}
+      >
+        <div className={classes.optionInfo}>
+          {Icon ? <Icon className={classes.optionIcon} /> : null}
+          <div className={classes.optionTextWrap}>
+            <div className={classes.optionTitle}>{title}</div>
+            {subtitle ? (
+              <Tooltip title={subtitle} arrow placement="top">
+                <div className={classes.optionSubtitle}>{subtitle}</div>
+              </Tooltip>
+            ) : null}
+          </div>
         </div>
+        <Radio color="primary" checked={!!checked} disabled={!!disabled} />
       </div>
-      <Radio color="primary" checked={!!checked} disabled={!!disabled} />
+      {checked && actionButton && (
+        <div 
+          style={{ 
+            marginTop: 8, 
+            display: 'flex', 
+            justifyContent: 'flex-end',
+            paddingRight: 4
+          }}
+          onClick={(e) => e.stopPropagation()}
+        >
+          {actionButton}
+        </div>
+      )}
     </div>
   );
 };
@@ -179,6 +199,9 @@ export default function Options(props) {
   const { oldSettings, settings, scheduleTypeChanged, user } = props;
 
   const classes = useStyles();
+  const { user: authUser } = useContext(AuthContext);
+  const { getPlanCompany } = usePlans();
+  const [planAllowsAiTranscriber, setPlanAllowsAiTranscriber] = useState(false);
   const [userRating, setUserRating] = useState("disabled");
   const [scheduleType, setScheduleType] = useState("disabled");
 
@@ -283,6 +306,10 @@ export default function Options(props) {
   const [loadingShowNotificationPending, setLoadingShowNotificationPending] =
     useState(false);
 
+  const [useAiTranscriber, setUseAiTranscriber] = useState("disabled");
+  const [loadingUseAiTranscriber, setLoadingUseAiTranscriber] = useState(false);
+  const [aiTranscriberModalOpen, setAiTranscriberModalOpen] = useState(false);
+
   const { update: updateUserCreation } = useSettings();
 
   const { update } = useCompanySettings();
@@ -290,6 +317,22 @@ export default function Options(props) {
   const isSuper = () => {
     return user.super;
   };
+
+  useEffect(() => {
+    const checkPlanAccess = async () => {
+      if (!authUser?.companyId) return;
+
+      try {
+        const planConfigs = await getPlanCompany({}, authUser.companyId);
+        setPlanAllowsAiTranscriber(planConfigs?.plan?.useAiTranscriber || false);
+      } catch (error) {
+        console.error("Error checking plan access:", error);
+        setPlanAllowsAiTranscriber(false);
+      }
+    };
+
+    checkPlanAccess();
+  }, [authUser?.companyId, getPlanCompany]);
 
   const toast = useToast();
   const toastToggle = (on) =>
@@ -363,6 +406,7 @@ export default function Options(props) {
       if (key === "sendQueuePositionMessage")
         setSendQueuePositionMessage(value);
       if (key === "showNotificationPending") setShowNotificationPending(value);
+      if (key === "useAiTranscriber") setUseAiTranscriber(value || "disabled");
     }
   }, [settings]);
 
@@ -756,6 +800,21 @@ export default function Options(props) {
     setLoadingCloseTicketOnTransfer(false);
   }
 
+  async function handleUseAiTranscriber(value) {
+    setUseAiTranscriber(value);
+    setLoadingUseAiTranscriber(true);
+    try {
+      await runWithMinDelay(
+        update({ column: "useAiTranscriber", data: value }),
+        500
+      );
+      toastToggle(value === "enabled");
+    } catch (e) {
+      toast.error(e);
+    }
+    setLoadingUseAiTranscriber(false);
+  }
+
   return (
     <>
       <Grid spacing={1} container>
@@ -929,6 +988,40 @@ export default function Options(props) {
             />
           </FormControl>
         </Grid>
+
+        {planAllowsAiTranscriber && (
+          <Grid xs={12} sm={6} md={4} lg={3} item>
+            <FormControl className={classes.selectContainer}>
+              <OptionCard
+                Icon={MicIcon}
+                title="🎤 Transcrição de Áudio via IA"
+                subtitle="Habilita transcrição automática de mensagens de áudio usando inteligência artificial."
+                checked={useAiTranscriber === "enabled"}
+                disabled={loadingUseAiTranscriber}
+                onToggle={(v) =>
+                  handleUseAiTranscriber(v ? "enabled" : "disabled")
+                }
+                actionButton={
+                  useAiTranscriber === "enabled" ? (
+                    <Button
+                      variant="outlined"
+                      size="small"
+                      color="primary"
+                      startIcon={<SettingsIcon />}
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        setAiTranscriberModalOpen(true);
+                      }}
+                      style={{ textTransform: 'none' }}
+                    >
+                      Configurar
+                    </Button>
+                  ) : null
+                }
+              />
+            </FormControl>
+          </Grid>
+        )}
 
         <Grid xs={12} sm={6} md={4} lg={3} item>
           <FormControl className={classes.selectContainer}>
@@ -1276,6 +1369,13 @@ export default function Options(props) {
           </Grid>
         )}
       </Grid>
+
+      {/* Modal de Configuração de Transcrição de Áudio via IA */}
+      <AiTranscriberModal
+        open={aiTranscriberModalOpen}
+        onClose={() => setAiTranscriberModalOpen(false)}
+        settings={settings}
+      />
     </>
   );
 }

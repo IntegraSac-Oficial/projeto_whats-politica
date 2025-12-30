@@ -2038,6 +2038,9 @@ const messages = {
         forward: "Encaminhar",
         talkTo: "Conversar",
         downloadAudio: "Baixar Áudio",
+        transcribeAudio: "Transcrever Áudio",
+        transcribeAudioPrivate: "Transcrever Áudio (Privado)",
+        transcribeAudioPublic: "Transcrever Áudio (Público)",
         confirmationModal: {
           title: "Apagar mensagem",
           message: "Esta ação não pode ser revertida. Deseja continuar?",

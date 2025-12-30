@@ -106,6 +106,7 @@ export function PlanManagerForm(props) {
     useKanban: true,
     useOpenAi: true,
     useIntegrations: true,
+    useAiTranscriber: false,
     isPublic: true,
     diskQuota: 0,
   });
@@ -535,6 +536,35 @@ export function PlanManagerForm(props) {
               </FormControl>
             </Grid>
 
+            {/* TRANSCRIÇÃO DE ÁUDIO COM IA */}
+            <Grid xs={12} sm={8} md={2} item className={classes.rounded}>
+              <FormControl
+                margin="dense"
+                variant="outlined"
+                fullWidth
+                className={classes.rounded}
+              >
+                <InputLabel htmlFor="useAiTranscriber-selection">
+                  🎤 Transcrição de Áudio
+                </InputLabel>
+                <Field
+                  as={Select}
+                  id="useAiTranscriber-selection"
+                  label="🎤 Transcrição de Áudio"
+                  labelId="useAiTranscriber-selection-label"
+                  name="useAiTranscriber"
+                  margin="dense"
+                >
+                  <MenuItem value={true}>
+                    {i18n.t("plans.form.enabled")}
+                  </MenuItem>
+                  <MenuItem value={false}>
+                    {i18n.t("plans.form.disabled")}
+                  </MenuItem>
+                </Field>
+              </FormControl>
+            </Grid>
+
             {/* QUOTA DE DISCO */}
             <Grid xs={12} sm={6} md={2} item className={classes.rounded}>
               <Field
@@ -692,6 +722,7 @@ export default function PlansManager() {
     useKanban: true,
     useOpenAi: true,
     useIntegrations: true,
+    useAiTranscriber: false,
     isPublic: true,
     diskQuota: 0,
   });
@@ -769,6 +800,7 @@ export default function PlansManager() {
       useKanban: true,
       useOpenAi: true,
       useIntegrations: true,
+      useAiTranscriber: false,
       isPublic: true,
       diskQuota: 0,
     });
@@ -787,6 +819,7 @@ export default function PlansManager() {
     let useKanban = data.useKanban === false ? false : true;
     let useOpenAi = data.useOpenAi === false ? false : true;
     let useIntegrations = data.useIntegrations === false ? false : true;
+    let useAiTranscriber = data.useAiTranscriber === false ? false : true;
 
     setRecord({
       id: data.id,
@@ -807,6 +840,7 @@ export default function PlansManager() {
       useKanban,
       useOpenAi,
       useIntegrations,
+      useAiTranscriber,
       isPublic: data.isPublic,
       diskQuota: data.diskQuota || 0,
     });

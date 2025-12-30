@@ -776,9 +776,12 @@ class ExecuteFlowBuilderService {
     logger.info(`Executing singleBlock node: ${node.id}`);
     logger.info(`Node data:`, JSON.stringify(node.data, null, 2));
     
-    // Execute elements in sequence
-    for (const elementId of node.data.seq || []) {
-      logger.info(`Processing element: ${elementId}`);
+    const seq = node.data.seq || [];
+    
+    // Execute elements in sequence using index to detect next element
+    for (let i = 0; i < seq.length; i++) {
+      const elementId = seq[i];
+      logger.info(`Processing element: ${elementId} (index ${i})`);
       
       // Access element by key (elements is an object, not array)
       const element = node.data.elements[elementId];
@@ -790,6 +793,16 @@ class ExecuteFlowBuilderService {
 
       logger.info(`Element data:`, JSON.stringify(element, null, 2));
 
+      // Check if previous element was an interval that activated presence update
+      // If so, stop presence update before processing this element
+      if (i > 0) {
+        const previousElementId = seq[i - 1];
+        const previousElement = previousElementId ? node.data.elements[previousElementId] : null;
+        if (previousElement?.type === "interval" && this.context.ticket.channel === "whatsapp") {
+          await this.stopPresenceUpdate();
+        }
+      }
+
       if (element.type === "message") {
         // Use 'content' field instead of 'value'
         const message = this.replaceVariables(element.content || element.value || "");
@@ -798,6 +811,10 @@ class ExecuteFlowBuilderService {
       } else if (element.type === "interval") {
         const seconds = parseInt(element.seconds || element.value || "0", 10);
         logger.info(`Waiting ${seconds} seconds`);
+        
+        // Detect next element to determine appropriate presence update
+        const nextElementId = seq[i + 1];
+        const nextElement = nextElementId ? node.data.elements[nextElementId] : null;
         
         if (this.isTestMode && seconds > 0) {
           // Em modo de teste, adicionar ação informativa sobre o delay no singleBlock
@@ -808,13 +825,25 @@ class ExecuteFlowBuilderService {
             description: `⏱️ Intervalo no bloco: ${seconds} segundos (acelerado em modo de teste)`,
             details: { 
               originalSeconds: seconds,
-              accelerated: true
+              accelerated: true,
+              nextElementType: nextElement?.type || null
             },
             timestamp: Date.now()
           });
         }
         
+        // Wait for the interval delay first
         await this.delay(seconds * 1000);
+        
+        // After interval, show presence update if next element requires it (only for WhatsApp)
+        // Don't stop presence update here - it will be stopped before processing the next element
+        if (nextElement && this.context.ticket.channel === "whatsapp") {
+          // Send appropriate presence update (composing for text, recording for audio)
+          await this.sendPresenceUpdateForNextElement(nextElement.type);
+          
+          // Wait a bit to simulate typing/recording (longer delay for first message visibility)
+          await this.delay(3000);
+        }
       } else if (element.type === "img" || element.type === "image" || element.type === "audio" || element.type === "video" || element.type === "file") {
         logger.info(`Sending media: ${element.type}`);
         
@@ -4940,6 +4969,118 @@ class ExecuteFlowBuilderService {
     } catch (error) {
       logger.error(`❌ [VARIABLE DEBUG] Error saving variables to FlowBuilder: ${error}`);
       logger.error(`❌ [VARIABLE DEBUG] Error stack: ${error.stack}`);
+    }
+  }
+
+  /**
+   * Helper: Send presence update for next element (only for WhatsApp)
+   * Shows "typing..." for text messages or "recording..." for audio
+   */
+  private async sendPresenceUpdateForNextElement(nextElementType: string): Promise<void> {
+    try {
+      // Only for WhatsApp channel
+      if (this.context.ticket.channel !== "whatsapp") {
+        return;
+      }
+
+      const { getWbot } = await import("../../libs/wbot");
+      const Contact = (await import("../../models/Contact")).default;
+
+      // Get WhatsApp bot instance
+      const wbot = await getWbot(this.context.ticket.whatsappId);
+      
+      // Get contact
+      const contact = await Contact.findByPk(this.context.contact.id);
+      if (!contact) {
+        logger.warn(`Contact not found for presence update`);
+        return;
+      }
+
+      // Build remoteJid (same pattern as sendMediaMessage)
+      let remoteJid: string;
+      if (
+        contact.remoteJid &&
+        contact.remoteJid !== "" &&
+        contact.remoteJid.includes("@")
+      ) {
+        remoteJid = contact.remoteJid;
+      } else {
+        remoteJid = `${contact.number}@${
+          this.context.ticket.isGroup ? "g.us" : "s.whatsapp.net"
+        }`;
+      }
+
+      // Subscribe to presence first
+      await wbot.presenceSubscribe(remoteJid);
+      
+      // Small delay to ensure WhatsApp processes the subscribe before sending presence update
+      // This is especially important for the first message
+      await this.delay(500);
+
+      // Determine presence type based on next element
+      let presenceType: "composing" | "recording" = "composing";
+      
+      if (nextElementType === "audio") {
+        presenceType = "recording";
+        logger.info(`Sending presence update: recording (next element is audio)`);
+      } else if (nextElementType === "message") {
+        presenceType = "composing";
+        logger.info(`Sending presence update: composing (next element is message)`);
+      } else {
+        // For other types (image, video, file), use composing as default
+        presenceType = "composing";
+        logger.info(`Sending presence update: composing (next element is ${nextElementType})`);
+      }
+
+      await wbot.sendPresenceUpdate(presenceType, remoteJid);
+      logger.info(`Presence update sent: ${presenceType} to ${remoteJid}`);
+    } catch (error) {
+      logger.error(`Error sending presence update: ${error}`);
+      // Don't throw, just log and continue
+    }
+  }
+
+  /**
+   * Helper: Stop presence update (only for WhatsApp)
+   */
+  private async stopPresenceUpdate(): Promise<void> {
+    try {
+      // Only for WhatsApp channel
+      if (this.context.ticket.channel !== "whatsapp") {
+        return;
+      }
+
+      const { getWbot } = await import("../../libs/wbot");
+      const Contact = (await import("../../models/Contact")).default;
+
+      // Get WhatsApp bot instance
+      const wbot = await getWbot(this.context.ticket.whatsappId);
+      
+      // Get contact
+      const contact = await Contact.findByPk(this.context.contact.id);
+      if (!contact) {
+        return;
+      }
+
+      // Build remoteJid (same pattern as sendMediaMessage)
+      let remoteJid: string;
+      if (
+        contact.remoteJid &&
+        contact.remoteJid !== "" &&
+        contact.remoteJid.includes("@")
+      ) {
+        remoteJid = contact.remoteJid;
+      } else {
+        remoteJid = `${contact.number}@${
+          this.context.ticket.isGroup ? "g.us" : "s.whatsapp.net"
+        }`;
+      }
+
+      await wbot.sendPresenceUpdate("paused", remoteJid);
+      logger.info(`Presence update stopped (paused) for ${remoteJid}`);
+    } catch (error) {
+      logger.error(`Error stopping presence update: ${error}`);
+      // Don't throw, just log and continue
     }
   }
 

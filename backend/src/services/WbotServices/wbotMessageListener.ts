@@ -64,6 +64,8 @@ import CreateLogTicketService from "../TicketServices/CreateLogTicketService";
 import Whatsapp from "../../models/Whatsapp";
 import QueueIntegrations from "../../models/QueueIntegrations";
 import ShowFileService from "../FileServices/ShowService";
+import FindCompanySettingsService from "../CompaniesSettings/FindCompanySettingsService";
+import { transcribe } from "../../controllers/TranscribeController";
 
 import OpenAI from "openai";
 import ffmpeg from "fluent-ffmpeg";
@@ -6062,6 +6064,38 @@ export const handleMessage = async (
           false,
           wbot
         );
+
+        // Auto transcribe audio messages
+        if (mediaSent && !msg.key.fromMe) {
+          const msgType = getTypeMessage(msg);
+          const isAudio = msgType === "audioMessage" || msgType === "audio";
+          
+          if (isAudio && mediaSent.mediaType === "audio" || mediaSent.mediaType === "audioMessage") {
+            try {
+              const companiesSettings = await FindCompanySettingsService({ companyId });
+              const isTranscribeEnabled =
+                companiesSettings?.useAiTranscriber === "enabled";
+
+              if (isTranscribeEnabled) {
+                const isGroupTicket = ticket.isGroup;
+
+                const autoTranscribe = isGroupTicket
+                  ? companiesSettings.aiTranscriptionExecutionMethodOnGroupTickets === "auto"
+                  : companiesSettings.aiTranscriptionExecutionMethodOnNormalTickets === "auto";
+
+                if (autoTranscribe) {
+                  logger.info(`Auto transcribe: messageId=${mediaSent.id}, ticketId=${ticket.id}`);
+                  // Execute transcription asynchronously to not block message processing
+                  transcribe({ companyId, messageId: mediaSent.id }).catch(err => {
+                    logger.error(`Error on auto transcribe: ${JSON.stringify(err)}`);
+                  });
+                }
+              }
+            } catch (error) {
+              logger.error(`Error checking auto transcribe: ${JSON.stringify(error)}`);
+            }
+          }
+        }
       } else {
         await verifyMessage(
           msg,

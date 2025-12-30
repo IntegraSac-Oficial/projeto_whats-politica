@@ -26,7 +26,8 @@ const ShowPlanCompanyService = async (id: string | number): Promise<Company> => 
                     "useKanban",
                     "useOpenAi",
                     "useIntegrations",
-                    "useApiDocs"
+                    "useApiDocs",
+                    "useAiTranscriber"
                 ]
             },
         ]

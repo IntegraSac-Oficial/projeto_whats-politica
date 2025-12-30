@@ -22,6 +22,7 @@ interface PlanData {
   useOpenAi?: boolean;
   useIntegrations?: boolean;
   useApiDocs?: boolean;
+  useAiTranscriber?: boolean;
   isPublic?: boolean;
   diskQuota?: number;
 }

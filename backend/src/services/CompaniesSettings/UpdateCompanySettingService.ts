@@ -19,7 +19,12 @@ const UpdateCompanySettingsService = async ({ companyId, column, data }: Params)
       "lgpdDeleteMessage", "lgpdHideNumber", "lgpdConsent", "lgpdLink", "lgpdMessage",
       "DirectTicketsToWallets", "closeTicketOnTransfer", "transferMessage",
       "greetingAcceptedMessage", "AcceptCallWhatsappMessage", "sendQueuePositionMessage",
-      "showNotificationPending", "createdAt", "updatedAt"
+      "showNotificationPending", "useAiTranscriber", "aiTranscriberOpenAiApiKey",
+      "aiTranscriberGroqApiKey", "aiTranscriberGeminiApiKey",
+      "aiTranscriptionExecutionMethodOnNormalTickets", "aiTranscriptionExecutionMethodOnGroupTickets",
+      "aiTranscriptionPrivateModeOnNormalTickets", "aiTranscriptionPrivateModeOnGroupTickets",
+      "aiTranscriptionModelOnNormalTickets", "aiTranscriptionModelOnGroupTickets",
+      "createdAt", "updatedAt"
     ];
 
     if (!validColumns.includes(column)) {

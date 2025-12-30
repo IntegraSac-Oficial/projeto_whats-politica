@@ -125,6 +125,37 @@ import {
 
     @Column
     showNotificationPending: boolean;
+
+    // * Transcrição de áudio via IA
+    @Column
+    useAiTranscriber: string;
+
+    @Column
+    aiTranscriberOpenAiApiKey: string;
+
+    @Column
+    aiTranscriberGroqApiKey: string;
+
+    @Column
+    aiTranscriberGeminiApiKey: string;
+
+    @Column
+    aiTranscriptionExecutionMethodOnNormalTickets: string;
+
+    @Column
+    aiTranscriptionExecutionMethodOnGroupTickets: string;
+
+    @Column
+    aiTranscriptionPrivateModeOnNormalTickets: string;
+
+    @Column
+    aiTranscriptionPrivateModeOnGroupTickets: string;
+
+    @Column
+    aiTranscriptionModelOnNormalTickets: string;
+
+    @Column
+    aiTranscriptionModelOnGroupTickets: string;
   }
   
   export default CompaniesSettings;

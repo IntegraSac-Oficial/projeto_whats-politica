@@ -9,6 +9,10 @@ import { Request, Response } from "express";
 import FindCompanySettingsService from "../services/CompaniesSettings/FindCompanySettingsService";
 import UpdateCompanySettingsService from "../services/CompaniesSettings/UpdateCompanySettingService";
 import FindCompanySettingOneService from "../services/CompaniesSettings/FindCompanySettingOneService";
+import DecryptSensitiveSettingsOnCompanySettingsService from "../services/CompaniesSettings/DecryptSensitiveSettingsOnCompanySettingsService";
+import IsSensitiveCompanySetting from "../services/CompaniesSettings/IsSensitiveCompanySetting";
+import CryptoService from "../services/CryptoServices/CryptoService";
+import logger from "../utils/logger";
 
 type IndexGetCompanySettingQuery = {
   companyId: number;
@@ -30,7 +34,12 @@ export const show = async (
       companyId
     });
 
-    return res.status(200).json(settings);
+    const decryptedSettings =
+      await DecryptSensitiveSettingsOnCompanySettingsService({
+        companiesSettings: settings
+      });
+
+    return res.status(200).json(decryptedSettings);
   };
 
 
@@ -53,10 +62,20 @@ export const update = async(
   const {  column, data } = req.body as IndexGetCompanySettingQuery;
   const { companyId } = req.user;
 
+  let parsedData = data;
+
+  if (IsSensitiveCompanySetting({ column })) {
+    if (data !== "") {
+      const encryptor = new CryptoService();
+      parsedData = encryptor.encrypt(data);
+    }
+  }
+  logger.info(`parsedData: ${parsedData}`);
+
   const result = await UpdateCompanySettingsService({
     companyId,
     column,
-    data
+    data: parsedData
   })
   
   return res.status(200).json({response:true, result:result});

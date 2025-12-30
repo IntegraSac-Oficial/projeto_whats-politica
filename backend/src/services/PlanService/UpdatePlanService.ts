@@ -20,6 +20,7 @@ interface PlanData {
   useOpenAi?: boolean;
   useIntegrations?: boolean;
   useApiDocs?: boolean;
+  useAiTranscriber?: boolean;
   isPublic?: boolean;
   diskQuota?: number;
 }
@@ -42,6 +43,7 @@ const UpdatePlanService = async ({
   useOpenAi,
   useIntegrations,
   useApiDocs,
+  useAiTranscriber,
   isPublic,
   diskQuota
 }: PlanData): Promise<Plan> => {
@@ -68,6 +70,7 @@ const UpdatePlanService = async ({
     useOpenAi,
     useIntegrations,
     useApiDocs,
+    useAiTranscriber,
     isPublic,
     diskQuota
   });

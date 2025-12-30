@@ -89,6 +89,10 @@ class Plan extends Model<Plan> {
   @Default(true)
   @Column
   isPublic: boolean;
+
+  @Default(false)
+  @Column
+  useAiTranscriber: boolean;
 }
 
 export default Plan;
