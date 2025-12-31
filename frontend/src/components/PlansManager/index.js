@@ -107,6 +107,7 @@ export function PlanManagerForm(props) {
     useOpenAi: true,
     useIntegrations: true,
     useAiTranscriber: false,
+    useTextCorrector: false,
     isPublic: true,
     diskQuota: 0,
   });
@@ -565,6 +566,35 @@ export function PlanManagerForm(props) {
               </FormControl>
             </Grid>
 
+            {/* CORREÇÃO DE TEXTO VIA IA */}
+            <Grid xs={12} sm={8} md={2} item className={classes.rounded}>
+              <FormControl
+                margin="dense"
+                variant="outlined"
+                fullWidth
+                className={classes.rounded}
+              >
+                <InputLabel htmlFor="useTextCorrector-selection">
+                  ✏️ Correção de Texto
+                </InputLabel>
+                <Field
+                  as={Select}
+                  id="useTextCorrector-selection"
+                  label="✏️ Correção de Texto"
+                  labelId="useTextCorrector-selection-label"
+                  name="useTextCorrector"
+                  margin="dense"
+                >
+                  <MenuItem value={true}>
+                    {i18n.t("plans.form.enabled")}
+                  </MenuItem>
+                  <MenuItem value={false}>
+                    {i18n.t("plans.form.disabled")}
+                  </MenuItem>
+                </Field>
+              </FormControl>
+            </Grid>
+
             {/* QUOTA DE DISCO */}
             <Grid xs={12} sm={6} md={2} item className={classes.rounded}>
               <Field
@@ -723,6 +753,7 @@ export default function PlansManager() {
     useOpenAi: true,
     useIntegrations: true,
     useAiTranscriber: false,
+    useTextCorrector: false,
     isPublic: true,
     diskQuota: 0,
   });
@@ -820,6 +851,7 @@ export default function PlansManager() {
     let useOpenAi = data.useOpenAi === false ? false : true;
     let useIntegrations = data.useIntegrations === false ? false : true;
     let useAiTranscriber = data.useAiTranscriber === false ? false : true;
+    let useTextCorrector = data.useTextCorrector === false ? false : true;
 
     setRecord({
       id: data.id,
@@ -841,6 +873,7 @@ export default function PlansManager() {
       useOpenAi,
       useIntegrations,
       useAiTranscriber,
+      useTextCorrector,
       isPublic: data.isPublic,
       diskQuota: data.diskQuota || 0,
     });

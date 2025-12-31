@@ -50,6 +50,7 @@ import statisticsRoutes from "./statisticsRoutes";
 import scheduleMessageRoutes from "./ScheduledMessagesRoutes";
 import flowBuilderRoutes from "./flowBuilderRoutes";
 import transcribeRoutes from "./transcribeRoutes";
+import textCorrectorRoutes from "./textCorrectorRoutes";
 
 const routes = Router();
 
@@ -108,4 +109,5 @@ routes.use(companySettingsRoutes);
 routes.use(scheduleMessageRoutes);
 routes.use(flowBuilderRoutes);
 routes.use(transcribeRoutes);
+routes.use(textCorrectorRoutes);
 export default routes;

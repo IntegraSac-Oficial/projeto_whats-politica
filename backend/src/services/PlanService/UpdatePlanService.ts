@@ -21,6 +21,7 @@ interface PlanData {
   useIntegrations?: boolean;
   useApiDocs?: boolean;
   useAiTranscriber?: boolean;
+  useTextCorrector?: boolean;
   isPublic?: boolean;
   diskQuota?: number;
 }
@@ -44,6 +45,7 @@ const UpdatePlanService = async ({
   useIntegrations,
   useApiDocs,
   useAiTranscriber,
+  useTextCorrector,
   isPublic,
   diskQuota
 }: PlanData): Promise<Plan> => {
@@ -71,6 +73,7 @@ const UpdatePlanService = async ({
     useIntegrations,
     useApiDocs,
     useAiTranscriber,
+    useTextCorrector,
     isPublic,
     diskQuota
   });

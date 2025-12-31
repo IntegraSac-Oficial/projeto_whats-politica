@@ -156,6 +156,22 @@ import {
 
     @Column
     aiTranscriptionModelOnGroupTickets: string;
+
+    // * Correção de texto via IA
+    @Column
+    useTextCorrector: string;
+
+    @Column
+    textCorrectorModel: string;
+
+    @Column
+    textCorrectorOpenAiApiKey: string;
+
+    @Column
+    textCorrectorGroqApiKey: string;
+
+    @Column
+    textCorrectorGeminiApiKey: string;
   }
   
   export default CompaniesSettings;

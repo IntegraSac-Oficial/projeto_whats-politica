@@ -47,6 +47,7 @@ type StorePlanData = {
   useIntegrations?: boolean;
   useApiDocs?: boolean;
   useAiTranscriber?: boolean;
+  useTextCorrector?: boolean;
   isPublic?: boolean;
   diskQuota?: number;
 };
@@ -70,6 +71,7 @@ type UpdatePlanData = {
   useIntegrations?: boolean;
   useApiDocs?: boolean;
   useAiTranscriber?: boolean;
+  useTextCorrector?: boolean;
   isPublic?: boolean;
   diskQuota?: number;
 };

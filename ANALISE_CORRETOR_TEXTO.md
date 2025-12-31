@@ -48,7 +48,7 @@ TextCorrectionServices/
 #### 3. **Models Suportados:**
 - **OpenAI**: `gpt-4o-mini`, `gpt-4o`, `gpt-3.5-turbo`
 - **Groq**: `llama-3.3-70b-versatile`, `llama3-70b-8192`, `gemma2-9b-it`
-- **Gemini**: `gemini-2.0-flash`, `gemini-2.0-flash-lite`, `gemini-2.0-pro-exp-02-05`, `gemini-1.5-pro`, `gemini-1.5-flash`, `gemini-1.5-flash-8b`
+- **Gemini**: `gemini-2.5-flash`, `gemini-2.5-flash-lite`, `gemini-2.5-pro` (versões 1.5 e 2.0 descontinuadas)
 
 #### 4. **Database:**
 - **Plans**: `useTextCorrector` (boolean)

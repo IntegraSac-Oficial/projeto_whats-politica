@@ -99,16 +99,25 @@ const AiTranscriber = ({ settings }) => {
                 label="OpenAI API Key"
                 variant="outlined"
                 value={settingsState.aiTranscriberOpenAiApiKey}
-                onChange={async (e) => {
+                onChange={(e) => {
                   setSettingsState((prev) => ({
                     ...prev,
                     aiTranscriberOpenAiApiKey: e.target.value,
                   }));
-
-                  updateCompanySettings({
-                    column: "aiTranscriberOpenAiApiKey",
-                    data: e.target.value,
-                  });
+                }}
+                onBlur={async (e) => {
+                  const value = e.target.value;
+                  try {
+                    await updateCompanySettings({
+                      column: "aiTranscriberOpenAiApiKey",
+                      data: value,
+                    });
+                    toast.success("Chave de API OpenAI atualizada!");
+                  } catch (error) {
+                    toast.error(
+                      error?.message || "Erro ao atualizar chave de API OpenAI"
+                    );
+                  }
                 }}
               />
             </FormControl>
@@ -124,16 +133,25 @@ const AiTranscriber = ({ settings }) => {
                 label="Groq API Key"
                 variant="outlined"
                 value={settingsState.aiTranscriberGroqApiKey}
-                onChange={async (e) => {
+                onChange={(e) => {
                   setSettingsState((prev) => ({
                     ...prev,
                     aiTranscriberGroqApiKey: e.target.value,
                   }));
-
-                  updateCompanySettings({
-                    column: "aiTranscriberGroqApiKey",
-                    data: e.target.value,
-                  });
+                }}
+                onBlur={async (e) => {
+                  const value = e.target.value;
+                  try {
+                    await updateCompanySettings({
+                      column: "aiTranscriberGroqApiKey",
+                      data: value,
+                    });
+                    toast.success("Chave de API Groq atualizada!");
+                  } catch (error) {
+                    toast.error(
+                      error?.message || "Erro ao atualizar chave de API Groq"
+                    );
+                  }
                 }}
               />
             </FormControl>
@@ -149,16 +167,25 @@ const AiTranscriber = ({ settings }) => {
                 label="Gemini API Key"
                 variant="outlined"
                 value={settingsState.aiTranscriberGeminiApiKey}
-                onChange={async (e) => {
+                onChange={(e) => {
                   setSettingsState((prev) => ({
                     ...prev,
                     aiTranscriberGeminiApiKey: e.target.value,
                   }));
-
-                  updateCompanySettings({
-                    column: "aiTranscriberGeminiApiKey",
-                    data: e.target.value,
-                  });
+                }}
+                onBlur={async (e) => {
+                  const value = e.target.value;
+                  try {
+                    await updateCompanySettings({
+                      column: "aiTranscriberGeminiApiKey",
+                      data: value,
+                    });
+                    toast.success("Chave de API Gemini atualizada!");
+                  } catch (error) {
+                    toast.error(
+                      error?.message || "Erro ao atualizar chave de API Gemini"
+                    );
+                  }
                 }}
               />
             </FormControl>
@@ -302,22 +329,9 @@ const AiTranscriber = ({ settings }) => {
                 <MenuItem value="distil-whisper-large-v3-en">
                   Groq - distil-whisper-large-v3-en
                 </MenuItem>
-                {/* Gemini */}
-                <MenuItem value="gemini-2.0-flash">
-                  Gemini - gemini-2.0-flash
-                </MenuItem>
-                <MenuItem value="gemini-2.0-flash-lite">
-                  Gemini - gemini-2.0-flash-lite
-                </MenuItem>
-                <MenuItem value="gemini-2.0-pro-exp-02-05">
-                  Gemini - gemini-2.0-pro-exp-02-05
-                </MenuItem>
-                <MenuItem value="gemini-1.5-pro">Gemini - gemini-1.5-pro</MenuItem>
-                <MenuItem value="gemini-1.5-flash">
-                  Gemini - gemini-1.5-flash
-                </MenuItem>
-                <MenuItem value="gemini-1.5-flash-8b">
-                  Gemini - gemini-1.5-flash-8b
+                {/* Gemini - Apenas o Pro suporta áudio */}
+                <MenuItem value="gemini-2.5-pro">
+                  Gemini - gemini-2.5-pro (único que suporta áudio)
                 </MenuItem>
               </Select>
             </FormControl>
@@ -461,22 +475,9 @@ const AiTranscriber = ({ settings }) => {
                 <MenuItem value="distil-whisper-large-v3-en">
                   Groq - distil-whisper-large-v3-en
                 </MenuItem>
-                {/* Gemini */}
-                <MenuItem value="gemini-2.0-flash">
-                  Gemini - gemini-2.0-flash
-                </MenuItem>
-                <MenuItem value="gemini-2.0-flash-lite">
-                  Gemini - gemini-2.0-flash-lite
-                </MenuItem>
-                <MenuItem value="gemini-2.0-pro-exp-02-05">
-                  Gemini - gemini-2.0-pro-exp-02-05
-                </MenuItem>
-                <MenuItem value="gemini-1.5-pro">Gemini - gemini-1.5-pro</MenuItem>
-                <MenuItem value="gemini-1.5-flash">
-                  Gemini - gemini-1.5-flash
-                </MenuItem>
-                <MenuItem value="gemini-1.5-flash-8b">
-                  Gemini - gemini-1.5-flash-8b
+                {/* Gemini - Apenas o Pro suporta áudio */}
+                <MenuItem value="gemini-2.5-pro">
+                  Gemini - gemini-2.5-pro (único que suporta áudio)
                 </MenuItem>
               </Select>
             </FormControl>

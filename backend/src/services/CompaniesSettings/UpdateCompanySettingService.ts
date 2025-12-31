@@ -24,6 +24,8 @@ const UpdateCompanySettingsService = async ({ companyId, column, data }: Params)
       "aiTranscriptionExecutionMethodOnNormalTickets", "aiTranscriptionExecutionMethodOnGroupTickets",
       "aiTranscriptionPrivateModeOnNormalTickets", "aiTranscriptionPrivateModeOnGroupTickets",
       "aiTranscriptionModelOnNormalTickets", "aiTranscriptionModelOnGroupTickets",
+      "useTextCorrector", "textCorrectorModel", "textCorrectorOpenAiApiKey",
+      "textCorrectorGroqApiKey", "textCorrectorGeminiApiKey",
       "createdAt", "updatedAt"
     ];
 

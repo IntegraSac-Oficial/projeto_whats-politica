@@ -41,6 +41,7 @@ import {
   Quote,
   Camera,
   CalendarClock,
+  PenTool,
 } from "lucide-react";
 import clsx from "clsx";
 import axios from "axios";
@@ -59,6 +60,8 @@ import useQuickMessages from "../../hooks/useQuickMessages";
 import ContactSendModal from "../ContactSendModal";
 import CameraModal from "../CameraModal";
 import useCompanySettings from "../../hooks/useSettings/companySettings";
+import usePlans from "../../hooks/usePlans";
+import useTextCorrector from "../../hooks/useTextCorrector";
 import MessageUploadMedias from "../MessageUploadMedias";
 import ScheduleModal from "../ScheduleModal";
 import AudioWaveform from "./AudioWaveform";
@@ -709,7 +712,11 @@ const MessageInput = ({
   const [appointmentModalOpen, setAppointmentModalOpen] = useState(false);
 
   const [signMessagePar, setSignMessagePar] = useState(false);
-  const { get: getSetting } = useCompanySettings();
+  const { get: getSetting, getAll: getCompanySettings } = useCompanySettings();
+  const { getPlanCompany } = usePlans();
+  const { correct: correctText, isLoading: isCorrectingText } = useTextCorrector();
+  const [textCorrectorEnabledOnPlan, setTextCorrectorEnabledOnPlan] = useState(false);
+  const [textCorrectorEnabledOnCompany, setTextCorrectorEnabledOnCompany] = useState(false);
   const [signMessage, setSignMessage] = useState(true);
   const [privateMessage, setPrivateMessage] = useState(false);
   const [privateMessageInputVisible, setPrivateMessageInputVisible] =
@@ -816,9 +823,46 @@ const MessageInput = ({
     fetchSettings();
   }, [getSetting]);
 
+  useEffect(() => {
+    const checkTextCorrectorAccess = async () => {
+      if (!user?.companyId) return;
+
+      try {
+        const planConfigs = await getPlanCompany({}, user.companyId);
+        setTextCorrectorEnabledOnPlan(planConfigs?.plan?.useTextCorrector || false);
+
+        const settings = await getCompanySettings();
+        setTextCorrectorEnabledOnCompany(settings?.useTextCorrector === "enabled");
+      } catch (error) {
+        console.error("Error checking text corrector access:", error);
+        setTextCorrectorEnabledOnPlan(false);
+        setTextCorrectorEnabledOnCompany(false);
+      }
+    };
+
+    checkTextCorrectorAccess();
+  }, [user?.companyId, getPlanCompany, getCompanySettings]);
+
   const handleSendLinkVideo = async () => {
     const link = `https://meet.jit.si/${ticketId}`;
     setInputMessage(link);
+  };
+
+  const handleCorrectText = async () => {
+    if (!inputMessage || !inputMessage.trim() || isCorrectingText) {
+      return;
+    }
+
+    try {
+      const result = await correctText(inputMessage);
+      if (result && result.text) {
+        setInputMessage(result.text);
+        toast.success("Texto corrigido com sucesso!");
+      }
+    } catch (error) {
+      console.error("Error correcting text:", error);
+      toast.error("Erro ao corrigir texto. Tente novamente.");
+    }
   };
 
   const handleChangeInput = (e) => {
@@ -2163,6 +2207,28 @@ const MessageInput = ({
                       />
 
                       <div style={{ flex: 1 }} />
+
+                      {inputMessage &&
+                        textCorrectorEnabledOnPlan &&
+                        textCorrectorEnabledOnCompany && (
+                          <Tooltip title="Corrigir Texto">
+                            <span>
+                              <IconButton
+                                className={classes.attachButton}
+                                aria-label="correctText"
+                                component="span"
+                                onClick={handleCorrectText}
+                                disabled={loading || isCorrectingText}
+                              >
+                                {isCorrectingText ? (
+                                  <CircularProgress size={18} />
+                                ) : (
+                                  <PenTool size={18} />
+                                )}
+                              </IconButton>
+                            </span>
+                          </Tooltip>
+                        )}
 
                       {inputMessage ? (
                         <Tooltip

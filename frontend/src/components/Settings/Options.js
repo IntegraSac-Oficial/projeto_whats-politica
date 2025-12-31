@@ -20,6 +20,7 @@ import { i18n } from "../../translate/i18n";
 import useCompanySettings from "../../hooks/useSettings/companySettings";
 import { useToast } from "../../hooks/useToast";
 import AiTranscriberModal from "./AiTranscriberModal";
+import AiTextCorrectorModal from "./AiTextCorrectorModal";
 import usePlans from "../../hooks/usePlans";
 import { AuthContext } from "../../context/Auth/AuthContext";
 import {
@@ -38,6 +39,7 @@ import {
   Tag as TagIcon,
   Bell as BellIcon,
   Calendar as CalendarIcon,
+  Edit as EditIcon,
 } from "lucide-react";
 
 const useStyles = makeStyles((theme) => ({
@@ -202,6 +204,7 @@ export default function Options(props) {
   const { user: authUser } = useContext(AuthContext);
   const { getPlanCompany } = usePlans();
   const [planAllowsAiTranscriber, setPlanAllowsAiTranscriber] = useState(false);
+  const [planAllowsTextCorrector, setPlanAllowsTextCorrector] = useState(false);
   const [userRating, setUserRating] = useState("disabled");
   const [scheduleType, setScheduleType] = useState("disabled");
 
@@ -310,6 +313,10 @@ export default function Options(props) {
   const [loadingUseAiTranscriber, setLoadingUseAiTranscriber] = useState(false);
   const [aiTranscriberModalOpen, setAiTranscriberModalOpen] = useState(false);
 
+  const [useTextCorrector, setUseTextCorrector] = useState("disabled");
+  const [loadingUseTextCorrector, setLoadingUseTextCorrector] = useState(false);
+  const [textCorrectorModalOpen, setTextCorrectorModalOpen] = useState(false);
+
   const { update: updateUserCreation } = useSettings();
 
   const { update } = useCompanySettings();
@@ -325,9 +332,11 @@ export default function Options(props) {
       try {
         const planConfigs = await getPlanCompany({}, authUser.companyId);
         setPlanAllowsAiTranscriber(planConfigs?.plan?.useAiTranscriber || false);
+        setPlanAllowsTextCorrector(planConfigs?.plan?.useTextCorrector || false);
       } catch (error) {
         console.error("Error checking plan access:", error);
         setPlanAllowsAiTranscriber(false);
+        setPlanAllowsTextCorrector(false);
       }
     };
 
@@ -407,6 +416,7 @@ export default function Options(props) {
         setSendQueuePositionMessage(value);
       if (key === "showNotificationPending") setShowNotificationPending(value);
       if (key === "useAiTranscriber") setUseAiTranscriber(value || "disabled");
+      if (key === "useTextCorrector") setUseTextCorrector(value || "disabled");
     }
   }, [settings]);
 
@@ -815,6 +825,21 @@ export default function Options(props) {
     setLoadingUseAiTranscriber(false);
   }
 
+  async function handleUseTextCorrector(value) {
+    setUseTextCorrector(value);
+    setLoadingUseTextCorrector(true);
+    try {
+      await runWithMinDelay(
+        update({ column: "useTextCorrector", data: value }),
+        500
+      );
+      toastToggle(value === "enabled");
+    } catch (e) {
+      toast.error(e);
+    }
+    setLoadingUseTextCorrector(false);
+  }
+
   return (
     <>
       <Grid spacing={1} container>
@@ -989,40 +1014,6 @@ export default function Options(props) {
           </FormControl>
         </Grid>
 
-        {planAllowsAiTranscriber && (
-          <Grid xs={12} sm={6} md={4} lg={3} item>
-            <FormControl className={classes.selectContainer}>
-              <OptionCard
-                Icon={MicIcon}
-                title="🎤 Transcrição de Áudio via IA"
-                subtitle="Habilita transcrição automática de mensagens de áudio usando inteligência artificial."
-                checked={useAiTranscriber === "enabled"}
-                disabled={loadingUseAiTranscriber}
-                onToggle={(v) =>
-                  handleUseAiTranscriber(v ? "enabled" : "disabled")
-                }
-                actionButton={
-                  useAiTranscriber === "enabled" ? (
-                    <Button
-                      variant="outlined"
-                      size="small"
-                      color="primary"
-                      startIcon={<SettingsIcon />}
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        setAiTranscriberModalOpen(true);
-                      }}
-                      style={{ textTransform: 'none' }}
-                    >
-                      Configurar
-                    </Button>
-                  ) : null
-                }
-              />
-            </FormControl>
-          </Grid>
-        )}
-
         <Grid xs={12} sm={6} md={4} lg={3} item>
           <FormControl className={classes.selectContainer}>
             <OptionCard
@@ -1035,6 +1026,78 @@ export default function Options(props) {
             />
           </FormControl>
         </Grid>
+
+        {(planAllowsAiTranscriber || planAllowsTextCorrector) && (
+          <>
+            {planAllowsTextCorrector && (
+              <Grid xs={12} sm={6} md={4} lg={3} item>
+                <FormControl className={classes.selectContainer}>
+                  <OptionCard
+                    Icon={EditIcon}
+                    title="✏️ Correção de Texto via IA"
+                    subtitle="Habilita correção automática de erros gramaticais e de digitação em mensagens usando inteligência artificial."
+                    checked={useTextCorrector === "enabled"}
+                    disabled={loadingUseTextCorrector}
+                    onToggle={(v) =>
+                      handleUseTextCorrector(v ? "enabled" : "disabled")
+                    }
+                    actionButton={
+                      useTextCorrector === "enabled" ? (
+                        <Button
+                          variant="outlined"
+                          size="small"
+                          color="primary"
+                          startIcon={<SettingsIcon />}
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            setTextCorrectorModalOpen(true);
+                          }}
+                          style={{ textTransform: 'none' }}
+                        >
+                          Configurar
+                        </Button>
+                      ) : null
+                    }
+                  />
+                </FormControl>
+              </Grid>
+            )}
+
+            {planAllowsAiTranscriber && (
+              <Grid xs={12} sm={6} md={4} lg={3} item>
+                <FormControl className={classes.selectContainer}>
+                  <OptionCard
+                    Icon={MicIcon}
+                    title="🎤 Transcrição de Áudio via IA"
+                    subtitle="Habilita transcrição automática de mensagens de áudio usando inteligência artificial."
+                    checked={useAiTranscriber === "enabled"}
+                    disabled={loadingUseAiTranscriber}
+                    onToggle={(v) =>
+                      handleUseAiTranscriber(v ? "enabled" : "disabled")
+                    }
+                    actionButton={
+                      useAiTranscriber === "enabled" ? (
+                        <Button
+                          variant="outlined"
+                          size="small"
+                          color="primary"
+                          startIcon={<SettingsIcon />}
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            setAiTranscriberModalOpen(true);
+                          }}
+                          style={{ textTransform: 'none' }}
+                        >
+                          Configurar
+                        </Button>
+                      ) : null
+                    }
+                  />
+                </FormControl>
+              </Grid>
+            )}
+          </>
+        )}
 
         <Grid xs={12} sm={6} md={4} lg={3} item>
           <FormControl className={classes.selectContainer}>
@@ -1374,6 +1437,13 @@ export default function Options(props) {
       <AiTranscriberModal
         open={aiTranscriberModalOpen}
         onClose={() => setAiTranscriberModalOpen(false)}
+        settings={settings}
+      />
+
+      {/* Modal de Configuração de Correção de Texto via IA */}
+      <AiTextCorrectorModal
+        open={textCorrectorModalOpen}
+        onClose={() => setTextCorrectorModalOpen(false)}
         settings={settings}
       />
     </>

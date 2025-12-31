@@ -63,7 +63,8 @@ const ShowUserService = async (
               "useOpenAi",
               "useKanban",
               "useApiDocs",
-              "useAiTranscriber"
+              "useAiTranscriber",
+              "useTextCorrector"
             ]
           }
         ]

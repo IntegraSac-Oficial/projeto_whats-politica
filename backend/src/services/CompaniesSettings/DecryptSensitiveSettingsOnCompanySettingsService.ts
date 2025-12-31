@@ -26,6 +26,23 @@ export default async function DecryptSensitiveSettingsOnCompanySettingsService({
     );
   }
 
+  // Text Corrector API Keys
+  if (companiesSettings.textCorrectorOpenAiApiKey) {
+    companiesSettings.textCorrectorOpenAiApiKey = encryptor.decrypt(
+      companiesSettings.textCorrectorOpenAiApiKey
+    );
+  }
+  if (companiesSettings.textCorrectorGroqApiKey) {
+    companiesSettings.textCorrectorGroqApiKey = encryptor.decrypt(
+      companiesSettings.textCorrectorGroqApiKey
+    );
+  }
+  if (companiesSettings.textCorrectorGeminiApiKey) {
+    companiesSettings.textCorrectorGeminiApiKey = encryptor.decrypt(
+      companiesSettings.textCorrectorGeminiApiKey
+    );
+  }
+
   return companiesSettings;
 }
 

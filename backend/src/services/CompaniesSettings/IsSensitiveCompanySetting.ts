@@ -12,6 +12,14 @@ export default function IsSensitiveCompanySetting({ column }: IProps): boolean {
     case "aiTranscriberGeminiApiKey":
       return true;
 
+    // Text Corrector
+    case "textCorrectorOpenAiApiKey":
+      return true;
+    case "textCorrectorGroqApiKey":
+      return true;
+    case "textCorrectorGeminiApiKey":
+      return true;
+
     default:
       return false;
   }

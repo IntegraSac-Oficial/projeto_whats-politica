@@ -93,6 +93,10 @@ class Plan extends Model<Plan> {
   @Default(false)
   @Column
   useAiTranscriber: boolean;
+
+  @Default(false)
+  @Column
+  useTextCorrector: boolean;
 }
 
 export default Plan;

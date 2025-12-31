@@ -98,11 +98,22 @@ export const transcribe = async ({
     });
 
     return transcription;
-  } catch (err) {
+  } catch (err: any) {
     if (err instanceof TranscriptorNotFoundError) {
       logger.error(`Transcriptor not found for model: ${transcriptionModel}`);
     } else {
-      logger.error(`Unknown error on transcriber: ${JSON.stringify(err)}`);
+      const errorMessage = err?.message || "Unknown error";
+      const errorStack = err?.stack || "No stack trace";
+      const errorResponse = err?.response?.data || err?.response || null;
+      const errorDetails = {
+        message: errorMessage,
+        model: transcriptionModel,
+        companyId,
+        messageId,
+        response: errorResponse,
+        stack: errorStack
+      };
+      logger.error(`Error on transcriber: ${errorMessage}`, errorDetails);
     }
 
     throw err;
@@ -197,11 +208,22 @@ export const transcribeFromMe = async ({
     });
 
     return transcription;
-  } catch (err) {
+  } catch (err: any) {
     if (err instanceof TranscriptorNotFoundError) {
       logger.error(`Transcriptor not found for model: ${transcriptionModel}`);
     } else {
-      logger.error(`Unknown error on transcriber: ${JSON.stringify(err)}`);
+      const errorMessage = err?.message || "Unknown error";
+      const errorStack = err?.stack || "No stack trace";
+      const errorResponse = err?.response?.data || err?.response || null;
+      const errorDetails = {
+        message: errorMessage,
+        model: transcriptionModel,
+        companyId,
+        messageId,
+        response: errorResponse,
+        stack: errorStack
+      };
+      logger.error(`Error on transcriber: ${errorMessage}`, errorDetails);
     }
 
     throw err;
