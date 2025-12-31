@@ -11,6 +11,8 @@ import moment from "moment";
 import CreateLogTicketService from "../TicketServices/CreateLogTicketService";
 import FindOrCreateATicketTrakingService from "../TicketServices/FindOrCreateATicketTrakingService";
 import UpdateTicketService from "../TicketServices/UpdateTicketService";
+import { msgsd, hour as hourFunc, date as dateFunc, control } from "../../helpers/Mustache";
+import ShowTicketService from "../TicketServices/ShowTicketService";
 import {
   TNodes,
   IStartNode,
@@ -274,8 +276,8 @@ class ExecuteFlowBuilderService {
         return; // Retornar silenciosamente sem executar o fluxo
       }
 
-      // Initialize context
-      this.initializeContext(ticket, contact, message, +flowId, companyId, variables);
+      // Initialize context (load full ticket with relations for system variables)
+      await this.initializeContext(ticket, contact, message, +flowId, companyId, variables);
       
       // Initialize execution tracking
       this.executionStartTime = Date.now();
@@ -376,14 +378,14 @@ class ExecuteFlowBuilderService {
   /**
    * Initialize execution context
    */
-  private initializeContext(
+  private async initializeContext(
     ticket: Ticket,
     contact: Contact,
     message: string | undefined,
     flowId: number,
     companyId: number,
     externalVariables?: Record<string, any>
-  ): void {
+  ): Promise<void> {
     logger.info(`🔧 [CONTEXT DEBUG] Initializing context for flowId: ${flowId}, companyId: ${companyId}`);
     
     const flowVariables = (this.flowBuilder?.variables as Record<string, any>) || {};
@@ -398,9 +400,43 @@ class ExecuteFlowBuilderService {
     
     logger.info(`🔧 [CONTEXT DEBUG] Merged variables (before system variables): ${JSON.stringify(variables)}`);
     
+    // Load full ticket with relations for system variables (queue, whatsapp, company)
+    let fullTicket: Ticket;
+    try {
+      fullTicket = await ShowTicketService(ticket.id, companyId);
+    } catch (error) {
+      logger.warn(`Failed to load full ticket, using basic ticket: ${error}`);
+      fullTicket = ticket as any; // Fallback to basic ticket
+    }
+    
+    // Get system variable values using helper functions from Mustache.ts
+    const greeting = msgsd(); // Returns "Bom dia", "Boa tarde", "Boa noite", or "Boa madrugada"
+    const hourValue = hourFunc(); // Returns "HH:MM:SS"
+    const dateValue = dateFunc(); // Returns "DD-MM-YYYY"
+    const protocolValue = control() + (fullTicket.id?.toString() || ""); // Protocol format
+    
+    // Get queue name (fallback to empty string if not found)
+    const queueName = (fullTicket as any)?.queue?.name || "";
+    
+    // Get connection/whatsapp name (fallback to empty string if not found)
+    const connectionName = (fullTicket as any)?.whatsapp?.name || "";
+    
+    // Get company name (fallback to empty string if not found)
+    const companyName = (fullTicket as any)?.company?.name || "";
+    
+    // Get user name if available
+    const userName = (fullTicket as any)?.user?.name || "";
+    
+    // Format dataHora: "DD-MM-YYYY às HH:MM:SS"
+    const dataHoraValue = `${dateValue} às ${hourValue}`;
+    
+    // Get weekday name (pt-BR)
+    const weekDayNames = ['Domingo', 'Segunda', 'Terça', 'Quarta', 'Quinta', 'Sexta', 'Sábado'];
+    const weekDayValue = weekDayNames[new Date().getDay()] || '';
+    
     // Add system variables
     this.context = {
-      ticket,
+      ticket: fullTicket,
       contact,
       flowId,
       companyId,
@@ -408,20 +444,25 @@ class ExecuteFlowBuilderService {
       userInput: message,
       variables: {
         ...variables,
-        // System variables
+        // System variables - using same format as Mustache.ts and ShowSystemVariablesService
         message: message || "", // Add message to variables for template replacement
         firstName: contact.name?.split(" ")[0] || "",
         name: contact.name || "",
         number: contact.number || "",
-        ticketId: ticket.id,
-        user: ticket.userId || "",
-        ms: Date.now(),
-        hour: new Date().getHours(),
-        date: new Date().toLocaleDateString("pt-BR"),
-        dataHora: new Date().toLocaleString("pt-BR"),
-        weekDay: new Date().getDay(),
-        queue: ticket.queueId || "",
-        connection: ticket.whatsappId || ""
+        ticketId: fullTicket.id,
+        ticket_id: fullTicket.id, // Alias for ticketId (some systems use this)
+        user: fullTicket.userId || "",
+        userName: userName, // User name (atendente)
+        ms: greeting, // Saudação: "Bom dia", "Boa tarde", "Boa noite", "Boa madrugada"
+        hour: hourValue, // Format: "HH:MM:SS"
+        date: dateValue, // Format: "DD-MM-YYYY"
+        dataHora: dataHoraValue, // Format: "DD-MM-YYYY às HH:MM:SS"
+        weekDay: weekDayValue, // Day name: "Segunda", "Terça", etc.
+        queue: queueName, // Queue name (not ID)
+        connection: connectionName, // Connection/WhatsApp name (not ID)
+        protocol: protocolValue, // Protocol format
+        nameCompany: companyName, // Company name
+        name_company: companyName // Alias for nameCompany (some systems use underscore)
       }
     };
     
@@ -4763,7 +4804,7 @@ class ExecuteFlowBuilderService {
       }
       
       // Restore context
-      this.initializeContext(ticket, contact, userInput, execution.flowBuilderId, execution.companyId);
+      await this.initializeContext(ticket, contact, userInput, execution.flowBuilderId, execution.companyId);
       this.context.variables = execution.variables;
       this.context.userInput = userInput;
       // Update message variable when userInput is set
@@ -5144,6 +5185,19 @@ class ExecuteFlowBuilderService {
       ...testVariables
     };
 
+    // Get system variable values using helper functions from Mustache.ts (same as production)
+    const greeting = msgsd(); // Returns "Bom dia", "Boa tarde", "Boa noite", or "Boa madrugada"
+    const hourValue = hourFunc(); // Returns "HH:MM:SS"
+    const dateValue = dateFunc(); // Returns "DD-MM-YYYY"
+    const protocolValue = control() + (mockTicket.id?.toString() || ""); // Protocol format
+    
+    // Format dataHora: "DD-MM-YYYY às HH:MM:SS"
+    const dataHoraValue = `${dateValue} às ${hourValue}`;
+    
+    // Get weekday name (pt-BR)
+    const weekDayNames = ['Domingo', 'Segunda', 'Terça', 'Quarta', 'Quinta', 'Sexta', 'Sábado'];
+    const weekDayValue = weekDayNames[new Date().getDay()] || '';
+    
     this.context = {
       ticket: mockTicket,
       contact: mockContact,
@@ -5153,19 +5207,25 @@ class ExecuteFlowBuilderService {
       userInput: message,
       variables: {
         ...variables,
-        // System variables
+        // System variables - using same format as production (Mustache.ts)
+        message: message || "",
         firstName: mockContact.name?.split(" ")[0] || "Teste",
         name: mockContact.name || "Contato de Teste",
         number: mockContact.number || "5511999999999",
         ticketId: mockTicket.id,
+        ticket_id: mockTicket.id, // Alias for ticketId
         user: mockTicket.userId || "",
-        ms: Date.now(),
-        hour: new Date().getHours(),
-        date: new Date().toLocaleDateString("pt-BR"),
-        dataHora: new Date().toLocaleString("pt-BR"),
-        weekDay: new Date().getDay(),
-        queue: mockTicket.queueId || "",
-        connection: mockTicket.whatsappId || ""
+        userName: "", // Mock user name
+        ms: greeting, // Saudação: "Bom dia", "Boa tarde", "Boa noite", "Boa madrugada"
+        hour: hourValue, // Format: "HH:MM:SS"
+        date: dateValue, // Format: "DD-MM-YYYY"
+        dataHora: dataHoraValue, // Format: "DD-MM-YYYY às HH:MM:SS"
+        weekDay: weekDayValue, // Day name: "Segunda", "Terça", etc.
+        queue: "", // Mock queue name
+        connection: "", // Mock connection name
+        protocol: protocolValue, // Protocol format
+        nameCompany: "", // Mock company name
+        name_company: "" // Alias for nameCompany
       }
     };
 

@@ -30,6 +30,7 @@ import {
 import { DragDropContext, Droppable, Draggable } from 'react-beautiful-dnd';
 import { toast } from 'react-toastify';
 import { getNodeColorByCategory } from '../../pages/FlowBuilderConfig/types';
+import { SYSTEM_VARIABLES_LIST, DEFAULT_SYSTEM_VARIABLES } from '../../constants/systemVariables';
 
 import api from '../../services/api';
 
@@ -1115,24 +1116,108 @@ const FlowBuilderSingleBlockModal = ({
             onClose={handleVariableClose} 
             PaperProps={{ 
               style: { 
-                maxHeight: 300, 
-                width: '250px', 
+                maxHeight: 400, 
+                width: '280px', 
                 backgroundColor: theme.palette.background.paper 
               } 
             }} 
             MenuListProps={{ 'aria-labelledby': 'variable-menu-button' }}
           >
-            {Object.keys(variables).length > 0 ? (
-              Object.keys(variables).map(variable => (
-                <MenuItem 
-                  key={variable} 
-                  onClick={() => handleVariableSelect(variable, anchorEl?.number)} 
-                  style={{ fontSize: '14px', color: theme.palette.text.primary }}
-                >
-                  {variable}
+            {/* System Variables */}
+            {SYSTEM_VARIABLES_LIST && SYSTEM_VARIABLES_LIST.length > 0 && (
+              <>
+                <MenuItem disabled style={{ 
+                  fontSize: '12px', 
+                  fontWeight: 600,
+                  color: darkMode ? 'rgba(255, 255, 255, 0.5)' : '#64748b',
+                  textTransform: 'uppercase',
+                  letterSpacing: '0.5px',
+                  paddingTop: '12px',
+                  paddingBottom: '6px'
+                }}>
+                  Variáveis do Sistema
                 </MenuItem>
-              ))
-            ) : (
+                {SYSTEM_VARIABLES_LIST.map(variable => {
+                  const displayName = DEFAULT_SYSTEM_VARIABLES[variable] || variable;
+                  return (
+                    <MenuItem 
+                      key={variable} 
+                      onClick={() => handleVariableSelect(variable, anchorEl?.number)} 
+                      style={{ 
+                        fontSize: '14px', 
+                        color: theme.palette.text.primary,
+                        paddingLeft: '24px',
+                        paddingTop: '8px',
+                        paddingBottom: '8px'
+                      }}
+                    >
+                      <div style={{ display: 'flex', flexDirection: 'column', width: '100%' }}>
+                        <span style={{ fontWeight: 500 }}>{displayName}</span>
+                        <span style={{ 
+                          fontSize: '12px', 
+                          color: darkMode ? 'rgba(255, 255, 255, 0.5)' : '#64748b',
+                          fontFamily: 'monospace'
+                        }}>
+                          {`{{${variable}}}`}
+                        </span>
+                      </div>
+                    </MenuItem>
+                  );
+                })}
+              </>
+            )}
+            
+            {/* Custom Variables */}
+            {variables && Object.keys(variables).length > 0 && (
+              <>
+                {SYSTEM_VARIABLES_LIST && SYSTEM_VARIABLES_LIST.length > 0 && (
+                  <MenuItem disabled style={{ 
+                    fontSize: '12px', 
+                    fontWeight: 600,
+                    color: darkMode ? 'rgba(255, 255, 255, 0.5)' : '#64748b',
+                    textTransform: 'uppercase',
+                    letterSpacing: '0.5px',
+                    paddingTop: '12px',
+                    paddingBottom: '6px',
+                    marginTop: '4px',
+                    borderTop: `1px solid ${darkMode ? 'rgba(255, 255, 255, 0.1)' : 'rgba(0, 0, 0, 0.1)'}`
+                  }}>
+                    Variáveis Personalizadas
+                  </MenuItem>
+                )}
+                {Object.keys(variables)
+                  .filter(v => !SYSTEM_VARIABLES_LIST.includes(v))
+                  .map(variable => (
+                    <MenuItem 
+                      key={variable} 
+                      onClick={() => handleVariableSelect(variable, anchorEl?.number)} 
+                      style={{ 
+                        fontSize: '14px', 
+                        color: theme.palette.text.primary,
+                        paddingLeft: SYSTEM_VARIABLES_LIST && SYSTEM_VARIABLES_LIST.length > 0 ? '24px' : '16px',
+                        paddingTop: '8px',
+                        paddingBottom: '8px'
+                      }}
+                    >
+                      <div style={{ display: 'flex', flexDirection: 'column', width: '100%' }}>
+                        <span style={{ fontWeight: 500 }}>{variable}</span>
+                        <span style={{ 
+                          fontSize: '12px', 
+                          color: darkMode ? 'rgba(255, 255, 255, 0.5)' : '#64748b',
+                          fontFamily: 'monospace'
+                        }}>
+                          {`{{${variable}}}`}
+                        </span>
+                      </div>
+                    </MenuItem>
+                  ))
+                }
+              </>
+            )}
+            
+            {/* No variables message */}
+            {(!SYSTEM_VARIABLES_LIST || SYSTEM_VARIABLES_LIST.length === 0) && 
+             (!variables || Object.keys(variables).length === 0) && (
               <MenuItem disabled style={{ fontSize: '14px' }}>
                 Nenhuma variável disponível
               </MenuItem>
