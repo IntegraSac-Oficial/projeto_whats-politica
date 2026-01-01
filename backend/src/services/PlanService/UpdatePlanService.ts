@@ -22,6 +22,8 @@ interface PlanData {
   useApiDocs?: boolean;
   useAiTranscriber?: boolean;
   useTextCorrector?: boolean;
+  useSales?: boolean;
+  usePipeline?: boolean;
   isPublic?: boolean;
   diskQuota?: number;
 }
@@ -43,12 +45,14 @@ const UpdatePlanService = async ({
   useKanban,
   useOpenAi,
   useIntegrations,
-  useApiDocs,
-  useAiTranscriber,
-  useTextCorrector,
-  isPublic,
-  diskQuota
-}: PlanData): Promise<Plan> => {
+    useApiDocs,
+    useAiTranscriber,
+    useTextCorrector,
+    useSales,
+    usePipeline,
+    isPublic,
+    diskQuota
+  }: PlanData): Promise<Plan> => {
   const plan = await ShowPlanService(id);
 
   if (!plan) {
@@ -74,6 +78,8 @@ const UpdatePlanService = async ({
     useApiDocs,
     useAiTranscriber,
     useTextCorrector,
+    useSales,
+    usePipeline,
     isPublic,
     diskQuota
   });

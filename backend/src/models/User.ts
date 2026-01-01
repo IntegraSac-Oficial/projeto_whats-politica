@@ -170,6 +170,10 @@ class User extends Model<User> {
   @Column
   allowConnections: string;
 
+  @Default("disabled")
+  @Column
+  allowPipeline: string;
+
   @BeforeDestroy
   static async updateChatbotsUsersReferences(user: User) {
     await Chatbot.update(

@@ -1113,6 +1113,9 @@ const messages = {
           allConnections: "Gerenciar conexões",
           reports: "Relatórios",
           management: "Gerência",
+          catalog: "Catálogo",
+          orders: "Pedidos",
+          sales: "Vendas",
         },
         appBar: {
           user: {
@@ -1311,6 +1314,14 @@ const messages = {
 
       kanban: {
         title: "Kanban",
+        searchPlaceholder: "Pesquisa",
+        subMenus: {
+          list: "Painel",
+          tags: "Lanes",
+        },
+      },
+      pipeline: {
+        title: "Pipeline",
         searchPlaceholder: "Pesquisa",
         subMenus: {
           list: "Painel",
@@ -1682,6 +1693,7 @@ const messages = {
           useWhatsapp: "Whatsapp",
           useInternalChat: "Chat Interno",
           useSchedules: "Agendamento",
+          useSales: "Vendas",
           createdAt: "Criada Em",
           dueDate: "Vencimento",
           lastLogin: "Ult. Login",
@@ -1721,6 +1733,7 @@ const messages = {
           connections: "Conexões",
           campaigns: "Campanhas",
           schedules: "Agendamentos",
+          useSales: "Vendas",
           enabled: "Habilitadas",
           disabled: "Desabilitadas",
           clear: "Cancelar",

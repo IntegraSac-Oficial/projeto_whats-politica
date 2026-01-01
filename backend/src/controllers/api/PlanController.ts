@@ -52,6 +52,8 @@ type UpdatePlanData = {
   recurrence?: string;
   useOpenAi?: boolean;
   useIntegrations?: boolean;
+  useSales?: boolean;
+  usePipeline?: boolean;
 };
 
 export const index = async (req: Request, res: Response): Promise<Response> => {
@@ -135,7 +137,9 @@ export const update = async (
     trial: Yup.boolean(),
     trialDays: Yup.number(),
     recurrence: Yup.string().required(),
-    useKanban: Yup.boolean()
+    useKanban: Yup.boolean(),
+    useSales: Yup.boolean(),
+    usePipeline: Yup.boolean()
   });
 
   try {
@@ -162,7 +166,9 @@ export const update = async (
     recurrence,
     useKanban,
     useIntegrations,
-    useOpenAi
+    useOpenAi,
+    useSales,
+    usePipeline
   } = planData;
 
   const plan = await UpdatePlanService({
@@ -181,7 +187,9 @@ export const update = async (
     useExternalApi,
     useKanban,
     useIntegrations,
-    useOpenAi
+    useOpenAi,
+    useSales,
+    usePipeline
   });
   return res.status(200).json(plan);
 };

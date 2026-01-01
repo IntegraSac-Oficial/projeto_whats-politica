@@ -51,6 +51,12 @@ import scheduleMessageRoutes from "./ScheduledMessagesRoutes";
 import flowBuilderRoutes from "./flowBuilderRoutes";
 import transcribeRoutes from "./transcribeRoutes";
 import textCorrectorRoutes from "./textCorrectorRoutes";
+import productCategoryRoutes from "./productCategoryRoutes";
+import productRoutes from "./productRoutes";
+import orderRoutes from "./orderRoutes";
+import pipelineRoutes from "./pipelineRoutes";
+import pipelineStageRoutes from "./pipelineStageRoutes";
+import opportunityRoutes from "./opportunityRoutes";
 
 const routes = Router();
 
@@ -110,4 +116,10 @@ routes.use(scheduleMessageRoutes);
 routes.use(flowBuilderRoutes);
 routes.use(transcribeRoutes);
 routes.use(textCorrectorRoutes);
+routes.use(productCategoryRoutes);
+routes.use(productRoutes);
+routes.use(orderRoutes);
+routes.use(pipelineRoutes);
+routes.use(pipelineStageRoutes);
+routes.use(opportunityRoutes);
 export default routes;

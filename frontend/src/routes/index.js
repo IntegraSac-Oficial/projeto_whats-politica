@@ -44,6 +44,9 @@ import Kanban from "../pages/Kanban";
 import TagsKanban from "../pages/TagsKanban";
 import FlowBuilder from "../pages/FlowBuilder";
 import FlowBuilderConfig from "../pages/FlowBuilderConfig";
+import Catalog from "../pages/Catalog";
+import Orders from "../pages/Orders";
+import Pipeline from "../pages/Pipeline";
 const Routes = () => {
   const [showCampaigns, setShowCampaigns] = useState(false);
   const [loading, setLoading] = useState(true);
@@ -278,6 +281,24 @@ const Routes = () => {
                             />
                           </>
                         )}
+                        <Route
+                          exact
+                          path="/catalog"
+                          component={Catalog}
+                          isPrivate
+                        />
+                        <Route
+                          exact
+                          path="/orders"
+                          component={Orders}
+                          isPrivate
+                        />
+                        <Route
+                          exact
+                          path="/pipeline"
+                          component={Pipeline}
+                          isPrivate
+                        />
                         </LoggedInLayout>
                         <HelpDrawer />
                       </WhatsAppsProvider>

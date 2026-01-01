@@ -103,14 +103,16 @@ export function PlanManagerForm(props) {
     useInternalChat: true,
     useExternalApi: true,
     useApiDocs: false,
-    useKanban: true,
-    useOpenAi: true,
-    useIntegrations: true,
-    useAiTranscriber: false,
-    useTextCorrector: false,
-    isPublic: true,
-    diskQuota: 0,
-  });
+      useKanban: true,
+      useSales: true,
+      usePipeline: true,
+      useOpenAi: true,
+      useIntegrations: true,
+      useAiTranscriber: false,
+      useTextCorrector: false,
+      isPublic: true,
+      diskQuota: 0,
+    });
 
   useEffect(() => {
     setRecord(initialValue);
@@ -481,7 +483,61 @@ export function PlanManagerForm(props) {
               </FormControl>
             </Grid>
 
-            {/* OPENAI */}
+            {/* SALES */}
+            <Grid xs={12} sm={8} md={2} item className={classes.rounded}>
+              <FormControl
+                margin="dense"
+                variant="outlined"
+                fullWidth
+                className={classes.rounded}
+              >
+                <InputLabel htmlFor="useSales-selection">{i18n.t("plans.form.useSales")}</InputLabel>
+                <Field
+                  as={Select}
+                  id="useSales-selection"
+                  label={i18n.t("plans.form.useSales")}
+                  labelId="useSales-selection-label"
+                  name="useSales"
+                  margin="dense"
+                >
+                  <MenuItem value={true}>
+                    {i18n.t("plans.form.enabled")}
+                  </MenuItem>
+                  <MenuItem value={false}>
+                    {i18n.t("plans.form.disabled")}
+                  </MenuItem>
+                </Field>
+              </FormControl>
+            </Grid>
+
+            {/* PIPELINE */}
+            <Grid xs={12} sm={8} md={2} item className={classes.rounded}>
+              <FormControl
+                margin="dense"
+                variant="outlined"
+                fullWidth
+                className={classes.rounded}
+              >
+                <InputLabel htmlFor="usePipeline-selection">Pipeline</InputLabel>
+                <Field
+                  as={Select}
+                  id="usePipeline-selection"
+                  label="Pipeline"
+                  labelId="usePipeline-selection-label"
+                  name="usePipeline"
+                  margin="dense"
+                >
+                  <MenuItem value={true}>
+                    {i18n.t("plans.form.enabled")}
+                  </MenuItem>
+                  <MenuItem value={false}>
+                    {i18n.t("plans.form.disabled")}
+                  </MenuItem>
+                </Field>
+              </FormControl>
+            </Grid>
+
+            {/* OPENAI - Ocultado temporariamente
             <Grid xs={12} sm={8} md={2} item className={classes.rounded}>
               <FormControl
                 margin="dense"
@@ -507,6 +563,7 @@ export function PlanManagerForm(props) {
                 </Field>
               </FormControl>
             </Grid>
+            */}
 
             {/* INTEGRACOES */}
             <Grid xs={12} sm={8} md={2} item className={classes.rounded}>
@@ -749,14 +806,16 @@ export default function PlansManager() {
     useSchedules: true,
     useInternalChat: true,
     useExternalApi: true,
-    useKanban: true,
-    useOpenAi: true,
-    useIntegrations: true,
-    useAiTranscriber: false,
-    useTextCorrector: false,
-    isPublic: true,
-    diskQuota: 0,
-  });
+      useKanban: true,
+      useSales: true,
+      usePipeline: true,
+      useOpenAi: true,
+      useIntegrations: true,
+      useAiTranscriber: false,
+      useTextCorrector: false,
+      isPublic: true,
+      diskQuota: 0,
+    });
 
   useEffect(() => {
     loadPlans();
@@ -848,6 +907,8 @@ export default function PlansManager() {
     let useExternalApi = data.useExternalApi === false ? false : true;
     let useApiDocs = data.useApiDocs === false ? false : true;
     let useKanban = data.useKanban === false ? false : true;
+    let useSales = data.useSales === false ? false : true;
+    let usePipeline = data.usePipeline === false ? false : true;
     let useOpenAi = data.useOpenAi === false ? false : true;
     let useIntegrations = data.useIntegrations === false ? false : true;
     let useAiTranscriber = data.useAiTranscriber === false ? false : true;
@@ -870,6 +931,8 @@ export default function PlansManager() {
       useExternalApi,
       useApiDocs,
       useKanban,
+      useSales,
+      usePipeline,
       useOpenAi,
       useIntegrations,
       useAiTranscriber,

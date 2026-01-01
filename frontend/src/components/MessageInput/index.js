@@ -42,6 +42,8 @@ import {
   Camera,
   CalendarClock,
   PenTool,
+  ShoppingCart,
+  Receipt,
 } from "lucide-react";
 import clsx from "clsx";
 import axios from "axios";
@@ -51,6 +53,7 @@ import { ReplyMessageContext } from "../../context/ReplyingMessage/ReplyingMessa
 import { AuthContext } from "../../context/Auth/AuthContext";
 import { ForwardMessageContext } from "../../context/ForwarMessage/ForwardMessageContext";
 import { EditMessageContext } from "../../context/EditingMessage/EditingMessageContext";
+import { Can } from "../Can";
 import { i18n } from "../../translate/i18n";
 import toastError from "../../errors/toastError";
 import useToast from "../../hooks/useToast";
@@ -66,6 +69,8 @@ import MessageUploadMedias from "../MessageUploadMedias";
 import ScheduleModal from "../ScheduleModal";
 import AudioWaveform from "./AudioWaveform";
 import ForwardMessageBar from "../ForwardMessageBar";
+import ProductSelectorModal from "../ProductSelectorModal";
+import OrderModal from "../OrderModal";
 
 const useStyles = makeStyles((theme) => ({
   mainWrapper: {
@@ -723,6 +728,8 @@ const MessageInput = ({
     useState(false);
   const [senVcardModalOpen, setSenVcardModalOpen] = useState(false);
   const [showModalMedias, setShowModalMedias] = useState(false);
+  const [productSelectorModalOpen, setProductSelectorModalOpen] = useState(false);
+  const [orderModalOpen, setOrderModalOpen] = useState(false);
 
   const { list: listQuickMessages } = useQuickMessages();
 
@@ -1891,6 +1898,7 @@ const MessageInput = ({
 
   const AttachmentMenu = ({ disabled }) => {
     const classes = useStyles();
+    const { user: attachmentUser } = useContext(AuthContext);
     const [open, setOpen] = useState(false);
     const attachmentRef = useRef(null);
 
@@ -1899,6 +1907,20 @@ const MessageInput = ({
     };
 
     const attachmentActions = [
+      {
+        icon: <ShoppingCart className={classes.attachmentIcon} size={16} />,
+        name: "Produtos",
+        action: () => setProductSelectorModalOpen(true),
+        color: "#25D366",
+        permission: "products:send",
+      },
+      {
+        icon: <Receipt className={classes.attachmentIcon} size={16} />,
+        name: "Criar Pedido",
+        action: () => setOrderModalOpen(true),
+        color: "#FF9800",
+        permission: "orders:create",
+      },
       {
         icon: <FileText className={classes.attachmentIcon} size={16} />,
         name: i18n.t("messageInput.buttons.document"),
@@ -1950,24 +1972,53 @@ const MessageInput = ({
 
           <Fade in={open}>
             <div className={classes.attachmentMenu}>
-              {attachmentActions.map((action, index) => (
-                <div
-                  key={index}
-                  className={classes.attachmentMenuItem}
-                  onClick={() => {
-                    action.action();
-                    handleClose();
-                  }}
-                >
+              {attachmentActions.map((action, index) => {
+                // Se tiver permissão definida, verificar
+                if (action.permission) {
+                  return (
+                    <Can
+                      key={index}
+                      role={attachmentUser?.profile}
+                      perform={action.permission}
+                      yes={() => (
+                        <div
+                          className={classes.attachmentMenuItem}
+                          onClick={() => {
+                            action.action();
+                            handleClose();
+                          }}
+                        >
+                          <div
+                            className={classes.attachmentItem}
+                            style={{ backgroundColor: action.color }}
+                          >
+                            {action.icon}
+                          </div>
+                          <span className={classes.attachmentText}>{action.name}</span>
+                        </div>
+                      )}
+                    />
+                  );
+                }
+                return (
                   <div
-                    className={classes.attachmentItem}
-                    style={{ backgroundColor: action.color }}
+                    key={index}
+                    className={classes.attachmentMenuItem}
+                    onClick={() => {
+                      action.action();
+                      handleClose();
+                    }}
                   >
-                    {action.icon}
+                    <div
+                      className={classes.attachmentItem}
+                      style={{ backgroundColor: action.color }}
+                    >
+                      {action.icon}
+                    </div>
+                    <span className={classes.attachmentText}>{action.name}</span>
                   </div>
-                  <span className={classes.attachmentText}>{action.name}</span>
-                </div>
-              ))}
+                );
+              })}
             </div>
           </Fade>
         </div>
@@ -2329,6 +2380,24 @@ const MessageInput = ({
             message={inputMessage}
             contactId={contactId}
             lockContactSelection
+          />
+        )}
+
+        {productSelectorModalOpen && (
+          <ProductSelectorModal
+            open={productSelectorModalOpen}
+            onClose={() => setProductSelectorModalOpen(false)}
+            onConfirm={() => {}}
+            ticketId={ticketId}
+          />
+        )}
+
+        {orderModalOpen && (
+          <OrderModal
+            open={orderModalOpen}
+            onClose={() => setOrderModalOpen(false)}
+            ticketId={ticketId}
+            contactId={contactId}
           />
         )}
       </>

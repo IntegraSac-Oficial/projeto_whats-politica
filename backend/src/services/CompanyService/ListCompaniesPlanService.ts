@@ -25,7 +25,8 @@ const ListCompaniesPlanService = async (): Promise<Company[]> => {
           "useKanban",
           "useOpenAi",
           "useIntegrations",
-          "useApiDocs"
+          "useApiDocs",
+          "useSales"
         ]
       },
     ]

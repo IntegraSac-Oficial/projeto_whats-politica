@@ -97,6 +97,14 @@ class Plan extends Model<Plan> {
   @Default(false)
   @Column
   useTextCorrector: boolean;
+
+  @Default(true)
+  @Column
+  useSales: boolean;
+
+  @Default(true)
+  @Column
+  usePipeline: boolean;
 }
 
 export default Plan;

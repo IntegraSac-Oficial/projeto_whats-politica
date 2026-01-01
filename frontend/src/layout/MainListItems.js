@@ -17,6 +17,7 @@ import {
   User,
   Clock,
   Tag,
+  Tags,
   MessageCircle,
   HelpCircle,
   Settings,
@@ -44,6 +45,9 @@ import {
   Wifi,
   WifiOff,
   Workflow,
+  ShoppingCart,
+  Receipt,
+  TrendingUp,
 } from "lucide-react";
 
 import { WhatsAppsContext } from "../context/WhatsApp/WhatsAppsContext";
@@ -147,9 +151,11 @@ const MainListItems = ({ isMobile = false, closeDrawer }) => {
   const [connectionWarning, setConnectionWarning] = useState(false);
   const [showCampaigns, setShowCampaigns] = useState(false);
   const [showKanban, setShowKanban] = useState(false);
+  const [showPipeline, setShowPipeline] = useState(false);
   const [showOpenAi, setShowOpenAi] = useState(false);
   const [showIntegrations, setShowIntegrations] = useState(false);
   const [showSchedules, setShowSchedules] = useState(false);
+  const [showSales, setShowSales] = useState(false);
   // eslint-disable-next-line no-unused-vars
   const [showInternalChat, setShowInternalChat] = useState(false);
   const [showExternalApi, setShowExternalApi] = useState(false);
@@ -168,6 +174,7 @@ const MainListItems = ({ isMobile = false, closeDrawer }) => {
   const [ticketsMenuOpen, setTicketsMenuOpen] = useState(false);
   const [campaignsMenuOpen, setCampaignsMenuOpen] = useState(false);
   const [adminMenuOpen, setAdminMenuOpen] = useState(false);
+  const [salesMenuOpen, setSalesMenuOpen] = useState(false);
 
   const managementMenuRef = useRef(null);
   const managementButtonRef = useRef(null);
@@ -177,11 +184,14 @@ const MainListItems = ({ isMobile = false, closeDrawer }) => {
   const campaignsButtonRef = useRef(null);
   const adminMenuRef = useRef(null);
   const adminButtonRef = useRef(null);
+  const salesMenuRef = useRef(null);
+  const salesButtonRef = useRef(null);
 
   const managementContainerRef = useRef(null);
   const ticketsContainerRef = useRef(null);
   const campaignsContainerRef = useRef(null);
   const adminContainerRef = useRef(null);
+  const salesContainerRef = useRef(null);
 
   useEffect(() => {
     if (isMobile) {
@@ -225,6 +235,16 @@ const MainListItems = ({ isMobile = false, closeDrawer }) => {
         ) {
           setAdminMenuOpen(false);
         }
+
+        if (
+          salesMenuOpen &&
+          salesButtonRef.current &&
+          !salesButtonRef.current.contains(event.target) &&
+          salesMenuRef.current &&
+          !salesMenuRef.current.contains(event.target)
+        ) {
+          setSalesMenuOpen(false);
+        }
       }
 
       document.addEventListener("mousedown", handleClickOutside);
@@ -237,6 +257,7 @@ const MainListItems = ({ isMobile = false, closeDrawer }) => {
     ticketsMenuOpen,
     campaignsMenuOpen,
     adminMenuOpen,
+    salesMenuOpen,
     isMobile,
   ]);
 
@@ -245,6 +266,7 @@ const MainListItems = ({ isMobile = false, closeDrawer }) => {
     setTicketsMenuOpen(false);
     setCampaignsMenuOpen(false);
     setAdminMenuOpen(false);
+    setSalesMenuOpen(false);
 
     if (isMobile && closeDrawer) {
       closeDrawer();
@@ -289,6 +311,7 @@ const MainListItems = ({ isMobile = false, closeDrawer }) => {
       setManagementMenuOpen(false);
       setCampaignsMenuOpen(false);
       setAdminMenuOpen(false);
+      setSalesMenuOpen(false);
     }
   };
 
@@ -306,6 +329,7 @@ const MainListItems = ({ isMobile = false, closeDrawer }) => {
       setManagementMenuOpen(false);
       setTicketsMenuOpen(false);
       setAdminMenuOpen(false);
+      setSalesMenuOpen(false);
     }
   };
 
@@ -323,6 +347,25 @@ const MainListItems = ({ isMobile = false, closeDrawer }) => {
       setManagementMenuOpen(false);
       setTicketsMenuOpen(false);
       setCampaignsMenuOpen(false);
+      setSalesMenuOpen(false);
+    }
+  };
+
+  const toggleSalesMenu = (e) => {
+    if (isMobile) {
+      e.preventDefault();
+      e.stopPropagation();
+
+      if (salesMenuOpen && isSalesActive && closeDrawer) {
+        closeDrawer();
+        return;
+      }
+
+      setSalesMenuOpen(!salesMenuOpen);
+      setManagementMenuOpen(false);
+      setTicketsMenuOpen(false);
+      setCampaignsMenuOpen(false);
+      setAdminMenuOpen(false);
     }
   };
 
@@ -340,6 +383,11 @@ const MainListItems = ({ isMobile = false, closeDrawer }) => {
     location.pathname.startsWith("/tags") ||
     location.pathname.startsWith("/chats") ||
     location.pathname.startsWith("/helps");
+
+  const isSalesActive =
+    location.pathname.startsWith("/catalog") ||
+    location.pathname.startsWith("/orders") ||
+    location.pathname.startsWith("/pipeline");
 
   const isCampaignRouteActive =
     location.pathname === "/campaigns" ||
@@ -405,17 +453,21 @@ const MainListItems = ({ isMobile = false, closeDrawer }) => {
         if (planConfigs && planConfigs.plan) {
           setShowCampaigns(planConfigs.plan.useCampaigns);
           setShowKanban(planConfigs.plan.useKanban);
+          setShowPipeline(planConfigs.plan.usePipeline && (user?.profile === "admin" || user?.allowPipeline === "enabled"));
           setShowOpenAi(planConfigs.plan.useOpenAi);
           setShowIntegrations(planConfigs.plan.useIntegrations);
           setShowSchedules(planConfigs.plan.useSchedules);
+          setShowSales(planConfigs.plan.useSales);
           setShowInternalChat(planConfigs.plan.useInternalChat);
           setShowExternalApi(planConfigs.plan.useExternalApi);
         } else {
           setShowCampaigns(true);
           setShowKanban(true);
+          setShowPipeline(user?.profile === "admin" || user?.allowPipeline === "enabled");
           setShowOpenAi(true);
           setShowIntegrations(true);
           setShowSchedules(true);
+          setShowSales(true);
           setShowInternalChat(true);
           setShowExternalApi(true);
         }
@@ -773,6 +825,62 @@ const MainListItems = ({ isMobile = false, closeDrawer }) => {
         </div>
       </div>
 
+      {showSales && (
+        <CanWrapper role={user.profile} perform="products:view">
+          <div className="dropdown-container" ref={salesContainerRef}>
+            <button
+              ref={salesButtonRef}
+              className={`nav-button ${isSalesActive ? "active" : ""}`}
+              onClick={toggleSalesMenu}
+            >
+              <Tags className="nav-button-icon" />
+              <span>{i18n.t("mainDrawer.listItems.sales")}</span>
+              {isMobile && (
+                <ChevronDown
+                  className={`dropdown-icon ${salesMenuOpen ? "open" : ""}`}
+                />
+              )}
+            </button>
+
+            <div
+              ref={salesMenuRef}
+              className={`dropdown-menu ${
+                isMobile && salesMenuOpen ? "open" : ""
+              }`}
+            >
+              <Can
+                role={user.profile}
+                perform="products:view"
+                yes={() =>
+                  renderMenuItem(
+                    "/catalog",
+                    i18n.t("mainDrawer.listItems.catalog"),
+                    <ShoppingCart className="hero-icon" />
+                  )
+                }
+              />
+              <Can
+                role={user.profile}
+                perform="orders:view"
+                yes={() =>
+                  renderMenuItem(
+                    "/orders",
+                    i18n.t("mainDrawer.listItems.orders"),
+                    <Receipt className="hero-icon" />
+                  )
+                }
+              />
+              {showPipeline &&
+                renderMenuItem(
+                  "/pipeline",
+                  i18n.t("pipeline.title"),
+                  <TrendingUp className="hero-icon" />
+                )}
+            </div>
+          </div>
+        </CanWrapper>
+      )}
+
       {showCampaigns && (
         <CanWrapper role={user.profile} perform="dashboard:view">
           <div className="dropdown-container" ref={campaignsContainerRef}>
@@ -880,6 +988,7 @@ const MainListItems = ({ isMobile = false, closeDrawer }) => {
                 )
               }
             />
+            {/* Talk.Ai ocultado temporariamente
             {showOpenAi && (
               <Can
                 role={user.profile}
@@ -893,6 +1002,7 @@ const MainListItems = ({ isMobile = false, closeDrawer }) => {
                 }
               />
             )}
+            */}
             <Can
               role={user.profile}
               perform="dashboard:view"

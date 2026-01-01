@@ -1,0 +1,187 @@
+import { QueryInterface, DataTypes, QueryTypes } from "sequelize";
+
+module.exports = {
+  up: async (queryInterface: QueryInterface) => {
+    // Verificar se a tabela Pipelines existe
+    const [tables] = await queryInterface.sequelize.query(`
+      SELECT table_name FROM information_schema.tables 
+      WHERE table_name = 'Pipelines';
+    `);
+    
+    if ((tables as any[]).length === 0) {
+      // Tabela Pipelines ainda não existe, pular esta migration
+      return;
+    }
+
+    // Buscar todas as empresas que têm planos com usePipeline habilitado
+    const [companies] = await queryInterface.sequelize.query(
+      `
+      SELECT c.id
+      FROM "Companies" c
+      INNER JOIN "Plans" p ON c."planId" = p.id
+      WHERE p."usePipeline" = true
+      `
+    );
+
+    // Para cada empresa, criar pipeline padrão de pedidos se não existir
+    for (const company of companies as any[]) {
+      const companyId = company.id;
+
+      // Verificar se já existe pipeline de pedidos para esta empresa
+      const [existingPipeline] = await queryInterface.sequelize.query(
+        `
+        SELECT id FROM "Pipelines"
+        WHERE "companyId" = :companyId AND type = 'orders' AND status = true
+        LIMIT 1
+        `,
+        {
+          replacements: { companyId }
+        }
+      );
+
+      if ((existingPipeline as any[]).length === 0) {
+        // Criar pipeline de pedidos
+        const [pipelineResult] = await queryInterface.sequelize.query(
+          `
+          INSERT INTO "Pipelines" (name, description, color, type, "isDefault", status, "companyId", "createdAt", "updatedAt")
+          VALUES (
+            'Pipeline de Pedidos',
+            'Pipeline para acompanhamento de pedidos',
+            '#4CAF50',
+            'orders',
+            true,
+            true,
+            :companyId,
+            NOW(),
+            NOW()
+          )
+          RETURNING id
+          `,
+          {
+            replacements: { companyId }
+          }
+        );
+
+        const pipelineId = (pipelineResult as any)[0]?.id;
+
+        if (pipelineId) {
+          // Criar estágios padrão para pipeline de pedidos
+          const stages = [
+            {
+              name: "Novo Pedido",
+              description: "Pedido recém criado",
+              color: "#64B5F6",
+              order: 0,
+              status: true,
+              isClosed: false,
+              isLost: false,
+              isWon: false,
+              "autoMoveOnOrderStatus": "pending",
+              "pipelineId": pipelineId,
+              "companyId": companyId,
+              "createdAt": new Date(),
+              "updatedAt": new Date()
+            },
+            {
+              name: "Confirmado",
+              description: "Pedido confirmado",
+              color: "#81C784",
+              order: 1,
+              status: true,
+              isClosed: false,
+              isLost: false,
+              isWon: false,
+              "autoMoveOnOrderStatus": "confirmed",
+              "pipelineId": pipelineId,
+              "companyId": companyId,
+              "createdAt": new Date(),
+              "updatedAt": new Date()
+            },
+            {
+              name: "Em Preparo",
+              description: "Pedido em preparação",
+              color: "#FFD54F",
+              order: 2,
+              status: true,
+              isClosed: false,
+              isLost: false,
+              isWon: false,
+              "autoMoveOnOrderStatus": null,
+              "pipelineId": pipelineId,
+              "companyId": companyId,
+              "createdAt": new Date(),
+              "updatedAt": new Date()
+            },
+            {
+              name: "Enviado",
+              description: "Pedido enviado",
+              color: "#FF8A65",
+              order: 3,
+              status: true,
+              isClosed: false,
+              isLost: false,
+              isWon: false,
+              "autoMoveOnOrderStatus": null,
+              "pipelineId": pipelineId,
+              "companyId": companyId,
+              "createdAt": new Date(),
+              "updatedAt": new Date()
+            },
+            {
+              name: "Entregue",
+              description: "Pedido entregue",
+              color: "#66BB6A",
+              order: 4,
+              status: true,
+              isClosed: true,
+              isLost: false,
+              isWon: true,
+              "autoMoveOnOrderStatus": null,
+              "pipelineId": pipelineId,
+              "companyId": companyId,
+              "createdAt": new Date(),
+              "updatedAt": new Date()
+            },
+            {
+              name: "Cancelado",
+              description: "Pedido cancelado",
+              color: "#E57373",
+              order: 5,
+              status: true,
+              isClosed: true,
+              isLost: true,
+              isWon: false,
+              "autoMoveOnOrderStatus": "cancelled",
+              "pipelineId": pipelineId,
+              "companyId": companyId,
+              "createdAt": new Date(),
+              "updatedAt": new Date()
+            }
+          ];
+
+          await queryInterface.bulkInsert("PipelineStages", stages);
+        }
+      }
+    }
+  },
+
+  down: async (queryInterface: QueryInterface) => {
+    // Remover pipelines de pedidos criados por esta migration
+    await queryInterface.sequelize.query(
+      `
+      DELETE FROM "PipelineStages" 
+      WHERE "pipelineId" IN (
+        SELECT id FROM "Pipelines" WHERE type = 'orders' AND name = 'Pipeline de Pedidos'
+      )
+      `
+    );
+
+    await queryInterface.sequelize.query(
+      `
+      DELETE FROM "Pipelines" 
+      WHERE type = 'orders' AND name = 'Pipeline de Pedidos'
+      `
+    );
+  }
+};
+

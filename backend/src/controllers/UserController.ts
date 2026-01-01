@@ -65,7 +65,8 @@ export const store = async (req: Request, res: Response): Promise<Response> => {
     showDashboard,
     defaultTicketsManagerWidth = 550,
     allowRealTime,
-    allowConnections
+    allowConnections,
+    allowPipeline
   } = req.body;
   let userCompanyId: number | null = null;
 
@@ -239,7 +240,8 @@ export const store = async (req: Request, res: Response): Promise<Response> => {
       showDashboard,
       defaultTicketsManagerWidth,
       allowRealTime,
-      allowConnections
+      allowConnections,
+      allowPipeline
     });
 
     const io = getIO();

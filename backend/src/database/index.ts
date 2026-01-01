@@ -49,6 +49,14 @@ import Versions from "../models/Versions";
 import FlowBuilder from "../models/FlowBuilder";
 import FlowExecution from "../models/FlowExecution";
 import IAAgentMemory from "../models/IAAgentMemory";
+import ProductCategory from "../models/ProductCategory";
+import Product from "../models/Product";
+import Order from "../models/Order";
+import OrderItem from "../models/OrderItem";
+import Pipeline from "../models/Pipeline";
+import PipelineStage from "../models/PipelineStage";
+import Opportunity from "../models/Opportunity";
+import OpportunityHistory from "../models/OpportunityHistory";
 // eslint-disable-next-line
 const dbConfig = require("../config/database");
 
@@ -104,7 +112,15 @@ const models = [
   Versions,
   FlowBuilder,
   FlowExecution,
-  IAAgentMemory
+  IAAgentMemory,
+  ProductCategory,
+  Product,
+  Order,
+  OrderItem,
+  Pipeline,
+  PipelineStage,
+  Opportunity,
+  OpportunityHistory
 ];
 
 sequelize.addModels(models);

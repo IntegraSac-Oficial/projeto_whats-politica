@@ -201,6 +201,7 @@ const UserModal = ({ open, onClose, userId, onImageUpdate }) => {
     showDashboard: "disabled",
     allowRealTime: "disabled",
     allowConnections: "disabled",
+    allowPipeline: "disabled",
     profileImage: null,
   };
 
@@ -955,6 +956,32 @@ const UserModal = ({ open, onClose, userId, onImageUpdate }) => {
                               as={Select}
                               label={i18n.t("userModal.form.allowRealTime")}
                               name="allowRealTime"
+                              required
+                            >
+                              <MenuItem value="disabled">
+                                {i18n.t("userModal.form.allHistoricDisabled")}
+                              </MenuItem>
+                              <MenuItem value="enabled">
+                                {i18n.t("userModal.form.allHistoricEnabled")}
+                              </MenuItem>
+                            </Field>
+                          </FormControl>
+                        </Grid>
+                        <Grid item xs={12} sm={6} md={4}>
+                          <FormControl
+                            variant="outlined"
+                            margin="normal"
+                            fullWidth
+                            size="small"
+                            className={classes.roundedSelect}
+                          >
+                            <InputLabel>
+                              Pipeline
+                            </InputLabel>
+                            <Field
+                              as={Select}
+                              label="Pipeline"
+                              name="allowPipeline"
                               required
                             >
                               <MenuItem value="disabled">

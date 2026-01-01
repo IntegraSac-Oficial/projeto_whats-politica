@@ -25,6 +25,7 @@ interface UserData {
   defaultTicketsManagerWidth?: number;
   allowRealTime?: string;
   allowConnections?: string;
+  allowPipeline?: string;
   profileImage?: string;
 }
 
@@ -84,6 +85,7 @@ const UpdateUserService = async ({
     userClosePendingTicket,
     showDashboard,
     allowConnections,
+    allowPipeline,
     defaultTicketsManagerWidth = 550,
     allowRealTime,
     profileImage
@@ -114,7 +116,8 @@ const UpdateUserService = async ({
     defaultTicketsManagerWidth,
     allowRealTime,
     profileImage,
-    allowConnections
+    allowConnections,
+    allowPipeline
   });
 
   await user.$set("queues", queueIds);
@@ -150,6 +153,7 @@ const UpdateUserService = async ({
     defaultTicketsManagerWidth: user.defaultTicketsManagerWidth,
     allowRealTime: user.allowRealTime,
     allowConnections: user.allowConnections,
+    allowPipeline: user.allowPipeline,
     profileImage: user.profileImage
   };
 

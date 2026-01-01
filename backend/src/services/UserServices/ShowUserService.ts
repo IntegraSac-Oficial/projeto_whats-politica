@@ -36,7 +36,8 @@ const ShowUserService = async (
       "allUserChat",
       "allHistoric",
       "allowRealTime",
-      "allowConnections"
+      "allowConnections",
+      "allowPipeline"
     ],
     include: [
       { model: Queue, as: "queues", attributes: ["id", "name", "color"] },
@@ -64,7 +65,8 @@ const ShowUserService = async (
               "useKanban",
               "useApiDocs",
               "useAiTranscriber",
-              "useTextCorrector"
+              "useTextCorrector",
+              "useSales"
             ]
           }
         ]

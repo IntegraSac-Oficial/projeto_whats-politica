@@ -32,7 +32,8 @@ const APIShowEmailUserService = async (email: string): Promise<User> => {
                 "useIntegrations",
                 "useOpenAi",
                 "useKanban",
-                "useApiDocs"
+                "useApiDocs",
+                "useSales"
               ]
             },
           ]

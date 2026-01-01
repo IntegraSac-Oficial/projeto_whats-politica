@@ -24,6 +24,8 @@ interface PlanData {
   useApiDocs?: boolean;
   useAiTranscriber?: boolean;
   useTextCorrector?: boolean;
+  useSales?: boolean;
+  usePipeline?: boolean;
   isPublic?: boolean;
   diskQuota?: number;
 }
