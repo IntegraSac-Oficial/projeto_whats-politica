@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from "react";
+import React, { useEffect, useRef, useState, useContext } from "react";
 import { useDropzone } from "react-dropzone";
 import makeStyles from "@material-ui/core/styles/makeStyles";
 import { read, utils } from "xlsx";
@@ -15,6 +15,10 @@ import {
   TableContainer,
   TableHead,
   TableRow,
+  LinearProgress,
+  Typography,
+  Box,
+  Paper,
 } from "@material-ui/core";
 import api from "../../services/api";
 import upload from "../../assets/upload.gif";
@@ -22,6 +26,7 @@ import { useHistory } from "react-router-dom";
 import toastError from "../../errors/toastError";
 import useWindowDimensions from "../../hooks/useWindowDimensions";
 import { useToast } from "../../hooks/useToast";
+import { AuthContext } from "../../context/Auth/AuthContext";
 
 function WorksheetToDatagrid(ws) {
   /* create an array of arrays */
@@ -50,12 +55,20 @@ const useStyles = makeStyles((theme) => ({
     ...theme.scrollbarStyles,
   },
   actions: {
-    padding: 2,
+    padding: theme.spacing(2),
     border: "1px solid #CCC",
     boxShadow: "1px 1px 5px #CCC",
-    marginTop: 2,
+    marginTop: theme.spacing(2),
     display: "flex",
+    flexDirection: "column",
+    gap: theme.spacing(2),
+  },
+  buttonsContainer: {
+    display: "flex",
+    gap: theme.spacing(1.5),
     justifyContent: "center",
+    alignItems: "center",
+    flexWrap: "wrap",
   },
   importOptions: {
     padding: 2,
@@ -69,7 +82,18 @@ const useStyles = makeStyles((theme) => ({
     marginTop: 1,
   },
   buttonImport: {
-    marginRight: 1,
+    minWidth: 160,
+    height: 40,
+    fontSize: "0.875rem",
+    fontWeight: 500,
+    textTransform: "none",
+  },
+  buttonCancel: {
+    minWidth: 120,
+    height: 40,
+    fontSize: "0.875rem",
+    fontWeight: 500,
+    textTransform: "none",
   },
   select: {
     minWidth: 200,
@@ -78,10 +102,44 @@ const useStyles = makeStyles((theme) => ({
     textAlign: "center",
     marginTop: 20,
   },
+  progressContainer: {
+    marginTop: theme.spacing(2),
+    marginBottom: theme.spacing(2),
+    padding: theme.spacing(2),
+  },
+  progressInfo: {
+    display: "flex",
+    justifyContent: "space-between",
+    marginTop: theme.spacing(1),
+    marginBottom: theme.spacing(1),
+  },
+  progressCard: {
+    padding: theme.spacing(2),
+    marginTop: theme.spacing(2),
+    backgroundColor: theme.palette.background.default,
+    borderRadius: theme.spacing(1),
+  },
+  progressStats: {
+    display: "flex",
+    justifyContent: "space-around",
+    marginTop: theme.spacing(1),
+    flexWrap: "wrap",
+  },
+  statItem: {
+    display: "flex",
+    flexDirection: "column",
+    alignItems: "center",
+    margin: theme.spacing(1),
+  },
+  statValue: {
+    fontSize: "1.25rem",
+    fontWeight: "bold",
+  },
 }));
 
 const ContactImport = () => {
   const size = useWindowDimensions();
+  const { user, socket } = useContext(AuthContext);
 
   const toast = useToast();
   const [rows, setRows] = useState(null);
@@ -102,6 +160,21 @@ const ContactImport = () => {
   const [imported, setImported] = useState(false);
   const [selectedRows, setSelectedRows] = useState({});
   const [validateContact, setValidateContact] = useState(false);
+  
+  // Estado para progresso em tempo real
+  const [importProgress, setImportProgress] = useState({
+    processed: 0,
+    total: 0,
+    created: 0,
+    updated: 0,
+    failed: 0,
+    progress: 0,
+    message: "",
+    speed: 0,
+    estimatedTimeRemaining: 0,
+  });
+  const progressStartTimeRef = useRef(null);
+  const socketListenersSetupRef = useRef(false);
   const contactFields = [
     { id: "name", label: "Nome", required: true },
     { id: "number", label: "Número", required: true },
@@ -112,6 +185,76 @@ const ContactImport = () => {
   useEffect(() => {
     setContactFieldsAvailable(contactFields);
   }, []);
+
+  // Configurar listeners do Socket.IO para progresso em tempo real
+  useEffect(() => {
+    if (!socket || !user || socketListenersSetupRef.current) return;
+
+    socketListenersSetupRef.current = true;
+
+    const handleImportProgress = (data) => {
+      if (data.action === "started") {
+        progressStartTimeRef.current = Date.now();
+        setImportProgress({
+          processed: 0,
+          total: data.total || 0,
+          created: 0,
+          updated: 0,
+          failed: 0,
+          progress: 0,
+          message: "Iniciando importação...",
+          speed: 0,
+          estimatedTimeRemaining: 0,
+        });
+      } else if (data.action === "progress") {
+        const now = Date.now();
+        const elapsed = (now - (progressStartTimeRef.current || now)) / 1000; // segundos
+        const speed = elapsed > 0 ? data.processed / elapsed : 0;
+        const remaining = data.total - data.processed;
+        const estimatedTimeRemaining = speed > 0 ? Math.round(remaining / speed) : 0;
+
+        setImportProgress({
+          processed: data.processed || 0,
+          total: data.total || 0,
+          created: data.created || 0,
+          updated: data.updated || 0,
+          failed: data.failed || 0,
+          progress: data.progress || 0,
+          message: `Processando contatos...`,
+          speed: Math.round(speed * 10) / 10,
+          estimatedTimeRemaining,
+        });
+      } else if (data.action === "completed") {
+        setImportProgress((prev) => ({
+          ...prev,
+          processed: data.total || prev.total,
+          created: data.created || 0,
+          updated: data.updated || 0,
+          failed: data.failed || 0,
+          progress: 100,
+          message: "Importação concluída!",
+          speed: 0,
+          estimatedTimeRemaining: 0,
+        }));
+        progressStartTimeRef.current = null;
+      } else if (data.action === "error") {
+        setImportProgress((prev) => ({
+          ...prev,
+          message: `Erro: ${data.error || "Erro desconhecido"}`,
+        }));
+        progressStartTimeRef.current = null;
+      }
+    };
+
+    // Escutar eventos de importação
+    const eventName = `company-${user.companyId}-contact-import`;
+    socket.on(eventName, handleImportProgress);
+
+    return () => {
+      socket.off(eventName, handleImportProgress);
+      socketListenersSetupRef.current = false;
+    };
+  }, [socket, user]);
 
   const processImport = async () => {
     setUploading(true);
@@ -178,11 +321,27 @@ const ContactImport = () => {
       }
 
       try {
+        // Resetar progresso
+        setImportProgress({
+          processed: 0,
+          total: contactsToImport.length,
+          created: 0,
+          updated: 0,
+          failed: 0,
+          progress: 0,
+          message: "Enviando para processamento...",
+          speed: 0,
+          estimatedTimeRemaining: 0,
+        });
+
         // Importar todos os contatos de uma vez
         const { data } = await api.post("/contactsImport/bulk", {
           contacts: contactsToImport,
           validateContact: validateContact,
         });
+
+        // Aguardar um pouco para receber eventos do Socket.IO
+        await new Promise((resolve) => setTimeout(resolve, 1000));
 
         setCountCreated(data.created || 0);
         setCountIgnored((prev) => prev + (data.failed || 0) + (data.updated || 0));
@@ -203,6 +362,17 @@ const ContactImport = () => {
         console.error("Erro na importação:", error);
         toastError("Erro ao importar contatos. Tente novamente.");
         setUploading(false);
+        setImportProgress({
+          processed: 0,
+          total: 0,
+          created: 0,
+          updated: 0,
+          failed: 0,
+          progress: 0,
+          message: "",
+          speed: 0,
+          estimatedTimeRemaining: 0,
+        });
       }
     }
   };
@@ -401,27 +571,88 @@ const ContactImport = () => {
         </div>
         {renderXls()}
         <div className={classes.actions}>
-          {uploading && <div>Importando... Aguarde</div>}
-          <Button
-            variant="contained"
-            color="primary"
-            disabled={uploading}
-            className={classes.buttonImport}
-            onClick={() => processImport()}
-          >
-            Importar contatos
-          </Button>
-          <Button
-            variant="contained"
-            color="secondary"
-            disabled={uploading}
-            onClick={() => {
-              setRows(null);
-              setColumns(null);
-            }}
-          >
-            Cancelar
-          </Button>
+          {uploading && (
+            <Paper className={classes.progressContainer}>
+              <Typography variant="body1" gutterBottom>
+                {importProgress.message || "Importando contatos..."}
+              </Typography>
+              
+              <LinearProgress
+                variant="determinate"
+                value={importProgress.progress}
+                style={{ height: 8, borderRadius: 4, marginTop: 8 }}
+              />
+              
+              <div className={classes.progressInfo}>
+                <Typography variant="body2" color="textSecondary">
+                  {importProgress.processed} de {importProgress.total} contatos
+                </Typography>
+                <Typography variant="body2" color="textSecondary">
+                  {importProgress.progress}%
+                </Typography>
+              </div>
+
+              {importProgress.speed > 0 && (
+                <Typography variant="caption" color="textSecondary" style={{ display: "block", marginTop: 4 }}>
+                  Velocidade: ~{importProgress.speed} contatos/segundo
+                  {importProgress.estimatedTimeRemaining > 0 && (
+                    <> • Tempo restante: ~{importProgress.estimatedTimeRemaining}s</>
+                  )}
+                </Typography>
+              )}
+
+              <div className={classes.progressStats}>
+                <div className={classes.statItem}>
+                  <Typography variant="caption" color="textSecondary">
+                    Criados
+                  </Typography>
+                  <Typography className={classes.statValue} style={{ color: "#4caf50" }}>
+                    {importProgress.created}
+                  </Typography>
+                </div>
+                <div className={classes.statItem}>
+                  <Typography variant="caption" color="textSecondary">
+                    Atualizados
+                  </Typography>
+                  <Typography className={classes.statValue} style={{ color: "#2196f3" }}>
+                    {importProgress.updated}
+                  </Typography>
+                </div>
+                <div className={classes.statItem}>
+                  <Typography variant="caption" color="textSecondary">
+                    Falhas
+                  </Typography>
+                  <Typography className={classes.statValue} style={{ color: "#f44336" }}>
+                    {importProgress.failed}
+                  </Typography>
+                </div>
+              </div>
+            </Paper>
+          )}
+          
+          <Box className={classes.buttonsContainer}>
+            <Button
+              variant="contained"
+              color="primary"
+              disabled={uploading}
+              className={classes.buttonImport}
+              onClick={() => processImport()}
+            >
+              Importar contatos
+            </Button>
+            <Button
+              variant="outlined"
+              color="secondary"
+              disabled={uploading}
+              className={classes.buttonCancel}
+              onClick={() => {
+                setRows(null);
+                setColumns(null);
+              }}
+            >
+              Cancelar
+            </Button>
+          </Box>
           {error && <div className={classes.error}>{error}</div>}
         </div>
       </div>
