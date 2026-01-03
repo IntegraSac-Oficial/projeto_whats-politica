@@ -3,6 +3,8 @@ import Order from "../../models/Order";
 import Contact from "../../models/Contact";
 import Ticket from "../../models/Ticket";
 import OrderItem from "../../models/OrderItem";
+import Pipeline from "../../models/Pipeline";
+import PipelineStage from "../../models/PipelineStage";
 import { isEmpty } from "lodash";
 
 interface Request {
@@ -98,6 +100,18 @@ const ListOrderService = async ({
         model: OrderItem,
         as: "items",
         required: false
+      },
+      {
+        model: Pipeline,
+        as: "pipeline",
+        required: false,
+        attributes: ["id", "name", "color", "type"]
+      },
+      {
+        model: PipelineStage,
+        as: "stage",
+        required: false,
+        attributes: ["id", "name", "color", "order", "isClosed", "isWon", "isLost"]
       }
     ]
   });

@@ -26,6 +26,14 @@ opportunityRoutes.post(
   OpportunityController.store
 );
 
+// Criar oportunidade a partir de um ticket
+opportunityRoutes.post(
+  "/opportunities/from-ticket/:ticketId",
+  isAuth,
+  checkPipelineAccess,
+  OpportunityController.storeFromTicket
+);
+
 opportunityRoutes.put(
   "/opportunities/:opportunityId",
   isAuth,
@@ -52,6 +60,14 @@ opportunityRoutes.get(
   isAuth,
   checkPipelineAccess,
   OpportunityController.history
+);
+
+// Converter oportunidade em pedido
+opportunityRoutes.post(
+  "/opportunities/:opportunityId/convert-to-order",
+  isAuth,
+  checkPipelineAccess,
+  OpportunityController.convertToOrder
 );
 
 export default opportunityRoutes;

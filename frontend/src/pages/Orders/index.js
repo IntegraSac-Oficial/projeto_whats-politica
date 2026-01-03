@@ -31,6 +31,8 @@ import ReceiptIcon from "@material-ui/icons/Receipt";
 import CheckCircleIcon from "@material-ui/icons/CheckCircle";
 import CancelIcon from "@material-ui/icons/Cancel";
 import SendIcon from "@material-ui/icons/Send";
+import ViewColumnIcon from "@material-ui/icons/ViewColumn";
+import { TrendingUp } from "lucide-react";
 
 import MainContainer from "../../components/MainContainer";
 import MainHeader from "../../components/MainHeader";
@@ -347,6 +349,15 @@ const Orders = () => {
     }
   };
 
+  const handleViewInPipeline = (order) => {
+    if (order.pipelineId && order.stageId) {
+      // Redirecionar para o pipeline com o pedido selecionado
+      history.push(`/pipeline?pipelineId=${order.pipelineId}&stageId=${order.stageId}&orderId=${order.id}`);
+    } else {
+      toast.warning("Este pedido não está vinculado a um pipeline");
+    }
+  };
+
   return (
     <MainContainer>
       <ConfirmationModal
@@ -419,16 +430,17 @@ const Orders = () => {
               <TableCell>Cliente</TableCell>
               <TableCell>Total</TableCell>
               <TableCell>Status</TableCell>
+              <TableCell>Estágio</TableCell>
               <TableCell>Data</TableCell>
               <TableCell align="center">Ações</TableCell>
             </TableRow>
           </TableHead>
           <TableBody>
             {loading && orders.length === 0 ? (
-              <TableRowSkeleton columns={6} />
+              <TableRowSkeleton columns={7} />
             ) : orders.length === 0 ? (
               <TableRow>
-                <TableCell colSpan={6} align="center" style={{ padding: 40 }}>
+                <TableCell colSpan={7} align="center" style={{ padding: 40 }}>
                   <Typography variant="body1" color="textSecondary">
                     Nenhum pedido encontrado
                   </Typography>
@@ -455,6 +467,23 @@ const Orders = () => {
                     />
                   </TableCell>
                   <TableCell>
+                    {order.stage ? (
+                      <Chip
+                        label={order.stage.name}
+                        size="small"
+                        style={{
+                          backgroundColor: order.stage.color || "#64B5F6",
+                          color: "white",
+                          fontWeight: 500,
+                        }}
+                      />
+                    ) : (
+                      <Typography variant="body2" color="textSecondary">
+                        Sem estágio
+                      </Typography>
+                    )}
+                  </TableCell>
+                  <TableCell>
                     {format(new Date(order.createdAt), "dd/MM/yyyy HH:mm", {
                       locale: ptBR,
                     })}
@@ -468,6 +497,16 @@ const Orders = () => {
                       >
                         <ReceiptIcon fontSize="small" />
                       </IconButton>
+                      {order.pipelineId && order.stageId && (
+                        <IconButton
+                          size="small"
+                          onClick={() => handleViewInPipeline(order)}
+                          title="Ver no Pipeline"
+                          color="primary"
+                        >
+                          <TrendingUp size={16} />
+                        </IconButton>
+                      )}
                       <IconButton
                         size="small"
                         onClick={() => handleGenerateVoucher(order)}
@@ -501,7 +540,7 @@ const Orders = () => {
                 </TableRow>
               ))
             )}
-            {loading && orders.length > 0 && <TableRowSkeleton columns={6} />}
+            {loading && orders.length > 0 && <TableRowSkeleton columns={7} />}
           </TableBody>
         </Table>
       </Paper>

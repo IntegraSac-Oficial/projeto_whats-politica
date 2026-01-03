@@ -55,7 +55,7 @@ const useStyles = makeStyles((theme) => ({
     backgroundColor: theme.palette.action.selected,
   },
   productImage: {
-    height: 150,
+    height: 70,
     width: "100%",
     objectFit: "cover",
     objectPosition: "center",
@@ -112,14 +112,24 @@ const ProductSelectorModal = ({ open, onClose, ticketId }) => {
   }, [open]);
 
   useEffect(() => {
-    if (open) {
+    if (!open) return;
+    
+    // Se searchParam está vazio, buscar todos os produtos imediatamente
+    if (searchParam === "") {
       setProducts([]);
       setPageNumber(1);
-      const delayDebounceFn = setTimeout(() => {
-        fetchProducts(1);
-      }, 500);
-      return () => clearTimeout(delayDebounceFn);
+      fetchProducts(1);
+      return;
     }
+    
+    // Se há texto na busca, usar debounce
+    setProducts([]);
+    setPageNumber(1);
+    const delayDebounceFn = setTimeout(() => {
+      fetchProducts(1);
+    }, 500);
+    
+    return () => clearTimeout(delayDebounceFn);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [searchParam, open]);
 
@@ -211,7 +221,7 @@ const ProductSelectorModal = ({ open, onClose, ticketId }) => {
     <Dialog
       open={open}
       onClose={onClose}
-      maxWidth="md"
+      maxWidth="sm"
       fullWidth
       PaperProps={{
         className: classes.dialogPaper,
@@ -262,7 +272,7 @@ const ProductSelectorModal = ({ open, onClose, ticketId }) => {
               {products.map((product) => {
                 const isSelected = selectedProducts.some((p) => p.id === product.id);
                 return (
-                  <Grid item xs={12} sm={6} md={4} key={product.id}>
+                  <Grid item xs={4} sm={3} key={product.id}>
                     <Card
                       className={`${classes.productCard} ${
                         isSelected ? classes.productCardSelected : ""
@@ -270,7 +280,7 @@ const ProductSelectorModal = ({ open, onClose, ticketId }) => {
                       onClick={() => handleToggleProduct(product)}
                     >
                       {product.image && (
-                        <Box style={{ width: "100%", overflow: "hidden", height: 150 }}>
+                        <Box style={{ width: "100%", overflow: "hidden", height: 70 }}>
                           <CardMedia
                             component="img"
                             className={classes.productImage}
@@ -285,34 +295,34 @@ const ProductSelectorModal = ({ open, onClose, ticketId }) => {
                           />
                         </Box>
                       )}
-                      <CardContent className={classes.productContent}>
+                      <CardContent className={classes.productContent} style={{ padding: 8 }}>
                         <Box display="flex" alignItems="flex-start" justifyContent="space-between">
-                          <Typography variant="h6" component="h2" gutterBottom>
+                          <Typography variant="caption" component="h2" noWrap style={{ fontSize: "0.75rem", flex: 1 }}>
                             {product.name}
                           </Typography>
                           <Checkbox
                             checked={isSelected}
-                            icon={<CheckCircleIcon />}
-                            checkedIcon={<CheckCircleIcon color="primary" />}
+                            icon={<CheckCircleIcon style={{ fontSize: 18 }} />}
+                            checkedIcon={<CheckCircleIcon color="primary" style={{ fontSize: 18 }} />}
                             onChange={() => handleToggleProduct(product)}
                             onClick={(e) => e.stopPropagation()}
+                            size="small"
                           />
                         </Box>
                         {product.description && (
-                          <Typography variant="body2" color="textSecondary" paragraph>
-                            {product.description.substring(0, 80)}
-                            {product.description.length > 80 ? "..." : ""}
+                          <Typography variant="caption" color="textSecondary" style={{ fontSize: "0.7rem", display: "-webkit-box", WebkitLineClamp: 2, WebkitBoxOrient: "vertical", overflow: "hidden" }}>
+                            {product.description}
                           </Typography>
                         )}
                         <Box className={classes.priceContainer}>
-                          <Typography variant="h6" color="primary">
+                          <Typography variant="body2" color="primary" style={{ fontSize: "0.875rem", fontWeight: 600 }}>
                             {formatPrice(product.price)}
                           </Typography>
                           {product.originalPrice && product.originalPrice > product.price && (
                             <Typography
-                              variant="body2"
+                              variant="caption"
                               color="textSecondary"
-                              style={{ textDecoration: "line-through" }}
+                              style={{ textDecoration: "line-through", fontSize: "0.7rem" }}
                             >
                               {formatPrice(product.originalPrice)}
                             </Typography>

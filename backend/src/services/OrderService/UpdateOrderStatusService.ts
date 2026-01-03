@@ -1,4 +1,5 @@
 import Order from "../../models/Order";
+import PipelineStage from "../../models/PipelineStage";
 import AppError from "../../errors/AppError";
 
 interface Data {
@@ -24,7 +25,30 @@ const UpdateOrderStatusService = async (data: Data): Promise<Order> => {
   }
 
   const previousStatus = record.status;
-  await record.update({ status });
+  
+  // Se o pedido tem pipeline, buscar estágio correspondente ao novo status
+  if (record.pipelineId) {
+    const matchingStage = await PipelineStage.findOne({
+      where: {
+        pipelineId: record.pipelineId,
+        companyId,
+        status: true,
+        autoMoveOnOrderStatus: status
+      },
+      order: [["order", "ASC"]]
+    });
+
+    if (matchingStage) {
+      await record.update({ 
+        status,
+        stageId: matchingStage.id
+      });
+    } else {
+      await record.update({ status });
+    }
+  } else {
+    await record.update({ status });
+  }
 
   // Sincronizar oportunidade se o status mudou
   if (previousStatus !== status) {

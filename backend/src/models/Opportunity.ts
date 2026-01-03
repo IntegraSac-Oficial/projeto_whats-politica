@@ -22,6 +22,7 @@ import Order from "./Order";
 import User from "./User";
 import Company from "./Company";
 import OpportunityHistory from "./OpportunityHistory";
+import OpportunityProduct from "./OpportunityProduct";
 
 @Table({ tableName: "Opportunities" })
 class Opportunity extends Model<Opportunity> {
@@ -119,6 +120,13 @@ class Opportunity extends Model<Opportunity> {
     hooks: true
   })
   history: OpportunityHistory[];
+
+  @HasMany(() => OpportunityProduct, {
+    onUpdate: "CASCADE",
+    onDelete: "CASCADE",
+    hooks: true
+  })
+  products: OpportunityProduct[];
 
   @CreatedAt
   createdAt: Date;

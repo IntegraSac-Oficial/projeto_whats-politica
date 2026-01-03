@@ -28,6 +28,12 @@ orderRoutes.put(
   OrderController.updateStatus
 );
 
+orderRoutes.put(
+  "/orders/:orderId/stage",
+  isAuth,
+  OrderController.updateStage
+);
+
 orderRoutes.post(
   "/orders/:id/generate-voucher",
   isAuth,

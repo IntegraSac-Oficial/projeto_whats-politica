@@ -162,6 +162,28 @@ export const sendProductMessage = async ({
       ticket
     });
   }
+
+  // Criar oportunidade automaticamente se pipeline estiver habilitado
+  try {
+    const Company = require("../../models/Company").default;
+    const company = await Company.findByPk(ticket.companyId, {
+      include: [{ model: require("../../models/Plan").default, as: "plan" }]
+    });
+
+    if (company?.plan?.usePipeline) {
+      const CreateOpportunityFromCatalogService = require("../OpportunityService/CreateOpportunityFromCatalogService").default;
+      await CreateOpportunityFromCatalogService({
+        contactId: ticket.contactId,
+        ticketId: ticket.id,
+        productId: product.id,
+        companyId: ticket.companyId,
+        userId: ticket.userId || undefined
+      });
+    }
+  } catch (opportunityError) {
+    // Não falhar o envio do produto se houver erro ao criar oportunidade
+    console.error("Erro ao criar oportunidade a partir do catálogo:", opportunityError);
+  }
 };
 
 // Função auxiliar para baixar arquivo e retornar mimetype usando axios

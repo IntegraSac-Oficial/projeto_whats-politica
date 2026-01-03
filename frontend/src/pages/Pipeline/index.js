@@ -31,6 +31,7 @@ import PipelineBoard from "./PipelineBoard";
 import PipelineModal from "./PipelineModal";
 import OpportunityModal from "./OpportunityModal";
 import PipelineDashboard from "./PipelineDashboard";
+import ConvertOpportunityToOrderModal from "./ConvertOpportunityToOrderModal";
 import { alpha } from "@material-ui/core/styles";
 import { Tabs, Tab } from "@material-ui/core";
 import BarChartIcon from "@material-ui/icons/BarChart";
@@ -136,6 +137,9 @@ const Pipeline = () => {
   const [selectedOpportunity, setSelectedOpportunity] = useState(null);
   const [loading, setLoading] = useState(true);
   const [viewMode, setViewMode] = useState("board"); // 'board' ou 'dashboard'
+  const [convertOrderModalOpen, setConvertOrderModalOpen] = useState(false);
+  const [opportunityToConvert, setOpportunityToConvert] = useState(null);
+  const [originalStageId, setOriginalStageId] = useState(null); // Para reverter se cancelar
 
   useEffect(() => {
     checkPipelineAccess();
@@ -171,8 +175,40 @@ const Pipeline = () => {
     };
 
     const handleOpportunityUpdate = (data) => {
-      if (selectedPipeline?.id === data.opportunity?.pipelineId) {
-        fetchOpportunities();
+      const opportunityPipelineId = data.pipelineId || data.opportunity?.pipelineId;
+      
+      // Se a oportunidade foi deletada do pipeline atual, remover da lista
+      if (data.action === "delete") {
+        if (selectedPipeline?.id === opportunityPipelineId || !opportunityPipelineId) {
+          fetchOpportunities();
+        }
+      }
+      // Se a oportunidade foi criada no pipeline atual, adicionar à lista
+      else if (data.action === "create") {
+        if (selectedPipeline?.id === opportunityPipelineId) {
+          fetchOpportunities();
+        }
+      }
+      // Se a oportunidade foi movida de estágio (drag & drop), atualizar lista
+      else if (data.action === "move") {
+        if (selectedPipeline?.id === opportunityPipelineId) {
+          fetchOpportunities();
+        }
+      }
+      // Se a oportunidade foi atualizada no pipeline atual, atualizar lista
+      else if (data.action === "update") {
+        if (selectedPipeline?.id === opportunityPipelineId) {
+          fetchOpportunities();
+        }
+      }
+      // Se a oportunidade foi movida de/para o pipeline atual, atualizar
+      else if (data.action === "pipeline_change") {
+        // Se saiu do pipeline atual OU chegou no pipeline atual, atualizar
+        if (selectedPipeline?.id === data.oldPipelineId || 
+            selectedPipeline?.id === data.newPipelineId ||
+            selectedPipeline?.id === opportunityPipelineId) {
+          fetchOpportunities();
+        }
       }
     };
 
@@ -269,7 +305,35 @@ const Pipeline = () => {
     }
   };
 
-  const handleCardMove = async (opportunityId, newStageId) => {
+  const handleCardMove = async (opportunityId, newStageId, opportunity = null) => {
+    // Verificar se o stage de destino é "Converter" ou "Convertido"
+    const targetStage = stages.find(s => s.id === newStageId);
+    const isConversionStage = targetStage && (
+      targetStage.name.toLowerCase() === "converter" || 
+      targetStage.name.toLowerCase() === "convertido"
+    );
+
+    // Verificar se está no pipeline de Leads
+    const isLeadsPipeline = selectedPipeline?.type === "leads" || 
+                            selectedPipeline?.name?.toLowerCase().includes("lead");
+
+    if (isConversionStage && isLeadsPipeline) {
+      // Interceptar e abrir modal de conversão
+      const opp = opportunity || opportunities.find(o => 
+        o.id === Number(opportunityId) || o.id.toString() === opportunityId.toString()
+      );
+      if (opp) {
+        setOpportunityToConvert(opp);
+        setOriginalStageId(opp.stageId); // Guardar stage original para reverter
+        setConvertOrderModalOpen(true);
+      } else {
+        console.error("Oportunidade não encontrada para conversão:", opportunityId);
+        toast.error("Erro: Oportunidade não encontrada");
+      }
+      return; // Não mover ainda, aguardar confirmação do modal
+    }
+
+    // Movimento normal
     try {
       await api.put(`/opportunities/${opportunityId}/stage`, {
         stageId: newStageId,
@@ -293,6 +357,64 @@ const Pipeline = () => {
   const handleOpenOpportunityModal = (opportunity) => {
     setSelectedOpportunity(opportunity);
     setOpportunityModalOpen(true);
+  };
+
+  const handleConvertOrderCancel = () => {
+    // Reverter para o stage original se cancelar
+    if (opportunityToConvert && originalStageId) {
+      api.put(`/opportunities/${opportunityToConvert.id}/stage`, {
+        stageId: originalStageId,
+      }).catch(err => {
+        console.error("Erro ao reverter oportunidade:", err);
+        fetchOpportunities(); // Recarregar em caso de erro
+      });
+    }
+    setConvertOrderModalOpen(false);
+    setOpportunityToConvert(null);
+    setOriginalStageId(null);
+  };
+
+  const handleConvertOrderConfirm = async (orderData) => {
+    if (!opportunityToConvert) return;
+
+    try {
+      // Converter oportunidade em pedido com dados editados
+      const { data } = await api.post(
+        `/opportunities/${opportunityToConvert.id}/convert-to-order`,
+        {
+          items: orderData.items,
+          discount: orderData.discount || 0,
+          notes: orderData.notes || ""
+        }
+      );
+
+      toast.success("Oportunidade convertida em pedido com sucesso!");
+      
+      // Fechar modal
+      setConvertOrderModalOpen(false);
+      setOpportunityToConvert(null);
+      setOriginalStageId(null);
+
+      // Atualizar lista (o WebSocket também atualizará)
+      setTimeout(() => {
+        fetchOpportunities();
+      }, 500);
+    } catch (err) {
+      console.error("Erro ao converter oportunidade:", err);
+      const errorMessage = err.response?.data?.message || "Erro ao converter oportunidade.";
+      toast.error(errorMessage);
+      
+      // Reverter para o stage original em caso de erro
+      if (originalStageId) {
+        try {
+          await api.put(`/opportunities/${opportunityToConvert.id}/stage`, {
+            stageId: originalStageId,
+          });
+        } catch (revertErr) {
+          console.error("Erro ao reverter oportunidade:", revertErr);
+        }
+      }
+    }
   };
 
   const handleCloseOpportunityModal = () => {
@@ -322,6 +444,7 @@ const Pipeline = () => {
     id: stage.id,
     title: stage.name,
     color: stage.color,
+    stageName: stage.name, // Nome completo do stage para verificação
     cards: opportunities
       .filter((opp) => opp.stageId === stage.id)
       .map((opp) => ({
@@ -511,6 +634,15 @@ const Pipeline = () => {
             handleCloseOpportunityModal();
             fetchOpportunities();
           }}
+        />
+      )}
+
+      {convertOrderModalOpen && opportunityToConvert && (
+        <ConvertOpportunityToOrderModal
+          open={convertOrderModalOpen}
+          onClose={handleConvertOrderCancel}
+          opportunity={opportunityToConvert}
+          onConfirm={handleConvertOrderConfirm}
         />
       )}
     </MainContainer>

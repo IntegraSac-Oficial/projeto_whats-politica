@@ -127,7 +127,8 @@ const UpdateOpportunityStageService = async (
   const io = getIO();
   io.of(String(companyId)).emit(`company-${companyId}-opportunity`, {
     action: "move",
-    opportunity
+    opportunity,
+    pipelineId: opportunity.pipelineId
   });
 
   // Recarregar com relacionamentos

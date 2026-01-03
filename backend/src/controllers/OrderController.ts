@@ -4,6 +4,7 @@ import ListOrderService from "../services/OrderService/ListOrderService";
 import CreateOrderService from "../services/OrderService/CreateOrderService";
 import ShowOrderService from "../services/OrderService/ShowOrderService";
 import UpdateOrderStatusService from "../services/OrderService/UpdateOrderStatusService";
+import UpdateOrderStageService from "../services/OrderService/UpdateOrderStageService";
 import GenerateOrderVoucherService from "../services/OrderService/GenerateOrderVoucherService";
 import AppError from "../errors/AppError";
 
@@ -102,6 +103,28 @@ export const updateStatus = async (
   io.of(String(companyId)).emit(`company-${companyId}-order`, {
     action: "update",
     record
+  });
+
+  return res.status(200).json(record);
+};
+
+export const updateStage = async (
+  req: Request,
+  res: Response
+): Promise<Response> => {
+  const { companyId, id: userId } = req.user;
+  const { orderId } = req.params;
+  const { stageId } = req.body;
+
+  if (!stageId) {
+    throw new AppError("ERR_STAGE_ID_REQUIRED", 400);
+  }
+
+  const record = await UpdateOrderStageService({
+    orderId: Number(orderId),
+    stageId: Number(stageId),
+    companyId,
+    userId: Number(userId)
   });
 
   return res.status(200).json(record);

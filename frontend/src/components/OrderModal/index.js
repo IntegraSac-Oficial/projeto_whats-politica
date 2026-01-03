@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useContext } from "react";
+import React, { useState, useEffect, useContext, useRef } from "react";
 import * as Yup from "yup";
 import { Formik, Form, Field } from "formik";
 import { useToast } from "../../hooks/useToast";
@@ -90,7 +90,7 @@ const useStyles = makeStyles((theme) => ({
     backgroundColor: theme.palette.action.selected,
   },
   productImage: {
-    height: 100,
+    height: 70,
     width: "100%",
     objectFit: "cover",
     objectPosition: "center",
@@ -129,7 +129,16 @@ const OrderSchema = Yup.object().shape({
   notes: Yup.string().max(1000, "Muito longo!"),
 });
 
-const OrderModal = ({ open, onClose, ticketId, contactId, resetPagination }) => {
+const OrderModal = ({ 
+  open, 
+  onClose, 
+  ticketId, 
+  contactId, 
+  resetPagination,
+  initialProducts = [], // Produtos iniciais (para conversão de oportunidade)
+  onCustomSubmit = null, // Callback customizado (para conversão de oportunidade)
+  title = "Criar Pedido" // Título customizado
+}) => {
   const classes = useStyles();
   const toast = useToast();
   const { user } = useContext(AuthContext);
@@ -142,22 +151,75 @@ const OrderModal = ({ open, onClose, ticketId, contactId, resetPagination }) => 
   const [sendVoucherConfirmOpen, setSendVoucherConfirmOpen] = useState(false);
   const [createdOrderId, setCreatedOrderId] = useState(null);
 
+  // Ref para rastrear os produtos iniciais já aplicados (para evitar reaplicar)
+  const lastInitialProductsRef = useRef(null);
+
+  // useEffect para quando o modal abre/fecha
   useEffect(() => {
     if (open) {
       fetchProducts();
+      setSearchParam("");
+      lastInitialProductsRef.current = null; // Resetar quando abre
+    } else {
+      // Resetar quando fechar
       setSelectedProducts([]);
       setSearchParam("");
+      setSendVoucherConfirmOpen(false);
+      setCreatedOrderId(null);
+      lastInitialProductsRef.current = null;
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open]);
 
+  // useEffect para aplicar produtos iniciais quando chegarem (pode ser assíncrono)
   useEffect(() => {
-    if (open) {
-      const delayDebounceFn = setTimeout(() => {
-        fetchProducts();
-      }, 500);
-      return () => clearTimeout(delayDebounceFn);
+    if (!open) return;
+    
+    console.log("OrderModal - initialProducts recebidos:", initialProducts);
+    
+    // Verificar se os produtos iniciais mudaram
+    const currentProductsKey = initialProducts ? JSON.stringify(initialProducts.map(p => ({ id: p.id, quantity: p.quantity }))) : 'empty';
+    const lastProductsKey = lastInitialProductsRef.current ? JSON.stringify(lastInitialProductsRef.current.map(p => ({ id: p.id, quantity: p.quantity }))) : null;
+    
+    console.log("OrderModal - Comparação:", { currentProductsKey, lastProductsKey, changed: currentProductsKey !== lastProductsKey });
+    
+    // Se os produtos mudaram, aplicar
+    if (currentProductsKey !== lastProductsKey) {
+      if (initialProducts && initialProducts.length > 0) {
+        const mappedProducts = initialProducts.map(p => ({
+          ...p,
+          quantity: p.quantity || 1
+        }));
+        console.log("OrderModal - Aplicando produtos:", mappedProducts);
+        setSelectedProducts(mappedProducts);
+        lastInitialProductsRef.current = initialProducts;
+      } else {
+        // Se não há produtos iniciais, garantir que está vazio (mas só se ainda não aplicamos nada)
+        if (lastInitialProductsRef.current === null) {
+          console.log("OrderModal - Nenhum produto inicial, limpando seleção");
+          setSelectedProducts([]);
+        }
+      }
     }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [open, initialProducts]);
+
+  // useEffect para busca de produtos com debounce (quando searchParam muda)
+  useEffect(() => {
+    if (!open) return;
+    
+    // Se searchParam está vazio, buscar todos os produtos imediatamente
+    if (searchParam === "") {
+      fetchProducts();
+      return;
+    }
+    
+    // Se há texto na busca, usar debounce
+    const delayDebounceFn = setTimeout(() => {
+      fetchProducts();
+    }, 500);
+    
+    return () => clearTimeout(delayDebounceFn);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [searchParam, open]);
 
@@ -232,7 +294,8 @@ const OrderModal = ({ open, onClose, ticketId, contactId, resetPagination }) => 
       return;
     }
 
-    if (!ticketId || !contactId) {
+    // Validar ticket/contato apenas se não for conversão de oportunidade (onCustomSubmit)
+    if (!onCustomSubmit && (!ticketId || !contactId)) {
       toast.error("Ticket ou contato não encontrado. Não é possível criar o pedido.");
       return;
     }
@@ -245,24 +308,43 @@ const OrderModal = ({ open, onClose, ticketId, contactId, resetPagination }) => 
       return;
     }
 
+    const items = selectedProducts.map((product) => ({
+      productId: product.id,
+      quantity: product.quantity,
+      unitPrice: Number(product.price),
+    }));
+
+    const orderData = {
+      items,
+      discount: values.discount || 0,
+      notes: values.notes || "",
+    };
+
+    // Se houver callback customizado (conversão de oportunidade), usar ele
+    if (onCustomSubmit) {
+      try {
+        setSubmitting(true);
+        await onCustomSubmit(orderData);
+        // onCustomSubmit já fecha o modal e mostra mensagens
+      } catch (err) {
+        toastError(err);
+      } finally {
+        setSubmitting(false);
+      }
+      return;
+    }
+
+    // Comportamento padrão: criar pedido normalmente
     try {
       setSubmitting(true);
 
-      const items = selectedProducts.map((product) => ({
-        productId: product.id,
-        quantity: product.quantity,
-        unitPrice: Number(product.price),
-      }));
-
-      const orderData = {
+      const fullOrderData = {
         contactId,
         ticketId,
-        items,
-        discount: values.discount || 0,
-        notes: values.notes || "",
+        ...orderData
       };
 
-      const { data: order } = await api.post("/orders", orderData);
+      const { data: order } = await api.post("/orders", fullOrderData);
 
       toast.success("Pedido criado com sucesso!");
 
@@ -281,19 +363,45 @@ const OrderModal = ({ open, onClose, ticketId, contactId, resetPagination }) => 
     notes: "",
   };
 
+  // Criar referência para a função de submit do Formik
+  const submitFormRef = useRef(null);
+
   return (
     <StandardModal
       open={open}
       onClose={onClose}
-      title="Criar Pedido"
-      size="md"
+      title={title}
+      maxWidth="sm"
+      showFooter={true}
+      primaryButton={{
+        text: submitting ? "Criando..." : "Criar Pedido",
+        color: "primary",
+        onClick: () => {
+          if (submitFormRef.current) {
+            submitFormRef.current();
+          }
+        },
+        visible: true,
+        disabled: submitting || selectedProducts.length === 0,
+        loading: submitting,
+      }}
+      secondaryButton={{
+        text: "Cancelar",
+        color: "default",
+        onClick: onClose,
+        visible: true,
+        disabled: submitting,
+      }}
+      closeOnConfirm={false}
     >
       <Formik
         initialValues={initialValues}
         validationSchema={OrderSchema}
         onSubmit={handleSubmit}
       >
-        {({ values, errors, touched, setFieldValue }) => {
+        {({ values, errors, touched, setFieldValue, submitForm }) => {
+          // Guardar função de submit na ref
+          submitFormRef.current = submitForm;
           const subtotal = calculateSubtotal();
           const discount = Number(values.discount) || 0;
           const total = calculateTotal(discount);
@@ -333,13 +441,13 @@ const OrderModal = ({ open, onClose, ticketId, contactId, resetPagination }) => 
                       </Grid>
                     ) : (
                       products.map((product) => (
-                        <Grid item xs={6} sm={4} key={product.id}>
+                        <Grid item xs={4} sm={3} key={product.id}>
                           <Card
                             className={classes.productCard}
                             onClick={() => handleAddProduct(product)}
                           >
                             {product.image && (
-                              <Box style={{ width: "100%", overflow: "hidden", height: 100 }}>
+                              <Box style={{ width: "100%", overflow: "hidden", height: 70 }}>
                                 <CardMedia
                                   component="img"
                                   className={classes.productImage}
@@ -354,11 +462,11 @@ const OrderModal = ({ open, onClose, ticketId, contactId, resetPagination }) => 
                                 />
                               </Box>
                             )}
-                            <CardContent>
-                              <Typography variant="body2" noWrap>
+                            <CardContent style={{ padding: 8 }}>
+                              <Typography variant="caption" noWrap style={{ fontSize: "0.75rem" }}>
                                 {product.name}
                               </Typography>
-                              <Typography variant="h6" color="primary">
+                              <Typography variant="body2" color="primary" style={{ fontSize: "0.875rem", fontWeight: 600 }}>
                                 {formatPrice(product.price)}
                               </Typography>
                             </CardContent>
@@ -473,24 +581,7 @@ const OrderModal = ({ open, onClose, ticketId, contactId, resetPagination }) => 
                   </Box>
                 </div>
 
-                {/* Botões */}
-                <Box display="flex" justifyContent="flex-end" gap={1} mt={2}>
-                  <Button
-                    variant="outlined"
-                    onClick={onClose}
-                    disabled={submitting}
-                  >
-                    Cancelar
-                  </Button>
-                  <Button
-                    type="submit"
-                    variant="contained"
-                    color="primary"
-                    disabled={submitting || selectedProducts.length === 0}
-                  >
-                    {submitting ? <CircularProgress size={20} /> : "Criar Pedido"}
-                  </Button>
-                </Box>
+                {/* Botões removidos - agora estão no StandardModal DialogActions */}
               </div>
             </Form>
           );

@@ -5,6 +5,8 @@ import Ticket from "../../models/Ticket";
 import OrderItem from "../../models/OrderItem";
 import Product from "../../models/Product";
 import User from "../../models/User";
+import Pipeline from "../../models/Pipeline";
+import PipelineStage from "../../models/PipelineStage";
 
 const ShowOrderService = async (
   id: string | number,
@@ -40,6 +42,18 @@ const ShowOrderService = async (
         as: "user",
         required: false,
         attributes: ["id", "name", "email"]
+      },
+      {
+        model: Pipeline,
+        as: "pipeline",
+        required: false,
+        attributes: ["id", "name", "color", "type"]
+      },
+      {
+        model: PipelineStage,
+        as: "stage",
+        required: false,
+        attributes: ["id", "name", "color", "order", "isClosed", "isWon", "isLost"]
       }
     ]
   });

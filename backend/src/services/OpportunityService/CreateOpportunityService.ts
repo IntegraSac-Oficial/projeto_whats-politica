@@ -54,20 +54,20 @@ const CreateOpportunityService = async (data: Request): Promise<Opportunity> => 
   // Validação
   const schema = Yup.object().shape({
     title: Yup.string().required("ERR_OPPORTUNITY_TITLE_REQUIRED"),
-    description: Yup.string(),
-    value: Yup.number().min(0, "ERR_VALUE_MUST_BE_POSITIVE"),
+    description: Yup.string().nullable(),
+    value: Yup.number().min(0, "ERR_VALUE_MUST_BE_POSITIVE").nullable(),
     contactId: Yup.number().required("ERR_CONTACT_ID_REQUIRED"),
-    userId: Yup.number(),
+    userId: Yup.number().nullable(),
     pipelineId: Yup.number().required("ERR_PIPELINE_ID_REQUIRED"),
     stageId: Yup.number().required("ERR_STAGE_ID_REQUIRED"),
-    ticketId: Yup.number(),
-    orderId: Yup.number(),
-    status: Yup.string().oneOf(["open", "won", "lost"]),
-    expectedCloseDate: Yup.date(),
-    lossReason: Yup.string(),
-    probabilityRate: Yup.number().min(0).max(100),
-    priority: Yup.string().oneOf(["low", "medium", "high", "urgent"]),
-    source: Yup.string(),
+    ticketId: Yup.number().nullable(),
+    orderId: Yup.number().nullable(),
+    status: Yup.string().oneOf(["open", "won", "lost"]).nullable(),
+    expectedCloseDate: Yup.date().nullable(),
+    lossReason: Yup.string().nullable(),
+    probabilityRate: Yup.number().min(0).max(100).nullable(),
+    priority: Yup.string().oneOf(["low", "medium", "high", "urgent"]).nullable(),
+    source: Yup.string().nullable(),
     companyId: Yup.number().required("ERR_COMPANY_ID_REQUIRED")
   });
 
@@ -191,7 +191,8 @@ const CreateOpportunityService = async (data: Request): Promise<Opportunity> => 
   const io = getIO();
   io.of(String(companyId)).emit(`company-${companyId}-opportunity`, {
     action: "create",
-    opportunity
+    opportunity,
+    pipelineId: opportunity.pipelineId
   });
 
   // Recarregar com relacionamentos

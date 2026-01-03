@@ -4,6 +4,7 @@ import Pipeline from "../../models/Pipeline";
 import PipelineStage from "../../models/PipelineStage";
 import Order from "../../models/Order";
 import OpportunityHistory from "../../models/OpportunityHistory";
+import { getIO } from "../../libs/socket";
 
 interface Request {
   orderId: number;
@@ -130,6 +131,46 @@ const CreateOpportunityFromOrderService = async (
   } catch (historyError) {
     console.error("Erro ao registrar histórico:", historyError);
   }
+
+  // Recarregar oportunidade com relacionamentos para emitir via WebSocket
+  await opportunity.reload({
+    include: [
+      {
+        model: require("../../models/Contact").default,
+        as: "contact",
+        attributes: ["id", "name", "number", "email", "profilePicUrl"]
+      },
+      {
+        model: require("../../models/User").default,
+        as: "user",
+        attributes: ["id", "name"]
+      },
+      {
+        model: PipelineStage,
+        as: "stage",
+        attributes: ["id", "name", "color", "order", "isClosed", "isWon", "isLost"]
+      },
+      {
+        model: Pipeline,
+        as: "pipeline",
+        attributes: ["id", "name", "color", "type"]
+      },
+      {
+        model: Order,
+        as: "order",
+        attributes: ["id", "orderNumber", "status", "total"],
+        required: false
+      }
+    ]
+  });
+
+  // Emitir evento via WebSocket
+  const io = getIO();
+  io.of(String(companyId)).emit(`company-${companyId}-opportunity`, {
+    action: "create",
+    opportunity,
+    pipelineId: opportunity.pipelineId
+  });
 
   return opportunity;
 };

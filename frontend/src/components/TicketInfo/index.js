@@ -8,6 +8,7 @@ import {
 } from "@material-ui/core";
 import { makeStyles } from "@material-ui/core/styles";
 import { TagsContainer } from "../TagsContainer";
+import TicketBadges from "../TicketBadges";
 import { useHistory } from "react-router-dom";
 import { ChevronLeft, Pin, PinOff } from "lucide-react";
 import { resolveContactAvatar } from "../../utils/avatar";
@@ -218,6 +219,7 @@ const TicketInfo = ({
                   />
                 </div>
               )}
+              <TicketBadges ticket={ticket} />
             </div>
           </div>
         </div>

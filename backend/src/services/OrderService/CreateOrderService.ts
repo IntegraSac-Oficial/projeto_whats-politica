@@ -5,7 +5,10 @@ import OrderItem from "../../models/OrderItem";
 import Product from "../../models/Product";
 import Ticket from "../../models/Ticket";
 import Contact from "../../models/Contact";
+import Pipeline from "../../models/Pipeline";
+import PipelineStage from "../../models/PipelineStage";
 import { Op, Sequelize } from "sequelize";
+import { getIO } from "../../libs/socket";
 
 interface OrderItemData {
   productId: number;
@@ -90,6 +93,51 @@ const CreateOrderService = async (data: Data): Promise<Order> => {
     throw new AppError("ERR_DISCOUNT_EXCEEDS_SUBTOTAL", 400);
   }
 
+  // Buscar pipeline de pedidos e estágio padrão
+  const ordersPipeline = await Pipeline.findOne({
+    where: {
+      companyId,
+      type: "orders",
+      status: true
+    }
+  });
+
+  let pipelineId: number | null = null;
+  let stageId: number | null = null;
+
+  if (ordersPipeline) {
+    pipelineId = ordersPipeline.id;
+    
+    // Buscar estágio padrão para novos pedidos
+    const defaultStage = await PipelineStage.findOne({
+      where: {
+        pipelineId: ordersPipeline.id,
+        companyId,
+        status: true,
+        isDefaultForNewOrders: true
+      },
+      order: [["order", "ASC"]]
+    });
+
+    // Se não encontrar estágio marcado como padrão, usar o primeiro estágio
+    if (!defaultStage) {
+      const firstStage = await PipelineStage.findOne({
+        where: {
+          pipelineId: ordersPipeline.id,
+          companyId,
+          status: true
+        },
+        order: [["order", "ASC"]]
+      });
+      
+      if (firstStage) {
+        stageId = firstStage.id;
+      }
+    } else {
+      stageId = defaultStage.id;
+    }
+  }
+
   // Usar transação para garantir atomicidade
   const sequelize = Order.sequelize!;
   const transaction = await sequelize.transaction();
@@ -109,7 +157,9 @@ const CreateOrderService = async (data: Data): Promise<Order> => {
         status: "pending",
         discount,
         notes: data.notes || "",
-        total: 0 // Será calculado após criar items
+        total: 0, // Será calculado após criar items
+        pipelineId: pipelineId || null,
+        stageId: stageId || null
       },
       { transaction }
     );
@@ -164,6 +214,13 @@ const CreateOrderService = async (data: Data): Promise<Order> => {
       // Não falhar a criação do pedido se houver erro ao criar oportunidade
       console.error("Erro ao criar oportunidade a partir do pedido:", opportunityError);
     }
+
+    // Emitir evento WebSocket para atualizar badges e listas
+    const io = getIO();
+    io.of(String(companyId)).emit(`company-${companyId}-order`, {
+      action: "create",
+      record: order
+    });
 
     return order;
   } catch (error) {

@@ -28,7 +28,7 @@ Catálogo → Oportunidade → Negociação → Venda/Pedido → Entrega
 ```
 
 ---
-
+image.png
 ## 📊 Estimativa Total
 
 | Fase | Descrição | Horas Estimadas |

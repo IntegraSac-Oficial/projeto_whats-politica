@@ -24,6 +24,9 @@ const DeleteOpportunityService = async (data: Request): Promise<void> => {
     throw new AppError("ERR_NO_OPPORTUNITY_FOUND", 404);
   }
 
+  // Guardar pipelineId antes de deletar para emitir no evento
+  const pipelineId = opportunity.pipelineId;
+
   // Registrar no histórico antes de deletar
   try {
     await OpportunityHistory.create({
@@ -52,7 +55,8 @@ const DeleteOpportunityService = async (data: Request): Promise<void> => {
   const io = getIO();
   io.of(String(companyId)).emit(`company-${companyId}-opportunity`, {
     action: "delete",
-    opportunityId
+    opportunityId,
+    pipelineId
   });
 };
 

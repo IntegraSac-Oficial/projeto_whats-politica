@@ -54,6 +54,10 @@ class PipelineStage extends Model<PipelineStage> {
   @Column
   isWon: boolean;
 
+  @Default(false)
+  @Column
+  isDefaultForNewOrders: boolean;
+
   @Column
   autoMoveOnOrderStatus: string;
 

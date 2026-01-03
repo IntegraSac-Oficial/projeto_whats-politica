@@ -57,6 +57,7 @@ import Pipeline from "../models/Pipeline";
 import PipelineStage from "../models/PipelineStage";
 import Opportunity from "../models/Opportunity";
 import OpportunityHistory from "../models/OpportunityHistory";
+import OpportunityProduct from "../models/OpportunityProduct";
 // eslint-disable-next-line
 const dbConfig = require("../config/database");
 
@@ -120,7 +121,8 @@ const models = [
   Pipeline,
   PipelineStage,
   Opportunity,
-  OpportunityHistory
+  OpportunityHistory,
+  OpportunityProduct
 ];
 
 sequelize.addModels(models);

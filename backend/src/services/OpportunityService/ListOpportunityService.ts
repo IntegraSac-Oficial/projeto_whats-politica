@@ -6,6 +6,8 @@ import PipelineStage from "../../models/PipelineStage";
 import Pipeline from "../../models/Pipeline";
 import Ticket from "../../models/Ticket";
 import Order from "../../models/Order";
+import OpportunityProduct from "../../models/OpportunityProduct";
+import Product from "../../models/Product";
 import { isEmpty } from "lodash";
 import { startOfDay, endOfDay, parseISO } from "date-fns";
 
@@ -17,6 +19,7 @@ interface Request {
   stageId?: string;
   userId?: string;
   contactId?: string;
+  ticketId?: string;
   status?: string;
   dateStart?: string;
   dateEnd?: string;
@@ -43,6 +46,7 @@ const ListOpportunityService = async (data: Request): Promise<Response> => {
     stageId,
     userId,
     contactId,
+    ticketId,
     status,
     dateStart,
     dateEnd,
@@ -80,6 +84,11 @@ const ListOpportunityService = async (data: Request): Promise<Response> => {
   // Filtro por contato
   if (contactId && contactId !== "all") {
     whereCondition.contactId = contactId;
+  }
+
+  // Filtro por ticket
+  if (ticketId && ticketId !== "all") {
+    whereCondition.ticketId = ticketId;
   }
 
   // Filtro por status
@@ -162,6 +171,18 @@ const ListOpportunityService = async (data: Request): Promise<Response> => {
         as: "order",
         attributes: ["id", "orderNumber", "status", "total"],
         required: false
+      },
+      {
+        model: OpportunityProduct,
+        as: "products",
+        required: false,
+        include: [
+          {
+            model: Product,
+            as: "product",
+            attributes: ["id", "name", "image", "price"]
+          }
+        ]
       }
     ],
     limit,

@@ -11,10 +11,12 @@ import {
 } from "@material-ui/core";
 import DeleteIcon from "@material-ui/icons/Delete";
 import AttachMoneyIcon from "@material-ui/icons/AttachMoney";
+import ShoppingCartIcon from "@material-ui/icons/ShoppingCart";
 import { format, parseISO } from "date-fns";
 import { useSortable } from "@dnd-kit/sortable";
 import { CSS } from "@dnd-kit/utilities";
 import { alpha } from "@material-ui/core/styles";
+import { resolveContactAvatar } from "../../utils/avatar";
 
 const useStyles = makeStyles((theme) => ({
   card: (props) => ({
@@ -297,7 +299,7 @@ const PipelineCard = ({
   };
 
   const contactName = opportunity.contact?.name || "Sem contato";
-  const contactAvatar = opportunity.contact?.avatar || null;
+  const contactAvatar = resolveContactAvatar(opportunity.contact);
 
   return (
     <Paper
@@ -344,9 +346,56 @@ const PipelineCard = ({
           />
         </div>
 
-        <Typography variant="body2" className={classes.cardTitle} style={{ marginBottom: 8 }}>
-          {opportunity.title}
-        </Typography>
+        <Box display="flex" alignItems="center" gap={1} mb={1}>
+          <Typography variant="body2" className={classes.cardTitle} style={{ flex: 1 }}>
+            {opportunity.title}
+          </Typography>
+          <Box display="flex" gap={0.5}>
+            {opportunity.source === "ticket" && (
+              <Tooltip title="Criado a partir de um ticket">
+                <Chip
+                  label="Ticket"
+                  size="small"
+                  style={{
+                    backgroundColor: alpha("#2196F3", 0.1),
+                    color: "#2196F3",
+                    fontSize: "0.65rem",
+                    height: 20,
+                  }}
+                />
+              </Tooltip>
+            )}
+            {opportunity.source === "catalog" && (
+              <Tooltip title="Criado a partir do catálogo">
+                <Chip
+                  label="Catálogo"
+                  size="small"
+                  style={{
+                    backgroundColor: alpha("#9C27B0", 0.1),
+                    color: "#9C27B0",
+                    fontSize: "0.65rem",
+                    height: 20,
+                  }}
+                />
+              </Tooltip>
+            )}
+            {opportunity.orderId && (
+              <Tooltip title={`Pedido #${opportunity.order?.orderNumber || opportunity.orderId}`}>
+                <Chip
+                  icon={<ShoppingCartIcon style={{ fontSize: 14 }} />}
+                  label="Pedido"
+                  size="small"
+                  style={{
+                    backgroundColor: alpha("#4CAF50", 0.1),
+                    color: "#4CAF50",
+                    fontSize: "0.65rem",
+                    height: 20,
+                  }}
+                />
+              </Tooltip>
+            )}
+          </Box>
+        </Box>
 
         {opportunity.value > 0 && (
           <div className={classes.valueRow}>

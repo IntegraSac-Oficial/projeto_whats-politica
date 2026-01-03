@@ -23,6 +23,7 @@ import Button from "@material-ui/core/Button";
 import TransferTicketModalCustom from "../TransferTicketModalCustom";
 import AcceptTicketWithouSelectQueue from "../AcceptTicketWithoutQueueModal";
 import StandardModal from "../ui/StandardModal";
+import QuickOpportunityModal from "../QuickOpportunityModal";
 
 import {
   Check,
@@ -36,6 +37,7 @@ import {
   Clock,
   Trash2,
   Reply,
+  TrendingUp,
 } from "lucide-react";
 
 import ScheduleModal from "../ScheduleModal";
@@ -191,6 +193,8 @@ const TicketActionButtonsCustom = ({ ticket }) => {
   const [openAlert, setOpenAlert] = useState(false);
   const [userTicketOpen, setUserTicketOpen] = useState("");
   const [queueTicketOpen, setQueueTicketOpen] = useState("");
+  const [opportunityModalOpen, setOpportunityModalOpen] = useState(false);
+  const [showPipeline, setShowPipeline] = useState(false);
 
   const menuRef = useRef(null);
 
@@ -212,8 +216,14 @@ const TicketActionButtonsCustom = ({ ticket }) => {
     const planConfigs = await getPlanCompany(undefined, companyId);
     setShowSchedules(planConfigs.plan.useSchedules);
     setOpenTicketMessageDialog(false);
-
     setShowTicketLogOpen(false);
+    
+    // Verificar permissão de pipeline
+    if (planConfigs.plan.usePipeline) {
+      if (user?.profile === "admin" || user?.allowPipeline === "enabled") {
+        setShowPipeline(true);
+      }
+    }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   };
 
@@ -488,6 +498,12 @@ const TicketActionButtonsCustom = ({ ticket }) => {
 
   const renderMenuActions = () => {
     const menuItems = [
+      ...(showPipeline ? [{
+        icon: <TrendingUp className={classes.heroIcon} />,
+        name: "Criar Oportunidade",
+        action: () => setOpportunityModalOpen(true),
+        color: "#2196F3",
+      }] : []),
       {
         icon: <FileText className={classes.heroIcon} />,
         name: i18n.t("ticketsList.buttons.exportAsPDF"),
@@ -772,6 +788,17 @@ const TicketActionButtonsCustom = ({ ticket }) => {
           onClose={handleCloseScheduleModal}
           aria-labelledby="form-dialog-title"
           contactId={contactId}
+        />
+      )}
+
+      {opportunityModalOpen && (
+        <QuickOpportunityModal
+          open={opportunityModalOpen}
+          onClose={() => setOpportunityModalOpen(false)}
+          ticket={ticket}
+          onSuccess={(opportunity) => {
+            toast.success("Oportunidade criada com sucesso!");
+          }}
         />
       )}
     </>

@@ -173,14 +173,18 @@ const PipelineBoard = ({
       const overContainer = over.data?.current?.sortable?.containerId || over.id;
 
       if (activeContainer !== overContainer) {
-        onCardMove(active.id, overContainer);
+        // Passar a oportunidade completa para o handler
+        const opportunity = activeOpportunity || clonedLanes
+          .flatMap(lane => lane.cards)
+          .find(card => card.id.toString() === active.id);
+        onCardMove(active.id, overContainer, opportunity);
       }
     }
 
     setActiveId(null);
     setActiveOpportunity(null);
     setCurrentLaneId(null);
-  }, [findLaneOfCard, onCardMove]);
+  }, [findLaneOfCard, onCardMove, activeOpportunity, clonedLanes]);
 
   return (
     <DndContext

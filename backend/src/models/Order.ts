@@ -11,13 +11,16 @@ import {
   HasMany,
   DataType,
   Default,
-  BeforeCreate
+  BeforeCreate,
+  AllowNull
 } from "sequelize-typescript";
 import Company from "./Company";
 import Contact from "./Contact";
 import Ticket from "./Ticket";
 import User from "./User";
 import OrderItem from "./OrderItem";
+import Pipeline from "./Pipeline";
+import PipelineStage from "./PipelineStage";
 
 @Table({ tableName: "Orders" })
 class Order extends Model<Order> {
@@ -71,6 +74,22 @@ class Order extends Model<Order> {
 
   @BelongsTo(() => User)
   user: User;
+
+  @ForeignKey(() => Pipeline)
+  @AllowNull(true)
+  @Column
+  pipelineId: number;
+
+  @BelongsTo(() => Pipeline)
+  pipeline: Pipeline;
+
+  @ForeignKey(() => PipelineStage)
+  @AllowNull(true)
+  @Column
+  stageId: number;
+
+  @BelongsTo(() => PipelineStage)
+  stage: PipelineStage;
 
   @HasMany(() => OrderItem, {
     onUpdate: "CASCADE",

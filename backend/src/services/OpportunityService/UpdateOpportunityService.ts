@@ -59,22 +59,22 @@ const UpdateOpportunityService = async (data: Request): Promise<Opportunity> => 
   const schema = Yup.object().shape({
     opportunityId: Yup.number().required("ERR_OPPORTUNITY_ID_REQUIRED"),
     companyId: Yup.number().required("ERR_COMPANY_ID_REQUIRED"),
-    title: Yup.string(),
-    description: Yup.string(),
-    value: Yup.number().min(0),
-    contactId: Yup.number(),
-    userId: Yup.number(),
-    pipelineId: Yup.number(),
-    stageId: Yup.number(),
-    ticketId: Yup.number(),
-    orderId: Yup.number(),
-    status: Yup.string().oneOf(["open", "won", "lost"]),
-    expectedCloseDate: Yup.date(),
-    closedAt: Yup.date(),
-    lossReason: Yup.string(),
-    probabilityRate: Yup.number().min(0).max(100),
-    priority: Yup.string().oneOf(["low", "medium", "high", "urgent"]),
-    source: Yup.string()
+    title: Yup.string().nullable(),
+    description: Yup.string().nullable(),
+    value: Yup.number().min(0).nullable(),
+    contactId: Yup.number().nullable(),
+    userId: Yup.number().nullable(),
+    pipelineId: Yup.number().nullable(),
+    stageId: Yup.number().nullable(),
+    ticketId: Yup.number().nullable(),
+    orderId: Yup.number().nullable(),
+    status: Yup.string().oneOf(["open", "won", "lost"]).nullable(),
+    expectedCloseDate: Yup.date().nullable(),
+    closedAt: Yup.date().nullable(),
+    lossReason: Yup.string().nullable(),
+    probabilityRate: Yup.number().min(0).max(100).nullable(),
+    priority: Yup.string().oneOf(["low", "medium", "high", "urgent"]).nullable(),
+    source: Yup.string().nullable()
   });
 
   try {
@@ -251,7 +251,8 @@ const UpdateOpportunityService = async (data: Request): Promise<Opportunity> => 
   const io = getIO();
   io.of(String(companyId)).emit(`company-${companyId}-opportunity`, {
     action: "update",
-    opportunity
+    opportunity,
+    pipelineId: opportunity.pipelineId
   });
 
   // Recarregar com relacionamentos

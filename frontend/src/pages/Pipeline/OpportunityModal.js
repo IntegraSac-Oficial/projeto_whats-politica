@@ -29,6 +29,8 @@ import Autocomplete from "@material-ui/lab/Autocomplete";
 import CloseIcon from "@material-ui/icons/Close";
 import HistoryIcon from "@material-ui/icons/History";
 import ShoppingCartIcon from "@material-ui/icons/ShoppingCart";
+import LocalOfferIcon from "@material-ui/icons/LocalOffer";
+import CheckCircleIcon from "@material-ui/icons/CheckCircle";
 import api from "../../services/api";
 import { useToast } from "../../hooks/useToast";
 import { format, parseISO } from "date-fns";
@@ -135,6 +137,8 @@ const OpportunityModal = ({
   const [users, setUsers] = useState([]);
   const [contactsLoading, setContactsLoading] = useState(false);
   const [usersLoading, setUsersLoading] = useState(false);
+  const [fullOpportunity, setFullOpportunity] = useState(null); // Dados completos da oportunidade
+  const [opportunityLoading, setOpportunityLoading] = useState(false);
   const [formData, setFormData] = useState({
     title: "",
     description: "",
@@ -148,10 +152,27 @@ const OpportunityModal = ({
     lossReason: "",
   });
 
+  // Função para buscar dados completos da oportunidade
+  const fetchFullOpportunity = async (opportunityId) => {
+    try {
+      setOpportunityLoading(true);
+      const { data } = await api.get(`/opportunities/${opportunityId}`);
+      setFullOpportunity(data);
+      return data;
+    } catch (err) {
+      console.error("Erro ao carregar oportunidade:", err);
+      setFullOpportunity(null);
+      return null;
+    } finally {
+      setOpportunityLoading(false);
+    }
+  };
+
   useEffect(() => {
     if (open) {
       if (opportunity) {
-        // Editar oportunidade existente
+        // Editar oportunidade existente - buscar dados completos da API
+        fetchFullOpportunity(opportunity.id);
         setFormData({
           title: opportunity.title || "",
           description: opportunity.description || "",
@@ -168,6 +189,7 @@ const OpportunityModal = ({
         });
       } else {
         // Nova oportunidade
+        setFullOpportunity(null);
         setFormData({
           title: "",
           description: "",
@@ -324,34 +346,53 @@ const OpportunityModal = ({
   };
 
   const handleSubmit = async () => {
-    if (!formData.title || !formData.contactId || !formData.stageId) {
-      toast.error("Preencha todos os campos obrigatórios.");
+    // Validar apenas campos obrigatórios: Título e Contato
+    if (!formData.title || !formData.title.trim()) {
+      toast.error("O campo Título é obrigatório.");
+      return;
+    }
+
+    if (!formData.contactId || formData.contactId === "") {
+      toast.error("O campo Contato é obrigatório.");
+      return;
+    }
+
+    // Garantir que há um stageId (usar o primeiro estágio se não houver selecionado)
+    const finalStageId = formData.stageId || (stages.length > 0 ? stages[0].id : null);
+    if (!finalStageId) {
+      toast.error("Erro: Nenhum estágio disponível. Tente novamente.");
       return;
     }
 
     setLoading(true);
     try {
-      // Validar campos obrigatórios
-      if (!formData.contactId || formData.contactId === "") {
-        toast.error("Selecione um contato.");
-        setLoading(false);
-        return;
+      // Converter valores numéricos de forma segura
+      let parsedValue = 0;
+      if (formData.value && formData.value !== "") {
+        const numValue = parseFloat(formData.value);
+        parsedValue = isNaN(numValue) ? 0 : numValue;
+      }
+
+      let parsedProbabilityRate = null;
+      if (formData.probabilityRate && formData.probabilityRate !== "") {
+        const numProb = parseInt(formData.probabilityRate);
+        if (!isNaN(numProb) && numProb >= 0 && numProb <= 100) {
+          parsedProbabilityRate = numProb;
+        }
       }
 
       const payload = {
         title: formData.title.trim(),
-        description: formData.description ? formData.description.trim() : "",
-        value: parseFloat(formData.value) || 0,
+        description: formData.description ? formData.description.trim() : null,
+        value: parsedValue,
         contactId: parseInt(formData.contactId),
-        userId: formData.userId ? parseInt(formData.userId) : null,
+        userId: formData.userId && formData.userId !== "" ? parseInt(formData.userId) : null,
         pipelineId: parseInt(pipelineId),
-        stageId: parseInt(formData.stageId),
-        expectedCloseDate: formData.expectedCloseDate || null,
-        probabilityRate: formData.probabilityRate
-          ? parseInt(formData.probabilityRate)
-          : null,
+        stageId: parseInt(finalStageId),
+        expectedCloseDate: formData.expectedCloseDate && formData.expectedCloseDate !== "" ? formData.expectedCloseDate : null,
+        probabilityRate: parsedProbabilityRate,
         priority: formData.priority || "medium",
-        lossReason: formData.lossReason ? formData.lossReason.trim() : "",
+        lossReason: formData.lossReason ? formData.lossReason.trim() : null,
       };
 
       console.log("Payload sendo enviado:", payload);
@@ -371,7 +412,85 @@ const OpportunityModal = ({
     } catch (err) {
       console.error("Erro ao salvar oportunidade:", err);
       console.error("Resposta do erro:", err.response?.data);
-      const errorMessage = err.response?.data?.message || err.response?.data?.error || "Erro ao salvar oportunidade.";
+      
+      // Melhorar tratamento de erros
+      let errorMessage = "Erro ao salvar oportunidade.";
+      
+      if (err.response?.data) {
+        const errorData = err.response.data;
+        
+        // Tratar erros de validação do backend
+        if (errorData.message) {
+          errorMessage = errorData.message;
+        } else if (errorData.error) {
+          errorMessage = errorData.error;
+        } else if (Array.isArray(errorData.errors)) {
+          // Se for um array de erros, pegar o primeiro
+          errorMessage = errorData.errors[0]?.message || errorData.errors[0] || errorMessage;
+        } else if (typeof errorData === 'string') {
+          errorMessage = errorData;
+        }
+        
+        // Mensagens mais amigáveis para erros comuns
+        if (errorMessage.includes("probabilityRate") && errorMessage.includes("NaN")) {
+          errorMessage = "O campo Probabilidade deve ser um número entre 0 e 100.";
+        } else if (errorMessage.includes("contactId")) {
+          errorMessage = "Selecione um contato válido.";
+        } else if (errorMessage.includes("title")) {
+          errorMessage = "O título é obrigatório.";
+        } else if (errorMessage.includes("stageId")) {
+          errorMessage = "Selecione um estágio válido.";
+        }
+      }
+      
+      toast.error(errorMessage);
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const handleConvertToOrder = async () => {
+    console.log("[ConvertToOrder] Iniciando conversão...");
+    console.log("[ConvertToOrder] opportunity:", opportunity);
+    console.log("[ConvertToOrder] fullOpportunity:", fullOpportunity);
+    
+    if (!opportunity) {
+      console.log("[ConvertToOrder] Sem oportunidade, retornando");
+      return;
+    }
+
+    if (!window.confirm("Deseja converter esta oportunidade em um pedido?")) {
+      return;
+    }
+
+    setLoading(true);
+    try {
+      console.log("[ConvertToOrder] Chamando API POST /opportunities/" + opportunity.id + "/convert-to-order");
+      const { data } = await api.post(`/opportunities/${opportunity.id}/convert-to-order`);
+      console.log("[ConvertToOrder] Resposta da API:", data);
+      
+      toast.success("Oportunidade convertida em pedido com sucesso!");
+      
+      // Fechar modal primeiro
+      onClose();
+      
+      // Aguardar um pouco para garantir que o WebSocket processou
+      setTimeout(() => {
+        // Chamar onSave para atualizar a lista de oportunidades
+        if (onSave) {
+          onSave();
+        }
+        
+        // Redirecionar para pedidos
+        if (data.order) {
+          history.push(`/orders`);
+        }
+      }, 500);
+    } catch (err) {
+      console.error("[ConvertToOrder] Erro completo:", err);
+      console.error("[ConvertToOrder] err.response:", err.response);
+      console.error("[ConvertToOrder] err.response?.data:", err.response?.data);
+      const errorMessage = err.response?.data?.message || err.response?.data?.error || "Erro ao converter oportunidade.";
       toast.error(errorMessage);
     } finally {
       setLoading(false);
@@ -407,15 +526,18 @@ const OpportunityModal = ({
             className={classes.tabs}
           >
             <Tab label="Informações" />
+            {(fullOpportunity?.products && fullOpportunity.products.length > 0) && (
+              <Tab label={`Produtos (${fullOpportunity.products.length})`} icon={<LocalOfferIcon />} />
+            )}
             <Tab label="Histórico" icon={<HistoryIcon />} />
           </Tabs>
         )}
 
-        {opportunity?.orderId && tabValue === 0 && (
+        {(fullOpportunity?.orderId || opportunity?.orderId) && tabValue === 0 && (
           <Box className={classes.orderLink} onClick={() => history.push(`/orders`)} style={{ cursor: "pointer" }}>
             <ShoppingCartIcon />
             <Typography>
-              Ver Pedido #{opportunity.order?.orderNumber || opportunity.orderId}
+              Ver Pedido #{fullOpportunity?.order?.orderNumber || opportunity?.order?.orderNumber || fullOpportunity?.orderId || opportunity?.orderId}
             </Typography>
           </Box>
         )}
@@ -598,11 +720,11 @@ const OpportunityModal = ({
               variant="outlined"
               className={classes.formField}
             >
-              <InputLabel>Estágio *</InputLabel>
+              <InputLabel>Estágio</InputLabel>
               <Select
-                value={formData.stageId}
+                value={formData.stageId || (stages.length > 0 ? stages[0].id : "")}
                 onChange={handleChange("stageId")}
-                label="Estágio *"
+                label="Estágio"
               >
                 {stages.map((stage) => (
                   <MenuItem key={stage.id} value={stage.id}>
@@ -661,7 +783,92 @@ const OpportunityModal = ({
           </>
         )}
 
-        {tabValue === 1 && opportunity && (
+        {tabValue === 1 && fullOpportunity?.products && fullOpportunity.products.length > 0 && (
+          <Box>
+            <Typography variant="h6" gutterBottom>
+              Produtos de Interesse
+            </Typography>
+            {opportunityLoading ? (
+              <Box className={classes.loadingContainer}>
+                <CircularProgress />
+              </Box>
+            ) : (
+              <>
+                <List>
+                  {fullOpportunity.products.map((oppProduct, index) => (
+                    <Fragment key={oppProduct.id || index}>
+                      <ListItem className={classes.historyItem}>
+                        <Box display="flex" width="100%" alignItems="center" gap={2}>
+                          {oppProduct.product?.image && (
+                            <img
+                              src={oppProduct.product.image}
+                              alt={oppProduct.product.name}
+                              style={{ width: 60, height: 60, objectFit: "cover", borderRadius: 8 }}
+                            />
+                          )}
+                          <Box flex={1}>
+                            <Typography variant="subtitle1" style={{ fontWeight: 600 }}>
+                              {oppProduct.product?.name || "Produto removido"}
+                            </Typography>
+                            <Typography variant="body2" color="textSecondary">
+                              Quantidade: {oppProduct.quantity} x R$ {Number(oppProduct.unitPrice).toFixed(2).replace(".", ",")} = R$ {(Number(oppProduct.unitPrice) * oppProduct.quantity).toFixed(2).replace(".", ",")}
+                            </Typography>
+                            {oppProduct.sentAt && (
+                              <Typography variant="caption" color="textSecondary">
+                                Enviado em: {format(parseISO(oppProduct.sentAt), "dd/MM/yyyy HH:mm")}
+                              </Typography>
+                            )}
+                          </Box>
+                        </Box>
+                      </ListItem>
+                      {index < fullOpportunity.products.length - 1 && <Divider />}
+                    </Fragment>
+                  ))}
+                </List>
+                {/* Debug: verificar condições */}
+                {console.log("[OpportunityModal] Verificando botão converter:", {
+                  source: fullOpportunity?.source,
+                  orderId: fullOpportunity?.orderId,
+                  status: fullOpportunity?.status,
+                  showButton: fullOpportunity?.source === "catalog" && !fullOpportunity?.orderId && fullOpportunity?.status === "open"
+                })}
+                {fullOpportunity?.source === "catalog" && !fullOpportunity?.orderId && fullOpportunity?.status === "open" && (
+                  <Box mt={3} display="flex" justifyContent="center">
+                    <Button
+                      variant="contained"
+                      color="primary"
+                      startIcon={<CheckCircleIcon />}
+                      onClick={handleConvertToOrder}
+                      disabled={loading}
+                    >
+                      Converter em Pedido
+                    </Button>
+                  </Box>
+                )}
+                {/* Se não tiver source=catalog, mostrar botão manual */}
+                {fullOpportunity && fullOpportunity.products && fullOpportunity.products.length > 0 && 
+                 fullOpportunity.source !== "catalog" && !fullOpportunity.orderId && (
+                  <Box mt={3} display="flex" justifyContent="center" flexDirection="column" alignItems="center">
+                    <Typography variant="caption" color="textSecondary" style={{ marginBottom: 8 }}>
+                      Source: {fullOpportunity.source || "não definido"}
+                    </Typography>
+                    <Button
+                      variant="contained"
+                      color="primary"
+                      startIcon={<CheckCircleIcon />}
+                      onClick={handleConvertToOrder}
+                      disabled={loading}
+                    >
+                      Converter em Pedido
+                    </Button>
+                  </Box>
+                )}
+              </>
+            )}
+          </Box>
+        )}
+
+        {tabValue === (fullOpportunity?.products && fullOpportunity.products.length > 0 ? 2 : 1) && opportunity && (
           <Box>
             {historyLoading ? (
               <Box className={classes.loadingContainer}>
