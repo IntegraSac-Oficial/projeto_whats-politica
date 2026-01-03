@@ -52,10 +52,19 @@ export interface MessageData {
     | "viewRefreshError"
     | "viewNotFound"
     | "viewsRefreshed"
-    | "invalidateDiskUsageCache";
+    | "invalidateDiskUsageCache"
+    | "contactImport";
   userId?: number;
   error?: string;
   stage?: "confirmation" | "main";
+  // Campos específicos para contactImport
+  contactListId?: number;
+  filePath?: string;
+  fileName?: string;
+  options?: {
+    validateNumbers?: boolean;
+    batchSize?: number;
+  };
 }
 
 let connection: amqp.Connection | null = null;

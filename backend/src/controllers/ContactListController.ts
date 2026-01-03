@@ -170,9 +170,11 @@ export const upload = async (req: Request, res: Response) => {
 
     // Publicar na fila RabbitMQ para processamento assíncrono
     const published = await publishMessage("maintenance", {
+      type: "maintenance",
       maintenanceType: "contactImport",
       companyId,
-      userId,
+      whatsappId: 0, // Não necessário para importação
+      userId: Number(userId),
       contactListId: +id,
       filePath: file.path,
       fileName: file.originalname,
@@ -180,6 +182,7 @@ export const upload = async (req: Request, res: Response) => {
         validateNumbers: true,
         batchSize: 500
       },
+      body: `Importação de contatos para lista ${id}`,
       timestamp: new Date()
     });
 
