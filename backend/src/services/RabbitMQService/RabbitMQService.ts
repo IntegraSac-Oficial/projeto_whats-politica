@@ -36,6 +36,11 @@ import {
   refreshView
 } from "../../jobs/DashboardViewsRefreshJob";
 import cache from "../../libs/cache";
+import {
+  ImportContactsAsync,
+  ImportProgress,
+  ImportResult
+} from "../ContactListService/ImportContactsAsync";
 
 const processedMessages = new Set<string>();
 
@@ -1884,6 +1889,8 @@ class RabbitMQService {
         await this.processRefreshDashboardViews(messageData);
       } else if (messageData.maintenanceType === "invalidateDiskUsageCache") {
         await this.processInvalidateDiskUsageCache(messageData);
+      } else if (messageData.maintenanceType === "contactImport") {
+        await this.processContactImport(messageData);
       } else {
         logger.error(
           `❌ Tipo de manutenção desconhecido: ${messageData.maintenanceType}`
@@ -1944,6 +1951,7 @@ class RabbitMQService {
       let totalDeletedMessages = 0;
       let totalDeletedTrackings = 0;
       let totalDeletedTickets = 0;
+      let totalDeletedOpportunities = 0;
       let totalDeletedContacts = 0;
 
       const withRetry = async <T>(
@@ -2022,6 +2030,48 @@ class RabbitMQService {
         await new Promise(r => setTimeout(r, 50));
       }
 
+      // Excluir Opportunities antes de excluir Contacts (foreign key constraint)
+      const opportunityBatchSize = 2000;
+      // eslint-disable-next-line no-constant-condition
+      while (true) {
+        const opportunityRows: any[] = (await sequelize.query(
+          `SELECT id FROM "Opportunities" WHERE "companyId" = :companyId ORDER BY id LIMIT ${opportunityBatchSize}`,
+          { type: QueryTypes.SELECT, replacements: { companyId } }
+        )) as any[];
+
+        if (!opportunityRows.length) break;
+        const opportunityIds = opportunityRows.map(r => r.id);
+
+        await withRetry(async () => {
+          const t = await sequelize.transaction();
+          try {
+            // Excluir OpportunityHistory e OpportunityProduct primeiro (CASCADE)
+            await sequelize.query(
+              `DELETE FROM "OpportunityHistories" WHERE "opportunityId" IN (:ids)`,
+              { replacements: { ids: opportunityIds }, transaction: t }
+            );
+            await sequelize.query(
+              `DELETE FROM "OpportunityProducts" WHERE "opportunityId" IN (:ids)`,
+              { replacements: { ids: opportunityIds }, transaction: t }
+            );
+            
+            // Excluir Opportunities
+            const deletedOpportunities = await sequelize.query(
+              `DELETE FROM "Opportunities" WHERE id IN (:ids)`,
+              { replacements: { ids: opportunityIds }, transaction: t }
+            );
+            await t.commit();
+            totalDeletedOpportunities += opportunityIds.length;
+            logger.info(`🗑️ Lote oportunidades=${opportunityIds.length}`);
+          } catch (err) {
+            await t.rollback();
+            throw err;
+          }
+        }, "deleteOpportunityBatch");
+
+        await new Promise(r => setTimeout(r, 50));
+      }
+
       const contactBatchSize = 2000;
       // eslint-disable-next-line no-constant-condition
       while (true) {
@@ -2053,7 +2103,7 @@ class RabbitMQService {
       }
 
       logger.info(
-        `✅ Exclusão em massa concluída: contatos=${totalDeletedContacts}, tickets=${totalDeletedTickets}, mensagens≈${totalDeletedMessages}, trackings=${totalDeletedTrackings}`
+        `✅ Exclusão em massa concluída: contatos=${totalDeletedContacts}, oportunidades=${totalDeletedOpportunities}, tickets=${totalDeletedTickets}, mensagens≈${totalDeletedMessages}, trackings=${totalDeletedTrackings}`
       );
 
       io.of(String(companyId)).emit(`company-${companyId}-maintenance`, {
@@ -2176,6 +2226,156 @@ class RabbitMQService {
       companyId: companyId,
       timestamp: new Date()
     });
+  }
+
+  /**
+   * Processa importação de contatos de forma assíncrona
+   * Recebe mensagem da fila RabbitMQ com dados do arquivo a ser importado
+   */
+  private async processContactImport(messageData: MessageData): Promise<void> {
+    const io = getIO();
+    const companyId = messageData.companyId;
+    const contactListId = (messageData as any).contactListId;
+    const filePath = (messageData as any).filePath;
+    const fileName = (messageData as any).fileName;
+    const options = (messageData as any).options || {
+      validateNumbers: true,
+      batchSize: 500
+    };
+
+    if (!companyId) {
+      logger.error("❌ CompanyId não especificado para importação de contatos");
+      return;
+    }
+
+    if (!contactListId) {
+      logger.error("❌ ContactListId não especificado para importação de contatos");
+      return;
+    }
+
+    if (!filePath) {
+      logger.error("❌ FilePath não especificado para importação de contatos");
+      return;
+    }
+
+    logger.info(
+      `📥 Iniciando processamento de importação: contactListId=${contactListId}, company=${companyId}, file=${fileName || filePath}`
+    );
+
+    // Função helper para emitir eventos Socket.IO
+    const emitImportEvent = (data: any) => {
+      io.emit("contactList-import", {
+        ...data,
+        contactListId
+      });
+
+      io.of(String(companyId)).emit("contactList-import", {
+        ...data,
+        contactListId
+      });
+
+      io.emit(`${companyId}:contactList-import`, {
+        ...data,
+        contactListId
+      });
+    };
+
+    try {
+      // Emitir evento de início
+      emitImportEvent({
+        action: "started",
+        message: "Processamento iniciado",
+        timestamp: new Date().getTime()
+      });
+
+      // Executar importação assíncrona
+      const result: ImportResult = await ImportContactsAsync({
+        contactListId,
+        companyId,
+        filePath,
+        options,
+        onProgress: (progress: ImportProgress) => {
+          // Mapear fases para ações do Socket.IO
+          let action = "progress";
+          switch (progress.phase) {
+            case "reading":
+              action = "read";
+              break;
+            case "saving":
+              action = "saving-progress";
+              break;
+            case "validating":
+              action = "validation-progress";
+              break;
+            case "completed":
+              action = "complete";
+              break;
+            case "error":
+              action = "error";
+              break;
+          }
+
+          emitImportEvent({
+            action,
+            message: progress.message,
+            processed: progress.processed,
+            total: progress.total,
+            validCount: progress.validCount,
+            invalidCount: progress.invalidCount,
+            progress: progress.progress,
+            speed: progress.speed,
+            estimatedTimeRemaining: progress.estimatedTimeRemaining,
+            timestamp: new Date().getTime()
+          });
+        }
+      });
+
+      // Emitir evento de conclusão
+      emitImportEvent({
+        action: "complete",
+        message: "Importação concluída com sucesso",
+        processedCount: result.totalProcessed,
+        totalCreated: result.totalCreated,
+        totalSkipped: result.totalSkipped,
+        validCount: result.validCount,
+        invalidCount: result.invalidCount,
+        duration: result.duration,
+        progress: 100,
+        timestamp: new Date().getTime()
+      });
+
+      // Emitir evento para recarregar lista de contatos
+      io.of(String(companyId)).emit(`company-${companyId}-ContactListItem`, {
+        action: "reload",
+        contactListId
+      });
+
+      io.of(String(companyId)).emit(
+        `company-${companyId}-ContactListItem-${contactListId}`,
+        {
+          action: "reload"
+        }
+      );
+
+      logger.info(
+        `✅ Importação concluída: contactListId=${contactListId}, ` +
+          `criados=${result.totalCreated}, ignorados=${result.totalSkipped}, ` +
+          `válidos=${result.validCount}, inválidos=${result.invalidCount}, ` +
+          `duração=${Math.round(result.duration / 1000)}s`
+      );
+    } catch (error) {
+      Sentry.captureException(error);
+      logger.error(
+        `❌ Erro na importação de contatos: contactListId=${contactListId}, error=${error.message}`
+      );
+
+      emitImportEvent({
+        action: "error",
+        message: `Erro na importação: ${error.message || "Erro desconhecido"}`,
+        error: error.message || "Erro desconhecido",
+        timestamp: new Date().getTime()
+      });
+    }
   }
 }
 

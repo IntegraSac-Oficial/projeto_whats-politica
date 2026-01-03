@@ -12,6 +12,7 @@ const upload = multer(uploadConfig);
 contactRoutes.post("/contacts/import", isAuth, ImportPhoneContactsController.store);
 
 contactRoutes.post("/contactsImport", isAuth, ContactController.importXls);
+contactRoutes.post("/contactsImport/bulk", isAuth, ContactController.importBulk);
 contactRoutes.get("/contacts", isAuth, ContactController.index);
 contactRoutes.get("/contacts/list", isAuth, ContactController.list);
 contactRoutes.get("/contacts/:contactId", isAuth, ContactController.show);

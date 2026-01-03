@@ -29,6 +29,7 @@ import ContactTag from "../models/ContactTag";
 import logger from "../utils/logger";
 import * as Sentry from "@sentry/node";
 import { publishMessage } from "../rabbitmq";
+import { ImportContactsBulkService } from "../services/ContactServices/ImportContactsBulkService";
 
 type IndexQuery = {
   searchParam: string;
@@ -126,6 +127,59 @@ export const importXls = async (
   });
 
   return res.status(200).json(contact);
+};
+
+/**
+ * Importação em lote de contatos
+ * Recebe um array de contatos e processa de forma otimizada
+ */
+export const importBulk = async (
+  req: Request,
+  res: Response
+): Promise<Response> => {
+  const { companyId } = req.user;
+  const { contacts, validateContact } = req.body;
+
+  if (!contacts || !Array.isArray(contacts) || contacts.length === 0) {
+    throw new AppError("Nenhum contato fornecido para importação", 400);
+  }
+
+  const io = getIO();
+
+  // Emitir evento de início
+  io.of(String(companyId)).emit(`company-${companyId}-contact-import`, {
+    action: "started",
+    total: contacts.length,
+    timestamp: new Date().getTime()
+  });
+
+  logger.info(
+    `📤 Iniciando importação em lote: ${contacts.length} contatos, companyId=${companyId}`
+  );
+
+  try {
+    const result = await ImportContactsBulkService(
+      contacts,
+      companyId,
+      { validateContact: validateContact === true || validateContact === "true" }
+    );
+
+    return res.status(200).json({
+      status: "completed",
+      message: `Importação concluída: ${result.created} criados, ${result.updated} atualizados, ${result.failed} falhas`,
+      ...result
+    });
+  } catch (error) {
+    logger.error("Erro na importação em lote:", error);
+
+    io.of(String(companyId)).emit(`company-${companyId}-contact-import`, {
+      action: "error",
+      error: error.message,
+      timestamp: new Date().getTime()
+    });
+
+    throw error;
+  }
 };
 
 export const index = async (req: Request, res: Response): Promise<Response> => {

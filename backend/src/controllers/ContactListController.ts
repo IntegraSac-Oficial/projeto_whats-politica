@@ -10,8 +10,7 @@ import FindService from "../services/ContactListService/FindService";
 import { head } from "lodash";
 import ContactList from "../models/ContactList";
 import AppError from "../errors/AppError";
-import { ImportContacts } from "../services/ContactListService/ImportContacts";
-import { delay } from "baileys";
+import { publishMessage } from "../rabbitmq";
 import logger from "../utils/logger";
 
 type IndexQuery = {
@@ -146,61 +145,67 @@ export const upload = async (req: Request, res: Response) => {
   const files = req.files as Express.Multer.File[];
   const file: Express.Multer.File = head(files) as Express.Multer.File;
   const { id } = req.params;
-  const { companyId } = req.user;
+  const { companyId, id: userId } = req.user;
+
+  if (!file) {
+    throw new AppError("Nenhum arquivo enviado", 400);
+  }
 
   try {
+    const io = getIO();
+
+    // Emitir evento indicando que importação foi adicionada à fila
     const emitEvent = (data: any) => {
-      const io = getIO();
-
       io.of(String(companyId)).emit(`contactList-import`, data);
-
       io.emit(`contactList-import`, data);
-
       io.emit(`${companyId}:contactList-import`, data);
     };
 
     emitEvent({
-      action: "init",
+      action: "queued",
       contactListId: +id,
-      message: "Iniciando importação",
+      message: "Importação adicionada à fila de processamento",
       timestamp: new Date().getTime()
     });
 
-    await delay(1000);
-
-    const response = await ImportContacts(+id, companyId, file);
-
-    const io = getIO();
-    io.of(String(companyId)).emit(`company-${companyId}-ContactListItem`, {
-      action: "reload",
-      records: response
-    });
-
-    io.of(String(companyId)).emit(`company-${companyId}-ContactListItem-${+id}`, {
-      action: "reload",
-      records: response
-    });
-
-    emitEvent({
-      action: "complete",
+    // Publicar na fila RabbitMQ para processamento assíncrono
+    const published = await publishMessage("maintenance", {
+      maintenanceType: "contactImport",
+      companyId,
+      userId,
       contactListId: +id,
-      message: "Importação concluída com sucesso",
-      validCount: response.filter(c => c.isWhatsappValid).length,
-      invalidCount: response.filter(c => !c.isWhatsappValid).length,
-      total: response.length,
-      processedCount: response.length,
-      timestamp: new Date().getTime()
+      filePath: file.path,
+      fileName: file.originalname,
+      options: {
+        validateNumbers: true,
+        batchSize: 500
+      },
+      timestamp: new Date()
     });
 
-    return res.status(200).json(response);
+    if (!published) {
+      throw new AppError("Falha ao adicionar importação à fila", 500);
+    }
+
+    logger.info(
+      `📤 Importação enviada para fila: contactListId=${id}, companyId=${companyId}, file=${file.originalname}`
+    );
+
+    // Retornar imediatamente com status 202 (Accepted)
+    return res.status(202).json({
+      status: "queued",
+      message: "Importação iniciada em segundo plano. Acompanhe o progresso na tela.",
+      contactListId: +id,
+      fileName: file.originalname
+    });
   } catch (error) {
-    logger.error("Erro na importação de contatos:", error);
+    logger.error("Erro ao enfileirar importação de contatos:", error);
 
     const io = getIO();
     io.of(String(companyId)).emit(`contactList-import`, {
       action: "error",
       contactListId: +id,
-      message: `Erro na importação: ${error.message || "Erro desconhecido"}`,
+      message: `Erro ao iniciar importação: ${error.message || "Erro desconhecido"}`,
       error: error.message || "Erro desconhecido",
       timestamp: new Date().getTime()
     });

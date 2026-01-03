@@ -136,10 +136,12 @@ const ContactImport = () => {
       return;
     }
 
+    // Preparar todos os contatos para importação em lote
+    const contactsToImport = [];
+
     if (rows?.length > 1) {
       for (let index = 1; index < rows.length; index++) {
         if (selectedRows[index]) {
-          // Importar apenas as linhas selecionadas
           const item = rows[index];
           const contactData = {};
 
@@ -155,43 +157,52 @@ const ContactImport = () => {
               contactData[selectedField] = item[columnIndex];
             }
           }
-          // Verificar se os campos obrigatórios estão presentes
+
+          // Verificar campos obrigatórios
           const missingRequiredFields = contactFields.some(
             (field) => field.required && !contactData[field.id]
           );
 
-          if (missingRequiredFields) {
-            setCountIgnored((prevCount) => prevCount + 1);
-            continue;
-          }
-
-          try {
-            const data = await api.post("/contactsImport", {
-              ...contactData,
-              validateContact: validateContact ? "true" : "false",
-            });
-
-            if (data.status === 200) {
-              setCountCreated((prevCount) => prevCount + 1);
-            } else {
-              setCountIgnored((prevCount) => prevCount + 1);
-            }
-          } catch (error) {
+          if (!missingRequiredFields) {
+            contactsToImport.push(contactData);
+          } else {
             setCountIgnored((prevCount) => prevCount + 1);
           }
         }
       }
-      setValidateContact(false);
-      setSelectedRows({});
-      setImported(true);
-      setUploading(false);
 
-      if (countIgnored === 0) {
-        toast.success("Importação realizada com sucesso");
-      } else {
-        toast.alert(
-          "Importação realizada com sucesso, mas houveram alguns erros"
-        );
+      if (contactsToImport.length === 0) {
+        toastError("Nenhum contato válido para importar");
+        setUploading(false);
+        return;
+      }
+
+      try {
+        // Importar todos os contatos de uma vez
+        const { data } = await api.post("/contactsImport/bulk", {
+          contacts: contactsToImport,
+          validateContact: validateContact,
+        });
+
+        setCountCreated(data.created || 0);
+        setCountIgnored((prev) => prev + (data.failed || 0) + (data.updated || 0));
+
+        setValidateContact(false);
+        setSelectedRows({});
+        setImported(true);
+        setUploading(false);
+
+        if (data.failed === 0) {
+          toast.success(`Importação realizada com sucesso! ${data.created} contatos criados.`);
+        } else {
+          toast.alert(
+            `Importação concluída: ${data.created} criados, ${data.updated} atualizados, ${data.failed} falhas`
+          );
+        }
+      } catch (error) {
+        console.error("Erro na importação:", error);
+        toastError("Erro ao importar contatos. Tente novamente.");
+        setUploading(false);
       }
     }
   };
