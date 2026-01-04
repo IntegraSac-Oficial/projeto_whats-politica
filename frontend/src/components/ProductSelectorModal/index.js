@@ -1,11 +1,6 @@
 import React, { useState, useEffect, useContext, useRef, useCallback } from "react";
 import { useToast } from "../../hooks/useToast";
 import {
-  Dialog,
-  DialogTitle,
-  DialogContent,
-  DialogActions,
-  Button,
   TextField,
   InputAdornment,
   Grid,
@@ -14,38 +9,43 @@ import {
   CardMedia,
   Typography,
   Box,
-  Chip,
   Checkbox,
   CircularProgress,
   makeStyles,
+  useTheme,
 } from "@material-ui/core";
 import SearchIcon from "@material-ui/icons/Search";
 import CheckCircleIcon from "@material-ui/icons/CheckCircle";
-import CancelIcon from "@material-ui/icons/Cancel";
-import ShoppingCartIcon from "@material-ui/icons/ShoppingCart";
 
 import api from "../../services/api";
 import toastError from "../../errors/toastError";
 import { AuthContext } from "../../context/Auth/AuthContext";
+import StandardModal from "../ui/StandardModal";
 
 const useStyles = makeStyles((theme) => ({
-  dialogPaper: {
-    borderRadius: "10px",
-    maxHeight: "80vh",
+  root: {
+    display: "flex",
+    flexDirection: "column",
+    width: "100%",
+    overflow: "auto",
+    ...theme.scrollbarStyles,
+  },
+  formContainer: {
+    display: "flex",
+    flexDirection: "column",
+    padding: theme.spacing(0.5),
+    overflow: "hidden",
   },
   searchField: {
     marginBottom: theme.spacing(2),
     "& .MuiOutlinedInput-root": {
-      borderRadius: "10px",
+      borderRadius: 12,
     },
   },
   productCard: {
-    height: "100%",
-    display: "flex",
-    flexDirection: "column",
-    borderRadius: "10px",
     cursor: "pointer",
-    border: `2px solid transparent`,
+    border: `2px solid ${theme.palette.divider}`,
+    borderRadius: 12,
     "&:hover": {
       borderColor: theme.palette.primary.main,
     },
@@ -60,27 +60,13 @@ const useStyles = makeStyles((theme) => ({
     objectFit: "cover",
     objectPosition: "center",
     display: "block",
-    backgroundColor: "#f5f5f5",
-  },
-  productContent: {
-    flexGrow: 1,
-    display: "flex",
-    flexDirection: "column",
-  },
-  priceContainer: {
-    marginTop: "auto",
-    paddingTop: theme.spacing(1),
+    backgroundColor: theme.palette.background.contrast,
   },
   gridContainer: {
     marginTop: theme.spacing(1),
     maxHeight: "50vh",
     overflowY: "auto",
     ...theme.scrollbarStyles,
-  },
-  emptyState: {
-    textAlign: "center",
-    padding: theme.spacing(4),
-    color: theme.palette.text.secondary,
   },
   loadingMore: {
     display: "flex",
@@ -91,6 +77,7 @@ const useStyles = makeStyles((theme) => ({
 
 const ProductSelectorModal = ({ open, onClose, ticketId }) => {
   const classes = useStyles();
+  const theme = useTheme();
   const toast = useToast();
   const { user } = useContext(AuthContext);
   const gridRef = useRef(null);
@@ -99,6 +86,7 @@ const ProductSelectorModal = ({ open, onClose, ticketId }) => {
   const [selectedProducts, setSelectedProducts] = useState([]);
   const [searchParam, setSearchParam] = useState("");
   const [loading, setLoading] = useState(false);
+  const [submitting, setSubmitting] = useState(false);
   const [pageNumber, setPageNumber] = useState(1);
   const [hasMore, setHasMore] = useState(false);
 
@@ -191,7 +179,7 @@ const ProductSelectorModal = ({ open, onClose, ticketId }) => {
     }
 
     try {
-      setLoading(true);
+      setSubmitting(true);
       const productIds = selectedProducts.map((p) => p.id);
 
       if (productIds.length === 1) {
@@ -206,7 +194,7 @@ const ProductSelectorModal = ({ open, onClose, ticketId }) => {
     } catch (err) {
       toastError(err);
     } finally {
-      setLoading(false);
+      setSubmitting(false);
     }
   };
 
@@ -218,152 +206,145 @@ const ProductSelectorModal = ({ open, onClose, ticketId }) => {
   };
 
   return (
-    <Dialog
+    <StandardModal
       open={open}
       onClose={onClose}
+      title="Selecionar Produtos"
       maxWidth="sm"
-      fullWidth
-      PaperProps={{
-        className: classes.dialogPaper,
+      showFooter={true}
+      primaryButton={{
+        text: submitting ? "Enviando..." : `Enviar${selectedProducts.length > 0 ? ` (${selectedProducts.length})` : ""}`,
+        color: "primary",
+        onClick: handleSendProducts,
+        visible: true,
+        disabled: submitting || selectedProducts.length === 0,
+        loading: submitting,
       }}
+      secondaryButton={{
+        text: "Cancelar",
+        color: "default",
+        onClick: onClose,
+        visible: true,
+        disabled: submitting,
+      }}
+      closeOnConfirm={false}
     >
-      <DialogTitle>
-        <Box display="flex" alignItems="center" gap={1}>
-          <ShoppingCartIcon />
-          Selecionar Produtos
-        </Box>
-      </DialogTitle>
-      <DialogContent>
-        <TextField
-          placeholder="Buscar produtos..."
-          type="search"
-          variant="outlined"
-          size="small"
-          fullWidth
-          value={searchParam}
-          onChange={(e) => setSearchParam(e.target.value)}
-          InputProps={{
-            startAdornment: (
-              <InputAdornment position="start">
-                <SearchIcon style={{ color: "gray" }} />
-              </InputAdornment>
-            ),
-          }}
-          className={classes.searchField}
-        />
+      <div className={classes.root}>
+        <div className={classes.formContainer}>
+          {/* Busca de produtos */}
+          <TextField
+            className={classes.searchField}
+            placeholder="Buscar produtos..."
+            variant="outlined"
+            fullWidth
+            value={searchParam}
+            onChange={(e) => setSearchParam(e.target.value)}
+            InputProps={{
+              startAdornment: (
+                <InputAdornment position="start">
+                  <SearchIcon />
+                </InputAdornment>
+              ),
+            }}
+          />
 
-        {loading && products.length === 0 ? (
-          <Box display="flex" justifyContent="center" p={3}>
-            <CircularProgress />
-          </Box>
-        ) : products.length === 0 ? (
-          <Box className={classes.emptyState}>
-            <Typography variant="body1">
-              Nenhum produto disponível encontrado
-            </Typography>
-          </Box>
-        ) : (
-          <div 
-            ref={gridRef}
-            className={classes.gridContainer}
-            onScroll={handleScroll}
-          >
-            <Grid container spacing={2}>
-              {products.map((product) => {
-                const isSelected = selectedProducts.some((p) => p.id === product.id);
-                return (
-                  <Grid item xs={4} sm={3} key={product.id}>
-                    <Card
-                      className={`${classes.productCard} ${
-                        isSelected ? classes.productCardSelected : ""
-                      }`}
-                      onClick={() => handleToggleProduct(product)}
-                    >
-                      {product.image && (
-                        <Box style={{ width: "100%", overflow: "hidden", height: 70 }}>
-                          <CardMedia
-                            component="img"
-                            className={classes.productImage}
-                            image={product.image}
-                            alt={product.name}
-                            style={{
-                              width: "100%",
-                              height: "100%",
-                              objectFit: "cover",
-                              objectPosition: "center",
-                            }}
-                          />
-                        </Box>
-                      )}
-                      <CardContent className={classes.productContent} style={{ padding: 8 }}>
-                        <Box display="flex" alignItems="flex-start" justifyContent="space-between">
-                          <Typography variant="caption" component="h2" noWrap style={{ fontSize: "0.75rem", flex: 1 }}>
-                            {product.name}
-                          </Typography>
-                          <Checkbox
-                            checked={isSelected}
-                            icon={<CheckCircleIcon style={{ fontSize: 18 }} />}
-                            checkedIcon={<CheckCircleIcon color="primary" style={{ fontSize: 18 }} />}
-                            onChange={() => handleToggleProduct(product)}
-                            onClick={(e) => e.stopPropagation()}
-                            size="small"
-                          />
-                        </Box>
-                        {product.description && (
-                          <Typography variant="caption" color="textSecondary" style={{ fontSize: "0.7rem", display: "-webkit-box", WebkitLineClamp: 2, WebkitBoxOrient: "vertical", overflow: "hidden" }}>
-                            {product.description}
-                          </Typography>
+          {/* Lista de produtos disponíveis */}
+          {loading && products.length === 0 ? (
+            <Box display="flex" justifyContent="center" p={2}>
+              <CircularProgress size={24} />
+            </Box>
+          ) : products.length === 0 ? (
+            <Box display="flex" justifyContent="center" p={2}>
+              <Typography variant="body2" color="textSecondary" align="center">
+                Nenhum produto encontrado
+              </Typography>
+            </Box>
+          ) : (
+            <div 
+              ref={gridRef}
+              className={classes.gridContainer}
+              onScroll={handleScroll}
+            >
+              <Grid container spacing={2}>
+                {products.map((product) => {
+                  const isSelected = selectedProducts.some((p) => p.id === product.id);
+                  return (
+                    <Grid item xs={4} sm={3} key={product.id}>
+                      <Card
+                        className={`${classes.productCard} ${
+                          isSelected ? classes.productCardSelected : ""
+                        }`}
+                        onClick={(e) => {
+                          e.preventDefault();
+                          e.stopPropagation();
+                          handleToggleProduct(product);
+                        }}
+                      >
+                        {product.image && (
+                          <Box style={{ width: "100%", overflow: "hidden", height: 70 }}>
+                            <CardMedia
+                              component="img"
+                              className={classes.productImage}
+                              image={product.image}
+                              alt={product.name}
+                              style={{
+                                width: "100%",
+                                height: "100%",
+                                objectFit: "cover",
+                                objectPosition: "center",
+                              }}
+                            />
+                          </Box>
                         )}
-                        <Box className={classes.priceContainer}>
+                        <CardContent style={{ padding: 8 }}>
+                          <Box display="flex" alignItems="center" justifyContent="space-between" mb={0.5}>
+                            <Typography variant="caption" noWrap style={{ fontSize: "0.75rem", flex: 1 }}>
+                              {product.name}
+                            </Typography>
+                            <Checkbox
+                              checked={isSelected}
+                              icon={<CheckCircleIcon style={{ fontSize: 18 }} />}
+                              checkedIcon={<CheckCircleIcon color="primary" style={{ fontSize: 18 }} />}
+                              onChange={() => handleToggleProduct(product)}
+                              onClick={(e) => e.stopPropagation()}
+                              size="small"
+                            />
+                          </Box>
                           <Typography variant="body2" color="primary" style={{ fontSize: "0.875rem", fontWeight: 600 }}>
                             {formatPrice(product.price)}
                           </Typography>
-                          {product.originalPrice && product.originalPrice > product.price && (
-                            <Typography
-                              variant="caption"
-                              color="textSecondary"
-                              style={{ textDecoration: "line-through", fontSize: "0.7rem" }}
-                            >
-                              {formatPrice(product.originalPrice)}
-                            </Typography>
-                          )}
-                        </Box>
-                      </CardContent>
-                    </Card>
-                  </Grid>
-                );
-              })}
-            </Grid>
-            {loading && products.length > 0 && (
-              <Box className={classes.loadingMore}>
-                <CircularProgress size={24} />
-              </Box>
-            )}
-          </div>
-        )}
+                        </CardContent>
+                      </Card>
+                    </Grid>
+                  );
+                })}
+              </Grid>
+              {loading && products.length > 0 && (
+                <Box className={classes.loadingMore}>
+                  <CircularProgress size={24} />
+                </Box>
+              )}
+            </div>
+          )}
 
-        {selectedProducts.length > 0 && (
-          <Box mt={2} p={2} bgcolor="action.selected" borderRadius={1}>
-            <Typography variant="body2">
-              {selectedProducts.length} produto(s) selecionado(s)
-            </Typography>
-          </Box>
-        )}
-      </DialogContent>
-      <DialogActions>
-        <Button onClick={onClose} color="secondary">
-          Cancelar
-        </Button>
-        <Button
-          onClick={handleSendProducts}
-          color="primary"
-          variant="contained"
-          disabled={selectedProducts.length === 0 || loading}
-        >
-          Enviar {selectedProducts.length > 0 ? `(${selectedProducts.length})` : ""}
-        </Button>
-      </DialogActions>
-    </Dialog>
+          {/* Produtos selecionados */}
+          {selectedProducts.length > 0 && (
+            <Box 
+              mt={2} 
+              p={2} 
+              style={{ 
+                backgroundColor: theme.palette.action.selected, 
+                borderRadius: 8 
+              }}
+            >
+              <Typography variant="body2">
+                {selectedProducts.length} produto(s) selecionado(s)
+              </Typography>
+            </Box>
+          )}
+        </div>
+      </div>
+    </StandardModal>
   );
 };
 

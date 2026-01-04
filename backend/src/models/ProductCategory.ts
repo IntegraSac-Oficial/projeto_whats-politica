@@ -46,6 +46,16 @@ class ProductCategory extends Model<ProductCategory> {
   @BelongsTo(() => Company)
   company: Company;
 
+  @ForeignKey(() => ProductCategory)
+  @Column
+  parentId: number;
+
+  @BelongsTo(() => ProductCategory, "parentId")
+  parent: ProductCategory;
+
+  @HasMany(() => ProductCategory, "parentId")
+  children: ProductCategory[];
+
   @HasMany(() => Product, {
     onUpdate: "CASCADE",
     onDelete: "SET NULL",

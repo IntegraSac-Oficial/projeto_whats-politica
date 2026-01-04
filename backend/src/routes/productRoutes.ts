@@ -10,6 +10,25 @@ productRoutes.get(
   ProductController.index
 );
 
+// Rotas específicas devem vir ANTES de rotas com parâmetros dinâmicos
+productRoutes.get(
+  "/products/stats",
+  isAuth,
+  ProductController.stats
+);
+
+productRoutes.post(
+  "/products/send-multiple",
+  isAuth,
+  ProductController.sendMultipleProducts
+);
+
+productRoutes.post(
+  "/products/bulk-update",
+  isAuth,
+  ProductController.bulkUpdate
+);
+
 productRoutes.get(
   "/products/:id",
   isAuth,
@@ -50,12 +69,6 @@ productRoutes.post(
   "/products/:id/send",
   isAuth,
   ProductController.sendProduct
-);
-
-productRoutes.post(
-  "/products/send-multiple",
-  isAuth,
-  ProductController.sendMultipleProducts
 );
 
 export default productRoutes;

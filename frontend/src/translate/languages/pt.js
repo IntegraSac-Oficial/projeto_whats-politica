@@ -2138,6 +2138,28 @@ const messages = {
           "A conexão de destino deve ser do mesmo canal (WhatsApp, Facebook ou Instagram).",
         ERR_TRANSFER_WHATSAPP_SAME_TARGET:
           "Selecione uma conexão diferente para transferência.",
+        ERR_PRODUCT_CATEGORY_NAME_DUPLICATE:
+          "Já existe uma categoria com este nome. Por favor, escolha outro nome.",
+        ERR_PRODUCT_CATEGORY_INVALID_IMAGE_URL:
+          "URL da imagem inválida. Verifique se a URL está correta.",
+        ERR_PARENT_CATEGORY_NOT_FOUND:
+          "Categoria pai não encontrada.",
+        ERR_CATEGORY_CANNOT_BE_OWN_PARENT:
+          "Uma categoria não pode ser pai de si mesma ou de seus ancestrais.",
+        ERR_NO_PRODUCT_CATEGORY_FOUND:
+          "Categoria não encontrada.",
+        ERR_CATEGORY_HAS_PRODUCTS:
+          "Não é possível excluir uma categoria que possui produtos associados.",
+        ERR_PRODUCT_NAME_DUPLICATE:
+          "Já existe um produto com este nome. Por favor, escolha outro nome.",
+        ERR_NO_PRODUCT_FOUND:
+          "Produto não encontrado.",
+        ERR_CATEGORY_NOT_FOUND:
+          "Categoria não encontrada.",
+        ERR_INVALID_PRODUCT_IDS:
+          "Lista de IDs de produtos inválida.",
+        ERR_BULK_UPDATE_FAILED:
+          "Erro ao atualizar produtos em massa.",
       },
     },
   },

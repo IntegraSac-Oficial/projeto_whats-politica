@@ -10,7 +10,17 @@ import {
   Grid,
   Typography,
   Box,
+  FormControlLabel,
+  Switch,
+  CircularProgress,
+  Chip,
+  InputLabel,
+  Select,
+  MenuItem,
+  useTheme,
 } from "@material-ui/core";
+import CheckCircleIcon from "@material-ui/icons/CheckCircle";
+import ErrorIcon from "@material-ui/icons/Error";
 
 import { i18n } from "../../translate/i18n";
 import api from "../../services/api";
@@ -60,6 +70,7 @@ const CategorySchema = Yup.object().shape({
 
 const ProductCategoryModal = ({ open, onClose, categoryId, resetPagination }) => {
   const classes = useStyles();
+  const theme = useTheme();
   const toast = useToast();
   const { user } = useContext(AuthContext);
 
@@ -69,25 +80,89 @@ const ProductCategoryModal = ({ open, onClose, categoryId, resetPagination }) =>
     image: "",
     order: 0,
     isActive: true,
+    parentId: null,
   });
 
   const [loading, setLoading] = useState(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const [imageValid, setImageValid] = useState(null); // null, true, false
+  const [imageLoading, setImageLoading] = useState(false);
+  const [parentCategories, setParentCategories] = useState([]);
+  const [loadingParents, setLoadingParents] = useState(false);
 
   useEffect(() => {
-    if (categoryId) {
-      fetchCategory();
-    } else {
-      setCategory({
-        name: "",
-        description: "",
-        image: "",
-        order: 0,
-        isActive: true,
-      });
+    if (open) {
+      fetchParentCategories();
+      if (categoryId) {
+        fetchCategory();
+      } else {
+        setCategory({
+          name: "",
+          description: "",
+          image: "",
+          order: 0,
+          isActive: true,
+          parentId: null,
+        });
+        setImageValid(null);
+      }
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [categoryId, open]);
+
+  const fetchParentCategories = async () => {
+    try {
+      setLoadingParents(true);
+      const { data } = await api.get("/product-categories/", {
+        params: { pageNumber: 1, includeChildren: true },
+      });
+      // Filtrar a própria categoria se estiver editando
+      const filtered = categoryId
+        ? (data.records || []).filter((cat) => cat.id !== categoryId)
+        : data.records || [];
+      setParentCategories(filtered);
+    } catch (err) {
+      console.error("Erro ao carregar categorias pai:", err);
+    } finally {
+      setLoadingParents(false);
+    }
+  };
+
+  // Validar URL da imagem em tempo real
+  useEffect(() => {
+    const validateImageUrl = async () => {
+      const imageUrl = category.image?.trim();
+      if (!imageUrl) {
+        setImageValid(null);
+        return;
+      }
+
+      // Validação básica de URL
+      try {
+        new URL(imageUrl);
+        setImageLoading(true);
+        setImageValid(null);
+
+        // Tentar carregar a imagem para verificar se é válida
+        const img = new Image();
+        img.onload = () => {
+          setImageValid(true);
+          setImageLoading(false);
+        };
+        img.onerror = () => {
+          setImageValid(false);
+          setImageLoading(false);
+        };
+        img.src = imageUrl;
+      } catch {
+        setImageValid(false);
+        setImageLoading(false);
+      }
+    };
+
+    const timeoutId = setTimeout(validateImageUrl, 500);
+    return () => clearTimeout(timeoutId);
+  }, [category.image]);
 
   const fetchCategory = async () => {
     try {
@@ -95,7 +170,7 @@ const ProductCategoryModal = ({ open, onClose, categoryId, resetPagination }) =>
       const { data } = await api.get(`/product-categories/${categoryId}`);
       setCategory(data);
     } catch (err) {
-      toastError(err);
+      toastError(err, toast);
     } finally {
       setLoading(false);
     }
@@ -116,7 +191,7 @@ const ProductCategoryModal = ({ open, onClose, categoryId, resetPagination }) =>
       }
       onClose();
     } catch (err) {
-      toastError(err);
+      toastError(err, toast);
     } finally {
       setIsSubmitting(false);
     }
@@ -196,28 +271,69 @@ const ProductCategoryModal = ({ open, onClose, categoryId, resetPagination }) =>
                       name="image"
                       value={values.image || ""}
                       onChange={handleChange}
-                      error={touched.image && Boolean(errors.image)}
-                      helperText={touched.image && errors.image || "Cole a URL da imagem"}
+                      error={touched.image && Boolean(errors.image) || imageValid === false}
+                      helperText={
+                        touched.image && errors.image
+                          ? errors.image
+                          : imageValid === false
+                          ? "URL inválida ou imagem não encontrada"
+                          : imageValid === true
+                          ? "URL válida"
+                          : imageLoading
+                          ? "Verificando URL..."
+                          : "Cole a URL da imagem (ex: https://exemplo.com/imagem.jpg)"
+                      }
                       variant="outlined"
                       className={classes.textField}
+                      InputProps={{
+                        endAdornment: (
+                          <Box display="flex" alignItems="center" ml={1}>
+                            {imageLoading && <CircularProgress size={20} />}
+                            {!imageLoading && imageValid === true && (
+                              <CheckCircleIcon style={{ color: "#4caf50", fontSize: 20 }} />
+                            )}
+                            {!imageLoading && imageValid === false && (
+                              <ErrorIcon style={{ color: "#f44336", fontSize: 20 }} />
+                            )}
+                          </Box>
+                        ),
+                      }}
                     />
                   </FormControl>
                 </Grid>
 
-                {values.image && (
+                {values.image && imageValid !== false && (
                   <Grid item xs={12}>
-                    <Box display="flex" justifyContent="center" mb={2}>
+                    <Box
+                      display="flex"
+                      flexDirection="column"
+                      alignItems="center"
+                      mb={2}
+                      p={2}
+                      style={{
+                        backgroundColor: theme.palette.background.contrast,
+                        borderRadius: 8,
+                        border: imageValid === true ? "2px solid #4caf50" : `2px solid ${theme.palette.divider}`,
+                      }}
+                    >
+                      <Typography variant="caption" color="textSecondary" gutterBottom>
+                        Preview da Imagem
+                      </Typography>
                       <img
                         src={values.image}
                         alt="Preview"
                         style={{
                           maxWidth: "100%",
-                          maxHeight: 150,
+                          maxHeight: 250,
                           borderRadius: 8,
                           objectFit: "contain",
                         }}
                         onError={(e) => {
                           e.target.style.display = "none";
+                          setImageValid(false);
+                        }}
+                        onLoad={() => {
+                          setImageValid(true);
                         }}
                       />
                     </Box>
@@ -233,7 +349,7 @@ const ProductCategoryModal = ({ open, onClose, categoryId, resetPagination }) =>
                       value={values.order || 0}
                       onChange={handleChange}
                       error={touched.order && Boolean(errors.order)}
-                      helperText={touched.order && errors.order}
+                      helperText={touched.order && errors.order || "Ordem de exibição (menor número aparece primeiro)"}
                       variant="outlined"
                       className={classes.textField}
                       InputProps={{
@@ -241,6 +357,67 @@ const ProductCategoryModal = ({ open, onClose, categoryId, resetPagination }) =>
                           min: 0,
                         },
                       }}
+                    />
+                  </FormControl>
+                </Grid>
+
+                <Grid item xs={12} sm={6}>
+                  <FormControl fullWidth variant="outlined" className={classes.formControl}>
+                    <InputLabel>Categoria Pai (Opcional)</InputLabel>
+                    <Select
+                      value={values.parentId || ""}
+                      onChange={(e) => {
+                        handleChange({
+                          target: {
+                            name: "parentId",
+                            value: e.target.value === "" ? null : e.target.value,
+                          },
+                        });
+                      }}
+                      label="Categoria Pai (Opcional)"
+                      disabled={loadingParents}
+                    >
+                      <MenuItem value="">
+                        <em>Nenhuma (Categoria Raiz)</em>
+                      </MenuItem>
+                      {parentCategories
+                        .filter((cat) => !cat.parentId) // Apenas categorias raiz podem ser pais
+                        .map((parent) => (
+                          <MenuItem key={parent.id} value={parent.id}>
+                            {parent.name}
+                          </MenuItem>
+                        ))}
+                    </Select>
+                  </FormControl>
+                </Grid>
+
+                <Grid item xs={12} sm={6}>
+                  <FormControl fullWidth variant="outlined" className={classes.formControl}>
+                    <FormControlLabel
+                      control={
+                        <Switch
+                          checked={values.isActive !== false}
+                          onChange={(e) => {
+                            handleChange({
+                              target: {
+                                name: "isActive",
+                                value: e.target.checked,
+                              },
+                            });
+                          }}
+                          color="primary"
+                        />
+                      }
+                      label={
+                        <Box display="flex" alignItems="center" gap={1}>
+                          <Typography>Categoria Ativa</Typography>
+                          {values.isActive !== false ? (
+                            <Chip label="Ativa" size="small" color="primary" />
+                          ) : (
+                            <Chip label="Inativa" size="small" color="secondary" />
+                          )}
+                        </Box>
+                      }
                     />
                   </FormControl>
                 </Grid>

@@ -1,4 +1,5 @@
 import * as Yup from "yup";
+import { Op } from "sequelize";
 import AppError from "../../errors/AppError";
 import Product from "../../models/Product";
 import ProductCategory from "../../models/ProductCategory";
@@ -39,6 +40,19 @@ const CreateProductService = async (data: Data): Promise<Product> => {
     throw new AppError(err.message);
   }
 
+  // Validar nome único por empresa
+  const existingProduct = await Product.findOne({
+    where: {
+      name: name.trim(),
+      companyId,
+      id: { [Op.ne]: null } // Garantir que não é o mesmo registro
+    }
+  });
+
+  if (existingProduct) {
+    throw new AppError("ERR_PRODUCT_NAME_DUPLICATE", 400);
+  }
+
   // Validar categoria se informada
   if (categoryId) {
     const category = await ProductCategory.findOne({
@@ -75,7 +89,10 @@ const CreateProductService = async (data: Data): Promise<Product> => {
     data.customFields = {};
   }
 
-  const record = await Product.create(data);
+  const record = await Product.create({
+    ...data,
+    name: name.trim()
+  });
 
   await record.reload({
     include: [

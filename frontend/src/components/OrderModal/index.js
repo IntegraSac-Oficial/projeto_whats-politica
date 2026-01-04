@@ -153,13 +153,20 @@ const OrderModal = ({
 
   // Ref para rastrear os produtos iniciais já aplicados (para evitar reaplicar)
   const lastInitialProductsRef = useRef(null);
+  // Flag para indicar se os produtos iniciais já foram aplicados
+  const initialProductsAppliedRef = useRef(false);
+  // Flag para indicar se o usuário já interagiu manualmente
+  const userInteractedRef = useRef(false);
 
   // useEffect para quando o modal abre/fecha
   useEffect(() => {
     if (open) {
       fetchProducts();
       setSearchParam("");
-      lastInitialProductsRef.current = null; // Resetar quando abre
+      // Resetar flags quando abre
+      lastInitialProductsRef.current = null;
+      initialProductsAppliedRef.current = false;
+      userInteractedRef.current = false;
     } else {
       // Resetar quando fechar
       setSelectedProducts([]);
@@ -167,6 +174,8 @@ const OrderModal = ({
       setSendVoucherConfirmOpen(false);
       setCreatedOrderId(null);
       lastInitialProductsRef.current = null;
+      initialProductsAppliedRef.current = false;
+      userInteractedRef.current = false;
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open]);
@@ -175,29 +184,34 @@ const OrderModal = ({
   useEffect(() => {
     if (!open) return;
     
-    console.log("OrderModal - initialProducts recebidos:", initialProducts);
+    // Se o usuário já interagiu manualmente, não fazer nada
+    if (userInteractedRef.current) {
+      return;
+    }
     
     // Verificar se os produtos iniciais mudaram
-    const currentProductsKey = initialProducts ? JSON.stringify(initialProducts.map(p => ({ id: p.id, quantity: p.quantity }))) : 'empty';
-    const lastProductsKey = lastInitialProductsRef.current ? JSON.stringify(lastInitialProductsRef.current.map(p => ({ id: p.id, quantity: p.quantity }))) : null;
+    const currentProductsKey = initialProducts && initialProducts.length > 0 
+      ? JSON.stringify(initialProducts.map(p => ({ id: p.id, quantity: p.quantity }))) 
+      : 'empty';
+    const lastProductsKey = lastInitialProductsRef.current && lastInitialProductsRef.current.length > 0
+      ? JSON.stringify(lastInitialProductsRef.current.map(p => ({ id: p.id, quantity: p.quantity }))) 
+      : null;
     
-    console.log("OrderModal - Comparação:", { currentProductsKey, lastProductsKey, changed: currentProductsKey !== lastProductsKey });
-    
-    // Se os produtos mudaram, aplicar
-    if (currentProductsKey !== lastProductsKey) {
+    // Se os produtos mudaram E ainda não foram aplicados, aplicar
+    if (currentProductsKey !== lastProductsKey && !initialProductsAppliedRef.current) {
       if (initialProducts && initialProducts.length > 0) {
         const mappedProducts = initialProducts.map(p => ({
           ...p,
           quantity: p.quantity || 1
         }));
-        console.log("OrderModal - Aplicando produtos:", mappedProducts);
         setSelectedProducts(mappedProducts);
         lastInitialProductsRef.current = initialProducts;
+        initialProductsAppliedRef.current = true;
       } else {
-        // Se não há produtos iniciais, garantir que está vazio (mas só se ainda não aplicamos nada)
-        if (lastInitialProductsRef.current === null) {
-          console.log("OrderModal - Nenhum produto inicial, limpando seleção");
-          setSelectedProducts([]);
+        // Se não há produtos iniciais e ainda não aplicamos nada, garantir que está vazio
+        // Mas só na primeira vez, não em re-renders subsequentes
+        if (!initialProductsAppliedRef.current && selectedProducts.length === 0) {
+          initialProductsAppliedRef.current = true; // Marcar como aplicado para não limpar novamente
         }
       }
     }
@@ -238,6 +252,8 @@ const OrderModal = ({
   };
 
   const handleAddProduct = (product) => {
+    // Marcar que o usuário interagiu manualmente
+    userInteractedRef.current = true;
     setSelectedProducts((prev) => {
       const existing = prev.find((p) => p.id === product.id);
       if (existing) {
@@ -256,10 +272,12 @@ const OrderModal = ({
   };
 
   const handleRemoveProduct = (productId) => {
+    userInteractedRef.current = true; // Marcar interação do usuário
     setSelectedProducts((prev) => prev.filter((p) => p.id !== productId));
   };
 
   const handleUpdateQuantity = (productId, newQuantity) => {
+    userInteractedRef.current = true; // Marcar interação do usuário
     if (newQuantity < 1) {
       handleRemoveProduct(productId);
       return;
@@ -432,7 +450,7 @@ const OrderModal = ({
                     <CircularProgress size={24} />
                   </Box>
                 ) : (
-                  <Grid container spacing={2} className={classes.gridContainer}>
+                  <Grid container spacing={2}>
                     {products.length === 0 ? (
                       <Grid item xs={12}>
                         <Typography variant="body2" color="textSecondary" align="center" p={2}>
@@ -440,12 +458,18 @@ const OrderModal = ({
                         </Typography>
                       </Grid>
                     ) : (
-                      products.map((product) => (
-                        <Grid item xs={4} sm={3} key={product.id}>
-                          <Card
-                            className={classes.productCard}
-                            onClick={() => handleAddProduct(product)}
-                          >
+                      products.map((product) => {
+                        const isSelected = selectedProducts.some((p) => p.id === product.id);
+                        return (
+                          <Grid item xs={4} sm={3} key={product.id}>
+                            <Card
+                              className={`${classes.productCard} ${isSelected ? classes.productCardSelected : ""}`}
+                              onClick={(e) => {
+                                e.preventDefault();
+                                e.stopPropagation();
+                                handleAddProduct(product);
+                              }}
+                            >
                             {product.image && (
                               <Box style={{ width: "100%", overflow: "hidden", height: 70 }}>
                                 <CardMedia
@@ -472,7 +496,8 @@ const OrderModal = ({
                             </CardContent>
                           </Card>
                         </Grid>
-                      ))
+                      );
+                    })
                     )}
                   </Grid>
                 )}

@@ -21,17 +21,13 @@ const DeleteProductCategoryService = async (
     throw new AppError("ERR_NO_PRODUCT_CATEGORY_FOUND", 404);
   }
 
-  // Verificar se tem produtos associados (opcional: podemos permitir ou bloquear)
-  // Por enquanto vamos permitir deletar mesmo com produtos (SET NULL na migration)
-  // Se quiser bloquear, descomente as linhas abaixo:
-  /*
+  // Verificar se tem produtos associados e bloquear exclusão
   if (record.products && record.products.length > 0) {
     throw new AppError(
-      "ERR_CATEGORY_HAS_PRODUCTS",
+      `ERR_CATEGORY_HAS_PRODUCTS: Esta categoria possui ${record.products.length} produto(s) associado(s). Remova ou mova os produtos antes de excluir a categoria.`,
       400
     );
   }
-  */
 
   await record.destroy();
 };

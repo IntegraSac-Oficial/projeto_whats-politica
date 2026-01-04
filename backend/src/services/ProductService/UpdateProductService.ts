@@ -1,3 +1,4 @@
+import { Op } from "sequelize";
 import AppError from "../../errors/AppError";
 import Product from "../../models/Product";
 import ProductCategory from "../../models/ProductCategory";
@@ -20,7 +21,7 @@ interface Data {
 }
 
 const UpdateProductService = async (data: Data): Promise<Product> => {
-  const { id, companyId, categoryId } = data;
+  const { id, companyId, categoryId, name } = data;
 
   const record = await Product.findOne({
     where: { id, companyId }
@@ -28,6 +29,21 @@ const UpdateProductService = async (data: Data): Promise<Product> => {
 
   if (!record) {
     throw new AppError("ERR_NO_PRODUCT_FOUND", 404);
+  }
+
+  // Validar nome único por empresa (se estiver alterando o nome)
+  if (name && name.trim() !== record.name) {
+    const existingProduct = await Product.findOne({
+      where: {
+        name: name.trim(),
+        companyId,
+        id: { [Op.ne]: id } // Excluir o próprio registro
+      }
+    });
+
+    if (existingProduct) {
+      throw new AppError("ERR_PRODUCT_NAME_DUPLICATE", 400);
+    }
   }
 
   // Validar categoria se for alterada
@@ -41,7 +57,10 @@ const UpdateProductService = async (data: Data): Promise<Product> => {
     }
   }
 
-  await record.update(data);
+  await record.update({
+    ...data,
+    name: name ? name.trim() : record.name
+  });
 
   await record.reload({
     include: [

@@ -34,5 +34,23 @@ productCategoryRoutes.delete(
   ProductCategoryController.remove
 );
 
+productCategoryRoutes.post(
+  "/product-categories/reorder",
+  isAuth,
+  ProductCategoryController.reorder
+);
+
+productCategoryRoutes.get(
+  "/product-categories/:id/stats",
+  isAuth,
+  ProductCategoryController.stats
+);
+
+productCategoryRoutes.post(
+  "/product-categories/bulk-update",
+  isAuth,
+  ProductCategoryController.bulkUpdate
+);
+
 export default productCategoryRoutes;
 

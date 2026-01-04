@@ -16,7 +16,12 @@ import {
   FormControlLabel,
   Switch,
   Box,
+  CircularProgress,
+  Chip,
+  useTheme,
 } from "@material-ui/core";
+import CheckCircleIcon from "@material-ui/icons/CheckCircle";
+import ErrorIcon from "@material-ui/icons/Error";
 
 import { i18n } from "../../translate/i18n";
 import api from "../../services/api";
@@ -82,6 +87,7 @@ const ProductSchema = Yup.object().shape({
 
 const ProductModal = ({ open, onClose, productId, resetPagination }) => {
   const classes = useStyles();
+  const theme = useTheme();
   const toast = useToast();
   const { user } = useContext(AuthContext);
 
@@ -101,25 +107,30 @@ const ProductModal = ({ open, onClose, productId, resetPagination }) => {
   const [categories, setCategories] = useState([]);
   const [loading, setLoading] = useState(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const [imageValid, setImageValid] = useState(null); // null, true, false
+  const [imageLoading, setImageLoading] = useState(false);
 
   useEffect(() => {
-    if (productId) {
-      fetchProduct();
-    } else {
-      setProduct({
-        name: "",
-        description: "",
-        image: "",
-        price: 0,
-        originalPrice: null,
-        isAvailable: true,
-        isHighlighted: false,
-        isPromotion: false,
-        type: "physical",
-        categoryId: null,
-      });
+    if (open) {
+      if (productId) {
+        fetchProduct();
+      } else {
+        setProduct({
+          name: "",
+          description: "",
+          image: "",
+          price: 0,
+          originalPrice: null,
+          isAvailable: true,
+          isHighlighted: false,
+          isPromotion: false,
+          type: "physical",
+          categoryId: null,
+        });
+        setImageValid(null);
+      }
+      fetchCategories();
     }
-    fetchCategories();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [productId, open]);
 
@@ -129,7 +140,7 @@ const ProductModal = ({ open, onClose, productId, resetPagination }) => {
       const { data } = await api.get(`/products/${productId}`);
       setProduct(data);
     } catch (err) {
-      toastError(err);
+      toastError(err, toast);
     } finally {
       setLoading(false);
     }
@@ -142,9 +153,45 @@ const ProductModal = ({ open, onClose, productId, resetPagination }) => {
       });
       setCategories(data.records || []);
     } catch (err) {
-      toastError(err);
+      toastError(err, toast);
     }
   };
+
+  // Validar URL da imagem em tempo real
+  useEffect(() => {
+    const validateImageUrl = async () => {
+      const imageUrl = product.image?.trim();
+      if (!imageUrl) {
+        setImageValid(null);
+        return;
+      }
+
+      // Validação básica de URL
+      try {
+        new URL(imageUrl);
+        setImageLoading(true);
+        setImageValid(null);
+
+        // Tentar carregar a imagem para verificar se é válida
+        const img = new Image();
+        img.onload = () => {
+          setImageValid(true);
+          setImageLoading(false);
+        };
+        img.onerror = () => {
+          setImageValid(false);
+          setImageLoading(false);
+        };
+        img.src = imageUrl;
+      } catch {
+        setImageValid(false);
+        setImageLoading(false);
+      }
+    };
+
+    const timeoutId = setTimeout(validateImageUrl, 500);
+    return () => clearTimeout(timeoutId);
+  }, [product.image]);
 
   const handleSaveProduct = async (values) => {
     try {
@@ -161,7 +208,7 @@ const ProductModal = ({ open, onClose, productId, resetPagination }) => {
       }
       onClose();
     } catch (err) {
-      toastError(err);
+      toastError(err, toast);
     } finally {
       setIsSubmitting(false);
     }
@@ -186,7 +233,7 @@ const ProductModal = ({ open, onClose, productId, resetPagination }) => {
                 .dispatchEvent(new Event("submit", { cancelable: true, bubbles: true }));
             }}
             title={productId ? "Editar Produto" : "Novo Produto"}
-            maxWidth="md"
+            maxWidth="sm"
             primaryButton={{
               text: productId ? "Salvar Alterações" : "Criar Produto",
               color: "primary",
@@ -228,7 +275,7 @@ const ProductModal = ({ open, onClose, productId, resetPagination }) => {
                       helperText={touched.description && errors.description}
                       variant="outlined"
                       multiline
-                      rows={4}
+                      rows={3}
                       className={classes.textField}
                     />
                   </FormControl>
@@ -286,28 +333,69 @@ const ProductModal = ({ open, onClose, productId, resetPagination }) => {
                       name="image"
                       value={values.image || ""}
                       onChange={handleChange}
-                      error={touched.image && Boolean(errors.image)}
-                      helperText={touched.image && errors.image || "Cole a URL da imagem"}
+                      error={touched.image && Boolean(errors.image) || imageValid === false}
+                      helperText={
+                        touched.image && errors.image
+                          ? errors.image
+                          : imageValid === false
+                          ? "URL inválida ou imagem não encontrada"
+                          : imageValid === true
+                          ? "URL válida"
+                          : imageLoading
+                          ? "Verificando URL..."
+                          : "Cole a URL da imagem (ex: https://exemplo.com/imagem.jpg)"
+                      }
                       variant="outlined"
                       className={classes.textField}
+                      InputProps={{
+                        endAdornment: (
+                          <Box display="flex" alignItems="center" ml={1}>
+                            {imageLoading && <CircularProgress size={20} />}
+                            {!imageLoading && imageValid === true && (
+                              <CheckCircleIcon style={{ color: "#4caf50", fontSize: 20 }} />
+                            )}
+                            {!imageLoading && imageValid === false && (
+                              <ErrorIcon style={{ color: "#f44336", fontSize: 20 }} />
+                            )}
+                          </Box>
+                        ),
+                      }}
                     />
                   </FormControl>
                 </Grid>
 
-                {values.image && (
+                {values.image && imageValid !== false && (
                   <Grid item xs={12}>
-                    <Box display="flex" justifyContent="center" mb={2}>
+                    <Box
+                      display="flex"
+                      flexDirection="column"
+                      alignItems="center"
+                      mb={2}
+                      p={2}
+                      style={{
+                        backgroundColor: theme.palette.background.contrast,
+                        borderRadius: 8,
+                        border: imageValid === true ? "2px solid #4caf50" : `2px solid ${theme.palette.divider}`,
+                      }}
+                    >
+                      <Typography variant="caption" color="textSecondary" gutterBottom>
+                        Preview da Imagem
+                      </Typography>
                       <img
                         src={values.image}
                         alt="Preview"
                         style={{
                           maxWidth: "100%",
-                          maxHeight: 200,
+                          maxHeight: 250,
                           borderRadius: 8,
                           objectFit: "contain",
                         }}
                         onError={(e) => {
                           e.target.style.display = "none";
+                          setImageValid(false);
+                        }}
+                        onLoad={() => {
+                          setImageValid(true);
                         }}
                       />
                     </Box>
@@ -353,42 +441,75 @@ const ProductModal = ({ open, onClose, productId, resetPagination }) => {
                 </Grid>
 
                 <Grid item xs={12} sm={4}>
-                  <FormControlLabel
-                    control={
-                      <Switch
-                        checked={values.isAvailable || false}
-                        onChange={(e) => setFieldValue("isAvailable", e.target.checked)}
-                        color="primary"
-                      />
-                    }
-                    label="Disponível"
-                  />
+                  <FormControl fullWidth variant="outlined" className={classes.formControl}>
+                    <FormControlLabel
+                      control={
+                        <Switch
+                          checked={values.isAvailable !== false}
+                          onChange={(e) => setFieldValue("isAvailable", e.target.checked)}
+                          color="primary"
+                        />
+                      }
+                      label={
+                        <Box display="flex" alignItems="center" gap={1}>
+                          <Typography>Disponível</Typography>
+                          {values.isAvailable !== false ? (
+                            <Chip label="Ativo" size="small" color="primary" />
+                          ) : (
+                            <Chip label="Inativo" size="small" color="secondary" />
+                          )}
+                        </Box>
+                      }
+                    />
+                  </FormControl>
                 </Grid>
 
                 <Grid item xs={12} sm={4}>
-                  <FormControlLabel
-                    control={
-                      <Switch
-                        checked={values.isHighlighted || false}
-                        onChange={(e) => setFieldValue("isHighlighted", e.target.checked)}
-                        color="primary"
-                      />
-                    }
-                    label="Destacar"
-                  />
+                  <FormControl fullWidth variant="outlined" className={classes.formControl}>
+                    <FormControlLabel
+                      control={
+                        <Switch
+                          checked={values.isHighlighted || false}
+                          onChange={(e) => setFieldValue("isHighlighted", e.target.checked)}
+                          color="primary"
+                        />
+                      }
+                      label={
+                        <Box display="flex" alignItems="center" gap={1}>
+                          <Typography>Destacar</Typography>
+                          {values.isHighlighted ? (
+                            <Chip label="Sim" size="small" color="primary" />
+                          ) : (
+                            <Chip label="Não" size="small" color="default" />
+                          )}
+                        </Box>
+                      }
+                    />
+                  </FormControl>
                 </Grid>
 
                 <Grid item xs={12} sm={4}>
-                  <FormControlLabel
-                    control={
-                      <Switch
-                        checked={values.isPromotion || false}
-                        onChange={(e) => setFieldValue("isPromotion", e.target.checked)}
-                        color="primary"
-                      />
-                    }
-                    label="Em Promoção"
-                  />
+                  <FormControl fullWidth variant="outlined" className={classes.formControl}>
+                    <FormControlLabel
+                      control={
+                        <Switch
+                          checked={values.isPromotion || false}
+                          onChange={(e) => setFieldValue("isPromotion", e.target.checked)}
+                          color="primary"
+                        />
+                      }
+                      label={
+                        <Box display="flex" alignItems="center" gap={1}>
+                          <Typography>Em Promoção</Typography>
+                          {values.isPromotion ? (
+                            <Chip label="Sim" size="small" color="primary" />
+                          ) : (
+                            <Chip label="Não" size="small" color="default" />
+                          )}
+                        </Box>
+                      }
+                    />
+                  </FormControl>
                 </Grid>
               </Grid>
             </Form>

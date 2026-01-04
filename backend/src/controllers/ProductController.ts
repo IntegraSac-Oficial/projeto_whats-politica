@@ -9,6 +9,8 @@ import ToggleProductAvailabilityService from "../services/ProductService/ToggleP
 import ToggleProductHighlightService from "../services/ProductService/ToggleProductHighlightService";
 import SendProductViaWhatsAppService from "../services/ProductService/SendProductViaWhatsAppService";
 import SendMultipleProductsViaWhatsAppService from "../services/ProductService/SendMultipleProductsViaWhatsAppService";
+import BulkUpdateProductService from "../services/ProductService/BulkUpdateProductService";
+import GetProductStatsService from "../services/ProductService/GetProductStatsService";
 import AppError from "../errors/AppError";
 
 type IndexQuery = {
@@ -80,21 +82,28 @@ export const index = async (req: Request, res: Response): Promise<Response> => {
 };
 
 export const store = async (req: Request, res: Response): Promise<Response> => {
-  const { companyId } = req.user;
-  const data = req.body as StoreData;
+  try {
+    const { companyId } = req.user;
+    const data = req.body as StoreData;
 
-  const record = await CreateProductService({
-    ...data,
-    companyId
-  });
+    const record = await CreateProductService({
+      ...data,
+      companyId
+    });
 
-  const io = getIO();
-  io.of(String(companyId)).emit(`company-${companyId}-product`, {
-    action: "create",
-    record
-  });
+    const io = getIO();
+    io.of(String(companyId)).emit(`company-${companyId}-product`, {
+      action: "create",
+      record
+    });
 
-  return res.status(200).json(record);
+    return res.status(200).json(record);
+  } catch (err: any) {
+    if (err instanceof AppError) {
+      return res.status(err.statusCode || 400).json({ error: err.message });
+    }
+    throw err;
+  }
 };
 
 export const show = async (req: Request, res: Response): Promise<Response> => {
@@ -110,23 +119,30 @@ export const update = async (
   req: Request,
   res: Response
 ): Promise<Response> => {
-  const data = req.body as UpdateData;
-  const { companyId } = req.user;
-  const { id } = req.params;
+  try {
+    const data = req.body as UpdateData;
+    const { companyId } = req.user;
+    const { id } = req.params;
 
-  const record = await UpdateProductService({
-    ...data,
-    id,
-    companyId
-  });
+    const record = await UpdateProductService({
+      ...data,
+      id,
+      companyId
+    });
 
-  const io = getIO();
-  io.of(String(companyId)).emit(`company-${companyId}-product`, {
-    action: "update",
-    record
-  });
+    const io = getIO();
+    io.of(String(companyId)).emit(`company-${companyId}-product`, {
+      action: "update",
+      record
+    });
 
-  return res.status(200).json(record);
+    return res.status(200).json(record);
+  } catch (err: any) {
+    if (err instanceof AppError) {
+      return res.status(err.statusCode || 400).json({ error: err.message });
+    }
+    throw err;
+  }
 };
 
 export const remove = async (
@@ -223,5 +239,68 @@ export const sendMultipleProducts = async (
   });
 
   return res.status(200).json({ message: "Products sent via WhatsApp" });
+};
+
+export const bulkUpdate = async (req: Request, res: Response): Promise<Response> => {
+  try {
+    const { companyId } = req.user;
+    const { productIds, updates } = req.body;
+
+    if (!productIds || !Array.isArray(productIds) || productIds.length === 0) {
+      return res.status(400).json({ error: "Lista de IDs de produtos inválida" });
+    }
+
+    const updatedProducts = await BulkUpdateProductService({
+      productIds,
+      updates,
+      companyId
+    });
+
+    const io = getIO();
+    io.of(String(companyId)).emit(`company-${companyId}-product`, {
+      action: "bulkUpdate",
+      products: updatedProducts
+    });
+
+    return res.status(200).json({ products: updatedProducts });
+  } catch (err: any) {
+    console.error("Erro ao atualizar produtos em massa:", err);
+    if (err instanceof AppError) {
+      return res.status(err.statusCode || 500).json({ error: err.message });
+    }
+    return res.status(500).json({ error: "Erro interno do servidor" });
+  }
+};
+
+export const stats = async (req: Request, res: Response): Promise<Response> => {
+  try {
+    const { companyId } = req.user;
+    const { categoryId } = req.query as { categoryId?: string };
+
+    let parsedCategoryId: number | undefined;
+    if (categoryId) {
+      const parsed = parseInt(categoryId, 10);
+      if (!isNaN(parsed)) {
+        parsedCategoryId = parsed;
+      }
+    }
+
+    const stats = await GetProductStatsService({
+      companyId,
+      categoryId: parsedCategoryId
+    });
+
+    return res.status(200).json(stats);
+  } catch (err: any) {
+    console.error("Erro ao buscar estatísticas de produtos:", err);
+    console.error("Stack trace:", err.stack);
+    if (err instanceof AppError) {
+      return res.status(err.statusCode || 500).json({ error: err.message });
+    }
+    return res.status(500).json({ 
+      error: "Erro interno do servidor",
+      message: err.message || "Erro desconhecido"
+    });
+  }
 };
 
