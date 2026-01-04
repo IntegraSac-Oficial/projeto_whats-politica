@@ -238,13 +238,13 @@ class Whatsapp extends Model<Whatsapp> {
   @ForeignKey(() => FlowBuilder)
   @AllowNull(true)
   @Column
-  flowIdNotPhrase: number;
+  flowIdReturning: number;
 
   @BelongsTo(() => FlowBuilder, "flowIdWelcome")
   flowBuilderWelcome: FlowBuilder;
 
-  @BelongsTo(() => FlowBuilder, "flowIdNotPhrase")
-  flowBuilderNotPhrase: FlowBuilder;
+  @BelongsTo(() => FlowBuilder, "flowIdReturning")
+  flowBuilderReturning: FlowBuilder;
 
   // ========== CAMPOS META API ==========
 

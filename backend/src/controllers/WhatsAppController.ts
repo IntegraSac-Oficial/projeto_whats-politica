@@ -389,16 +389,16 @@ export const update = async (
   const { companyId } = req.user;
 
   // Log para rastrear campos de fluxo quando presentes
-  if (whatsappData.flowIdWelcome !== undefined || whatsappData.flowIdNotPhrase !== undefined) {
+  if (whatsappData.flowIdWelcome !== undefined || whatsappData.flowIdReturning !== undefined) {
     console.log('📥 [WhatsAppController] Recebendo atualização de fluxos:', {
       whatsappId,
       flowIdWelcome: {
         valor: whatsappData.flowIdWelcome,
         tipo: typeof whatsappData.flowIdWelcome
       },
-      flowIdNotPhrase: {
-        valor: whatsappData.flowIdNotPhrase,
-        tipo: typeof whatsappData.flowIdNotPhrase
+      flowIdReturning: {
+        valor: whatsappData.flowIdReturning,
+        tipo: typeof whatsappData.flowIdReturning
       }
     });
   }

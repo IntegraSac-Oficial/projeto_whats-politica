@@ -4,6 +4,7 @@ import Contact from "../../models/Contact";
 import TicketTag from "../../models/TicketTag";
 import { Op } from "sequelize";
 import logger from "../../utils/logger";
+import cacheLayer from "../../libs/cache";
 
 interface Request {
   companyId: number;
@@ -28,17 +29,87 @@ const GetActiveFlowService = async ({
   message
 }: Request): Promise<FlowBuilder | null> => {
   try {
-    // Get all active flows for this company, ordered by priority
-    const activeFlows = await FlowBuilder.findAll({
-      where: {
+    // Cache key for active flows (cache for 1 minute)
+    const cacheKey = `active_flows:${companyId}`;
+    const CACHE_TTL = 60; // 1 minute
+
+    // Try to get from cache first
+    let activeFlows: FlowBuilder[] | null = null;
+    try {
+      const cached = await cacheLayer.get(cacheKey);
+      if (cached) {
+        try {
+          const flowDataArray = JSON.parse(cached);
+          // Rebuild FlowBuilder instances from cached data
+          activeFlows = flowDataArray.map((flowData: any) => {
+            // Create instance and restore all properties
+            const flow = FlowBuilder.build(flowData);
+            // Ensure all Sequelize properties are restored
+            Object.keys(flowData).forEach(key => {
+              if (flowData[key] !== undefined) {
+                (flow as any)[key] = flowData[key];
+              }
+            });
+            return flow;
+          });
+          logger.info({
+            companyId,
+            cacheHit: true,
+            flowsCount: activeFlows.length
+          }, `[GetActiveFlowService] Cache hit for company ${companyId} - ${activeFlows.length} flows`);
+        } catch (parseError: any) {
+          logger.warn({
+            companyId,
+            error: parseError?.message || String(parseError)
+          }, `[GetActiveFlowService] Error parsing cached flows, fetching from DB`);
+          activeFlows = null;
+        }
+      }
+    } catch (cacheError: any) {
+      logger.warn({
         companyId,
-        active: true
-      },
-      order: [["priority", "DESC"], ["createdAt", "DESC"]]
-    });
+        error: cacheError?.message || String(cacheError)
+      }, `[GetActiveFlowService] Error reading cache, fetching from DB`);
+    }
+
+    // If not in cache, fetch from database
+    if (!activeFlows) {
+      activeFlows = await FlowBuilder.findAll({
+        where: {
+          companyId,
+          active: true
+        },
+        order: [["priority", "DESC"], ["createdAt", "DESC"]]
+      });
+
+      // Cache the result (only if we have flows)
+      if (activeFlows.length > 0) {
+        try {
+          await cacheLayer.set(
+            cacheKey,
+            JSON.stringify(activeFlows.map(f => f.toJSON())),
+            "EX",
+            CACHE_TTL
+          );
+          logger.info({
+            companyId,
+            flowsCount: activeFlows.length,
+            cacheSet: true
+          }, `[GetActiveFlowService] Cached ${activeFlows.length} active flows for company ${companyId}`);
+        } catch (cacheError: any) {
+          logger.warn({
+            companyId,
+            error: cacheError?.message || String(cacheError)
+          }, `[GetActiveFlowService] Error caching flows`);
+        }
+      }
+    }
 
     if (activeFlows.length === 0) {
-      logger.info(`No active flows found for company ${companyId}`);
+      logger.info({
+        companyId,
+        cacheHit: activeFlows !== null
+      }, `[GetActiveFlowService] No active flows found for company ${companyId}`);
       return null;
     }
 

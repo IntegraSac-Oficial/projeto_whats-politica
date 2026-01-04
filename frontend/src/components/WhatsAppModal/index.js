@@ -205,7 +205,7 @@ const WhatsAppModal = ({ open, onClose, whatsAppId }) => {
     collectiveVacationMessage: "",
     queueIdImportMessages: null,
     flowIdWelcome: null,
-    flowIdNotPhrase: null,
+    flowIdReturning: null,
     // Meta API fields
     metaAppId: "",
     metaAppSecret: "",
@@ -234,7 +234,7 @@ const WhatsAppModal = ({ open, onClose, whatsAppId }) => {
   const { user } = useContext(AuthContext);
   const [flows, setFlows] = useState([]);
   const [flowIdWelcome, setFlowIdWelcome] = useState(null);
-  const [flowIdNotPhrase, setFlowIdNotPhrase] = useState(null);
+  const [flowIdReturning, setFlowIdReturning] = useState(null);
   
   // Meta API states
   const [metaConfigModalOpen, setMetaConfigModalOpen] = useState(false);
@@ -417,9 +417,9 @@ const WhatsAppModal = ({ open, onClose, whatsAppId }) => {
         // Set FlowBuilder IDs - garantir que sejam números
         console.log('📥 [WhatsAppModal] Carregando dados do WhatsApp:', {
           flowIdWelcome: data.flowIdWelcome,
-          flowIdNotPhrase: data.flowIdNotPhrase,
+          flowIdReturning: data.flowIdReturning,
           flowIdWelcomeType: typeof data.flowIdWelcome,
-          flowIdNotPhraseType: typeof data.flowIdNotPhrase
+          flowIdReturningType: typeof data.flowIdReturning
         });
         
         if (data.flowIdWelcome) {
@@ -429,12 +429,12 @@ const WhatsAppModal = ({ open, onClose, whatsAppId }) => {
         } else {
           setFlowIdWelcome(null);
         }
-        if (data.flowIdNotPhrase) {
-          const flowId = Number(data.flowIdNotPhrase);
-          console.log('📥 [WhatsAppModal] Definindo flowIdNotPhrase:', flowId);
-          setFlowIdNotPhrase(flowId);
+        if (data.flowIdReturning) {
+          const flowId = Number(data.flowIdReturning);
+          console.log('📥 [WhatsAppModal] Definindo flowIdReturning:', flowId);
+          setFlowIdReturning(flowId);
         } else {
-          setFlowIdNotPhrase(null);
+          setFlowIdReturning(null);
         }
         
         if (!isNil(data?.importOldMessages)) {
@@ -618,13 +618,13 @@ const WhatsAppModal = ({ open, onClose, whatsAppId }) => {
       values.allowGroup = true;
     }
 
-    // Garantir que flowIdWelcome e flowIdNotPhrase sempre sejam enviados
+    // Garantir que flowIdWelcome e flowIdReturning sempre sejam enviados
     // Se for null ou undefined, enviar explicitamente como null
     const flowIdWelcomeValue = (flowIdWelcome !== null && flowIdWelcome !== undefined) 
       ? Number(flowIdWelcome) 
       : null;
-    const flowIdNotPhraseValue = (flowIdNotPhrase !== null && flowIdNotPhrase !== undefined) 
-      ? Number(flowIdNotPhrase) 
+    const flowIdReturningValue = (flowIdReturning !== null && flowIdReturning !== undefined) 
+      ? Number(flowIdReturning) 
       : null;
 
     const whatsappData = {
@@ -643,7 +643,7 @@ const WhatsAppModal = ({ open, onClose, whatsAppId }) => {
       promptId: selectedPrompt ? selectedPrompt : null,
       // Sempre incluir os campos, mesmo quando null, para garantir atualização no backend
       flowIdWelcome: flowIdWelcomeValue,
-      flowIdNotPhrase: flowIdNotPhraseValue,
+      flowIdReturning: flowIdReturningValue,
       // Meta API fields (se preenchidos)
       metaAppId: values.metaAppId || whatsApp?.metaAppId || null,
       metaAppSecret: values.metaAppSecret || whatsApp?.metaAppSecret || null,
@@ -660,11 +660,11 @@ const WhatsAppModal = ({ open, onClose, whatsAppId }) => {
         valorEnviado: whatsappData.flowIdWelcome,
         tipoEnviado: typeof whatsappData.flowIdWelcome
       },
-      flowIdNotPhrase: {
-        original: flowIdNotPhrase,
-        tipoOriginal: typeof flowIdNotPhrase,
-        valorEnviado: whatsappData.flowIdNotPhrase,
-        tipoEnviado: typeof whatsappData.flowIdNotPhrase
+      flowIdReturning: {
+        original: flowIdReturning,
+        tipoOriginal: typeof flowIdReturning,
+        valorEnviado: whatsappData.flowIdReturning,
+        tipoEnviado: typeof whatsappData.flowIdReturning
       },
       tagColor: {
         valuesTagColor: values.tagColor,
@@ -2111,32 +2111,32 @@ const WhatsAppModal = ({ open, onClose, whatsAppId }) => {
 
               <Box className={classes.sectionContainer} style={{ marginTop: 16 }}>
                 <Typography variant="h6" className={classes.sectionTitle}>
-                  Fluxo de Não Entendimento
+                  Fluxo de Segunda Interação
                 </Typography>
                 <Typography variant="body2" color="textSecondary" style={{ marginBottom: 12 }}>
-                  Fluxo que será executado quando o sistema não entender a mensagem do cliente
+                  Fluxo que será executado quando o cliente já tiver enviado mensagem antes (não é a primeira mensagem)
                 </Typography>
                 <FormControl variant="outlined" margin="dense" className={classes.formControl} fullWidth>
-                  <InputLabel>Fluxo de Não Entendimento</InputLabel>
+                  <InputLabel>Fluxo de Segunda Interação</InputLabel>
                   <Select
-                    value={flowIdNotPhrase !== null && flowIdNotPhrase !== undefined ? String(flowIdNotPhrase) : ""}
+                    value={flowIdReturning !== null && flowIdReturning !== undefined ? String(flowIdReturning) : ""}
                     onChange={(e) => {
                       const value = e.target.value;
-                      console.log('🟢 [WhatsAppModal] Fluxo de Não Entendimento selecionado:', value);
+                      console.log('🟢 [WhatsAppModal] Fluxo de Segunda Interação selecionado:', value);
                       console.log('🟢 [WhatsAppModal] Fluxo encontrado:', flows.find(f => String(f.id) === value));
                       const selectedFlow = flows.find(f => String(f.id) === value);
                       if (value === "") {
-                        setFlowIdNotPhrase(null);
+                        setFlowIdReturning(null);
                       } else if (selectedFlow) {
                         const flowId = Number(selectedFlow.id);
-                        console.log('🟢 [WhatsAppModal] Definindo flowIdNotPhrase como:', flowId);
-                        setFlowIdNotPhrase(flowId);
+                        console.log('🟢 [WhatsAppModal] Definindo flowIdReturning como:', flowId);
+                        setFlowIdReturning(flowId);
                       } else {
                         console.warn('🟢 [WhatsAppModal] Fluxo não encontrado para value:', value);
-                        setFlowIdNotPhrase(value ? parseInt(value, 10) : null);
+                        setFlowIdReturning(value ? parseInt(value, 10) : null);
                       }
                     }}
-                    label="Fluxo de Não Entendimento"
+                    label="Fluxo de Segunda Interação"
                   >
                     <MenuItem value="">Desabilitado</MenuItem>
                     {flows.map((flow) => (

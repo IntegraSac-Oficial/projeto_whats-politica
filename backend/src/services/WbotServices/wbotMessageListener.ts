@@ -6143,6 +6143,14 @@ export const handleMessage = async (
             whatsapp.maxUseBotQueues !== 0 &&
             ticket.amountUsedBotQueues >= whatsapp.maxUseBotQueues
           ) {
+            logger.info({
+              ticketId: ticket.id,
+              companyId,
+              whatsappId: whatsapp.id,
+              amountUsedBotQueues: ticket.amountUsedBotQueues,
+              maxUseBotQueues: whatsapp.maxUseBotQueues,
+              reason: "maxUseBotQueues_limit_reached"
+            }, `[FLOW_GATE] Ticket ${ticket.id} - Blocked: maxUseBotQueues limit reached`);
             return;
           }
 
@@ -6174,6 +6182,16 @@ export const handleMessage = async (
                 whatsapp.timeUseBotQueues !== "0" &&
                 ticket.amountUsedBotQueues !== 0
               ) {
+                logger.info({
+                  ticketId: ticket.id,
+                  companyId,
+                  whatsappId: whatsapp.id,
+                  timeUseBotQueues: whatsapp.timeUseBotQueues,
+                  chatbotAt: ticketTraking.chatbotAt,
+                  dataLimite: dataLimite.toISOString(),
+                  agora: Agora.toISOString(),
+                  reason: "timeUseBotQueues_limit_not_expired_schedule"
+                }, `[FLOW_GATE] Ticket ${ticket.id} - Blocked: timeUseBotQueues limit not expired (schedule check)`);
                 return;
               }
             }
@@ -6208,6 +6226,13 @@ export const handleMessage = async (
             amountUsedBotQueues: ticket.amountUsedBotQueues + 1
           });
 
+          logger.info({
+            ticketId: ticket.id,
+            companyId,
+            whatsappId: whatsapp.id,
+            isOutOfHour: true,
+            reason: "out_of_hours"
+          }, `[FLOW_GATE] Ticket ${ticket.id} - Blocked: out of hours`);
           return;
         }
       }
@@ -6216,6 +6241,8 @@ export const handleMessage = async (
       logger.error(e);
     }
 
+    // ========== INTEGRAÇÕES E CHATBOT ANTIGO (apenas se FlowBuilder não executou) ==========
+    
     if (
       !ticket.imported &&
       !ticket.queue &&
@@ -6224,6 +6251,12 @@ export const handleMessage = async (
       !ticket.userId &&
       !isNil(whatsapp.promptId)
     ) {
+      logger.info({
+        ticketId: ticket.id,
+        companyId,
+        whatsappId: whatsapp.id,
+        reason: "openai_integration"
+      }, `[INTEGRATION] Executando OpenAI integration para ticket ${ticket.id}`);
       await handleOpenAi(msg, wbot, ticket, contact, mediaSent, ticketTraking);
     }
 
@@ -6237,6 +6270,14 @@ export const handleMessage = async (
       !isNil(whatsapp.integrationId) &&
       !ticket.useIntegration
     ) {
+      logger.info({
+        ticketId: ticket.id,
+        companyId,
+        whatsappId: whatsapp.id,
+        integrationId: whatsapp.integrationId,
+        reason: "whatsapp_integration"
+      }, `[INTEGRATION] Executando WhatsApp integration para ticket ${ticket.id}`);
+      
       const integrations = await ShowQueueIntegrationService(
         whatsapp.integrationId,
         companyId
@@ -6261,6 +6302,13 @@ export const handleMessage = async (
       ticket.integrationId &&
       ticket.useIntegration
     ) {
+      logger.info({
+        ticketId: ticket.id,
+        companyId,
+        integrationId: ticket.integrationId,
+        reason: "ticket_integration"
+      }, `[INTEGRATION] Executando ticket integration para ticket ${ticket.id}`);
+      
       const integrations = await ShowQueueIntegrationService(
         ticket.integrationId,
         companyId
@@ -6377,6 +6425,16 @@ export const handleMessage = async (
                 whatsapp.timeUseBotQueues !== "0" &&
                 ticket.amountUsedBotQueues !== 0
               ) {
+                logger.info({
+                  ticketId: ticket.id,
+                  companyId,
+                  whatsappId: whatsapp.id,
+                  timeUseBotQueues: whatsapp.timeUseBotQueues,
+                  chatbotAt: ticketTraking.chatbotAt,
+                  dataLimite: dataLimite.toISOString(),
+                  agora: Agora.toISOString(),
+                  reason: "timeUseBotQueues_limit_not_expired_schedule"
+                }, `[FLOW_GATE] Ticket ${ticket.id} - Blocked: timeUseBotQueues limit not expired (schedule check)`);
                 return;
               }
             }
@@ -6411,6 +6469,13 @@ export const handleMessage = async (
             isOutOfHour: true,
             amountUsedBotQueues: ticket.amountUsedBotQueues + 1
           });
+          logger.info({
+            ticketId: ticket.id,
+            companyId,
+            whatsappId: whatsapp.id,
+            isOutOfHour: true,
+            reason: "out_of_hours_schedule"
+          }, `[FLOW_GATE] Ticket ${ticket.id} - Blocked: out of hours (schedule check)`);
           return;
         }
       }
@@ -6419,36 +6484,105 @@ export const handleMessage = async (
       logger.info(e);
     }
 
-    // Try to execute FlowBuilder first (independent of queue)
-    if (
-      !msg.key.fromMe &&
-      !ticket.useIntegration &&
-      !ticket.integrationId
-    ) {
+    // ========== FLOWBUILDER - PRIORIDADE MÁXIMA ==========
+    // Tentar executar FlowBuilder ANTES de qualquer outra integração
+    // Isso garante que fluxos configurados tenham prioridade sobre chatbot antigo e integrações
+    if (!msg.key.fromMe && !ticket.imported) {
+      // Calcular isFirstMessage baseado em TODAS as mensagens do contato (não apenas do ticket atual)
+      // Isso garante que mesmo em tickets novos, se o contato já enviou mensagem antes, não será primeira mensagem
+      // Buscar todos os tickets do contato nesta conexão/empresa
+      const contactTickets = await Ticket.findAll({
+        where: {
+          contactId: contact.id,
+          companyId: companyId,
+          whatsappId: whatsapp.id
+        },
+        attributes: ['id']
+      });
+      
+      const ticketIds = contactTickets.map(t => t.id);
+      
+      // Contar todas as mensagens do contato em todos os seus tickets
+      const messageCount = ticketIds.length > 0 
+        ? await Message.count({
+            where: { 
+              ticketId: { [Op.in]: ticketIds },
+              fromMe: false 
+            }
+          })
+        : 0;
+      
+      const isFirstMessage = messageCount <= 1;
+
+      logger.info({
+        ticketId: ticket.id,
+        companyId,
+        whatsappId: whatsapp.id,
+        messageCount,
+        isFirstMessage,
+        amountUsedBotQueues: ticket.amountUsedBotQueues,
+        ticketStatus: ticket.status,
+        useIntegration: ticket.useIntegration,
+        integrationId: ticket.integrationId
+      }, `[FLOWBUILDER] Tentando executar FlowBuilder para ticket ${ticket.id}`);
+
       const flowExecuted = await handleFlowExecution({
         ticket,
         contact,
         message: bodyMessage,
         companyId,
         whatsappId: whatsapp.id,
-        isFirstMessage: ticket.amountUsedBotQueues === 0
+        isFirstMessage
       });
 
-      // If no flow was executed and has queue, fall back to traditional chatbot
-      if (!flowExecuted && ticket.queueId && !ticket.user) {
-        await sayChatbot(
-          ticket.queueId,
-          wbot,
-          ticket,
-          contact,
-          msg,
-          ticketTraking
-        );
+      if (flowExecuted) {
+        logger.info({
+          ticketId: ticket.id,
+          companyId,
+          whatsappId: whatsapp.id,
+          success: true
+        }, `[FLOWBUILDER] FlowBuilder executado com sucesso para ticket ${ticket.id} - pulando outras integrações`);
+        
+        await ticket.update({
+          sendInactiveMessage: false
+        });
+        
+        // Se FlowBuilder executou, não tentar outras integrações
+        await ticket.reload();
+        return;
+      } else {
+        logger.info({
+          ticketId: ticket.id,
+          companyId,
+          whatsappId: whatsapp.id,
+          reason: "no_flow_executed"
+        }, `[FLOWBUILDER] Nenhum fluxo executado para ticket ${ticket.id} - continuando com outras integrações`);
       }
 
       await ticket.update({
         sendInactiveMessage: false
       });
+    }
+
+    // ========== INTEGRAÇÕES E CHATBOT ANTIGO (apenas se FlowBuilder não executou) ==========
+    
+    // Fallback para chatbot antigo apenas se FlowBuilder não executou e tem queue
+    if (!msg.key.fromMe && ticket.queueId && !ticket.user && !ticket.useIntegration && !ticket.integrationId) {
+      logger.info({
+        ticketId: ticket.id,
+        companyId,
+        queueId: ticket.queueId,
+        reason: "fallback_chatbot"
+      }, `[CHATBOT] Executando chatbot antigo como fallback para ticket ${ticket.id}`);
+      
+      await sayChatbot(
+        ticket.queueId,
+        wbot,
+        ticket,
+        contact,
+        msg,
+        ticketTraking
+      );
     }
 
     await ticket.reload();

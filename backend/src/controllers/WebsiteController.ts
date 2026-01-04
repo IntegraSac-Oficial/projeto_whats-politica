@@ -73,7 +73,7 @@ export const receiveMessage = async (
         token: key,
         channel: "website"
       },
-      attributes: ['id', 'name', 'token', 'channel', 'status', 'companyId', 'flowIdWelcome', 'flowIdNotPhrase', 'websiteUrl']
+      attributes: ['id', 'name', 'token', 'channel', 'status', 'companyId', 'flowIdWelcome', 'flowIdReturning', 'websiteUrl']
     });
 
     if (!whatsapp) {

@@ -45,7 +45,7 @@ interface WhatsappData {
   collectiveVacationEnd?: string;
   queueIdImportMessages?: number;
   flowIdWelcome?: number;
-  flowIdNotPhrase?: number;
+  flowIdReturning?: number;
   // Meta API fields
   metaAppId?: string;
   metaAppSecret?: string;
@@ -114,7 +114,7 @@ const UpdateWhatsAppService = async ({
     collectiveVacationStart,
     queueIdImportMessages,
     flowIdWelcome,
-    flowIdNotPhrase,
+    flowIdReturning,
     metaAppId,
     metaAppSecret,
     websiteUrl,
@@ -188,7 +188,7 @@ const UpdateWhatsAppService = async ({
     queueIdImportMessages,
   };
 
-  // Tratar explicitamente flowIdWelcome e flowIdNotPhrase
+  // Tratar explicitamente flowIdWelcome e flowIdReturning
   // Se o campo foi enviado (mesmo que seja null), atualizar explicitamente
   // Isso garante que null seja processado corretamente pelo Sequelize
   if (flowIdWelcome !== undefined) {
@@ -200,12 +200,12 @@ const UpdateWhatsAppService = async ({
     });
   }
 
-  if (flowIdNotPhrase !== undefined) {
-    updateData.flowIdNotPhrase = flowIdNotPhrase === null ? null : Number(flowIdNotPhrase);
-    console.log('🔧 [UpdateWhatsAppService] Atualizando flowIdNotPhrase:', {
-      valor: flowIdNotPhrase,
-      tipo: typeof flowIdNotPhrase,
-      valorFinal: updateData.flowIdNotPhrase
+  if (flowIdReturning !== undefined) {
+    updateData.flowIdReturning = flowIdReturning === null ? null : Number(flowIdReturning);
+    console.log('🔧 [UpdateWhatsAppService] Atualizando flowIdReturning:', {
+      valor: flowIdReturning,
+      tipo: typeof flowIdReturning,
+      valorFinal: updateData.flowIdReturning
     });
   }
 

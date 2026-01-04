@@ -1,6 +1,7 @@
 import * as Yup from "yup";
 import AppError from "../../errors/AppError";
 import FlowBuilder from "../../models/FlowBuilder";
+import cacheLayer from "../../libs/cache";
 
 interface Request {
   name: string;
@@ -90,6 +91,14 @@ const CreateFlowBuilderService = async ({
       companyId,
       active
     });
+
+    // Invalidate cache for this company's active flows
+    try {
+      await cacheLayer.del(`active_flows:${companyId}`);
+    } catch (cacheError) {
+      // Non-critical, just log
+      console.warn(`Failed to invalidate cache for company ${companyId}:`, cacheError);
+    }
 
     return flowBuilder;
   } catch (error: any) {

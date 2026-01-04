@@ -10,8 +10,10 @@ import { startQueueProcess } from "./queues";
 import * as RabbitMQModule from "./rabbitmq";
 import setupViewsRefresh from "./jobs/DashboardViewsRefreshJob";
 import { scheduleDiskUsageCacheUpdate } from "./jobs/UpdateDiskUsageCacheJob";
+import { FlowExecutionCleanupJob } from "./jobs/FlowExecutionCleanupJob";
 import sequelize from "./database";
 import { initUserMonitorQueues } from "./userMonitor";
+import cron from "node-cron";
 
 process.on("uncaughtException", err => {
   logger.error(`${new Date().toUTCString()} uncaughtException:`, err.message);
@@ -70,6 +72,28 @@ let server;
     });
 
     scheduleDiskUsageCacheUpdate();
+
+    // Setup FlowExecution cleanup job (runs every hour)
+    cron.schedule("0 * * * *", async () => {
+      logger.info("⏰ Executando cleanup job de FlowExecution...");
+      try {
+        await FlowExecutionCleanupJob.run();
+      } catch (error) {
+        logger.error("❌ Erro no cleanup job de FlowExecution:", error);
+      }
+    });
+    logger.info("✅ Cleanup job de FlowExecution agendado (executa a cada hora)");
+
+    // Run cleanup job once on startup (after 5 minutes)
+    setTimeout(async () => {
+      try {
+        logger.info("🔄 Executando cleanup inicial de FlowExecution...");
+        await FlowExecutionCleanupJob.run();
+      } catch (error) {
+        logger.error("❌ Erro no cleanup inicial de FlowExecution:", error);
+      }
+    }, 5 * 60 * 1000); // 5 minutes
+
   } catch (error) {
     logger.error(`❌ Erro ao iniciar o servidor: ${(error as Error).message}`);
     if (server) {

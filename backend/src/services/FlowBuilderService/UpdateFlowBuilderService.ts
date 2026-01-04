@@ -2,6 +2,7 @@ import * as Yup from "yup";
 import AppError from "../../errors/AppError";
 import FlowBuilder from "../../models/FlowBuilder";
 import logger from "../../utils/logger";
+import cacheLayer from "../../libs/cache";
 
 interface UpdateFlowBuilderData {
   id: string | number;
@@ -82,6 +83,16 @@ const UpdateFlowBuilderService = async ({
   await flowBuilder.update(updateData);
 
   await flowBuilder.reload();
+
+  // Invalidate cache for this company's active flows (if active status changed or flow structure changed)
+  if (active !== undefined || flow !== undefined) {
+    try {
+      await cacheLayer.del(`active_flows:${companyId}`);
+      logger.info(`✅ [UPDATE DEBUG] Cache invalidated for company ${companyId}`);
+    } catch (cacheError) {
+      logger.warn(`⚠️ [UPDATE DEBUG] Failed to invalidate cache: ${cacheError}`);
+    }
+  }
 
   logger.info(`✅ [UPDATE DEBUG] FlowBuilder updated successfully. New variables: ${JSON.stringify(flowBuilder.variables)}`);
   logger.info(`✅ [UPDATE DEBUG] FlowBuilder updatedAt: ${flowBuilder.updatedAt}`);

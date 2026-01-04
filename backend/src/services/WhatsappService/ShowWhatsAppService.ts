@@ -36,7 +36,7 @@ const ShowWhatsAppService = async (
       },
       {
         model: FlowBuilder,
-        as: "flowBuilderNotPhrase",
+        as: "flowBuilderReturning",
         attributes: ["id", "name", "active"]
       }
     ],
