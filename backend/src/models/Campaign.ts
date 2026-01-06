@@ -127,6 +127,9 @@ class Campaign extends Model<Campaign> {
 
   @Column
   confirmationTimeoutHours: number;
+
+  @Column({ defaultValue: 0 })
+  currentBatch: number;
 }
 
 export default Campaign;

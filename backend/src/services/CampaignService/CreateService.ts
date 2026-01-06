@@ -5,6 +5,7 @@ import ContactList from "../../models/ContactList";
 import Whatsapp from "../../models/Whatsapp";
 import User from "../../models/User";
 import Queue from "../../models/Queue";
+import logger from "../../utils/logger";
 
 interface Data {
   name: string;
@@ -13,6 +14,7 @@ interface Data {
   scheduledAt: string;
   companyId: number;
   contactListId: number;
+  whatsappId?: number | string;
   message1?: string;
   message2?: string;
   message3?: string;
@@ -47,6 +49,20 @@ const CreateService = async (data: Data): Promise<Campaign> => {
 
   if (data.scheduledAt != null && data.scheduledAt != "") {
     data.status = "PROGRAMADA";
+  }
+
+  // Verificar se WhatsApp está conectado antes de criar campanha
+  if (data.whatsappId) {
+    const whatsappId = typeof data.whatsappId === "string" ? Number(data.whatsappId) : data.whatsappId;
+    const whatsapp = await Whatsapp.findByPk(whatsappId);
+    if (!whatsapp) {
+      throw new AppError("WhatsApp não encontrado");
+    }
+    if (whatsapp.status !== "CONNECTED") {
+      throw new AppError(
+        `WhatsApp "${whatsapp.name}" não está conectado. Conecte o WhatsApp antes de criar a campanha.`
+      );
+    }
   }
 
   const record = await Campaign.create(data);

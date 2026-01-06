@@ -30,6 +30,7 @@ import logger from "../utils/logger";
 import * as Sentry from "@sentry/node";
 import { publishMessage } from "../rabbitmq";
 import { ImportContactsBulkService } from "../services/ContactServices/ImportContactsBulkService";
+import AssignTagsBulkService from "../services/ContactServices/AssignTagsBulkService";
 
 type IndexQuery = {
   searchParam: string;
@@ -376,6 +377,36 @@ export const list = async (req: Request, res: Response): Promise<Response> => {
   const contacts = await SimpleListService({ name, companyId });
 
   return res.json(contacts);
+};
+
+export const assignTagsBulk = async (
+  req: Request,
+  res: Response
+): Promise<Response> => {
+  const { companyId } = req.user;
+  const { contactIds, tagIds, skipExisting } = req.body;
+
+  if (!contactIds || !Array.isArray(contactIds) || contactIds.length === 0) {
+    throw new AppError("IDs dos contatos são obrigatórios");
+  }
+
+  if (!tagIds || !Array.isArray(tagIds) || tagIds.length === 0) {
+    throw new AppError("IDs das tags são obrigatórios");
+  }
+
+  const result = await AssignTagsBulkService({
+    contactIds,
+    tagIds,
+    companyId,
+    skipExisting: skipExisting !== false
+  });
+
+  const io = getIO();
+  io.of(String(companyId)).emit(`company-${companyId}-contact`, {
+    action: "refresh"
+  });
+
+  return res.json(result);
 };
 
 export const toggleAcceptAudio = async (

@@ -13,6 +13,7 @@ import {
 } from "sequelize-typescript";
 import Company from "./Company";
 import ContactList from "./ContactList";
+import Contact from "./Contact";
 
 @Table({ tableName: "ContactListItems" })
 class ContactListItem extends Model<ContactListItem> {
@@ -59,6 +60,13 @@ class ContactListItem extends Model<ContactListItem> {
 
   @Column
   isGroup: boolean;
+
+  @ForeignKey(() => Contact)
+  @Column
+  contactId: number;
+
+  @BelongsTo(() => Contact)
+  contact: Contact;
 }
 
 export default ContactListItem;

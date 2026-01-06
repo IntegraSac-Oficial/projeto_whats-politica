@@ -11,8 +11,16 @@ const routes = express.Router();
 
 routes.get("/campaigns/list", isAuth, CampaignController.findList);
 routes.get("/campaigns", isAuth, CampaignController.index);
+routes.get("/campaigns/preview", isAuth, CampaignController.preview);
+routes.get("/campaigns/preview/multiple", isAuth, CampaignController.previewMultiple);
 routes.get("/campaigns/:id", isAuth, CampaignController.show);
 routes.get("/campaigns/:id/detailed", isAuth, CampaignController.showDetailed);
+routes.get("/campaigns/:id/estimate", isAuth, CampaignController.estimate);
+routes.get("/campaigns/:id/export", isAuth, CampaignController.exportReport);
+routes.get("/campaigns/:id/failed", isAuth, CampaignController.listFailed);
+routes.post("/campaigns/:id/resend", isAuth, CampaignController.resend);
+routes.get("/campaigns/webhook", isAuth, CampaignController.getWebhook);
+routes.post("/campaigns/webhook", isAuth, CampaignController.setWebhook);
 routes.post("/campaigns", isAuth, CampaignController.store);
 routes.put("/campaigns/:id", isAuth, CampaignController.update);
 routes.delete("/campaigns/:id", isAuth, CampaignController.remove);

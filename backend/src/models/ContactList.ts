@@ -8,7 +8,8 @@ import {
   AutoIncrement,
   ForeignKey,
   BelongsTo,
-  HasMany
+  HasMany,
+  Default
 } from "sequelize-typescript";
 import Company from "./Company";
 import ContactListItem from "./ContactListItem";
@@ -22,6 +23,16 @@ class ContactList extends Model<ContactList> {
 
   @Column
   name: string;
+
+  @Default("static")
+  @Column
+  type: string; // "static" | "dynamic"
+
+  @Column
+  dynamicFilters: string; // JSON string com filtros
+
+  @Column
+  lastSyncAt: Date;
 
   @CreatedAt
   createdAt: Date;

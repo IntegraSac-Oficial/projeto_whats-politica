@@ -45,6 +45,7 @@ import fs from "fs";
 import { publishDelayedSchedule } from "./rabbitmq/producers/delayedScheduleProducer";
 import { publishDelayedCampaignStart } from "./rabbitmq/producers/delayedCampaignStartProducer";
 import { literal } from "sequelize";
+import { sendWebhook } from "./services/CampaignService/WebhookService";
 
 interface CampaignSettings {
   messageInterval: number;
@@ -66,7 +67,9 @@ interface DispatchCampaignData {
   contactListItemId: number;
 }
 
-let isProcessing = false;
+import { CampaignLock } from "./libs/campaignLock";
+import { CampaignRateLimitService } from "./services/CampaignService/RateLimitService";
+import { CampaignBlacklistService } from "./services/CampaignService/BlacklistService";
 
 async function handleConfirmationTimeouts() {
   try {
@@ -387,11 +390,12 @@ export async function handleSendScheduledMessage(jobLike: {
 }
 
 async function handleVerifyCampaigns() {
-  if (isProcessing) {
-    return;
+  // Usar lock distribuído ao invés de flag global
+  const lockAcquired = await CampaignLock.acquire();
+  if (!lockAcquired) {
+    return; // Outra instância já está processando
   }
 
-  isProcessing = true;
   try {
     await new Promise(r => setTimeout(r, 1500));
 
@@ -410,6 +414,12 @@ async function handleVerifyCampaigns() {
           await sequelize.query(
             `UPDATE "Campaigns" SET status = 'EM_ANDAMENTO' WHERE id = ${campaign.id}`
           );
+
+          // Buscar campanha atualizada e enviar webhook
+          const updatedCampaign = await Campaign.findByPk(campaign.id);
+          if (updatedCampaign) {
+            await sendWebhook(updatedCampaign.companyId, "campaign.started", updatedCampaign);
+          }
 
           await publishDelayedCampaignStart(
             {
@@ -437,7 +447,7 @@ async function handleVerifyCampaigns() {
     Sentry.captureException(err);
     logger.error(`❌ Error processing campaigns: ${err.message}`);
   } finally {
-    isProcessing = false;
+    await CampaignLock.release();
   }
 }
 
@@ -653,6 +663,15 @@ async function verifyAndFinalizeCampaign(campaign) {
 
   if (count1 === count2) {
     await campaign.update({ status: "FINALIZADA", completedAt: moment() });
+    await campaign.reload();
+
+    // Enviar webhook de finalização
+    await sendWebhook(campaign.companyId, "campaign.completed", campaign, {
+      totalContacts: count1,
+      delivered,
+      failed,
+      notConfirmed
+    });
   }
 
   const io = getIO();
@@ -665,52 +684,129 @@ async function verifyAndFinalizeCampaign(campaign) {
 export async function handleProcessCampaign(jobLike: { data: { id: number } }) {
   try {
     const { id } = jobLike.data;
-    const campaign = await getCampaign(id);
-    const settings = await getSettings(campaign);
-    if (campaign) {
-      const { contacts } = campaign.contactList;
-      if (isArray(contacts)) {
-        const contactData = contacts.map(contact => ({
-          contactId: contact.id,
-          campaignId: campaign.id,
-          variables: settings.variables,
-          isGroup: contact.isGroup
-        }));
-
-        const longerIntervalAfter = parseToMilliseconds(
-          settings.longerIntervalAfter
-        );
-        const greaterInterval = parseToMilliseconds(settings.greaterInterval);
-        const messageInterval = settings.messageInterval;
-
-        let baseDelay = campaign.scheduledAt;
-
-        logger.info(
-          `📢 Campanha ${campaign.id} sendo agendada para ${contacts.length} contatos`
-        );
-
-        for (let i = 0; i < contactData.length; i++) {
-          baseDelay = addSeconds(
-            baseDelay,
-            i > longerIntervalAfter ? greaterInterval : messageInterval
-          );
-
-          const { contactId, campaignId, variables } = contactData[i];
-          const delay = calculateDelay(
-            i,
-            baseDelay,
-            longerIntervalAfter,
-            greaterInterval,
-            messageInterval
-          );
-          await handlePrepareContact({
-            data: { contactId, campaignId, variables, delay }
-          });
+    const BATCH_SIZE = 500; // Processar em lotes de 500 contatos
+    
+    // Buscar campanha sem carregar todos os contatos de uma vez
+    const campaign = await Campaign.findByPk(id, {
+      include: [
+        {
+          model: ContactList,
+          as: "contactList",
+          attributes: ["id", "name"]
+        },
+        {
+          model: Whatsapp,
+          as: "whatsapp",
+          attributes: ["id", "name"]
         }
-      }
+      ]
+    });
+
+    if (!campaign || !campaign.contactListId) {
+      logger.error(`❌ Campanha ${id} não encontrada ou sem lista de contatos`);
+      return;
     }
+
+    const settings = await getSettings(campaign);
+    
+    // Contar total de contatos válidos
+    const totalContacts = await ContactListItem.count({
+      where: {
+        contactListId: campaign.contactListId,
+        isWhatsappValid: true
+      }
+    });
+
+    if (totalContacts === 0) {
+      logger.warn(`⚠️ Campanha ${id} não possui contatos válidos`);
+      return;
+    }
+
+    logger.info(
+      `📢 Campanha ${campaign.id} sendo agendada para ${totalContacts} contatos (processamento em batches de ${BATCH_SIZE})`
+    );
+
+    const longerIntervalAfter = parseToMilliseconds(
+      settings.longerIntervalAfter
+    );
+    const greaterInterval = parseToMilliseconds(settings.greaterInterval);
+    const messageInterval = settings.messageInterval;
+
+    let baseDelay = campaign.scheduledAt || new Date();
+    let currentBatch = campaign.currentBatch || 0;
+    let processedCount = 0;
+
+    // Processar em batches
+    while (processedCount < totalContacts) {
+      const contacts = await ContactListItem.findAll({
+        where: {
+          contactListId: campaign.contactListId,
+          isWhatsappValid: true
+        },
+        attributes: ["id", "name", "number", "email", "isGroup"],
+        limit: BATCH_SIZE,
+        offset: currentBatch * BATCH_SIZE
+      });
+
+      if (contacts.length === 0) {
+        break; // Não há mais contatos
+      }
+
+      for (let i = 0; i < contacts.length; i++) {
+        // Verificar se contato está na blacklist
+        const isBlacklisted = await CampaignBlacklistService.isBlacklisted(
+          contacts[i].number,
+          campaign.companyId
+        );
+
+        if (isBlacklisted) {
+          logger.info(
+            `⏭️ Contato ${contacts[i].number} está na blacklist. Pulando envio.`
+          );
+          continue; // Pular este contato
+        }
+
+        const globalIndex = currentBatch * BATCH_SIZE + i;
+        baseDelay = addSeconds(
+          baseDelay,
+          globalIndex > longerIntervalAfter ? greaterInterval : messageInterval
+        );
+
+        const delay = calculateDelay(
+          globalIndex,
+          baseDelay,
+          longerIntervalAfter,
+          greaterInterval,
+          messageInterval
+        );
+
+        await handlePrepareContact({
+          data: {
+            contactId: contacts[i].id,
+            campaignId: campaign.id,
+            variables: settings.variables,
+            delay
+          }
+        });
+      }
+
+      processedCount += contacts.length;
+      currentBatch++;
+
+      // Atualizar progresso no banco
+      await campaign.update({ currentBatch });
+
+      logger.info(
+        `📊 Campanha ${campaign.id}: Processados ${processedCount}/${totalContacts} contatos (batch ${currentBatch})`
+      );
+    }
+
+    // Resetar currentBatch quando concluir
+    await campaign.update({ currentBatch: 0 });
+    logger.info(`✅ Campanha ${campaign.id} concluída: ${processedCount} contatos agendados`);
   } catch (err: any) {
     Sentry.captureException(err);
+    logger.error(`❌ Erro ao processar campanha: ${err.message}`);
   }
 }
 
@@ -1446,7 +1542,8 @@ handleRandomUser();
 
 export async function startQueueProcess() {
   new CronJob("0 * * * * *", () => handleVerifySchedules()).start();
-  new CronJob("*/20 * * * * *", () => handleVerifyCampaigns()).start();
+  // Otimizado: mudado de 20s para 1 minuto para reduzir carga no banco
+  new CronJob("0 * * * * *", () => handleVerifyCampaigns()).start();
   new CronJob("* * * * *", () => handleLoginStatus()).start();
   new CronJob("0 * * * * *", () => handleVerifyQueue()).start();
   new CronJob("0 * * * * *", () => handleConfirmationTimeouts()).start();

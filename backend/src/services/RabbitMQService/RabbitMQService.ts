@@ -41,6 +41,11 @@ import {
   ImportProgress,
   ImportResult
 } from "../ContactListService/ImportContactsAsync";
+import { CampaignCache } from "../../libs/campaignCache";
+import { CampaignRateLimitService } from "../CampaignService/RateLimitService";
+import { CampaignBlacklistService } from "../CampaignService/BlacklistService";
+import { BusinessHoursService } from "../CampaignService/BusinessHoursService";
+import { publishDelayedCampaign } from "../../rabbitmq/producers/delayedProducer";
 
 const processedMessages = new Set<string>();
 
@@ -1130,8 +1135,16 @@ class RabbitMQService {
       }
 
       const stageKey = messageData.stage || "main";
-      const cacheKey = `campaign:${messageData.campaignId}:${messageData.contactId}:${stageKey}`;
-      if (processedMessages.has(cacheKey)) {
+      
+      // Usar cache Redis distribuído ao invés de Set em memória
+      const isProcessed = await CampaignCache.isProcessed(
+        messageData.companyId,
+        messageData.campaignId,
+        messageData.contactId,
+        stageKey
+      );
+      
+      if (isProcessed) {
         return;
       }
 
@@ -1207,6 +1220,31 @@ class RabbitMQService {
 
       const contactListItem = campaign.contactList.contacts[0];
 
+      // Verificar se contato está na blacklist antes de processar
+      const isBlacklisted = await CampaignBlacklistService.isBlacklisted(
+        contactListItem.number,
+        messageData.companyId
+      );
+
+      if (isBlacklisted) {
+        logger.info(
+          `🚫 Contato ${contactListItem.number} está na blacklist. Cancelando envio.`
+        );
+        
+        if (messageData.campaignShippingId) {
+          const campaignShipping = await CampaignShipping.findByPk(
+            messageData.campaignShippingId
+          );
+          if (campaignShipping) {
+            await campaignShipping.update({
+              error: true,
+              errorMessage: "Contato opt-out (blacklist)"
+            });
+          }
+        }
+        return;
+      }
+
       if (contactListItem.isGroup) {
         if (messageData.campaignShippingId) {
           const campaignShipping = await CampaignShipping.findByPk(
@@ -1223,16 +1261,61 @@ class RabbitMQService {
         return;
       }
 
-      processedMessages.add(cacheKey);
-      setTimeout(() => {
-        processedMessages.delete(cacheKey);
-      }, 60000);
+      // Marcar como processado no cache Redis
+      await CampaignCache.markAsProcessed(
+        messageData.companyId,
+        messageData.campaignId,
+        messageData.contactId,
+        stageKey
+      );
 
       const whatsapp = await Whatsapp.findByPk(messageData.whatsappId);
       if (!whatsapp) {
         logger.error(
           `❌ Whatsapp ${messageData.whatsappId} não encontrado para a campanha ${messageData.campaignId}`
         );
+        return;
+      }
+
+      // Verificar horário comercial
+      const isWithinBusinessHours = await BusinessHoursService.isWithinBusinessHours(
+        messageData.companyId
+      );
+
+      if (!isWithinBusinessHours) {
+        const nextBusinessTime = await BusinessHoursService.getNextBusinessHoursTime(
+          messageData.companyId
+        );
+
+        if (nextBusinessTime) {
+          const delayMs = Math.max(0, nextBusinessTime.getTime() - Date.now());
+          logger.info(
+            `⏰ Fora do horário comercial. Reagendando mensagem para ${nextBusinessTime.toISOString()}`
+          );
+          await publishDelayedCampaign(messageData, delayMs);
+        }
+        return;
+      }
+
+      // Verificar rate limiting antes de processar
+      const rateLimitCheck = await CampaignRateLimitService.canSendMessage(
+        messageData.whatsappId,
+        messageData.companyId
+      );
+
+      if (!rateLimitCheck.allowed) {
+        logger.warn(
+          `⏸️ Rate limit atingido para WhatsApp ${messageData.whatsappId}: ${rateLimitCheck.reason}. Aguardando ${rateLimitCheck.waitSeconds}s`
+        );
+        
+        // Reagendar mensagem para depois do cooldown
+        if (rateLimitCheck.waitSeconds && rateLimitCheck.waitSeconds > 0) {
+          const delayMs = Math.min((rateLimitCheck.waitSeconds + 1) * 1000, 300000); // Max 5 minutos
+          await publishDelayedCampaign(
+            messageData,
+            delayMs
+          );
+        }
         return;
       }
 
@@ -1478,6 +1561,13 @@ class RabbitMQService {
         Sentry.captureException(sendError);
         logger.error(
           `❌ Erro ao enviar mensagem de campanha ${messageData.campaignId} para ${contactListItem.name}: ${sendError.message}`
+        );
+
+        // Registrar erro para ativar cooldown se necessário
+        await CampaignRateLimitService.registerError(
+          messageData.whatsappId,
+          messageData.companyId,
+          sendError.message
         );
 
         if (messageData.campaignShippingId && campaignShipping) {

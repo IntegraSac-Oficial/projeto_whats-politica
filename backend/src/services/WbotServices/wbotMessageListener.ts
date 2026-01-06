@@ -45,6 +45,7 @@ import CampaignShipping from "../../models/CampaignShipping";
 import { Op } from "sequelize";
 import { publishDelayedCampaign } from "../../rabbitmq/producers/delayedProducer";
 import Campaign from "../../models/Campaign";
+import { CampaignBlacklistService } from "../CampaignService/BlacklistService";
 import { publishMessage } from "../../rabbitmq";
 import User from "../../models/User";
 import { sayChatbot } from "./ChatBotListener";
@@ -6718,9 +6719,25 @@ const verifyRecentCampaign = async (
       .normalize("NFD")
       .replace(/\p{Diacritic}/gu, "")
       .toLowerCase();
-    const accepted = /\bsim\b/i.test(
-      normalized.replace(/[^\p{L}\p{N}\s]/gu, " ")
-    );
+    // Expandir palavras de confirmação aceitas
+    const acceptedKeywords = [
+      "sim",
+      "s",
+      "1",
+      "ok",
+      "quero",
+      "aceito",
+      "confirmo",
+      "yes",
+      "y",
+      "confirmado",
+      "aceitar"
+    ];
+    
+    const accepted = acceptedKeywords.some(keyword => {
+      const regex = new RegExp(`\\b${keyword}\\b`, "i");
+      return regex.test(normalized.replace(/[^\p{L}\p{N}\s]/gu, " "));
+    });
 
     const campaigns = await Campaign.findAll({
       where: { companyId, status: "EM_ANDAMENTO", confirmation: true }
@@ -6767,6 +6784,38 @@ const verifyRecentCampaign = async (
         }
       }
     }
+  }
+};
+
+const verifyOptOutRequest = async (
+  message: proto.IWebMessageInfo,
+  companyId: number
+) => {
+  if (!isValidMsg(message)) {
+    return;
+  }
+  
+  if (message.key.fromMe) {
+    return; // Apenas mensagens recebidas
+  }
+
+  try {
+    const number = message.key.remoteJid.replace(/\D/g, "");
+    const body = await getBodyMessage(message);
+
+    if (CampaignBlacklistService.containsOptOutKeywords(body)) {
+      await CampaignBlacklistService.addToBlacklist(
+        number,
+        companyId,
+        `Opt-out detectado automaticamente: "${body.substring(0, 100)}"`
+      );
+
+      logger.info(
+        `🚫 Opt-out detectado e número ${number} adicionado à blacklist da empresa ${companyId}`
+      );
+    }
+  } catch (error) {
+    logger.error(`Erro ao verificar opt-out: ${error.message}`);
   }
 };
 
@@ -6995,6 +7044,7 @@ const wbotMessageListener = (wbot: Session, companyId: number): void => {
         try {
           await verifyRecentCampaign(message, companyId);
           await verifyCampaignMessageAndCloseTicket(message, companyId, wbot);
+          await verifyOptOutRequest(message, companyId);
         } catch (e) {
           try {
             logger.warn(

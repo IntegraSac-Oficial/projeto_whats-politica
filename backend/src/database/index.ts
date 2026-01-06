@@ -23,6 +23,9 @@ import ContactList from "../models/ContactList";
 import ContactListItem from "../models/ContactListItem";
 import Campaign from "../models/Campaign";
 import CampaignSetting from "../models/CampaignSetting";
+import CampaignTemplate from "../models/CampaignTemplate";
+import CampaignBlacklist from "../models/CampaignBlacklist";
+import CampaignAuditLog from "../models/CampaignAuditLog";
 import Baileys from "../models/Baileys";
 import CampaignShipping from "../models/CampaignShipping";
 import Announcement from "../models/Announcement";
@@ -89,6 +92,9 @@ const models = [
   ContactListItem,
   Campaign,
   CampaignSetting,
+  CampaignTemplate,
+  CampaignBlacklist,
+  CampaignAuditLog,
   Baileys,
   CampaignShipping,
   Announcement,
