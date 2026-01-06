@@ -38,14 +38,33 @@ module.exports = {
       await queryInterface.renameColumn(tableName, oldColumnName, newColumnName);
     } else {
       // Coluna antiga não existe, criar diretamente com o nome correto
-      // (caso de instalação do zero onde a migração de outubro ainda não foi executada)
+      // Verificar se a tabela FlowBuilders existe antes de criar foreign key
+      const [flowBuildersTables] = await queryInterface.sequelize.query(`
+        SELECT table_name 
+        FROM information_schema.tables 
+        WHERE table_schema = 'public' 
+        AND table_name = 'FlowBuilders';
+      `);
+      
+      const flowBuildersExists = Array.isArray(flowBuildersTables) && flowBuildersTables.length > 0;
+      
+      // Criar coluna sem foreign key primeiro (a foreign key será adicionada depois pela migração de outubro)
       await queryInterface.addColumn(tableName, newColumnName, {
         type: DataTypes.INTEGER,
-        references: { model: "FlowBuilders", key: "id" },
-        onUpdate: "CASCADE",
-        onDelete: "SET NULL",
         allowNull: true
       });
+      
+      // Se FlowBuilders existe, adicionar foreign key agora
+      if (flowBuildersExists) {
+        await queryInterface.sequelize.query(`
+          ALTER TABLE "${tableName}" 
+          ADD CONSTRAINT "${tableName}_${newColumnName}_fkey" 
+          FOREIGN KEY ("${newColumnName}") 
+          REFERENCES "FlowBuilders"("id") 
+          ON UPDATE CASCADE 
+          ON DELETE SET NULL;
+        `);
+      }
     }
   },
 
