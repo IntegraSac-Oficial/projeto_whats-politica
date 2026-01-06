@@ -45,6 +45,7 @@ import useContactLists from "../../hooks/useContactLists";
 
 import planilhaExemplo from "../../assets/planilha.xlsx";
 import ForbiddenPage from "../../components/ForbiddenPage";
+import ImportContactsModal from "../../components/ImportContactsModal";
 
 const reducer = (state, action) => {
   if (action.type === "LOAD_CONTACTS") {
@@ -160,6 +161,7 @@ const ContactListItems = () => {
   const [importModalOpen, setImportModalOpen] = useState(false);
   const [isUploading, setIsUploading] = useState(false);
   const [selectedFile, setSelectedFile] = useState(null);
+  const [importContactsModalOpen, setImportContactsModalOpen] = useState(false);
 
   const { findById: findContactList } = useContactLists();
 
@@ -301,6 +303,15 @@ const ContactListItems = () => {
     history.push("/contact-lists");
   };
 
+  const handleImportFromSystem = () => {
+    setImportContactsModalOpen(true);
+  };
+
+  const handleImportComplete = () => {
+    dispatch({ type: "RESET" });
+    setPageNumber(1);
+  };
+
   return (
     <MainContainer>
       <ContactListItemModal
@@ -341,6 +352,12 @@ const ContactListItems = () => {
         onClose={() => setImportModalOpen(false)}
         contactListId={contactListId}
       />
+      <ImportContactsModal
+        open={importContactsModalOpen}
+        onClose={() => setImportContactsModalOpen(false)}
+        contactListId={contactListId}
+        onImportComplete={handleImportComplete}
+      />
       {user.profile === "user" ? (
         <ForbiddenPage />
       ) : (
@@ -371,6 +388,14 @@ const ContactListItems = () => {
                 onClick={goToContactLists}
               >
                 {i18n.t("contactListItems.buttons.lists")}
+              </Button>
+              <Button
+                className={classes.button}
+                variant="outlined"
+                color="primary"
+                onClick={handleImportFromSystem}
+              >
+                Importar do Sistema
               </Button>
               <Button
                 className={classes.button}

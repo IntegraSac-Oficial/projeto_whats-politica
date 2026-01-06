@@ -24,12 +24,15 @@ import TextField from "@material-ui/core/TextField";
 import InputAdornment from "@material-ui/core/InputAdornment";
 
 import IconButton from "@material-ui/core/IconButton";
+import Checkbox from "@material-ui/core/Checkbox";
 import DeleteOutlineIcon from "@material-ui/icons/DeleteOutline";
 import EditIcon from "@material-ui/icons/Edit";
 import CheckCircleIcon from "@material-ui/icons/CheckCircle";
 import CancelIcon from "@material-ui/icons/Cancel";
 import BlockIcon from "@material-ui/icons/Block";
 import DeleteSweepIcon from "@material-ui/icons/DeleteSweep";
+import PlaylistAddIcon from "@material-ui/icons/PlaylistAdd";
+import LabelIcon from "@material-ui/icons/Label";
 
 import api from "../../services/api";
 import TableRowSkeleton from "../../components/TableRowSkeleton";
@@ -58,6 +61,8 @@ import Alert from "@material-ui/lab/Alert";
 import ContactImportWpModal from "../../components/ContactImportWpModal";
 import useCompanySettings from "../../hooks/useSettings/companySettings";
 import { TicketsContext } from "../../context/Tickets/TicketsContext";
+import AddToContactListModal from "../../components/AddToContactListModal";
+import AssignTagsModal from "../../components/AssignTagsModal";
 
 const reducer = (state, action) => {
   if (action.type === "LOAD_CONTACTS") {
@@ -230,6 +235,11 @@ const Contacts = () => {
   const [secondConfirmOpen, setSecondConfirmOpen] = useState(false);
   const [bulkDeleteStatus, setBulkDeleteStatus] = useState(null);
   const [bulkDeletedCount, setBulkDeletedCount] = useState(0);
+  
+  // Seleção múltipla
+  const [selectedContactIds, setSelectedContactIds] = useState([]);
+  const [addToListModalOpen, setAddToListModalOpen] = useState(false);
+  const [assignTagsModalOpen, setAssignTagsModalOpen] = useState(false);
 
   const { getAll: getAllSettings } = useCompanySettings();
   const [hideNum, setHideNum] = useState(false);
@@ -464,6 +474,50 @@ const Contacts = () => {
     }
   };
 
+  // Funções de seleção múltipla
+  const handleSelectAll = (event) => {
+    if (event.target.checked) {
+      setSelectedContactIds(contacts.map((c) => c.id));
+    } else {
+      setSelectedContactIds([]);
+    }
+  };
+
+  const handleSelectContact = (contactId) => {
+    setSelectedContactIds((prev) => {
+      if (prev.includes(contactId)) {
+        return prev.filter((id) => id !== contactId);
+      }
+      return [...prev, contactId];
+    });
+  };
+
+  const handleOpenAddToListModal = () => {
+    if (selectedContactIds.length === 0) {
+      toast.error("Selecione pelo menos um contato");
+      return;
+    }
+    setAddToListModalOpen(true);
+  };
+
+  const handleAddToListComplete = () => {
+    setSelectedContactIds([]);
+    toast.success("Contatos adicionados à lista!");
+  };
+
+  const handleOpenAssignTagsModal = () => {
+    if (selectedContactIds.length === 0) {
+      toast.error("Selecione pelo menos um contato");
+      return;
+    }
+    setAssignTagsModalOpen(true);
+  };
+
+  const handleAssignTagsComplete = () => {
+    setSelectedContactIds([]);
+    toast.success("Tags atribuídas com sucesso!");
+  };
+
   return (
     <MainContainer>
       {bulkDeleteStatus && (
@@ -582,6 +636,21 @@ const Contacts = () => {
       >
         {i18n.t("contacts.confirmationModal.wantImport")}
       </ConfirmationModal>
+      
+      <AddToContactListModal
+        open={addToListModalOpen}
+        onClose={() => setAddToListModalOpen(false)}
+        contactIds={selectedContactIds}
+        onComplete={handleAddToListComplete}
+      />
+      
+      <AssignTagsModal
+        open={assignTagsModalOpen}
+        onClose={() => setAssignTagsModalOpen(false)}
+        contactIds={selectedContactIds}
+        onComplete={handleAssignTagsComplete}
+      />
+      
       <MainHeader>
         <Title>
           {i18n.t("contacts.title")} ({contacts.length})
@@ -611,6 +680,28 @@ const Contacts = () => {
             }}
             className={classes.searchField}
           />
+          {selectedContactIds.length > 0 && (
+            <>
+              <Button
+                variant="contained"
+                color="primary"
+                className={classes.button}
+                onClick={handleOpenAssignTagsModal}
+                startIcon={<LabelIcon />}
+              >
+                Atribuir Tags ({selectedContactIds.length})
+              </Button>
+              <Button
+                variant="contained"
+                color="primary"
+                className={classes.button}
+                onClick={handleOpenAddToListModal}
+                startIcon={<PlaylistAddIcon />}
+              >
+                Adicionar à Lista ({selectedContactIds.length})
+              </Button>
+            </>
+          )}
           <PopupState variant="popover" popupId="demo-popup-menu">
             {(popupState) => (
               <React.Fragment>
@@ -718,6 +809,20 @@ const Contacts = () => {
         <Table size="small" stickyHeader className={classes.tableContainer}>
           <TableHead>
             <TableRow>
+              <TableCell padding="checkbox" style={{ width: 40 }}>
+                <Checkbox
+                  indeterminate={
+                    selectedContactIds.length > 0 &&
+                    selectedContactIds.length < contacts.length
+                  }
+                  checked={
+                    contacts.length > 0 &&
+                    selectedContactIds.length === contacts.length
+                  }
+                  onChange={handleSelectAll}
+                  color="primary"
+                />
+              </TableCell>
               <TableCell
                 className={classes.tableCellAvatar}
                 padding="checkbox"
@@ -745,7 +850,17 @@ const Contacts = () => {
           <TableBody>
             <>
               {contacts.map((contact) => (
-                <TableRow key={contact.id}>
+                <TableRow 
+                  key={contact.id}
+                  selected={selectedContactIds.includes(contact.id)}
+                >
+                  <TableCell padding="checkbox">
+                    <Checkbox
+                      checked={selectedContactIds.includes(contact.id)}
+                      onChange={() => handleSelectContact(contact.id)}
+                      color="primary"
+                    />
+                  </TableCell>
                   <TableCell
                     className={classes.tableCellAvatar}
                     style={{ paddingRight: 0 }}

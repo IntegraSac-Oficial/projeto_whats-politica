@@ -20,6 +20,8 @@ import DescriptionIcon from "@material-ui/icons/Description";
 import PlayCircleOutlineIcon from "@material-ui/icons/PlayCircleOutline";
 import PauseCircleOutlineIcon from "@material-ui/icons/PauseCircleOutline";
 import StopIcon from "@material-ui/icons/Stop";
+import GetAppIcon from "@material-ui/icons/GetApp";
+import FileCopyIcon from "@material-ui/icons/FileCopy";
 
 import MainContainer from "../../components/MainContainer";
 import MainHeader from "../../components/MainHeader";
@@ -32,6 +34,8 @@ import TableRowSkeleton from "../../components/TableRowSkeleton";
 import CampaignModal from "../../components/CampaignModal";
 import ConfirmationModal from "../../components/ConfirmationModal";
 import CampaignsConfigModal from "../../components/CampaignsConfigModal";
+import CampaignExportModal from "../../components/CampaignExportModal";
+import CampaignTemplatesModal from "../../components/CampaignTemplatesModal";
 import toastError from "../../errors/toastError";
 import { isArray } from "lodash";
 import { useDate } from "../../hooks/useDate";
@@ -129,6 +133,9 @@ const Campaigns = () => {
   const [searchParam, setSearchParam] = useState("");
   const [campaigns, dispatch] = useReducer(reducer, []);
   const [configModalOpen, setConfigModalOpen] = useState(false);
+  const [exportModalOpen, setExportModalOpen] = useState(false);
+  const [exportingCampaign, setExportingCampaign] = useState(null);
+  const [templatesModalOpen, setTemplatesModalOpen] = useState(false);
 
   const { user, socket } = useContext(AuthContext);
 
@@ -298,6 +305,34 @@ const Campaigns = () => {
     setConfigModalOpen(false);
   };
 
+  const handleOpenExportModal = (campaign) => {
+    setExportingCampaign(campaign);
+    setExportModalOpen(true);
+  };
+
+  const handleCloseExportModal = () => {
+    setExportingCampaign(null);
+    setExportModalOpen(false);
+  };
+
+  const handleOpenTemplatesModal = () => {
+    setTemplatesModalOpen(true);
+  };
+
+  const handleCloseTemplatesModal = () => {
+    setTemplatesModalOpen(false);
+  };
+
+  const handleSelectTemplate = (template) => {
+    // Ao selecionar um template, abre o modal de campanha com os dados do template
+    setSelectedCampaign({
+      ...template,
+      id: null, // Para criar nova campanha
+      name: "", // Limpa o nome para o usuário definir
+    });
+    setCampaignModalOpen(true);
+  };
+
   return (
     <MainContainer>
       <ConfirmationModal
@@ -322,12 +357,24 @@ const Campaigns = () => {
           open={campaignModalOpen}
           onClose={handleCloseCampaignModal}
           aria-labelledby="form-dialog-title"
-          campaignId={selectedCampaign && selectedCampaign.id}
+          campaignId={selectedCampaign?.id || null}
+          initialValues={selectedCampaign?.id ? null : selectedCampaign}
         />
       )}
       <CampaignsConfigModal
         open={configModalOpen}
         onClose={handleCloseConfigModal}
+      />
+      <CampaignExportModal
+        open={exportModalOpen}
+        onClose={handleCloseExportModal}
+        campaignId={exportingCampaign?.id}
+        campaignName={exportingCampaign?.name}
+      />
+      <CampaignTemplatesModal
+        open={templatesModalOpen}
+        onClose={handleCloseTemplatesModal}
+        onSelectTemplate={handleSelectTemplate}
       />
       {user.profile === "user" ? (
         <ForbiddenPage />
@@ -352,6 +399,15 @@ const Campaigns = () => {
                 }}
                 className={classes.searchField}
               />
+              <Button
+                variant="contained"
+                onClick={handleOpenTemplatesModal}
+                color="primary"
+                className={classes.button}
+                startIcon={<FileCopyIcon />}
+              >
+                Templates
+              </Button>
               <Button
                 variant="contained"
                 onClick={handleOpenConfigModal}
@@ -472,6 +528,13 @@ const Campaigns = () => {
                             title="Ver Relatório"
                           >
                             <DescriptionIcon />
+                          </IconButton>
+                          <IconButton
+                            onClick={() => handleOpenExportModal(campaign)}
+                            size="small"
+                            title="Exportar Relatório"
+                          >
+                            <GetAppIcon />
                           </IconButton>
                           <IconButton
                             size="small"

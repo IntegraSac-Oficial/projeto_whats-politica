@@ -19,7 +19,8 @@ type logType =
   | "autoClose"
   | "retriesLimitQueue"
   | "retriesLimitUserDefine"
-  | "redirect";
+  | "redirect"
+  | "flowDispatch";
 
 interface Request {
   type: logType;

@@ -14,8 +14,10 @@ import moment from "moment";
 
 import api from "../../services/api";
 import toastError from "../../errors/toastError";
+import { getBackendUrl } from "../../config";
 import {
   Box,
+  Button,
   FormControl,
   Grid,
   InputLabel,
@@ -43,7 +45,11 @@ import VideoLibraryIcon from "@material-ui/icons/VideoLibrary";
 import MusicNoteIcon from "@material-ui/icons/MusicNote";
 import SendOutlinedIcon from "@material-ui/icons/SendOutlined";
 import StorageIcon from "@material-ui/icons/Storage";
+import VisibilityIcon from "@material-ui/icons/Visibility";
+import FileCopyIcon from "@material-ui/icons/FileCopy";
 import StandardModal from "../ui/StandardModal";
+import CampaignTemplatesModal from "../CampaignTemplatesModal";
+import WhatsAppPreview from "../WhatsAppPreview";
 
 const useStyles = makeStyles((theme) => ({
   root: {
@@ -52,12 +58,13 @@ const useStyles = makeStyles((theme) => ({
   },
   textField: {
     "& .MuiOutlinedInput-root": {
-      borderRadius: 10,
+      borderRadius: 8,
+      backgroundColor: theme.palette.background.paper,
     },
   },
   formControl: {
     "& .MuiOutlinedInput-root": {
-      borderRadius: 10,
+      borderRadius: 8,
     },
   },
   tabPanel: {
@@ -65,82 +72,97 @@ const useStyles = makeStyles((theme) => ({
   },
   mainPaper: {
     width: "100%",
-    marginBottom: theme.spacing(1),
-    borderRadius: 10,
+    marginBottom: theme.spacing(2),
+    borderRadius: 8,
+    border: "none",
+    boxShadow: "none",
+  },
+  mainTabs: {
+    minHeight: 40,
+    "& .MuiTab-root": {
+      minHeight: 40,
+      fontWeight: 600,
+      fontSize: "0.85rem",
+      textTransform: "none",
+    },
+    "& .MuiTabs-indicator": {
+      height: 3,
+      borderRadius: 3,
+    },
   },
   dialogPaper: {
-    borderRadius: 10,
+    borderRadius: 12,
   },
   sectionTitle: {
-    marginBottom: theme.spacing(1),
-    fontWeight: "bold",
-    color: theme.palette.primary.main,
-  },
-  tabs: {
-    backgroundColor: theme.palette.background.default,
-    borderRadius: theme.shape.borderRadius,
-    marginTop: theme.spacing(2),
-    boxShadow: "0px 1px 3px rgba(0, 0, 0, 0.1)",
-  },
-  tab: {
-    minWidth: 80,
-    fontWeight: 500,
-    borderRadius: 10,
+    marginBottom: theme.spacing(1.5),
+    fontWeight: 600,
+    fontSize: "0.9rem",
+    color: theme.palette.text.primary,
+    display: "flex",
+    alignItems: "center",
+    "&::before": {
+      content: '""',
+      width: 3,
+      height: 16,
+      backgroundColor: theme.palette.primary.main,
+      borderRadius: 2,
+      marginRight: theme.spacing(1),
+    },
   },
   sectionBox: {
-    padding: theme.spacing(2),
+    padding: theme.spacing(2.5),
     marginBottom: theme.spacing(2),
-    backgroundColor: theme.palette.background.paper,
-    borderRadius: 10,
-    boxShadow: "0px 1px 3px rgba(0, 0, 0, 0.08)",
+    backgroundColor: theme.palette.background.default,
+    borderRadius: 12,
+    border: `1px solid ${theme.palette.divider}`,
   },
   dropzone: {
     display: "flex",
     flexDirection: "column",
     alignItems: "center",
     justifyContent: "center",
-    height: 100,
+    height: 80,
     border: `2px dashed ${theme.palette.divider}`,
-    borderRadius: 10,
-    backgroundColor: theme.palette.background.default,
+    borderRadius: 8,
+    backgroundColor: theme.palette.background.paper,
     cursor: "pointer",
-    transition: "all 0.3s",
-    padding: theme.spacing(2),
+    transition: "all 0.2s ease",
+    padding: theme.spacing(1.5),
     "&:hover": {
       borderColor: theme.palette.primary.main,
-      backgroundColor: theme.palette.action.hover,
+      backgroundColor: theme.palette.primary.main + "08",
     },
   },
   dropzoneActive: {
     borderColor: theme.palette.success.main,
-    backgroundColor: theme.palette.success.light + "30",
+    backgroundColor: theme.palette.success.light + "20",
   },
   iconText: {
     display: "flex",
     flexDirection: "column",
     alignItems: "center",
     "& svg": {
-      fontSize: 36,
+      fontSize: 28,
       color: theme.palette.primary.main,
-      opacity: 0.7,
+      opacity: 0.6,
     },
   },
   attachmentPreview: {
     display: "flex",
     alignItems: "center",
     width: "100%",
-    height: 70,
+    height: 56,
     border: `1px solid ${theme.palette.divider}`,
-    borderRadius: 10,
+    borderRadius: 8,
     padding: theme.spacing(1),
     position: "relative",
     overflow: "hidden",
-    marginTop: theme.spacing(1),
+    backgroundColor: theme.palette.background.paper,
   },
   fileIcon: {
-    fontSize: 36,
+    fontSize: 28,
     color: theme.palette.primary.main,
-    marginRight: theme.spacing(2),
+    marginRight: theme.spacing(1.5),
   },
   fileInfo: {
     display: "flex",
@@ -150,33 +172,41 @@ const useStyles = makeStyles((theme) => ({
   },
   fileName: {
     fontWeight: 500,
+    fontSize: "0.85rem",
     whiteSpace: "nowrap",
     overflow: "hidden",
     textOverflow: "ellipsis",
   },
   fileSize: {
-    fontSize: "0.75rem",
+    fontSize: "0.7rem",
     color: theme.palette.text.secondary,
   },
   removeButton: {
     color: theme.palette.error.main,
+    padding: 6,
     "&:hover": {
       backgroundColor: theme.palette.error.light + "20",
     },
   },
   messageTabs: {
-    backgroundColor: theme.palette.background.default,
-    borderRadius: theme.shape.borderRadius,
-    marginBottom: theme.spacing(2),
+    backgroundColor: theme.palette.background.paper,
+    borderRadius: 8,
+    padding: 4,
+    border: `1px solid ${theme.palette.divider}`,
+    minHeight: 36,
+    width: "100%",
     "& .MuiTab-root": {
-      borderRadius: theme.shape.borderRadius,
-      margin: theme.spacing(0.5, 0.5, 0, 0.5),
-      minHeight: 40,
-      minWidth: 80,
+      borderRadius: 6,
+      minHeight: 32,
+      padding: "4px 12px",
       fontWeight: 500,
+      fontSize: "0.75rem",
+      textTransform: "none",
+      flex: 1,
     },
     "& .Mui-selected": {
-      backgroundColor: theme.palette.primary.main + "20",
+      backgroundColor: theme.palette.primary.main,
+      color: "#fff !important",
     },
     "& .MuiTabs-indicator": {
       display: "none",
@@ -184,23 +214,52 @@ const useStyles = makeStyles((theme) => ({
   },
   quotaExceededDropzone: {
     border: `2px dashed ${theme.palette.error.main}`,
-    backgroundColor: theme.palette.error.light + "10",
+    backgroundColor: theme.palette.error.light + "08",
     cursor: "not-allowed",
     "&:hover": {
       borderColor: theme.palette.error.main,
-      backgroundColor: theme.palette.error.light + "10",
+      backgroundColor: theme.palette.error.light + "08",
     },
   },
   quotaWarning: {
     color: theme.palette.error.main,
     display: "flex",
     alignItems: "center",
-    fontSize: "0.75rem",
+    fontSize: "0.7rem",
     marginTop: theme.spacing(0.5),
     "& svg": {
-      fontSize: "1rem",
+      fontSize: "0.9rem",
       marginRight: theme.spacing(0.5),
     },
+  },
+  messageEditorContainer: {
+    display: "flex",
+    gap: theme.spacing(2),
+    alignItems: "flex-start",
+  },
+  messageInputWrapper: {
+    flex: 1,
+    minWidth: 0,
+  },
+  previewWrapper: {
+    flexShrink: 0,
+    width: 280,
+    display: "flex",
+    alignItems: "flex-start",
+    [theme.breakpoints.down("sm")]: {
+      display: "none",
+    },
+  },
+  templateButton: {
+    marginTop: theme.spacing(2),
+    borderRadius: 8,
+    textTransform: "none",
+    fontWeight: 500,
+  },
+  confirmationSection: {
+    marginTop: theme.spacing(2),
+    paddingTop: theme.spacing(2),
+    borderTop: `1px dashed ${theme.palette.divider}`,
   },
 }));
 
@@ -309,6 +368,7 @@ const CampaignModal = ({
   const [messageTab, setMessageTab] = useState(0);
   const [attachment, setAttachment] = useState(null);
   const [fileSize, setFileSize] = useState(null);
+  const [mediaUrl, setMediaUrl] = useState(null);
   const [confirmationOpen, setConfirmationOpen] = useState(false);
   const [campaignEditable, setCampaignEditable] = useState(true);
   const [diskQuotaExceeded, setDiskQuotaExceeded] = useState(false);
@@ -324,6 +384,9 @@ const CampaignModal = ({
   const [userRequiredError, setUserRequiredError] = useState(false);
   const [queueRequiredError, setQueueRequiredError] = useState(false);
   const { findAll: findAllQueues } = useQueues();
+  
+  // Templates
+  const [templatesModalOpen, setTemplatesModalOpen] = useState(false);
 
   const handleTabChange = (event, newValue) => {
     setTab(newValue);
@@ -504,6 +567,21 @@ const CampaignModal = ({
 
     setCampaignEditable(isEditable);
   }, [campaign.status, campaign.scheduledAt]);
+
+  useEffect(() => {
+    if (attachment) {
+      const url = URL.createObjectURL(attachment);
+      setMediaUrl(url);
+      return () => {
+        URL.revokeObjectURL(url);
+      };
+    } else if (campaign.mediaPath) {
+      const backendUrl = getBackendUrl();
+      setMediaUrl(`${backendUrl}${campaign.mediaPath}`);
+    } else {
+      setMediaUrl(null);
+    }
+  }, [attachment, campaign.mediaPath]);
 
   const handleClose = () => {
     onClose();
@@ -712,23 +790,49 @@ const CampaignModal = ({
     );
   };
 
-  const renderMessageField = (identifier) => {
+  const renderMessageField = (identifier, values) => {
     return (
-      <Field
-        as={TextField}
-        id={identifier}
-        name={identifier}
-        fullWidth
-        rows={6}
-        label={i18n.t(`campaigns.dialog.form.${identifier}`)}
-        placeholder={i18n.t("campaigns.dialog.form.messagePlaceholder")}
-        multiline={true}
-        variant="outlined"
-        size="small"
-        className={classes.textField}
-        helperText="Utilize variáveis como {nome}, {numero}, {email} ou defina variáveis personalizadas."
-        disabled={!campaignEditable && campaign.status !== "CANCELADA"}
-      />
+      <Box>
+        <Field
+          as={TextField}
+          id={identifier}
+          name={identifier}
+          fullWidth
+          rows={12}
+          label={i18n.t(`campaigns.dialog.form.${identifier}`)}
+          placeholder={i18n.t("campaigns.dialog.form.messagePlaceholder")}
+          multiline={true}
+          variant="outlined"
+          size="small"
+          className={classes.textField}
+          helperText="Variáveis: {nome}, {numero}, {email}"
+          disabled={!campaignEditable && campaign.status !== "CANCELADA"}
+        />
+        <Box mt={2} style={{ width: "100%" }}>
+          {campaignEditable && (
+            <Box style={{ width: "100%" }}>
+              <Typography variant="caption" color="textSecondary" style={{ marginBottom: 8, display: "block", fontSize: "0.7rem", textAlign: "left" }}>
+                Anexo (opcional)
+              </Typography>
+              <Box style={{ width: "100%" }}>
+                {renderAttachmentSection()}
+              </Box>
+            </Box>
+          )}
+          <Box mt={2} display="flex" justifyContent="center" style={{ width: "100%" }}>
+            <Button
+              variant="outlined"
+              color="primary"
+              size="small"
+              startIcon={<FileCopyIcon />}
+              onClick={() => setTemplatesModalOpen(true)}
+              style={{ borderRadius: 8, textTransform: "none" }}
+            >
+              {campaignId ? "Salvar Template" : "Usar Template"}
+            </Button>
+          </Box>
+        </Box>
+      </Box>
     );
   };
 
@@ -771,6 +875,29 @@ const CampaignModal = ({
     } catch (err) {
       toast.error(err.message);
     }
+  };
+
+  const handleSelectTemplate = (template) => {
+    // Preencher campos com dados do template
+    setCampaign((prev) => ({
+      ...prev,
+      message1: template.message1 || "",
+      message2: template.message2 || "",
+      message3: template.message3 || "",
+      message4: template.message4 || "",
+      message5: template.message5 || "",
+      confirmationMessage1: template.confirmationMessage1 || "",
+      confirmationMessage2: template.confirmationMessage2 || "",
+      confirmationMessage3: template.confirmationMessage3 || "",
+      confirmationMessage4: template.confirmationMessage4 || "",
+      confirmationMessage5: template.confirmationMessage5 || "",
+      confirmation: template.confirmation || false,
+      statusTicket: template.statusTicket || "closed",
+      openTicket: template.openTicket || "disabled",
+      confirmationTimeoutHours: template.confirmationTimeoutHours || "",
+    }));
+    toast.success(`Template "${template.name}" aplicado!`);
+    setTemplatesModalOpen(false);
   };
 
   const [stopConfirmOpen, setStopConfirmOpen] = useState(false);
@@ -859,15 +986,14 @@ const CampaignModal = ({
   const renderTabsContent = ({ touched, errors, values, isSubmitting }) => {
     return (
       <>
-        <Paper className={classes.mainPaper} elevation={0} variant="outlined">
+        <Paper className={classes.mainPaper} elevation={0}>
           <Tabs
             value={tab}
             indicatorColor="primary"
             textColor="primary"
-            scrollButtons="auto"
             variant="fullWidth"
             onChange={handleTabChange}
-            className={classes.tab}
+            className={classes.mainTabs}
           >
             <Tab
               label={i18n.t("campaigns.dialog.form.config")}
@@ -1253,129 +1379,100 @@ const CampaignModal = ({
 
         {tab === "messages" && (
           <Box className={classes.sectionBox}>
-            <Tabs
-              value={messageTab}
-              indicatorColor="primary"
-              textColor="primary"
-              onChange={(e, v) => setMessageTab(v)}
-              variant="fullWidth"
-              centered
-              className={classes.messageTabs}
-            >
-              <Tab label="Msg. 1" className={classes.tab} />
-              <Tab label="Msg. 2" className={classes.tab} />
-              <Tab label="Msg. 3" className={classes.tab} />
-              <Tab label="Msg. 4" className={classes.tab} />
-              <Tab label="Msg. 5" className={classes.tab} />
-            </Tabs>
-            <Box className={classes.tabPanel}>
-              {messageTab === 0 && (
-                <>
-                  {values.confirmation ? (
-                    <Grid spacing={2} container>
-                      <Grid xs={12} md={8} item>
-                        <>{renderMessageField("message1")}</>
-                      </Grid>
-                      <Grid xs={12} md={4} item>
-                        <>
-                          {renderConfirmationMessageField(
-                            "confirmationMessage1"
-                          )}
-                        </>
-                      </Grid>
-                    </Grid>
-                  ) : (
-                    <>{renderMessageField("message1")}</>
-                  )}
-                </>
-              )}
-              {messageTab === 1 && (
-                <>
-                  {values.confirmation ? (
-                    <Grid spacing={2} container>
-                      <Grid xs={12} md={8} item>
-                        <>{renderMessageField("message2")}</>
-                      </Grid>
-                      <Grid xs={12} md={4} item>
-                        <>
-                          {renderConfirmationMessageField(
-                            "confirmationMessage2"
-                          )}
-                        </>
-                      </Grid>
-                    </Grid>
-                  ) : (
-                    <>{renderMessageField("message2")}</>
-                  )}
-                </>
-              )}
-              {messageTab === 2 && (
-                <>
-                  {values.confirmation ? (
-                    <Grid spacing={2} container>
-                      <Grid xs={12} md={8} item>
-                        <>{renderMessageField("message3")}</>
-                      </Grid>
-                      <Grid xs={12} md={4} item>
-                        <>
-                          {renderConfirmationMessageField(
-                            "confirmationMessage3"
-                          )}
-                        </>
-                      </Grid>
-                    </Grid>
-                  ) : (
-                    <>{renderMessageField("message3")}</>
-                  )}
-                </>
-              )}
-              {messageTab === 3 && (
-                <>
-                  {values.confirmation ? (
-                    <Grid spacing={2} container>
-                      <Grid xs={12} md={8} item>
-                        <>{renderMessageField("message4")}</>
-                      </Grid>
-                      <Grid xs={12} md={4} item>
-                        <>
-                          {renderConfirmationMessageField(
-                            "confirmationMessage4"
-                          )}
-                        </>
-                      </Grid>
-                    </Grid>
-                  ) : (
-                    <>{renderMessageField("message4")}</>
-                  )}
-                </>
-              )}
-              {messageTab === 4 && (
-                <>
-                  {values.confirmation ? (
-                    <Grid spacing={2} container>
-                      <Grid xs={12} md={8} item>
-                        <>{renderMessageField("message5")}</>
-                      </Grid>
-                      <Grid xs={12} md={4} item>
-                        <>
-                          {renderConfirmationMessageField(
-                            "confirmationMessage5"
-                          )}
-                        </>
-                      </Grid>
-                    </Grid>
-                  ) : (
-                    <>{renderMessageField("message5")}</>
-                  )}
-                </>
-              )}
-            </Box>
-
-            <Box mt={2}>
-              <Typography variant="subtitle2" gutterBottom>
-                {i18n.t("quickMessages.dialog.attachment")}
-              </Typography>
-              {campaignEditable && renderAttachmentSection()}
+            {/* Tabs de mensagens e área de edição */}
+            <Box className={classes.messageEditorContainer}>
+              <Box className={classes.messageInputWrapper}>
+                <Tabs
+                  value={messageTab}
+                  indicatorColor="primary"
+                  textColor="primary"
+                  onChange={(e, v) => setMessageTab(v)}
+                  className={classes.messageTabs}
+                  variant="fullWidth"
+                  style={{ marginBottom: 16 }}
+                >
+                  <Tab label="1" />
+                  <Tab label="2" />
+                  <Tab label="3" />
+                  <Tab label="4" />
+                  <Tab label="5" />
+                </Tabs>
+                
+                {/* Área de edição de mensagem */}
+                {messageTab === 0 && (
+                  values.confirmation ? (
+                    <>
+                      {renderMessageField("message1", values)}
+                      <Box className={classes.confirmationSection}>
+                        <Typography variant="caption" color="textSecondary" style={{ marginBottom: 8, display: "block" }}>
+                          Mensagem de Confirmação
+                        </Typography>
+                        {renderConfirmationMessageField("confirmationMessage1")}
+                      </Box>
+                    </>
+                  ) : renderMessageField("message1", values)
+                )}
+                {messageTab === 1 && (
+                  values.confirmation ? (
+                    <>
+                      {renderMessageField("message2", values)}
+                      <Box className={classes.confirmationSection}>
+                        <Typography variant="caption" color="textSecondary" style={{ marginBottom: 8, display: "block" }}>
+                          Mensagem de Confirmação
+                        </Typography>
+                        {renderConfirmationMessageField("confirmationMessage2")}
+                      </Box>
+                    </>
+                  ) : renderMessageField("message2", values)
+                )}
+                {messageTab === 2 && (
+                  values.confirmation ? (
+                    <>
+                      {renderMessageField("message3", values)}
+                      <Box className={classes.confirmationSection}>
+                        <Typography variant="caption" color="textSecondary" style={{ marginBottom: 8, display: "block" }}>
+                          Mensagem de Confirmação
+                        </Typography>
+                        {renderConfirmationMessageField("confirmationMessage3")}
+                      </Box>
+                    </>
+                  ) : renderMessageField("message3", values)
+                )}
+                {messageTab === 3 && (
+                  values.confirmation ? (
+                    <>
+                      {renderMessageField("message4", values)}
+                      <Box className={classes.confirmationSection}>
+                        <Typography variant="caption" color="textSecondary" style={{ marginBottom: 8, display: "block" }}>
+                          Mensagem de Confirmação
+                        </Typography>
+                        {renderConfirmationMessageField("confirmationMessage4")}
+                      </Box>
+                    </>
+                  ) : renderMessageField("message4", values)
+                )}
+                {messageTab === 4 && (
+                  values.confirmation ? (
+                    <>
+                      {renderMessageField("message5", values)}
+                      <Box className={classes.confirmationSection}>
+                        <Typography variant="caption" color="textSecondary" style={{ marginBottom: 8, display: "block" }}>
+                          Mensagem de Confirmação
+                        </Typography>
+                        {renderConfirmationMessageField("confirmationMessage5")}
+                      </Box>
+                    </>
+                  ) : renderMessageField("message5", values)
+                )}
+              </Box>
+              <Box className={classes.previewWrapper}>
+                <WhatsAppPreview
+                  message={values[`message${messageTab + 1}`]}
+                  contactListId={values.contactListId}
+                  mediaName={campaign.mediaName || attachment?.name}
+                  mediaUrl={mediaUrl}
+                />
+              </Box>
             </Box>
           </Box>
         )}
@@ -1436,6 +1533,13 @@ const CampaignModal = ({
         Tem certeza que deseja finalizar a campanha e impedir novos envios? Essa
         ação interrompe definitivamente e limpa os envios pendentes.
       </ConfirmationModal>
+
+      <CampaignTemplatesModal
+        open={templatesModalOpen}
+        onClose={() => setTemplatesModalOpen(false)}
+        onSelectTemplate={handleSelectTemplate}
+        currentCampaignId={campaignId}
+      />
     </>
   );
 };

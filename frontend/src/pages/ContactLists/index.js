@@ -20,6 +20,7 @@ import DeleteOutlineIcon from "@material-ui/icons/DeleteOutline";
 import EditIcon from "@material-ui/icons/Edit";
 import PeopleIcon from "@material-ui/icons/People";
 import DownloadIcon from "@material-ui/icons/GetApp";
+import MoreVertIcon from "@material-ui/icons/MoreVert";
 
 import MainHeader from "../../components/MainHeader";
 import MainHeaderButtonsWrapper from "../../components/MainHeaderButtonsWrapper";
@@ -33,6 +34,7 @@ import ContactListDialog from "../../components/ContactListDialog";
 import ConfirmationModal from "../../components/ConfirmationModal";
 import toastError from "../../errors/toastError";
 import { Grid } from "@material-ui/core";
+import ContactListActionsModal from "../../components/ContactListActionsModal";
 
 import planilhaExemplo from "../../assets/planilha.xlsx";
 // import { SocketContext } from "../../context/Socket/SocketContext";
@@ -114,6 +116,8 @@ const ContactLists = () => {
   const [confirmModalOpen, setConfirmModalOpen] = useState(false);
   const [searchParam, setSearchParam] = useState("");
   const [contactLists, dispatch] = useReducer(reducer, []);
+  const [actionsModalOpen, setActionsModalOpen] = useState(false);
+  const [selectedListForActions, setSelectedListForActions] = useState(null);
   //   const socketManager = useContext(SocketContext);
   const { user, socket } = useContext(AuthContext);
 
@@ -210,6 +214,21 @@ const ContactLists = () => {
     history.push(`/contact-lists/${id}/contacts`);
   };
 
+  const handleOpenActionsModal = (contactList) => {
+    setSelectedListForActions(contactList);
+    setActionsModalOpen(true);
+  };
+
+  const handleCloseActionsModal = () => {
+    setSelectedListForActions(null);
+    setActionsModalOpen(false);
+  };
+
+  const handleActionComplete = () => {
+    dispatch({ type: "RESET" });
+    setPageNumber(1);
+  };
+
   return (
     <MainContainer>
       <ConfirmationModal
@@ -230,6 +249,12 @@ const ContactLists = () => {
         onClose={handleCloseContactListModal}
         aria-labelledby="form-dialog-title"
         contactListId={selectedContactList && selectedContactList.id}
+      />
+      <ContactListActionsModal
+        open={actionsModalOpen}
+        onClose={handleCloseActionsModal}
+        contactList={selectedListForActions}
+        onActionComplete={handleActionComplete}
       />
       <MainHeader>
         <Title>{i18n.t("contactLists.title")}</Title>
@@ -306,6 +331,14 @@ const ContactLists = () => {
                       onClick={() => handleEditContactList(contactList)}
                     >
                       <EditIcon />
+                    </IconButton>
+
+                    <IconButton
+                      size="small"
+                      onClick={() => handleOpenActionsModal(contactList)}
+                      title="Mais ações"
+                    >
+                      <MoreVertIcon />
                     </IconButton>
 
                     <IconButton
