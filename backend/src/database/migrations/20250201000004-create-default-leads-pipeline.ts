@@ -3,18 +3,20 @@ import { QueryInterface, DataTypes, QueryTypes } from "sequelize";
 module.exports = {
   up: async (queryInterface: QueryInterface) => {
     // Verificar se a tabela Pipelines existe
-    const [tables] = await queryInterface.sequelize.query(`
+    const tables = await queryInterface.sequelize.query(`
       SELECT table_name FROM information_schema.tables 
-      WHERE table_name = 'Pipelines';
+      WHERE table_schema = 'public' AND table_name = 'Pipelines';
     `);
     
-    if ((tables as any[]).length === 0) {
-      return;
+    const tableList = tables && tables[0] ? tables[0] : [];
+    
+    if (!Array.isArray(tableList) || tableList.length === 0) {
+      return Promise.resolve();
     }
 
     // Adicionar 'leads' ao enum se não existir
     try {
-      const [leadsExists] = await queryInterface.sequelize.query(`
+      const leadsExistsResult = await queryInterface.sequelize.query(`
         SELECT EXISTS (
           SELECT 1 FROM pg_enum 
           WHERE enumlabel = 'leads' 
@@ -24,7 +26,10 @@ module.exports = {
         ) as exists;
       `);
       
-      if (!(leadsExists as any[])[0]?.exists) {
+      const leadsExistsArray = leadsExistsResult && leadsExistsResult[0] ? leadsExistsResult[0] : [];
+      const leadsExists = Array.isArray(leadsExistsArray) && leadsExistsArray[0] ? (leadsExistsArray as any[])[0]?.exists : false;
+      
+      if (!leadsExists) {
         await queryInterface.sequelize.query(`
           ALTER TYPE "enum_Pipelines_type" ADD VALUE 'leads';
         `);
@@ -36,7 +41,7 @@ module.exports = {
     }
 
     // Buscar todas as empresas que têm planos com usePipeline habilitado
-    const [companies] = await queryInterface.sequelize.query(
+    const companiesResult = await queryInterface.sequelize.query(
       `
       SELECT c.id
       FROM "Companies" c
@@ -45,12 +50,14 @@ module.exports = {
       `
     );
 
+    const companies = companiesResult && companiesResult[0] ? companiesResult[0] : [];
+
     // Para cada empresa, criar pipeline padrão de leads se não existir
     for (const company of companies as any[]) {
       const companyId = company.id;
 
       // Verificar se já existe pipeline de leads para esta empresa
-      const [existingPipeline] = await queryInterface.sequelize.query(
+      const existingPipelineResult = await queryInterface.sequelize.query(
         `
         SELECT id FROM "Pipelines"
         WHERE "companyId" = :companyId AND type = 'leads' AND status = true
@@ -61,9 +68,11 @@ module.exports = {
         }
       );
 
-      if ((existingPipeline as any[]).length === 0) {
+      const existingPipeline = existingPipelineResult && existingPipelineResult[0] ? existingPipelineResult[0] : [];
+
+      if (!Array.isArray(existingPipeline) || existingPipeline.length === 0) {
         // Criar pipeline de leads
-        const [pipelineResult] = await queryInterface.sequelize.query(
+        const pipelineResultQuery = await queryInterface.sequelize.query(
           `
           INSERT INTO "Pipelines" (name, description, color, type, "isDefault", status, "companyId", "createdAt", "updatedAt")
           VALUES (
@@ -84,7 +93,8 @@ module.exports = {
           }
         );
 
-        const pipelineId = (pipelineResult as any)[0]?.id;
+        const pipelineResultArray = pipelineResultQuery && pipelineResultQuery[0] ? pipelineResultQuery[0] : [];
+        const pipelineId = Array.isArray(pipelineResultArray) && pipelineResultArray[0] ? (pipelineResultArray as any)[0]?.id : null;
 
         if (pipelineId) {
           // Criar estágios padrão para pipeline de leads

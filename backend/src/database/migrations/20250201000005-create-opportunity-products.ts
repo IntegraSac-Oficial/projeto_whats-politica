@@ -3,17 +3,19 @@ import { QueryInterface, DataTypes } from "sequelize";
 module.exports = {
   up: async (queryInterface: QueryInterface) => {
     // Verificar se a tabela já existe
-    const [tables] = await queryInterface.sequelize.query(`
+    const tables = await queryInterface.sequelize.query(`
       SELECT table_name FROM information_schema.tables 
-      WHERE table_name = 'OpportunityProducts';
+      WHERE table_schema = 'public' AND table_name = 'OpportunityProducts';
     `);
     
-    if ((tables as any[]).length > 0) {
+    const tableList = tables && tables[0] ? tables[0] : [];
+    
+    if (Array.isArray(tableList) && tableList.length > 0) {
       // Tabela já existe, pular
-      return;
+      return Promise.resolve();
     }
 
-    return queryInterface.createTable("OpportunityProducts", {
+    await queryInterface.createTable("OpportunityProducts", {
       id: {
         type: DataTypes.INTEGER,
         autoIncrement: true,
@@ -60,13 +62,14 @@ module.exports = {
         type: DataTypes.DATE,
         allowNull: false
       }
-    }).then(() => {
-      return Promise.all([
-        queryInterface.addIndex("OpportunityProducts", ["opportunityId"]),
-        queryInterface.addIndex("OpportunityProducts", ["productId"]),
-        queryInterface.addIndex("OpportunityProducts", ["opportunityId", "productId"])
-      ]);
     });
+
+    // Criar índices
+    await Promise.all([
+      queryInterface.addIndex("OpportunityProducts", ["opportunityId"]),
+      queryInterface.addIndex("OpportunityProducts", ["productId"]),
+      queryInterface.addIndex("OpportunityProducts", ["opportunityId", "productId"])
+    ]);
   },
 
   down: (queryInterface: QueryInterface) => {
