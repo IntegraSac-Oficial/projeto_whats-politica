@@ -581,3 +581,66 @@ export const countByStatus = async (
     return res.status(500).json({ error: "Erro interno ao contar tickets" });
   }
 };
+
+/**
+ * Dispara um fluxo para um ticket em atendimento
+ * O ticket será transferido para "aguardando" e o fluxo será executado
+ */
+export const dispatchFlow = async (
+  req: Request,
+  res: Response
+): Promise<Response> => {
+  try {
+    const { ticketId } = req.params;
+    const { flowId } = req.body;
+    const { companyId, id: userId } = req.user;
+
+    if (!flowId) {
+      return res.status(400).json({ error: "flowId é obrigatório" });
+    }
+
+    const DispatchFlowToTicketService = (
+      await import("../services/TicketServices/DispatchFlowToTicketService")
+    ).default;
+
+    const result = await DispatchFlowToTicketService({
+      ticketId: Number(ticketId),
+      flowId: Number(flowId),
+      companyId,
+      userId: Number(userId)
+    });
+
+    logger.info({
+      ticketId,
+      flowId,
+      flowName: result.flowBuilder.name,
+      userId,
+      companyId
+    }, `[TicketController.dispatchFlow] Fluxo disparado com sucesso`);
+
+    return res.status(200).json({
+      success: true,
+      message: "Fluxo disparado com sucesso",
+      ticket: {
+        id: result.ticket.id,
+        status: result.ticket.status
+      },
+      flow: {
+        id: result.flowBuilder.id,
+        name: result.flowBuilder.name
+      }
+    });
+  } catch (error: any) {
+    logger.error({
+      error: error?.message || String(error),
+      ticketId: req.params.ticketId,
+      flowId: req.body.flowId
+    }, `[TicketController.dispatchFlow] Erro ao disparar fluxo`);
+
+    if (error.statusCode) {
+      return res.status(error.statusCode).json({ error: error.message });
+    }
+
+    return res.status(500).json({ error: "Erro ao disparar fluxo" });
+  }
+};

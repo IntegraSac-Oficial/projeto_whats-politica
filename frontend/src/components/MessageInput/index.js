@@ -44,6 +44,7 @@ import {
   PenTool,
   ShoppingCart,
   Receipt,
+  GitBranch,
 } from "lucide-react";
 import clsx from "clsx";
 import axios from "axios";
@@ -71,6 +72,7 @@ import AudioWaveform from "./AudioWaveform";
 import ForwardMessageBar from "../ForwardMessageBar";
 import ProductSelectorModal from "../ProductSelectorModal";
 import OrderModal from "../OrderModal";
+import DispatchFlowModal from "../DispatchFlowModal";
 
 const useStyles = makeStyles((theme) => ({
   mainWrapper: {
@@ -730,6 +732,7 @@ const MessageInput = ({
   const [showModalMedias, setShowModalMedias] = useState(false);
   const [productSelectorModalOpen, setProductSelectorModalOpen] = useState(false);
   const [orderModalOpen, setOrderModalOpen] = useState(false);
+  const [dispatchFlowModalOpen, setDispatchFlowModalOpen] = useState(false);
 
   const { list: listQuickMessages } = useQuickMessages();
 
@@ -2231,6 +2234,22 @@ const MessageInput = ({
                         </IconButton>
                       </Tooltip>
 
+                      <Tooltip
+                        title={i18n.t("messageInput.tooltip.dispatchFlow")}
+                      >
+                        <span>
+                          <IconButton
+                            className={classes.attachButton}
+                            aria-label="dispatchFlow"
+                            component="span"
+                            disabled={disableOption()}
+                            onClick={() => setDispatchFlowModalOpen(true)}
+                          >
+                            <GitBranch size={18} />
+                          </IconButton>
+                        </span>
+                      </Tooltip>
+
                       {signMessagePar && (
                         <button
                           type="button"
@@ -2396,6 +2415,15 @@ const MessageInput = ({
           <OrderModal
             open={orderModalOpen}
             onClose={() => setOrderModalOpen(false)}
+            ticketId={ticketId}
+            contactId={contactId}
+          />
+        )}
+
+        {dispatchFlowModalOpen && (
+          <DispatchFlowModal
+            modalOpen={dispatchFlowModalOpen}
+            onClose={() => setDispatchFlowModalOpen(false)}
             ticketId={ticketId}
             contactId={contactId}
           />

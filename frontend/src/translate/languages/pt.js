@@ -2034,6 +2034,7 @@ const messages = {
           privateMessage: "Habilitar/Desabilitar Mensagem Privada",
           meet: "Enviar link para videoconferencia",
           schedule: "Agendar mensagem",
+          dispatchFlow: "Disparar Fluxo",
         },
         buttons: {
           media: "Fotos e vídeos",
@@ -2041,6 +2042,19 @@ const messages = {
           contact: "Contato",
           meet: "Reunião",
           document: "Documentos",
+        },
+      },
+      dispatchFlowModal: {
+        title: "Disparar Fluxo",
+        fieldLabel: "Selecione o Fluxo",
+        selectFlow: "Selecione um fluxo",
+        loading: "Carregando fluxos...",
+        noFlows: "Nenhum fluxo ativo encontrado",
+        warning: "Ao disparar o fluxo, você será removido do atendimento e o cliente será transferido para o bot. O fluxo selecionado será iniciado imediatamente.",
+        success: "Fluxo disparado com sucesso!",
+        buttons: {
+          ok: "Disparar Fluxo",
+          cancel: "Cancelar",
         },
       },
       messageOptionsMenu: {

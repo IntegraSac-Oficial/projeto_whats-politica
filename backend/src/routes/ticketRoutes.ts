@@ -33,4 +33,7 @@ ticketRoutes.delete("/tickets/:ticketId", isAuth, TicketController.remove);
 
 ticketRoutes.post("/tickets/closeAll", isAuth, TicketController.closeAll);
 
+// Disparar fluxo para um ticket em atendimento
+ticketRoutes.post("/tickets/:ticketId/dispatch-flow", isAuth, TicketController.dispatchFlow);
+
 export default ticketRoutes;
