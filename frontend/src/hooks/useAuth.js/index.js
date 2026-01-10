@@ -74,13 +74,20 @@ const useAuth = () => {
           return Promise.reject(error);
         }
 
+        // Ignora erros de login e signup - essas rotas não devem tentar refresh de token
+        // pois são rotas de autenticação inicial (credenciais inválidas retornam 401)
+        if (originalRequest.url === "/auth/login" || originalRequest.url === "/auth/signup") {
+          return Promise.reject(error);
+        }
+
         const status = error?.response?.status;
         const isTokenError = 
           error?.response?.data?.error === "ERR_TOKEN_EXPIRED" ||
           error?.response?.data?.error === "ERR_SESSION_EXPIRED";
         
         // Tenta refresh quando recebe 401 ou 403 (token expirado/inválido)
-        if ((status === 401 || status === 403) && !originalRequest._retry) {
+        // Mas apenas se for um erro de token, não credenciais inválidas
+        if ((status === 401 || status === 403) && !originalRequest._retry && isTokenError) {
           
           // Se já está fazendo refresh, aguarda na fila
           if (isRefreshing) {
@@ -143,7 +150,7 @@ const useAuth = () => {
           setIsAuth(true);
           setUser(data.user);
         } catch (err) {
-          toastError(err);
+          toastError(err, toast);
         }
       }
       setLoading(false);
@@ -262,13 +269,14 @@ const useAuth = () => {
         api.defaults.headers.Authorization = `Bearer ${data.token}`;
         setIsAuth(true);
         toastError(`Opss! Sua assinatura venceu ${vencimento}.
-Entre em contato com o Suporte para mais informações! `);
+Entre em contato com o Suporte para mais informações! `, toast);
         history.push("/financeiro-aberto");
         setLoading(false);
       }
     } catch (err) {
-      toastError(err);
+      toastError(err, toast);
       setLoading(false);
+      throw err; // Lança o erro para que o componente Login possa capturá-lo
     }
   };
 
@@ -285,7 +293,7 @@ Entre em contato com o Suporte para mais informações! `);
       setLoading(false);
       history.push("/login");
     } catch (err) {
-      toastError(err);
+      toastError(err, toast);
       setLoading(false);
     }
   };

@@ -34,7 +34,9 @@ const useSettings = () => {
         url: `/public-settings/${key}`,
         method: 'GET'
       });
-      return data;
+      console.log(`[useSettings.getPublicSetting] Key: ${key}, Response:`, data);
+      // Se a API retornar null ou undefined, retornar null explicitamente
+      return data !== undefined ? data : null;
     } catch (error) {
       console.error(`Erro ao obter configuração pública: ${key}`, error);
       return null;

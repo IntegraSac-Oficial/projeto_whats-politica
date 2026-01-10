@@ -17,10 +17,19 @@ const Route = ({ component: Component, isPrivate = false, ...rest }) => {
 	}
 
 	if (isAuth && !isPrivate) {
+		// Se usuário autenticado acessar a landing page (/), redirecionar para dashboard
+		if (rest.path === "/") {
+			return (
+				<>
+					{loading && <BackdropLoading />}
+					<Redirect to={{ pathname: "/dashboard", state: { from: rest.location } }} />
+				</>
+			);
+		}
 		return (
 			<>
 				{loading && <BackdropLoading />}
-				<Redirect to={{ pathname: "/", state: { from: rest.location } }} />;
+				<Redirect to={{ pathname: "/dashboard", state: { from: rest.location } }} />
 			</>
 		);
 	}

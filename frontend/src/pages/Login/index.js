@@ -117,7 +117,19 @@ const Login = () => {
     try {
       await handleLogin(user);
     } catch (err) {
-      setError(err.response?.data?.error || "Erro ao fazer login");
+      // Extrai a mensagem de erro do mesmo jeito que toastError faz
+      const backendError =
+        err && err.response && err.response.data && err.response.data.error;
+      const errorMessage = backendError || (typeof err === "string" ? err : null);
+      
+      // Se houver uma tradução para o erro, usa ela, senão usa a mensagem padrão
+      if (backendError && i18n.exists(`backendErrors.${backendError}`)) {
+        setError(i18n.t(`backendErrors.${backendError}`));
+      } else if (errorMessage) {
+        setError(errorMessage);
+      } else {
+        setError("Erro ao fazer login. Verifique suas credenciais.");
+      }
     } finally {
       setLoading(false);
     }

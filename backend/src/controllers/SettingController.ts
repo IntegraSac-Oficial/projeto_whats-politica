@@ -1,7 +1,10 @@
 import { Request, Response } from "express";
+import path from "path";
+import fs from "fs";
 
 import { getIO } from "../libs/socket";
 import AppError from "../errors/AppError";
+import uploadConfig from "../config/upload";
 
 import UpdateSettingService from "../services/SettingServices/UpdateSettingService";
 import ListSettingsService from "../services/SettingServices/ListSettingsService";
@@ -53,14 +56,45 @@ export const update = async (
   const { value } = req.body;
   const { companyId } = req.user;
 
+  // Para configurações públicas de landing page, sempre usar companyId: 1
+  const publicLandingKeys = [
+    "landingHeroTitle",
+    "landingHeroSubtitle",
+    "landingHeroDescription",
+    "landingCtaText",
+    "landingFeaturesTitle",
+    "landingPlansTitle",
+    "landingPlansSubtitle",
+    "landingHeroImage",
+    "landingFeatureImage1",
+    "landingFeatureImage2",
+    "landingFeatureImage3",
+    "landingShowPlans",
+    "landingShowFeatures",
+    "landingFooterDescription",
+    "landingFooterCopyright",
+    "landingFooterIcon",
+    "landingFooterShow",
+    "landingColorBackground",
+    "landingColorPrimary",
+    "landingColorTextPrimary",
+    "landingColorTextSecondary",
+    "landingColorBorder"
+  ];
+
+  const targetCompanyId = publicLandingKeys.includes(key) ? 1 : companyId;
+
   const setting = await UpdateSettingService({
     key,
     value,
-    companyId
+    companyId: targetCompanyId
   });
 
+  console.log(`[SettingController.update] Key: ${key}, Saved with companyId: ${targetCompanyId}, Value: ${value}`);
+
   const io = getIO();
-  io.of(String(companyId)).emit(`company-${companyId}-settings`, {
+  // Emitir para o companyId correto (pode ser 1 para landing page ou o companyId do usuário)
+  io.of(String(targetCompanyId)).emit(`company-${targetCompanyId}-settings`, {
     action: "update",
     setting
   });
@@ -102,7 +136,11 @@ export const publicShow = async (
 
   const settingValue = await GetPublicSettingService({ key });
 
-  return res.status(200).json(settingValue);
+  console.log(`[SettingController.publicShow] Key: ${key}, Value: ${settingValue || 'null/undefined'}, Type: ${typeof settingValue}`);
+
+  // Se o valor for null ou undefined, retornar null explicitamente (não undefined)
+  // Isso garante que o JSON seja serializado corretamente
+  return res.status(200).json(settingValue !== undefined ? settingValue : null);
 };
 
 export const storeLogo = async (
@@ -146,4 +184,69 @@ export const storePrivateFile = async (
   });
 
   return res.status(200).json(setting.value);
+};
+
+type LandingImageRequest = {
+  imageType: string;
+};
+
+export const storeLandingImage = async (
+  req: Request,
+  res: Response
+): Promise<Response> => {
+  const file = req.file as Express.Multer.File;
+  const { imageType }: LandingImageRequest = req.body;
+  const { companyId } = req.user;
+  const validTypes = ["Hero", "Feature1", "Feature2", "Feature3"];
+
+  if (validTypes.indexOf(imageType) === -1) {
+    return res.status(406).json({ error: "Invalid image type" });
+  }
+
+  if (file && file.mimetype.startsWith("image/")) {
+    let settingKey = "";
+    switch (imageType) {
+      case "Hero":
+        settingKey = "landingHeroImage";
+        break;
+      case "Feature1":
+        settingKey = "landingFeatureImage1";
+        break;
+      case "Feature2":
+        settingKey = "landingFeatureImage2";
+        break;
+      case "Feature3":
+        settingKey = "landingFeatureImage3";
+        break;
+    }
+
+    // Garantir que o filename não tenha extensão dupla
+    let filename = file.filename;
+    // Remover extensões duplicadas (ex: .png.png -> .png)
+    const ext = filename.substring(filename.lastIndexOf('.'));
+    if (filename.endsWith(ext + ext)) {
+      filename = filename.replace(ext + ext, ext);
+    }
+
+    // Verificar se o arquivo foi salvo na raiz da pasta public (como logos)
+    // Se não, mover para a raiz
+    const publicFolder = uploadConfig.directory;
+    const currentPath = path.resolve(publicFolder, `company${companyId}`, filename);
+    const targetPath = path.resolve(publicFolder, filename);
+    
+    if (fs.existsSync(currentPath) && !fs.existsSync(targetPath)) {
+      // Mover arquivo para a raiz da pasta public
+      fs.renameSync(currentPath, targetPath);
+    }
+
+    const setting = await UpdateSettingService({
+      key: settingKey,
+      value: filename,
+      companyId
+    });
+
+    return res.status(200).json(setting.value);
+  }
+
+  return res.status(406).json({ error: "Invalid file type" });
 };

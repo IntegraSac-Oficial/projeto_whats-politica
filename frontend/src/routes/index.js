@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from "react";
 import { BrowserRouter, Switch, Redirect } from "react-router-dom";
+import Landing from "../pages/Landing";
 
 import LoggedInLayout from "../layout";
 import BackdropLoading from "../components/BackdropLoading";
@@ -72,6 +73,7 @@ const Routes = () => {
         <AuthProvider>
           <TicketsContextProvider>
             <Switch>
+              <Route exact path="/" component={Landing} />
               <Route exact path="/login" component={Login} />
               <Route
                 exact
@@ -99,7 +101,7 @@ const Routes = () => {
                             component={Companies}
                             isPrivate
                           />
-                        <Route exact path="/" component={Dashboard} isPrivate />
+                        <Route exact path="/dashboard" component={Dashboard} isPrivate />
                         <Route
                           exact
                           path="/tickets/:ticketId?"

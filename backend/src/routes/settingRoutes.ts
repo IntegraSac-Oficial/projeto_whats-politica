@@ -41,4 +41,12 @@ settingRoutes.post(
   uploadPrivate.single("file"),
   SettingController.storePrivateFile
 );
+
+settingRoutes.post(
+  "/settings-whitelabel/landing-image",
+  isAuth,
+  upload.single("file"),
+  SettingController.storeLandingImage
+);
+
 export default settingRoutes;
