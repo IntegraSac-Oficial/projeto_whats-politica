@@ -42,6 +42,7 @@ import apiMessageRoutes from "./api/apiMessageRoutes";
 import apiTicketRoutes from "./api/apiTicketRoutes";
 import apiContactTagRoutes from "./api/apiContactTagRoutes";
 import apiGroupRoutes from "./api/apiGroupRoutes";
+import apiExternalConnectionRoutes from "./api/apiExternalConnectionRoutes";
 import companySettingsRoutes from "./companySettingsRoutes";
 import docsRoutes from "./docsRoutes";
 import websiteRoutes from "./websiteRoutes";
@@ -105,6 +106,7 @@ routes.use("/api", apiMessageRoutes);
 routes.use("/api", apiTicketRoutes);
 routes.use("/api", apiContactTagRoutes);
 routes.use("/api", apiGroupRoutes);
+routes.use("/api", apiExternalConnectionRoutes);
 
 routes.use("/api/website", websiteRoutes);
 
