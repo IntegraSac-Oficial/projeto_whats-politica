@@ -5,7 +5,8 @@ import {
   ensureConnection,
   rabbitmqConfig,
   MessageData,
-  isJidGroup
+  isJidGroup,
+  updateLastSuccessfulOperation
 } from "../connection";
 
 const MAX_RETRIES = 3;
@@ -160,6 +161,7 @@ export async function publishMessage(
     );
 
     if (success) {
+      updateLastSuccessfulOperation();
       return true;
     }
 

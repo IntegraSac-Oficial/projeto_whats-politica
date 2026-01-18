@@ -1,5 +1,6 @@
 import { Router } from "express";
 
+import healthRoutes from "./healthRoutes";
 import userRoutes from "./userRoutes";
 import authRoutes from "./authRoutes";
 import settingRoutes from "./settingRoutes";
@@ -61,6 +62,9 @@ import pipelineStageRoutes from "./pipelineStageRoutes";
 import opportunityRoutes from "./opportunityRoutes";
 
 const routes = Router();
+
+// Health check routes (públicas, sem autenticação)
+routes.use(healthRoutes);
 
 routes.use(userRoutes);
 routes.use("/auth", authRoutes);
