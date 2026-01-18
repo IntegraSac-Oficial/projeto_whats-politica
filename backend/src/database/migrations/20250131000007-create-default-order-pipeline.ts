@@ -73,6 +73,9 @@ module.exports = {
 
         if (pipelineId) {
           // Criar estágios padrão para pipeline de pedidos
+          // NOTA: Não incluir isDefaultForNewOrders aqui pois a coluna ainda não existe neste ponto
+          // A coluna será adicionada pela migration 20250201000003 e os valores serão
+          // definidos pela migration de reparo 20250202000001
           const stages = [
             {
               name: "Novo Pedido",
@@ -83,7 +86,6 @@ module.exports = {
               isClosed: false,
               isLost: false,
               isWon: false,
-              "isDefaultForNewOrders": true,
               "autoMoveOnOrderStatus": "pending",
               "pipelineId": pipelineId,
               "companyId": companyId,
@@ -99,7 +101,6 @@ module.exports = {
               isClosed: false,
               isLost: false,
               isWon: false,
-              "isDefaultForNewOrders": false,
               "autoMoveOnOrderStatus": "confirmed",
               "pipelineId": pipelineId,
               "companyId": companyId,
@@ -115,7 +116,6 @@ module.exports = {
               isClosed: false,
               isLost: false,
               isWon: false,
-              "isDefaultForNewOrders": false,
               "autoMoveOnOrderStatus": null,
               "pipelineId": pipelineId,
               "companyId": companyId,
@@ -131,7 +131,6 @@ module.exports = {
               isClosed: false,
               isLost: false,
               isWon: false,
-              "isDefaultForNewOrders": false,
               "autoMoveOnOrderStatus": null,
               "pipelineId": pipelineId,
               "companyId": companyId,
@@ -147,7 +146,6 @@ module.exports = {
               isClosed: true,
               isLost: false,
               isWon: true,
-              "isDefaultForNewOrders": false,
               "autoMoveOnOrderStatus": null,
               "pipelineId": pipelineId,
               "companyId": companyId,
@@ -163,7 +161,6 @@ module.exports = {
               isClosed: true,
               isLost: true,
               isWon: false,
-              "isDefaultForNewOrders": false,
               "autoMoveOnOrderStatus": "cancelled",
               "pipelineId": pipelineId,
               "companyId": companyId,

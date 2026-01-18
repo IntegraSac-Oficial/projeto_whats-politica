@@ -225,6 +225,7 @@ const Contacts = () => {
   const [confirmOpen, setConfirmOpen] = useState(false);
   const [confirmChatsOpen, setConfirmChatsOpen] = useState(false);
   const [hasMore, setHasMore] = useState(false);
+  const [totalContacts, setTotalContacts] = useState(0);
   const [newTicketModalOpen, setNewTicketModalOpen] = useState(false);
   const [contactTicket, setContactTicket] = useState({});
   const fileUploadRef = useRef(null);
@@ -291,6 +292,9 @@ const Contacts = () => {
           });
           dispatch({ type: "LOAD_CONTACTS", payload: data.contacts });
           setHasMore(data.hasMore);
+          if (data.count !== undefined) {
+            setTotalContacts(data.count);
+          }
           setLoading(false);
         } catch (err) {
           toastError(err);
@@ -653,7 +657,7 @@ const Contacts = () => {
       
       <MainHeader>
         <Title>
-          {i18n.t("contacts.title")} ({contacts.length})
+          {i18n.t("contacts.title")} ({totalContacts})
         </Title>
         <MainHeaderButtonsWrapper>
           <div className={classes.tagsFilterContainer}>
