@@ -195,11 +195,12 @@ const OrderModal = ({
       : 'empty';
     const lastProductsKey = lastInitialProductsRef.current && lastInitialProductsRef.current.length > 0
       ? JSON.stringify(lastInitialProductsRef.current.map(p => ({ id: p.id, quantity: p.quantity }))) 
-      : null;
+      : 'empty';
     
-    // Se os produtos mudaram E ainda não foram aplicados, aplicar
-    if (currentProductsKey !== lastProductsKey && !initialProductsAppliedRef.current) {
+    // Se os produtos mudaram, aplicar (especialmente importante quando muda de vazio para preenchido)
+    if (currentProductsKey !== lastProductsKey) {
       if (initialProducts && initialProducts.length > 0) {
+        // Se temos produtos e eles são diferentes dos últimos aplicados, aplicar
         const mappedProducts = initialProducts.map(p => ({
           ...p,
           quantity: p.quantity || 1
@@ -207,11 +208,19 @@ const OrderModal = ({
         setSelectedProducts(mappedProducts);
         lastInitialProductsRef.current = initialProducts;
         initialProductsAppliedRef.current = true;
+        console.log("[OrderModal] Produtos iniciais aplicados:", mappedProducts);
+      } else if (lastInitialProductsRef.current && lastInitialProductsRef.current.length > 0) {
+        // Se produtos mudaram de preenchido para vazio (e ainda não aplicamos vazio), limpar
+        // Mas só se o usuário não interagiu
+        if (!initialProductsAppliedRef.current || selectedProducts.length === 0) {
+          setSelectedProducts([]);
+          lastInitialProductsRef.current = null;
+          initialProductsAppliedRef.current = true;
+        }
       } else {
-        // Se não há produtos iniciais e ainda não aplicamos nada, garantir que está vazio
-        // Mas só na primeira vez, não em re-renders subsequentes
+        // Se não há produtos e nunca aplicamos nada, marcar como aplicado para evitar loops
         if (!initialProductsAppliedRef.current && selectedProducts.length === 0) {
-          initialProductsAppliedRef.current = true; // Marcar como aplicado para não limpar novamente
+          initialProductsAppliedRef.current = true;
         }
       }
     }
