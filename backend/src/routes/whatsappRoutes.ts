@@ -123,4 +123,25 @@ whatsappRoutes.post(
   WhatsAppController.disconnectMeta
 );
 
+// Listar templates Meta
+whatsappRoutes.get(
+  "/whatsapp/:whatsappId/meta/templates",
+  isAuth,
+  WhatsAppController.listMetaTemplates
+);
+
+// Criar template Meta
+whatsappRoutes.post(
+  "/whatsapp/:whatsappId/meta/templates",
+  isAuth,
+  WhatsAppController.createMetaTemplate
+);
+
+// Deletar template Meta
+whatsappRoutes.delete(
+  "/whatsapp/:whatsappId/meta/templates/:templateName",
+  isAuth,
+  WhatsAppController.deleteMetaTemplate
+);
+
 export default whatsappRoutes;

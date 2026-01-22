@@ -31,4 +31,10 @@ contactRoutes.put("/contacts/toggleDisableBot/:contactId", isAuth, ContactContro
 contactRoutes.put("/contact-wallet/:contactId", isAuth, ContactController.updateContactWallet);
 contactRoutes.post("/contacts/assign-tags-bulk", isAuth, ContactController.assignTagsBulk);
 
+// ========== CONSENTIMENTO (OPT-IN/OPT-OUT) ==========
+contactRoutes.post("/contacts/:contactId/opt-in", isAuth, ContactController.registerOptIn);
+contactRoutes.post("/contacts/:contactId/opt-out", isAuth, ContactController.registerOptOut);
+contactRoutes.get("/contacts/:contactId/consent", isAuth, ContactController.getConsent);
+contactRoutes.get("/contacts/consents", isAuth, ContactController.listConsents);
+
 export default contactRoutes;

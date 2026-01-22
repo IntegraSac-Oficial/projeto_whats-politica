@@ -248,8 +248,8 @@ class MetaOAuthService {
       accessToken: string;
       phoneNumberId: string;
       wabaId: string;
-      appId: string;
-      appSecret: string;
+      appId?: string | null;
+      appSecret?: string | null;
       webhookVerifyToken?: string;
     }
   ): Promise<Whatsapp> {
@@ -261,15 +261,24 @@ class MetaOAuthService {
     // Gerar verify token se não fornecido
     const verifyToken = config.webhookVerifyToken || crypto.randomBytes(32).toString("hex");
 
-    await whatsapp.update({
+    // Preparar dados de atualização
+    const updateData: any = {
       provider: "meta",
       metaAccessToken: config.accessToken,
       metaPhoneNumberId: config.phoneNumberId,
       metaWabaId: config.wabaId,
-      metaAppId: config.appId,
-      metaAppSecret: config.appSecret,
       metaWebhookVerifyToken: verifyToken
-    });
+    };
+
+    // Apenas atualizar App ID e Secret se fornecidos (opcionais para configuração manual)
+    if (config.appId !== undefined && config.appId !== null) {
+      updateData.metaAppId = config.appId;
+    }
+    if (config.appSecret !== undefined && config.appSecret !== null) {
+      updateData.metaAppSecret = config.appSecret;
+    }
+
+    await whatsapp.update(updateData);
 
     logger.info({ whatsappId }, "✅ WhatsApp configurado com Meta API");
     

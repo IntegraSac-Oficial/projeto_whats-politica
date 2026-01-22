@@ -67,9 +67,9 @@ const SendWhatsAppMessage = async ({
     throw new AppError("ERR_WAPP_NOT_CONNECTED");
   }
 
-  // Verificar se deve usar provider (somente WhatsMeow)
+  // Verificar se deve usar provider (WhatsMeow ou Meta API)
   const useProvider = whatsapp?.channel === "whatsapp" && 
-                     whatsapp?.provider === "whatsmeow";
+                     (whatsapp?.provider === "whatsmeow" || whatsapp?.provider === "meta");
   
   let wbot: any;
   let provider: any;
@@ -82,6 +82,29 @@ const SendWhatsAppMessage = async ({
   }
 
   const contactNumber = await Contact.findByPk(ticket.contactId);
+
+  // Verificar consentimento (opt-in/opt-out) para Meta API
+  if (useProvider && whatsapp?.provider === "meta" && !ticket.isGroup) {
+    try {
+      const ContactConsentService = (await import("../ContactServices/ContactConsentService")).default;
+      const hasOptIn = await ContactConsentService.hasOptIn(contactNumber.id, ticket.companyId);
+      
+      if (!hasOptIn) {
+        logger.warn({ 
+          contactId: contactNumber.id, 
+          companyId: ticket.companyId,
+          ticketId: ticket.id
+        }, "⚠️ Tentativa de envio para contato sem opt-in");
+        throw new AppError("Contato optou por não receber mensagens. É necessário opt-in para enviar.", 403);
+      }
+    } catch (error: any) {
+      if (error instanceof AppError && error.message === "ERR_CONTACT_OPT_OUT") {
+        throw error;
+      }
+      logger.error({ error, contactId: contactNumber.id }, "Erro ao verificar consentimento");
+      // Em caso de erro na verificação, continuar (não bloquear mensagens legítimas)
+    }
+  }
 
   const buildDefaultJid = (): string =>
     `${contactNumber.number}@${
@@ -330,6 +353,7 @@ const SendWhatsAppMessage = async ({
     let mentionedJid: string[] | undefined = undefined;
     
     let sentMessage: WAMessage | IWhatsAppMessage;
+    let templateSent = false; // Flag para indicar se mensagem foi enviada via template
     
     // Usar provider se disponível
     if (provider && useProvider) {
@@ -341,7 +365,164 @@ const SendWhatsAppMessage = async ({
         } catch {}
       }
       
-      // Converter quotedMsg para formato do provider se necessário
+      // Para Meta API: Verificar se precisa usar template (fora da janela de 24h)
+      if (whatsapp.provider === "meta" && !ticket.isGroup) {
+        try {
+          const MetaTemplateService = (await import("../MetaAPIServices/MetaTemplateService")).default;
+          const WhatsappTemplate = (await import("../../models/WhatsappTemplate")).default;
+          
+          const needsTemplate = await MetaTemplateService.needsTemplate(
+            whatsapp.id,
+            contactNumber.number
+          );
+          
+          if (needsTemplate) {
+            logger.info({ 
+              whatsappId: whatsapp.id, 
+              contact: contactNumber.number,
+              ticketId: ticket.id
+            }, "📋 Meta: Mensagem fora da janela de 24h - buscando template padrão");
+            
+            // Buscar template padrão aprovado (prioridade: UTILITY > MARKETING > AUTHENTICATION)
+            // Primeiro tentar UTILITY
+            let defaultTemplate = await WhatsappTemplate.findOne({
+              where: { 
+                whatsappId: whatsapp.id,
+                status: "APPROVED",
+                category: "UTILITY"
+              },
+              order: [["createdAt", "DESC"]]
+            });
+            
+            // Se não encontrar UTILITY, tentar MARKETING
+            if (!defaultTemplate) {
+              defaultTemplate = await WhatsappTemplate.findOne({
+                where: { 
+                  whatsappId: whatsapp.id,
+                  status: "APPROVED",
+                  category: "MARKETING"
+                },
+                order: [["createdAt", "DESC"]]
+              });
+            }
+            
+            // Se não encontrar MARKETING, tentar AUTHENTICATION
+            if (!defaultTemplate) {
+              defaultTemplate = await WhatsappTemplate.findOne({
+                where: { 
+                  whatsappId: whatsapp.id,
+                  status: "APPROVED",
+                  category: "AUTHENTICATION"
+                },
+                order: [["createdAt", "DESC"]]
+              });
+            }
+            
+            // Se ainda não encontrar, pegar qualquer template aprovado
+            if (!defaultTemplate) {
+              defaultTemplate = await WhatsappTemplate.findOne({
+                where: { 
+                  whatsappId: whatsapp.id,
+                  status: "APPROVED"
+                },
+                order: [["createdAt", "DESC"]]
+              });
+            }
+
+            if (defaultTemplate) {
+              logger.info({ 
+                whatsappId: whatsapp.id,
+                templateName: defaultTemplate.name,
+                templateCategory: defaultTemplate.category,
+                contact: contactNumber.number
+              }, "✅ Meta: Usando template padrão para mensagem fora da janela de 24h");
+              
+              // Preparar componentes do template (se o template tiver variáveis, usar o texto da mensagem)
+              let templateComponents: any[] = [];
+              
+              // Se o template tiver body com variáveis, tentar preencher com o texto da mensagem
+              if (defaultTemplate.components) {
+                const components = defaultTemplate.components as any[];
+                const bodyComponent = components.find((c: any) => c.type === "BODY");
+                
+                if (bodyComponent && bodyComponent.text) {
+                  // Contar variáveis no template ({{1}}, {{2}}, etc.)
+                  const variableMatches = bodyComponent.text.match(/\{\{\d+\}\}/g);
+                  if (variableMatches && variableMatches.length > 0) {
+                    // Se houver variáveis, usar o texto da mensagem como primeira variável
+                    templateComponents = [{
+                      type: "BODY",
+                      parameters: [
+                        { type: "text", text: formatted.substring(0, 100) } // Limitar a 100 caracteres
+                      ]
+                    }];
+                  }
+                }
+              }
+              
+              // Enviar usando template
+              const templateResponse = await MetaTemplateService.sendTemplateMessage(
+                whatsapp.id,
+                number,
+                defaultTemplate.name,
+                defaultTemplate.language || "pt_BR",
+                templateComponents.length > 0 ? templateComponents : undefined
+              );
+              
+              // Converter resposta do template para formato WAMessage
+              sentMessage = {
+                key: {
+                  id: templateResponse.messages?.[0]?.id || `template_${Date.now()}`,
+                  remoteJid: number,
+                  fromMe: true
+                },
+                message: {
+                  templateMessage: {
+                    name: defaultTemplate.name,
+                    language: defaultTemplate.language || "pt_BR"
+                  }
+                },
+                messageTimestamp: Math.floor(Date.now() / 1000)
+              } as WAMessage;
+              
+              logger.info({ 
+                whatsappId: whatsapp.id,
+                templateName: defaultTemplate.name,
+                messageId: sentMessage.key.id
+              }, "✅ Meta: Template enviado com sucesso");
+              
+              // Marcar que template foi enviado para pular envio normal
+              templateSent = true;
+            } else {
+              logger.warn({ 
+                whatsappId: whatsapp.id, 
+                contact: contactNumber.number,
+                ticketId: ticket.id
+              }, "⚠️ Meta: Mensagem fora da janela de 24h mas nenhum template aprovado encontrado - tentando enviar normalmente");
+              
+              // Se não houver template, tentar enviar normalmente
+              // A Meta API retornará erro 131047 se realmente precisar de template
+            }
+          }
+        } catch (error: any) {
+          logger.error({ 
+            error: error.message || error, 
+            whatsappId: whatsapp.id,
+            contact: contactNumber.number 
+          }, "❌ Erro ao verificar/usar template");
+          
+          // Se o erro for relacionado a template, relançar
+          if (error.message?.includes("template") || error.message?.includes("TEMPLATE")) {
+            throw new AppError("Não foi possível enviar mensagem. É necessário um template aprovado para contatos fora da janela de 24 horas.", 400);
+          }
+          
+          // Em caso de outro erro, continuar com envio normal
+        }
+      }
+      
+      // Se já enviamos via template, pular o envio normal
+      if (!templateSent) {
+        // Converter quotedMsg para formato do provider se necessário
       let quotedProviderMsg = undefined;
       if (quotedMsg) {
         const chatMessages = await Message.findOne({
@@ -432,6 +613,7 @@ const SendWhatsAppMessage = async ({
           messageTimestamp: sentMessage.messageTimestamp
         }
       }, 'Mensagem convertida do WhatsMeow para WAMessage');
+      } // Fim do if (!templateSent)
     } else {
       // Usar Baileys diretamente (comportamento original)
       if (isGroup) {

@@ -59,6 +59,7 @@ export default {
     RATE_LIMITED: "Limite de taxa excedido. Tente novamente mais tarde",
     TEMPLATE_NOT_APPROVED: "Template não aprovado para envio",
     OUTSIDE_WINDOW: "Mensagem fora da janela de 24 horas. Use um template",
+    NUMBER_NOT_ALLOWED: "Número não está na lista de permissões. Adicione o número no Facebook Developer (modo de teste) ou use um template aprovado",
     INVALID_PHONE: "Número de telefone inválido",
     MEDIA_TOO_LARGE: "Arquivo de mídia muito grande",
     UNSUPPORTED_MEDIA: "Tipo de mídia não suportado"

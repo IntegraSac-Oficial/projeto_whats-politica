@@ -126,7 +126,10 @@ class MetaWebhookService {
 
       // Extrair informações do contato
       const contactInfo = contacts?.find(c => c.wa_id === metaMessage.from);
+      // Usar o número exato que a Meta API envia (sem normalização)
+      // A Meta API envia o número como está registrado no WhatsApp do usuário
       const contactNumber = metaMessage.from;
+      
       const contactName = contactInfo?.profile?.name || contactNumber;
 
       // Criar ou atualizar contato

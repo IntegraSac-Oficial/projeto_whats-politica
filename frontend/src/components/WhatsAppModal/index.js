@@ -34,6 +34,7 @@ import {
   AccordionSummary,
   AccordionDetails,
   InputAdornment,
+  CircularProgress,
 } from "@material-ui/core";
 
 import {
@@ -57,6 +58,7 @@ import MetaConfigModal from "../MetaConfigModal";
 import { Alert } from "@material-ui/lab";
 import { Facebook } from "@material-ui/icons";
 import ColorBoxModal from "../ColorBoxModal";
+import CreateTemplateModal from "../CreateTemplateModal";
 
 const useStyles = makeStyles((theme) => ({
   root: {
@@ -244,6 +246,11 @@ const WhatsAppModal = ({ open, onClose, whatsAppId }) => {
   const [metaAdvancedPhoneNumberId, setMetaAdvancedPhoneNumberId] = useState("");
   const [metaAdvancedWabaId, setMetaAdvancedWabaId] = useState("");
   const [colorPickerModalOpen, setColorPickerModalOpen] = useState(false);
+  
+  // Templates Meta API
+  const [templates, setTemplates] = useState([]);
+  const [templatesLoading, setTemplatesLoading] = useState(false);
+  const [createTemplateModalOpen, setCreateTemplateModalOpen] = useState(false);
 
   const [schedules, setSchedules] = useState([
     {
@@ -808,23 +815,8 @@ const WhatsAppModal = ({ open, onClose, whatsAppId }) => {
         return;
       }
 
-      // Verificar se App ID e Secret estão configurados (necessário para o backend)
-      const appId = formValues?.metaAppId || whatsApp?.metaAppId;
-      const appSecret = formValues?.metaAppSecret || whatsApp?.metaAppSecret;
-      
-      if (!appId || !appSecret) {
-        toast.error("Configure App ID e App Secret primeiro antes de usar a opção avançada");
-        return;
-      }
-
-      // Se não estão salvos, salvar primeiro
-      if (!whatsApp?.metaAppId || !whatsApp?.metaAppSecret) {
-        await api.put(`/whatsapp/${whatsAppId}`, {
-          metaAppId: appId,
-          metaAppSecret: appSecret
-        });
-      }
-
+      // Configuração manual independente - não requer App ID/Secret
+      // App ID e Secret são opcionais (usados apenas para OAuth)
       await api.post(`/whatsapp/${whatsAppId}/meta/configure`, {
         accessToken: metaAdvancedAccessToken,
         phoneNumberId: metaAdvancedPhoneNumberId,
@@ -861,6 +853,55 @@ const WhatsAppModal = ({ open, onClose, whatsAppId }) => {
       toastError(error);
       console.error("Erro ao desconectar Meta:", error);
     }
+  };
+
+  const handleLoadTemplates = async () => {
+    if (!whatsAppId) {
+      toast.error("Salve a conexão primeiro");
+      return;
+    }
+
+    setTemplatesLoading(true);
+    try {
+      const { data } = await api.get(`/whatsapp/${whatsAppId}/meta/templates`);
+      setTemplates(data || []);
+      toast.success(`${data?.length || 0} template(s) carregado(s)`);
+    } catch (error) {
+      toastError(error);
+      console.error("Erro ao carregar templates:", error);
+    } finally {
+      setTemplatesLoading(false);
+    }
+  };
+
+  const handleDeleteTemplate = async (templateName) => {
+    if (!whatsAppId || !templateName) {
+      return;
+    }
+
+    if (!window.confirm(`Tem certeza que deseja deletar o template "${templateName}"?`)) {
+      return;
+    }
+
+    setTemplatesLoading(true);
+    try {
+      await api.delete(`/whatsapp/${whatsAppId}/meta/templates/${templateName}`);
+      toast.success("Template deletado com sucesso");
+      // Recarregar lista
+      await handleLoadTemplates();
+    } catch (error) {
+      toastError(error);
+      console.error("Erro ao deletar template:", error);
+    } finally {
+      setTemplatesLoading(false);
+    }
+  };
+
+  const handleOpenCreateTemplate = () => {
+    console.log("🔵 handleOpenCreateTemplate chamado, whatsAppId:", whatsAppId);
+    console.log("🔵 Estado atual createTemplateModalOpen:", createTemplateModalOpen);
+    setCreateTemplateModalOpen(true);
+    console.log("🔵 Estado após setCreateTemplateModalOpen(true)");
   };
 
   const handleTabChange = (event, newValue) => {
@@ -940,6 +981,13 @@ const WhatsAppModal = ({ open, onClose, whatsAppId }) => {
                 <Tab
                   label={i18n.t("whatsappModal.tabs.schedules")}
                   value={"schedules"}
+                />
+              )}
+              {/* Aba Templates - apenas para Meta API */}
+              {(whatsApp?.provider === "meta" || values.provider === "meta") && (
+                <Tab
+                  label="Templates Meta"
+                  value={"templates"}
                 />
               )}
             </Tabs>
@@ -1199,7 +1247,7 @@ const WhatsAppModal = ({ open, onClose, whatsAppId }) => {
                           onClick={() => handleConnectMeta(values.metaAppId || whatsApp?.metaAppId, values.metaAppSecret || whatsApp?.metaAppSecret)}
                           fullWidth
                           startIcon={<Facebook />}
-                          disabled={(!values.metaAppId && !whatsApp?.metaAppId) || (!values.metaAppSecret && !whatsApp?.metaAppSecret)}
+                          disabled={false} // Permite conexão manual sem App ID/Secret
                         >
                           Conectar com Meta API
                         </Button>
@@ -1277,9 +1325,7 @@ const WhatsAppModal = ({ open, onClose, whatsAppId }) => {
                                     !whatsAppId || 
                                     !metaAdvancedAccessToken || 
                                     !metaAdvancedPhoneNumberId || 
-                                    !metaAdvancedWabaId ||
-                                    (!values.metaAppId && !whatsApp?.metaAppId) ||
-                                    (!values.metaAppSecret && !whatsApp?.metaAppSecret)
+                                    !metaAdvancedWabaId
                                   }
                                 >
                                   Salvar Configuração Manual
@@ -1287,11 +1333,6 @@ const WhatsAppModal = ({ open, onClose, whatsAppId }) => {
                                 {(!whatsAppId) && (
                                   <Typography variant="caption" color="error" style={{ marginTop: 4, display: "block" }}>
                                     Salve a conexão primeiro antes de configurar manualmente.
-                                  </Typography>
-                                )}
-                                {whatsAppId && ((!values.metaAppId && !whatsApp?.metaAppId) || (!values.metaAppSecret && !whatsApp?.metaAppSecret)) && (
-                                  <Typography variant="caption" color="error" style={{ marginTop: 4, display: "block" }}>
-                                    Configure App ID e App Secret acima antes de usar a opção avançada.
                                   </Typography>
                                 )}
                               </Box>
@@ -2053,6 +2094,107 @@ const WhatsAppModal = ({ open, onClose, whatsAppId }) => {
             </Box>
           </TabPanelContainer>
 
+          {/* Templates Tab - apenas para Meta API */}
+          {(whatsApp?.provider === "meta" || values.provider === "meta") && (
+            <TabPanelContainer value={tab} name={"templates"}>
+              <Box className={classes.container}>
+                <Typography variant="h6" style={{ marginBottom: 16 }}>
+                  Gerenciar Templates Meta API
+                </Typography>
+                <Alert severity="info" style={{ marginBottom: 16 }}>
+                  Templates são necessários para iniciar conversas ou enviar mensagens para contatos inativos (fora da janela de 24 horas).
+                </Alert>
+                {whatsAppId && (
+                  <Box>
+                    <Box display="flex" gap={1} style={{ marginBottom: 16 }}>
+                      <Button
+                        variant="contained"
+                        color="primary"
+                        onClick={handleLoadTemplates}
+                        disabled={templatesLoading}
+                      >
+                        {templatesLoading ? <CircularProgress size={24} style={{ marginRight: 8 }} /> : null}
+                        Carregar Templates
+                      </Button>
+                      <Button
+                        variant="outlined"
+                        color="primary"
+                        onClick={handleOpenCreateTemplate}
+                      >
+                        Criar Template
+                      </Button>
+                    </Box>
+                    {templates.length > 0 && (
+                      <Box>
+                        <Typography variant="subtitle1" style={{ marginTop: 16, marginBottom: 8 }}>
+                          Templates Disponíveis ({templates.length})
+                        </Typography>
+                        {templates.map((template) => (
+                          <Paper key={template.id || template.name} style={{ padding: 16, marginBottom: 8 }}>
+                            <Box display="flex" justifyContent="space-between" alignItems="flex-start">
+                              <Box flex={1}>
+                                <Typography variant="body1" style={{ fontWeight: "bold" }}>
+                                  {template.name}
+                                </Typography>
+                                <Typography variant="body2" color="textSecondary" style={{ marginTop: 4 }}>
+                                  Idioma: {template.language} | Categoria: {template.category} | Status:{" "}
+                                  <span style={{ 
+                                    color: template.status === "APPROVED" ? "green" : 
+                                           template.status === "REJECTED" ? "red" : 
+                                           template.status === "PENDING" ? "orange" : "gray",
+                                    fontWeight: "bold"
+                                  }}>
+                                    {template.status}
+                                  </span>
+                                </Typography>
+                                {template.status === "REJECTED" && template.rejectionReason && (
+                                  <Alert severity="error" style={{ marginTop: 8, fontSize: "0.875rem" }}>
+                                    <Typography variant="body2" style={{ fontWeight: "bold", marginBottom: 4 }}>
+                                      Motivo da Rejeição:
+                                    </Typography>
+                                    <Typography variant="body2">
+                                      {template.rejectionReason}
+                                    </Typography>
+                                  </Alert>
+                                )}
+                                {template.status === "PENDING" && (
+                                  <Alert severity="info" style={{ marginTop: 8, fontSize: "0.875rem" }}>
+                                    <Typography variant="body2">
+                                      Template aguardando aprovação da Meta. Isso pode levar de 1 a 48 horas.
+                                    </Typography>
+                                  </Alert>
+                                )}
+                              </Box>
+                              <IconButton
+                                size="small"
+                                color="secondary"
+                                onClick={() => handleDeleteTemplate(template.name)}
+                                disabled={templatesLoading}
+                                style={{ marginLeft: 8 }}
+                              >
+                                <DeleteOutlineIcon />
+                              </IconButton>
+                            </Box>
+                          </Paper>
+                        ))}
+                      </Box>
+                    )}
+                    {templates.length === 0 && !templatesLoading && (
+                      <Typography variant="body2" color="textSecondary">
+                        Nenhum template encontrado. Crie templates no Facebook Developer Console.
+                      </Typography>
+                    )}
+                  </Box>
+                )}
+                {!whatsAppId && (
+                  <Alert severity="warning">
+                    Salve a conexão primeiro para gerenciar templates.
+                  </Alert>
+                )}
+              </Box>
+            </TabPanelContainer>
+          )}
+
           {/* Schedules Tab */}
           {tab === "schedules" && schedulesEnabled && (
             <TabPanelContainer value={tab} name={"schedules"}>
@@ -2228,6 +2370,19 @@ const WhatsAppModal = ({ open, onClose, whatsAppId }) => {
       }}
       whatsappId={whatsAppId}
       accessToken={metaAccessToken}
+    />
+    
+    {/* Modal de criação de template */}
+    <CreateTemplateModal
+      open={createTemplateModalOpen}
+      onClose={() => setCreateTemplateModalOpen(false)}
+      whatsappId={whatsAppId}
+      onTemplateCreated={() => {
+        // Recarregar templates após criação
+        if (whatsAppId) {
+          handleLoadTemplates();
+        }
+      }}
     />
   </>
   );

@@ -24,6 +24,12 @@ messageRoutes.post(
   MessageController.reaction
 );
 
+messageRoutes.post(
+  "/messages/:ticketId/send-template",
+  isAuth,
+  MessageController.sendWithTemplate
+);
+
 messageRoutes.get("/messages-allMe", isAuth, MessageController.allMe);
 messageRoutes.post(
   "/message/forward",

@@ -316,9 +316,13 @@ export class MetaAPIProvider implements IWhatsAppProvider {
     };
 
     // Adicionar dados da mídia conforme tipo
-    payload[mediaType] = {
-      link: media.url
-    };
+    // Meta API aceita tanto 'id' (mediaId) quanto 'link' (URL pública)
+    // Se a URL não começar com http/https, assumir que é um mediaId
+    const isMediaId = !media.url.startsWith('http://') && !media.url.startsWith('https://') && !media.url.startsWith('data:');
+    
+    payload[mediaType] = isMediaId 
+      ? { id: media.url }  // Usar mediaId (upload direto)
+      : { link: media.url }; // Usar URL pública
 
     if (media.caption && ['image', 'video', 'document'].includes(mediaType)) {
       payload[mediaType].caption = media.caption;
@@ -594,9 +598,13 @@ export class MetaAPIProvider implements IWhatsAppProvider {
         case 80007:
           return new Error(metaApiConfig.ERROR_MESSAGES.RATE_LIMITED);
         case 131030:
-          return new Error(metaApiConfig.ERROR_MESSAGES.OUTSIDE_WINDOW);
+          // Erro 131030: Número não está na lista de permissões (modo de teste)
+          return new Error(metaApiConfig.ERROR_MESSAGES.NUMBER_NOT_ALLOWED);
         case 131026:
           return new Error(metaApiConfig.ERROR_MESSAGES.INVALID_PHONE);
+        case 131047:
+          // Erro 131047: Mensagem fora da janela de 24 horas
+          return new Error(metaApiConfig.ERROR_MESSAGES.OUTSIDE_WINDOW);
         default:
           return new Error(`Meta API Error (${code}): ${message}`);
       }

@@ -1002,6 +1002,106 @@ export const send = async (req: Request, res: Response): Promise<Response> => {
   }
 };
 
+/**
+ * Envia mensagem usando template Meta API
+ */
+export const sendWithTemplate = async (req: Request, res: Response): Promise<Response> => {
+  try {
+    const { ticketId } = req.params;
+    const { companyId } = req.user;
+    const { templateName, language, components, body } = req.body;
+
+    if (!templateName) {
+      return res.status(400).json({ error: "templateName é obrigatório" });
+    }
+
+    // Buscar ticket
+    const ticket = await ShowTicketService(ticketId, companyId);
+    if (!ticket) {
+      return res.status(404).json({ error: "Ticket não encontrado" });
+    }
+
+    // Verificar se é Meta API
+    const whatsapp = await Whatsapp.findByPk(ticket.whatsappId);
+    if (!whatsapp || whatsapp.provider !== "meta") {
+      return res.status(400).json({ error: "Esta conexão não é Meta API" });
+    }
+
+    // Buscar contato
+    const contact = await ShowContactService(ticket.contactId, companyId);
+    if (!contact) {
+      return res.status(404).json({ error: "Contato não encontrado" });
+    }
+
+    // Enviar template
+    const MetaTemplateService = (await import("../services/MetaAPIServices/MetaTemplateService")).default;
+    const templateResponse = await MetaTemplateService.sendTemplateMessage(
+      whatsapp.id,
+      contact.number,
+      templateName,
+      language || "pt_BR",
+      components
+    );
+
+    // Criar mensagem no banco
+    const messageId = templateResponse.messages?.[0]?.id || generateMessageId();
+    const messageData = {
+      wid: messageId,
+      ticketId: ticket.id,
+      body: body || `[Template: ${templateName}]`,
+      contactId: contact.id,
+      fromMe: true,
+      read: true,
+      mediaType: "template",
+      quotedMsgId: undefined
+    };
+
+    const message = await CreateMessageService({
+      messageData,
+      companyId
+    });
+
+    // Atualizar ticket
+    await UpdateTicketService({
+      ticketId: ticket.id,
+      ticketData: {
+        lastMessage: `[Template: ${templateName}]`,
+        unreadMessages: 0
+      },
+      companyId
+    });
+
+    // Emitir eventos
+    const io = getIO();
+    io.of(String(companyId)).emit(`company-${companyId}-appMessage`, {
+      action: "create",
+      message
+    });
+
+    io.of(String(companyId)).emit(`company-${companyId}-ticket`, {
+      action: "update",
+      ticket: await ShowTicketService(ticketId, companyId)
+    });
+
+    logger.info({ 
+      ticketId, 
+      templateName, 
+      messageId: templateResponse.messages?.[0]?.id 
+    }, "✅ Mensagem enviada via template");
+
+    return res.status(200).json({ 
+      message: "Template enviado com sucesso",
+      messageId: templateResponse.messages?.[0]?.id,
+      templateName
+    });
+  } catch (error: any) {
+    logger.error({ error: error.message || error }, "❌ Erro ao enviar template");
+    return res.status(400).json({ 
+      error: error.message || "Erro ao enviar template" 
+    });
+  }
+};
+
 export const edit = async (req: Request, res: Response): Promise<Response> => {
   const { messageId } = req.params;
   const { companyId } = req.user;

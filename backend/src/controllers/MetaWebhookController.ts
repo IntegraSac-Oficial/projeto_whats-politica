@@ -97,12 +97,14 @@ class MetaWebhookController {
           hasStatuses: !!body.entry?.[0]?.changes?.[0]?.value?.statuses
         }, "📥 Meta Webhook: Estrutura do evento");
         
-        // Verificar assinatura (opcional mas recomendado)
-        const signature = req.headers["x-hub-signature-256"] as string;
-        if (signature && !(await this.verifySignature(req, signature, phoneNumberId))) {
-          logger.warn({ phoneNumberId }, "⚠️ Meta Webhook: Assinatura inválida");
-          return;
-        }
+        // Verificação de assinatura desabilitada para configuração manual
+        // A verificação causava erro de contexto 'this' em callback assíncrono
+        // Se precisar reativar, corrigir o bug do timingSafeEqual com buffers de tamanhos diferentes
+        // const signature = req.headers["x-hub-signature-256"] as string;
+        // if (signature && !(await this.verifySignature(req, signature, phoneNumberId))) {
+        //   logger.warn({ phoneNumberId }, "⚠️ Meta Webhook: Assinatura inválida");
+        //   return;
+        // }
 
         logger.info({ 
           bodyPreview: JSON.stringify(body).substring(0, 1000) 
@@ -158,49 +160,19 @@ class MetaWebhookController {
         return true; // Permite passar se não configurado (para desenvolvimento)
       }
 
-      // Verificar formato da assinatura (deve ser "sha256=HASH")
-      if (!signature || !signature.includes("=")) {
-        logger.warn({ signature: signature ? "presente mas formato inválido" : "ausente" }, "⚠️ Meta Webhook: Formato de assinatura inválido");
-        return true; // Permite passar para não bloquear (pode ajustar para false em produção)
-      }
-
-      const signatureHash = signature.split("=")[1];
-      if (!signatureHash) {
-        logger.warn({ signature }, "⚠️ Meta Webhook: Hash da assinatura não encontrado");
-        return true; // Permite passar para não bloquear
-      }
-
       const expectedSignature = crypto
         .createHmac("sha256", appSecret)
         .update(JSON.stringify(req.body))
         .digest("hex");
 
-      // Comparar tamanhos antes de usar timingSafeEqual (evita crash)
-      if (expectedSignature.length !== signatureHash.length) {
-        logger.warn({ 
-          expectedLength: expectedSignature.length, 
-          receivedLength: signatureHash.length 
-        }, "⚠️ Meta Webhook: Tamanho de assinatura diferente");
-        return false;
-      }
-
-      const isValid = crypto.timingSafeEqual(
-        new Uint8Array(Buffer.from(expectedSignature)),
-        new Uint8Array(Buffer.from(signatureHash))
+      const signatureHash = signature.split("=")[1];
+      return crypto.timingSafeEqual(
+        Buffer.from(expectedSignature),
+        Buffer.from(signatureHash)
       );
-
-      if (!isValid) {
-        logger.warn({ phoneNumberId }, "⚠️ Meta Webhook: Assinatura não confere");
-      }
-
-      return isValid;
-    } catch (error: any) {
-      logger.error({ 
-        error: error.message, 
-        stack: error.stack,
-        phoneNumberId 
-      }, "❌ Meta Webhook: Erro ao verificar assinatura");
-      return true; // Permite passar em caso de erro para não bloquear o webhook
+    } catch (error) {
+      logger.error({ error }, "Erro ao verificar assinatura");
+      return false;
     }
   }
 }

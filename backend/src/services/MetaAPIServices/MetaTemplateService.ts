@@ -5,7 +5,8 @@
 import axios from "axios";
 import logger from "../../utils/logger";
 import Whatsapp from "../../models/Whatsapp";
-import metaApiConfig, { isWithinConversationWindow } from "../../config/metaApi";
+import WhatsappTemplate from "../../models/WhatsappTemplate";
+import metaApiConfig from "../../config/metaApi";
 import { Op } from "sequelize";
 import Message from "../../models/Message";
 import Contact from "../../models/Contact";
@@ -44,7 +45,39 @@ class MetaTemplateService {
         }
       );
 
-      return response.data.data || [];
+      const templates = response.data.data || [];
+
+      // Sincronizar com banco local
+      for (const template of templates) {
+        // Extrair motivo de rejeição se disponível
+        let rejectionReason = null;
+        if (template.status === "REJECTED") {
+          // A Meta API pode retornar o motivo em diferentes campos
+          rejectionReason = 
+            template.quality_score?.reject_reason ||
+            template.reject_reason ||
+            template.quality?.reject_reason ||
+            template.message_template_quality?.reject_reason ||
+            "Template rejeitado pela Meta. Verifique as políticas de conteúdo do WhatsApp.";
+        }
+
+        await WhatsappTemplate.upsert({
+          whatsappId,
+          companyId: whatsapp.companyId,
+          name: template.name,
+          language: template.language,
+          category: template.category,
+          status: template.status,
+          components: template.components,
+          metaTemplateId: template.id,
+          rejectionReason: rejectionReason
+        }, {
+          // Atualizar também o rejectionReason se o template já existe
+          returning: true
+        });
+      }
+
+      return templates;
     } catch (error: any) {
       logger.error({ error: error.response?.data || error.message }, "❌ Erro ao listar templates");
       throw new Error("Falha ao listar templates");
@@ -71,6 +104,18 @@ class MetaTemplateService {
           headers: { Authorization: `Bearer ${whatsapp.metaAccessToken}` }
         }
       );
+
+      // Salvar no banco local
+      await WhatsappTemplate.create({
+        whatsappId,
+        companyId: whatsapp.companyId,
+        name: templateData.name,
+        language: templateData.language,
+        category: templateData.category,
+        status: "PENDING",
+        components: templateData.components,
+        metaTemplateId: response.data.id
+      });
 
       logger.info({ whatsappId, templateName: templateData.name }, "✅ Template criado");
       
@@ -101,6 +146,11 @@ class MetaTemplateService {
           params: { name: templateName }
         }
       );
+
+      // Remover do banco local
+      await WhatsappTemplate.destroy({
+        where: { whatsappId, name: templateName }
+      });
 
       logger.info({ whatsappId, templateName }, "✅ Template deletado");
       

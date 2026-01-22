@@ -61,6 +61,8 @@ import PipelineStage from "../models/PipelineStage";
 import Opportunity from "../models/Opportunity";
 import OpportunityHistory from "../models/OpportunityHistory";
 import OpportunityProduct from "../models/OpportunityProduct";
+import WhatsappTemplate from "../models/WhatsappTemplate";
+import ContactConsent from "../models/ContactConsent";
 // eslint-disable-next-line
 const dbConfig = require("../config/database");
 
@@ -128,7 +130,9 @@ const models = [
   PipelineStage,
   Opportunity,
   OpportunityHistory,
-  OpportunityProduct
+  OpportunityProduct,
+  WhatsappTemplate,
+  ContactConsent
 ];
 
 sequelize.addModels(models);

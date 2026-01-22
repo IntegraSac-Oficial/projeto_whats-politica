@@ -662,3 +662,105 @@ export const removeAll = async (
     );
   }
 };
+
+/**
+ * Registra opt-in de um contato
+ */
+export const registerOptIn = async (
+  req: Request,
+  res: Response
+): Promise<Response> => {
+  try {
+    const { contactId } = req.params;
+    const { companyId } = req.user;
+    const { source, notes } = req.body;
+
+    const ContactConsentService = (await import("../services/ContactServices/ContactConsentService")).default;
+    const consent = await ContactConsentService.registerOptIn(
+      parseInt(contactId),
+      companyId,
+      source || "manual",
+      notes
+    );
+
+    return res.status(200).json(consent);
+  } catch (error: any) {
+    logger.error({ error }, "Erro ao registrar opt-in");
+    return res.status(400).json({ error: error.message });
+  }
+};
+
+/**
+ * Registra opt-out de um contato
+ */
+export const registerOptOut = async (
+  req: Request,
+  res: Response
+): Promise<Response> => {
+  try {
+    const { contactId } = req.params;
+    const { companyId } = req.user;
+    const { reason, notes } = req.body;
+
+    const ContactConsentService = (await import("../services/ContactServices/ContactConsentService")).default;
+    const consent = await ContactConsentService.registerOptOut(
+      parseInt(contactId),
+      companyId,
+      reason,
+      notes
+    );
+
+    return res.status(200).json(consent);
+  } catch (error: any) {
+    logger.error({ error }, "Erro ao registrar opt-out");
+    return res.status(400).json({ error: error.message });
+  }
+};
+
+/**
+ * Obtém consentimento de um contato
+ */
+export const getConsent = async (
+  req: Request,
+  res: Response
+): Promise<Response> => {
+  try {
+    const { contactId } = req.params;
+    const { companyId } = req.user;
+
+    const ContactConsentService = (await import("../services/ContactServices/ContactConsentService")).default;
+    const consent = await ContactConsentService.getConsent(
+      parseInt(contactId),
+      companyId
+    );
+
+    return res.status(200).json(consent);
+  } catch (error: any) {
+    logger.error({ error }, "Erro ao obter consentimento");
+    return res.status(400).json({ error: error.message });
+  }
+};
+
+/**
+ * Lista consentimentos de uma company
+ */
+export const listConsents = async (
+  req: Request,
+  res: Response
+): Promise<Response> => {
+  try {
+    const { companyId } = req.user;
+    const { optIn, contactId } = req.query;
+
+    const ContactConsentService = (await import("../services/ContactServices/ContactConsentService")).default;
+    const consents = await ContactConsentService.listConsents(companyId, {
+      optIn: optIn === "true" ? true : optIn === "false" ? false : undefined,
+      contactId: contactId ? parseInt(contactId as string) : undefined
+    });
+
+    return res.status(200).json(consents);
+  } catch (error: any) {
+    logger.error({ error }, "Erro ao listar consentimentos");
+    return res.status(400).json({ error: error.message });
+  }
+};

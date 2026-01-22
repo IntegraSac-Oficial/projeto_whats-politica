@@ -256,9 +256,9 @@ const SendWhatsAppMedia = async ({
       throw new AppError("ERR_WAPP_NOT_CONNECTED");
     }
     
-    // Verificar se deve usar provider (somente WhatsMeow)
+    // Verificar se deve usar provider (WhatsMeow ou Meta API)
     const useProvider = whatsappData?.channel === "whatsapp" && 
-                       whatsappData?.provider === "whatsmeow";
+                       (whatsappData?.provider === "whatsmeow" || whatsappData?.provider === "meta");
     
     let wbot: any;
     let provider: any;
@@ -471,10 +471,45 @@ const SendWhatsAppMedia = async ({
     
     // Usar provider se disponível
     if (provider && useProvider) {
-      // Converter arquivo para base64 para enviar via API
-      const fileBuffer = await fsp.readFile(pathMedia);
-      const base64Media = fileBuffer.toString('base64');
-      const mediaUrl = `data:${media.mimetype};base64,${base64Media}`;
+      let mediaUrl: string;
+      
+      // Para Meta API, fazer upload direto para obter mediaId
+      // Para WhatsMeow, usar base64
+      if (whatsappData.provider === "meta") {
+        try {
+          // Fazer upload direto para Meta usando MetaMediaService
+          const { default: MetaMediaService } = await import("../MetaAPIServices/MetaMediaService");
+          const mediaId = await MetaMediaService.uploadMedia(
+            whatsappData.id,
+            pathMedia,
+            media.mimetype
+          );
+          
+          // Para Meta API, usar o mediaId retornado (não URL)
+          // O provider vai usar o mediaId para enviar
+          mediaUrl = mediaId;
+          logger.info({ mediaId, provider: "meta" }, "📤 Meta API: Upload de mídia concluído, usando mediaId");
+        } catch (uploadError: any) {
+          logger.error({ 
+            error: uploadError?.response?.data || uploadError?.message,
+            whatsappId: whatsappData.id 
+          }, "❌ Meta API: Erro ao fazer upload de mídia");
+          
+          // Fallback: tentar usar URL pública se BACKEND_URL não for localhost
+          const backendUrl = process.env.BACKEND_URL || process.env.FRONTEND_URL || "";
+          if (backendUrl && !backendUrl.includes("localhost") && !backendUrl.includes("127.0.0.1")) {
+            mediaUrl = `${backendUrl}/public/company${whatsappData.companyId}/${media.filename}`;
+            logger.warn({ mediaUrl }, "⚠️ Meta API: Usando URL pública como fallback");
+          } else {
+            throw new Error("Meta API requer upload de mídia ou URL pública HTTPS. Configure BACKEND_URL com URL pública.");
+          }
+        }
+      } else {
+        // WhatsMeow: converter arquivo para base64
+        const fileBuffer = await fsp.readFile(pathMedia);
+        const base64Media = fileBuffer.toString('base64');
+        mediaUrl = `data:${media.mimetype};base64,${base64Media}`;
+      }
       
       // Converter quotedMsg para formato do provider se necessário
       let quotedProviderMsg = undefined;

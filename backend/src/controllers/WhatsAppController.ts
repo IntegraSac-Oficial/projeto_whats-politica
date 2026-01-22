@@ -978,20 +978,16 @@ export const configureMetaApi = async (
       return res.status(403).json({ error: "Acesso negado" });
     }
 
-    if (!whatsapp.metaAppId || !whatsapp.metaAppSecret) {
-      return res.status(400).json({
-        error: "App ID e App Secret não configurados. Configure no frontend primeiro."
-      });
-    }
-
+    // App ID e App Secret são opcionais (usados apenas para OAuth)
+    // Para configuração manual, apenas Access Token, Phone Number ID e WABA ID são necessários
     const configuredWhatsapp = await MetaOAuthService.configureWhatsApp(
       parseInt(whatsappId),
       {
         accessToken,
         phoneNumberId,
         wabaId,
-        appId: whatsapp.metaAppId,
-        appSecret: whatsapp.metaAppSecret
+        appId: whatsapp.metaAppId || null,
+        appSecret: whatsapp.metaAppSecret || null
       }
     );
 
@@ -1063,6 +1059,117 @@ export const disconnectMeta = async (
     return res.status(200).json({ message: "Meta API desconectada com sucesso" });
   } catch (error: any) {
     logger.error({ error }, "Erro ao desconectar Meta API");
+    return res.status(400).json({ error: error.message });
+  }
+};
+
+/**
+ * Lista templates de uma conexão WhatsApp Meta
+ */
+export const listMetaTemplates = async (
+  req: Request,
+  res: Response
+): Promise<Response> => {
+  try {
+    const { whatsappId } = req.params;
+    const { companyId } = req.user;
+
+    const whatsapp = await Whatsapp.findOne({
+      where: { id: whatsappId, companyId }
+    });
+
+    if (!whatsapp) {
+      return res.status(404).json({ error: "WhatsApp não encontrado" });
+    }
+
+    if (whatsapp.provider !== "meta") {
+      return res.status(400).json({ error: "Esta conexão não é Meta API" });
+    }
+
+    const MetaTemplateService = (await import("../services/MetaAPIServices/MetaTemplateService")).default;
+    const templates = await MetaTemplateService.listTemplates(parseInt(whatsappId));
+
+    return res.status(200).json(templates);
+  } catch (error: any) {
+    logger.error({ error }, "Erro ao listar templates Meta");
+    return res.status(400).json({ error: error.message });
+  }
+};
+
+/**
+ * Cria um novo template Meta
+ */
+export const createMetaTemplate = async (
+  req: Request,
+  res: Response
+): Promise<Response> => {
+  try {
+    const { whatsappId } = req.params;
+    const { name, language, category, components } = req.body;
+    const { companyId } = req.user;
+
+    if (!name || !language || !category || !components) {
+      return res.status(400).json({
+        error: "name, language, category e components são obrigatórios"
+      });
+    }
+
+    const whatsapp = await Whatsapp.findOne({
+      where: { id: whatsappId, companyId }
+    });
+
+    if (!whatsapp) {
+      return res.status(404).json({ error: "WhatsApp não encontrado" });
+    }
+
+    if (whatsapp.provider !== "meta") {
+      return res.status(400).json({ error: "Esta conexão não é Meta API" });
+    }
+
+    const MetaTemplateService = (await import("../services/MetaAPIServices/MetaTemplateService")).default;
+    const template = await MetaTemplateService.createTemplate(parseInt(whatsappId), {
+      name,
+      language,
+      category,
+      components
+    });
+
+    return res.status(201).json(template);
+  } catch (error: any) {
+    logger.error({ error }, "Erro ao criar template Meta");
+    return res.status(400).json({ error: error.message });
+  }
+};
+
+/**
+ * Deleta um template Meta
+ */
+export const deleteMetaTemplate = async (
+  req: Request,
+  res: Response
+): Promise<Response> => {
+  try {
+    const { whatsappId, templateName } = req.params;
+    const { companyId } = req.user;
+
+    const whatsapp = await Whatsapp.findOne({
+      where: { id: whatsappId, companyId }
+    });
+
+    if (!whatsapp) {
+      return res.status(404).json({ error: "WhatsApp não encontrado" });
+    }
+
+    if (whatsapp.provider !== "meta") {
+      return res.status(400).json({ error: "Esta conexão não é Meta API" });
+    }
+
+    const MetaTemplateService = (await import("../services/MetaAPIServices/MetaTemplateService")).default;
+    await MetaTemplateService.deleteTemplate(parseInt(whatsappId), templateName);
+
+    return res.status(200).json({ message: "Template deletado com sucesso" });
+  } catch (error: any) {
+    logger.error({ error }, "Erro ao deletar template Meta");
     return res.status(400).json({ error: error.message });
   }
 };

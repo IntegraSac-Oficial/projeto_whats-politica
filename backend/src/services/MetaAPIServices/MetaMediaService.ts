@@ -44,7 +44,8 @@ class MetaMediaService {
       
       // 4. Salvar arquivo
       const filename = `${uuidv4()}.${extension}`;
-      const uploadDir = path.resolve(__dirname, "..", "..", "..", "public", whatsapp.companyId.toString());
+      // Usar padrão do sistema: public/company{companyId}/
+      const uploadDir = path.resolve(__dirname, "..", "..", "..", "public", `company${whatsapp.companyId}`);
       
       if (!fs.existsSync(uploadDir)) {
         fs.mkdirSync(uploadDir, { recursive: true });
@@ -53,8 +54,9 @@ class MetaMediaService {
       const filePath = path.join(uploadDir, filename);
       fs.writeFileSync(filePath, Buffer.from(mediaResponse.data));
 
-      // 5. Retornar URL pública
-      const publicUrl = `${process.env.BACKEND_URL || process.env.FRONTEND_URL}/public/${whatsapp.companyId}/${filename}`;
+      // 5. Retornar apenas o nome do arquivo (frontend adiciona o caminho company{id}/)
+      // Isso segue o padrão do resto do sistema onde mediaUrl é só o filename
+      const publicUrl = filename;
       
       logger.info({ whatsappId, mediaId, filename }, "✅ Mídia baixada com sucesso");
       
