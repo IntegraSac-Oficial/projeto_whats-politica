@@ -31,6 +31,10 @@ const ENABLE_DLX = process.env.RABBITMQ_ENABLE_DLX === "true";
 // Rastrear quais filas têm DLX habilitado
 const queueDLXStatus: Record<string, boolean> = {};
 
+// Cache de filas que não suportam DLX (já existem sem DLX)
+// Evita tentar criar com DLX repetidamente
+const queuesWithoutDLX: Set<string> = new Set();
+
 // Métricas por fila
 const queueMetrics: Record<string, {
   processed: number;
@@ -171,7 +175,15 @@ export async function startConsumer(
     // Se a fila já existir sem DLX, vai falhar, então tentamos sem DLX
     let dlxEnabled = false;
     
-    if (ENABLE_DLX) {
+    // Se já sabemos que esta fila não suporta DLX, criar sem DLX
+    if (ENABLE_DLX && queuesWithoutDLX.has(currentQueue.name)) {
+      // Fila já marcada como sem DLX - criar sem DLX
+      await channel.assertQueue(currentQueue.name, { durable: true });
+      logger.debug(`ℹ️ Fila ${currentQueue.name} criada sem DLX (já marcada como sem suporte)`);
+    } else if (ENABLE_DLX && !queuesWithoutDLX.has(currentQueue.name)) {
+      // Tentar criar com DLX diretamente
+      // Se a fila não existir, será criada com DLX
+      // Se a fila existir sem DLX, dará PRECONDITION_FAILED
       try {
         await channel.assertQueue(currentQueue.name, { 
           durable: true,
@@ -184,12 +196,16 @@ export async function startConsumer(
         logger.info(`✅ Fila ${currentQueue.name} configurada com DLX`);
       } catch (dlxError: any) {
         // Se o erro for PRECONDITION_FAILED, a fila existe com configuração diferente
-        if (dlxError.message?.includes("PRECONDITION_FAILED")) {
+        if (dlxError.message?.includes("PRECONDITION_FAILED") || 
+            dlxError.code === 406 ||
+            dlxError.message?.includes("inequivalent arg")) {
+          // Marcar que esta fila não suporta DLX para evitar tentativas futuras
+          queuesWithoutDLX.add(currentQueue.name);
           logger.warn(
             `⚠️ Fila ${currentQueue.name} já existe sem DLX. Usando configuração existente. ` +
             `Para habilitar DLX, delete a fila no RabbitMQ Management e reinicie.`
           );
-          // Precisamos reconectar pois o canal foi fechado pelo erro
+          // O canal foi fechado pelo erro - precisamos reconectar
           if (!(await ensureConnection())) {
             throw new Error("Falha ao reconectar após erro de DLX");
           }
@@ -197,7 +213,7 @@ export async function startConsumer(
           if (!newChannel) {
             throw new Error("Canal não disponível após reconexão");
           }
-          // Declarar fila sem DLX
+          // Criar fila sem DLX (assertQueue não falha se já existir)
           await newChannel.assertQueue(currentQueue.name, { durable: true });
         } else {
           throw dlxError;
@@ -339,7 +355,7 @@ export async function startConsumer(
         try {
           const content = JSON.parse(msg.content.toString());
           
-          ch.publish(
+          const republishSuccess = ch.publish(
             rabbitmqConfig.exchange,
             currentQueue.routingKey,
             Buffer.from(JSON.stringify(content)),
@@ -355,15 +371,50 @@ export async function startConsumer(
             }
           );
 
-          // Confirmar mensagem original (já foi republicada)
-          ch.ack(msg);
+          if (!republishSuccess) {
+            throw new Error("Falha ao publicar mensagem para retry (buffer cheio)");
+          }
+
+          // Aguardar confirmação do RabbitMQ antes de ack a mensagem original
+          // Isso garante que a republicação foi realmente aceita
+          try {
+            await ch.waitForConfirms();
+            // Confirmar mensagem original (já foi republicada e confirmada)
+            ch.ack(msg);
+            logger.debug(`✅ Mensagem republicada e confirmada para retry em ${currentQueue.name}`);
+          } catch (confirmErr) {
+            // Se confirmação falhar, não ack a mensagem original
+            // Ela será reprocessada na próxima vez
+            logger.error(
+              `❌ Falha ao confirmar republicação para retry em ${currentQueue.name}: ${(confirmErr as Error).message}. Mensagem original será reprocessada.`
+            );
+            // Não fazer ack nem reject - mensagem ficará na fila para reprocessamento
+            // Isso evita perda de mensagem
+            return;
+          }
         } catch (republishErr) {
           logger.error(
-            `❌ Erro ao republicar mensagem para retry: ${(republishErr as Error).message}`
+            `❌ Erro ao republicar mensagem para retry em ${currentQueue.name}: ${(republishErr as Error).message}`
           );
-          // Se falhar ao republicar, rejeitar (vai para DLQ se habilitado)
-          ch.reject(msg, false);
-          queueMetrics[queueType].deadLettered++;
+          Sentry.captureException(republishErr);
+          
+          // Se falhar ao republicar, verificar se DLX está habilitado
+          if (hasDLX) {
+            // Com DLX, rejeitar vai para DLQ (não é perdida)
+            ch.reject(msg, false);
+            queueMetrics[queueType].deadLettered++;
+            logger.warn(`⚠️ Mensagem enviada para DLQ após falha ao republicar em ${currentQueue.name}`);
+          } else {
+            // Sem DLX, não rejeitar imediatamente - deixar na fila para tentar novamente
+            // Isso evita perda permanente
+            logger.error(
+              `❌ Falha ao republicar mensagem em ${currentQueue.name} e DLX não está habilitado. ` +
+              `Mensagem permanecerá na fila. Considere habilitar DLX para evitar perda de mensagens.`
+            );
+            // Não fazer ack nem reject - mensagem ficará na fila
+            // Isso é melhor que perder permanentemente
+            return;
+          }
         }
       }
     });

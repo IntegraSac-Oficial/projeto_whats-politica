@@ -634,7 +634,7 @@ export const removeAll = async (
   try {
     logger.info(`Solicitação de exclusão em massa de contatos: companyId=${companyId}, userId=${userId}`);
 
-    await publishMessage('maintenance', {
+    const published = await publishMessage('maintenance', {
       companyId,
       maintenanceType: "deleteAllContacts",
       whatsappId: 0,
@@ -643,6 +643,17 @@ export const removeAll = async (
       type: "maintenance",
       userId: Number(userId)
     });
+    
+    if (!published) {
+      logger.error(
+        `❌ Falha ao publicar mensagem de manutenção (deleteAllContacts) no RabbitMQ. CompanyId: ${companyId}, UserId: ${userId}`
+      );
+      Sentry.captureMessage("Falha ao publicar mensagem de manutenção no RabbitMQ", {
+        level: "error" as any,
+        extra: { companyId, userId, maintenanceType: "deleteAllContacts" }
+      });
+      // Não lançar erro - continuar com a operação mesmo se publicação falhar
+    }
 
     const io = getIO();
     io.of(String(companyId)).emit(`company-${companyId}-maintenance`, {

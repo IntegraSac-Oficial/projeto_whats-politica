@@ -4641,7 +4641,7 @@ export const handleMessage = async (
             };
 
             try {
-              await publishMessage("incoming", {
+              const published = await publishMessage("incoming", {
                 whatsappId: wbot.id as number,
                 companyId,
                 contactId,
@@ -4655,6 +4655,24 @@ export const handleMessage = async (
                 groupContact,
                 originalMessage: msgForQueue
               });
+              
+              if (!published) {
+                logger.error(
+                  `❌ Falha ao publicar mensagem incoming no RabbitMQ. MessageId: ${msg.key.id}, WhatsappId: ${wbot.id}, CompanyId: ${companyId}, TicketId: ${ticketId}`
+                );
+                Sentry.captureMessage("Falha ao publicar mensagem incoming no RabbitMQ", {
+                  level: "error" as any,
+                  extra: { 
+                    messageId: msg.key.id, 
+                    whatsappId: wbot.id, 
+                    companyId, 
+                    ticketId,
+                    remoteJid: msg.key.remoteJid
+                  }
+                });
+                // Não lançar erro para não quebrar o fluxo, mas logar para investigação
+              }
+              
               try {
                 logger.debug(
                   `[RabbitMQ][incoming] published ok id=${

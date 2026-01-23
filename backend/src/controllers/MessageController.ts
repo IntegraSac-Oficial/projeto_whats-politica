@@ -258,7 +258,7 @@ export const store = async (req: Request, res: Response): Promise<Response> => {
           }
         }
         try {
-          await publishMessage("maintenance", {
+          const published = await publishMessage("maintenance", {
             companyId: companyId,
             type: "maintenance",
             maintenanceType: "invalidateDiskUsageCache",
@@ -266,6 +266,13 @@ export const store = async (req: Request, res: Response): Promise<Response> => {
             timestamp: new Date(),
             whatsappId: ticket.whatsappId || 0
           });
+          
+          if (!published) {
+            logger.error(
+              `❌ Falha ao publicar mensagem de manutenção (invalidateDiskUsageCache) no RabbitMQ. CompanyId: ${companyId}`
+            );
+            // Não lançar erro - operação de limpeza já foi feita, apenas logar
+          }
         } catch (rabbitError) {
           logger.error(
             `Erro ao publicar mensagem de invalidação de cache para companyId ${companyId}: ${rabbitError.message}`

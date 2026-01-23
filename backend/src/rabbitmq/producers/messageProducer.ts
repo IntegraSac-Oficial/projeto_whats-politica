@@ -9,6 +9,9 @@ import {
   updateLastSuccessfulOperation
 } from "../connection";
 
+// Flag para habilitar DLX (deve corresponder ao consumerFactory)
+const ENABLE_DLX = process.env.RABBITMQ_ENABLE_DLX === "true";
+
 const MAX_RETRIES = 3;
 const INITIAL_RETRY_DELAY_MS = 200;
 
@@ -137,7 +140,31 @@ export async function publishMessage(
         throw new Error(`Routing key desconhecida: ${routingKey}`);
     }
 
-    await channel.assertQueue(queueNameToPublish, { durable: true });
+    // Criar fila com a mesma configuração do consumerFactory
+    // Se DLX estiver habilitado, criar com DLX; caso contrário, sem DLX
+    if (ENABLE_DLX) {
+      try {
+        await channel.assertQueue(queueNameToPublish, {
+          durable: true,
+          arguments: {
+            "x-dead-letter-exchange": `${rabbitmqConfig.exchange}.dlx`,
+            "x-dead-letter-routing-key": `dead.${baseRouting}`
+          }
+        });
+      } catch (queueError: any) {
+        // Se a fila já existe com configuração diferente, tentar sem DLX
+        if (queueError.message?.includes("PRECONDITION_FAILED") || 
+            queueError.code === 406 ||
+            queueError.message?.includes("inequivalent arg")) {
+          // Fila existe com configuração diferente - usar configuração existente
+          await channel.assertQueue(queueNameToPublish, { durable: true });
+        } else {
+          throw queueError;
+        }
+      }
+    } else {
+      await channel.assertQueue(queueNameToPublish, { durable: true });
+    }
     await channel.bindQueue(
       queueNameToPublish,
       rabbitmqConfig.exchange,
@@ -153,6 +180,9 @@ export async function publishMessage(
       ? `company.${message.companyId}.`
       : "";
     const rk = `${companyPrefix}${baseRouting}`;
+    
+    // Publicar mensagem com Publisher Confirms
+    // Se confirmSelect() foi chamado, waitForConfirms() garante que RabbitMQ aceitou
     const success = channel.publish(
       rabbitmqConfig.exchange,
       rk,
@@ -160,26 +190,51 @@ export async function publishMessage(
       { persistent: true }
     );
 
-    if (success) {
+    if (!success) {
+      // Buffer cheio - não foi nem enviado para o buffer local
+      logger.warn(
+        `⚠️ Falha ao publicar mensagem (tentativa ${attempt}/${MAX_RETRIES}) na rota ${routingKey}, whatsappId: ${message.whatsappId}, tipo: ${message.type}. Buffer de escrita cheio.`
+      );
+
+      if (attempt < MAX_RETRIES) {
+        const retryDelay = INITIAL_RETRY_DELAY_MS * Math.pow(2, attempt - 1);
+        logger.info(`🔄 Tentando novamente em ${retryDelay}ms...`);
+        await delay(retryDelay);
+        return publishMessage(routingKey, message, attempt + 1);
+      }
+
+      logger.error(
+        `❌ Falha ao publicar mensagem após ${MAX_RETRIES} tentativas na rota: ${routingKey}, whatsappId: ${message.whatsappId}, tipo: ${message.type}.`
+      );
+      return false;
+    }
+
+    // Aguardar confirmação do RabbitMQ (Publisher Confirms)
+    // Isso garante que a mensagem foi realmente aceita pelo servidor
+    try {
+      await channel.waitForConfirms();
       updateLastSuccessfulOperation();
       return true;
+    } catch (confirmError) {
+      // Se confirmação falhar, mensagem foi rejeitada pelo RabbitMQ
+      logger.error(
+        `❌ RabbitMQ rejeitou mensagem (tentativa ${attempt}/${MAX_RETRIES}) na rota ${routingKey}, whatsappId: ${message.whatsappId}, tipo: ${message.type}. Erro: ${(confirmError as Error).message}`
+      );
+      Sentry.captureException(confirmError);
+
+      if (attempt < MAX_RETRIES) {
+        const retryDelay = INITIAL_RETRY_DELAY_MS * Math.pow(2, attempt - 1);
+        logger.info(`🔄 Tentando novamente em ${retryDelay}ms após rejeição do RabbitMQ...`);
+        await delay(retryDelay);
+        return publishMessage(routingKey, message, attempt + 1);
+      }
+
+      logger.error(
+        `❌ Falha ao publicar mensagem após ${MAX_RETRIES} tentativas (rejeitada pelo RabbitMQ) na rota: ${routingKey}, whatsappId: ${message.whatsappId}, tipo: ${message.type}.`
+      );
+      return false;
     }
 
-    logger.warn(
-      `⚠️ Falha ao publicar mensagem (tentativa ${attempt}/${MAX_RETRIES}) na rota ${routingKey}, whatsappId: ${message.whatsappId}, tipo: ${message.type}. Buffer de escrita cheio.`
-    );
-
-    if (attempt < MAX_RETRIES) {
-      const retryDelay = INITIAL_RETRY_DELAY_MS * Math.pow(2, attempt - 1);
-      logger.info(`🔄 Tentando novamente em ${retryDelay}ms...`);
-      await delay(retryDelay);
-      return publishMessage(routingKey, message, attempt + 1);
-    }
-
-    logger.error(
-      `❌ Falha ao publicar mensagem após ${MAX_RETRIES} tentativas na rota: ${routingKey}, whatsappId: ${message.whatsappId}, tipo: ${message.type}.`
-    );
-    return false;
   } catch (err) {
     Sentry.captureException(err);
     logger.error(

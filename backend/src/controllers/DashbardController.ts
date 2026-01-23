@@ -213,7 +213,7 @@ export const forceRefreshDashboardViews = async (
   const { view } = req.body;
 
   try {
-    await publishMessage("maintenance", {
+    const published = await publishMessage("maintenance", {
       type: "maintenance",
       maintenanceType: "refreshDashboardViews",
       timestamp: new Date(),
@@ -221,6 +221,11 @@ export const forceRefreshDashboardViews = async (
       companyId,
       whatsappId: 0
     });
+    
+    if (!published) {
+      // Log será feito pelo publishMessage, apenas continuar
+      // Não lançar erro - continuar mesmo se publicação falhar
+    }
 
     return res.status(200).json({
       message: "Atualização das views do dashboard iniciada com sucesso",

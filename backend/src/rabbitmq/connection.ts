@@ -315,8 +315,10 @@ export async function connectRabbitMQ(): Promise<boolean> {
       logger.info("✅ Conexão RabbitMQ desbloqueada");
     });
 
-    // Criar canal
-    channel = await connection.createChannel();
+    // Criar canal com Publisher Confirms habilitado
+    // Isso garante que mensagens foram realmente aceitas pelo RabbitMQ
+    channel = await connection.createConfirmChannel();
+    logger.info("✅ Publisher Confirms habilitado no canal RabbitMQ");
 
     channel.on("error", err => {
       Sentry.captureException(err);
@@ -458,7 +460,9 @@ export async function ensureConnection(): Promise<boolean> {
   if (connection && !channel) {
     try {
       logger.info("🔄 Recriando canal RabbitMQ (conexão ativa)...");
-      channel = await connection.createChannel();
+      // Criar canal com Publisher Confirms habilitado
+      channel = await connection.createConfirmChannel();
+      logger.info("✅ Publisher Confirms habilitado no canal recriado");
       
       channel.on("error", err => {
         Sentry.captureException(err);

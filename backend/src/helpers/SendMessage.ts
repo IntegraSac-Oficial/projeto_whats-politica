@@ -127,7 +127,7 @@ export const SendMessage = async (
       const ticketId = messageData.ticket?.id ?? null;
 
       if (ticketId && !messageData.skipQueue) {
-        await publishMessage("outgoing", {
+        const published = await publishMessage("outgoing", {
           whatsappId: whatsapp.id,
           companyId: messageData.companyId,
           type: "outgoing",
@@ -136,6 +136,17 @@ export const SendMessage = async (
           messageId: uuidv4(),
           ticketId
         });
+        
+        if (!published) {
+          logger.error(
+            `❌ Falha ao publicar mensagem outgoing no RabbitMQ. TicketId: ${ticketId}, WhatsappId: ${whatsapp.id}, CompanyId: ${messageData.companyId}`
+          );
+          Sentry.captureMessage("Falha ao publicar mensagem outgoing no RabbitMQ", {
+            level: "error" as any,
+            extra: { ticketId, whatsappId: whatsapp.id, companyId: messageData.companyId }
+          });
+          // Não lançar erro para não quebrar o fluxo de envio, mas logar para investigação
+        }
       }
 
       message = await wbot.sendMessage(destinatario, sentMessage);
