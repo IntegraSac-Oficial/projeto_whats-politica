@@ -24,6 +24,7 @@ import {
   closeTicketsImported,
   cancelImportProcess
 } from "../services/WhatsappService/ImportWhatsAppMessageService";
+import ImportWhatsAppMessageService from "../services/WhatsappService/ImportWhatsAppMessageService";
 import ShowWhatsAppServiceAdmin from "../services/WhatsappService/ShowWhatsAppServiceAdmin";
 import UpdateWhatsAppServiceAdmin from "../services/WhatsappService/UpdateWhatsAppServiceAdmin";
 import ListAllWhatsAppsService from "../services/WhatsappService/ListAllWhatsAppService";
@@ -746,6 +747,83 @@ Processo de importação interrompido manualmente pelo usuário em ${moment().fo
       .json({ message: "Importação interrompida com sucesso." });
   } catch (err) {
     return res.status(500).json({ error: err.message });
+  }
+};
+
+export const forceStartImport = async (
+  req: Request,
+  res: Response
+): Promise<Response> => {
+  const { whatsappId } = req.params;
+  const { companyId } = req.user;
+
+  try {
+    const whatsapp = await Whatsapp.findOne({
+      where: { id: whatsappId, companyId }
+    });
+
+    if (!whatsapp) {
+      return res.status(404).json({ error: "WhatsApp não encontrado." });
+    }
+
+    if (!whatsapp.importOldMessages) {
+      return res
+        .status(400)
+        .json({ error: "Importação não configurada para este WhatsApp." });
+    }
+
+    const messagesCount = dataMessages[whatsappId]?.length || 0;
+
+    // Verificar se já está em execução
+    if (whatsapp.statusImportMessages === "Running") {
+      return res.status(400).json({
+        error: "A importação já está em execução."
+      });
+    }
+
+    // Permitir forçar início mesmo sem mensagens coletadas (útil quando preparação está travada)
+    if (messagesCount === 0) {
+      addLogs({
+        fileName: `preparingImportMessagesWppId${whatsappId}.txt`,
+        text: `⚠️ ATENÇÃO: Início da importação forçado manualmente SEM mensagens coletadas em ${moment().format(
+          "DD/MM/YYYY HH:mm:ss"
+        )}. Isso pode indicar que a preparação estava travada.`
+      });
+    } else {
+      addLogs({
+        fileName: `preparingImportMessagesWppId${whatsappId}.txt`,
+        text: `Início da importação forçado manualmente pelo usuário em ${moment().format(
+          "DD/MM/YYYY HH:mm:ss"
+        )}. Mensagens coletadas: ${messagesCount}`
+      });
+    }
+
+    await ImportWhatsAppMessageService(whatsappId);
+    await whatsapp.update({
+      statusImportMessages: "Running"
+    });
+
+    const io = getIO();
+
+    io.of(companyId.toString()).emit(`importMessages-${companyId}`, {
+      action: "refresh",
+      whatsappId
+    });
+
+    io.of(companyId.toString()).emit(`company-${companyId}-whatsappSession`, {
+      action: "update",
+      session: whatsapp
+    });
+
+    return res.status(200).json({
+      message: "Importação iniciada com sucesso.",
+      messagesCollected: messagesCount
+    });
+  } catch (err) {
+    logger.error(`Erro ao forçar início da importação: ${err.message}`);
+    return res.status(500).json({
+      error: "Erro ao iniciar importação. Tente novamente mais tarde."
+    });
   }
 };
 

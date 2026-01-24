@@ -341,6 +341,154 @@ function sortByMessageTimestamp(a, b) {
   return b.messageTimestamp - a.messageTimestamp;
 }
 
+/**
+ * Calcula timeout dinâmico baseado no intervalo de datas
+ * Fórmula: min(max(60, dias * 10), 300) segundos
+ * @param dateOldLimit Timestamp da data inicial
+ * @param dateRecentLimit Timestamp da data final
+ * @returns Timeout em milissegundos
+ */
+function calculateDynamicTimeout(
+  dateOldLimit: number,
+  dateRecentLimit: number
+): number {
+  const daysDiff = Math.ceil(
+    (dateRecentLimit - dateOldLimit) / (1000 * 60 * 60 * 24)
+  );
+  // 10 segundos por dia, mínimo 60s, máximo 300s
+  const minTimeout = 60; // 60 segundos
+  const maxTimeout = 300; // 300 segundos (5 minutos)
+  const timeoutSeconds = Math.min(
+    Math.max(minTimeout, daysDiff * 10),
+    maxTimeout
+  );
+  return timeoutSeconds * 1000; // converter para ms
+}
+
+/**
+ * Interface para rastreamento de progresso
+ */
+interface ProgressTracker {
+  messagesAtStart: number;
+  messagesAtLastCheck: number;
+  lastCheckTime: number;
+  messagesPerSecond: number;
+  isStalled: boolean;
+}
+
+/**
+ * Verifica o progresso da preparação e detecta se está travado
+ * @param whatsappId ID do WhatsApp
+ * @param tracker Objeto de rastreamento de progresso
+ * @returns 'progressing' | 'stalled'
+ */
+function checkProgress(
+  whatsappId: number | string,
+  tracker: ProgressTracker
+): "progressing" | "stalled" {
+  const now = Date.now();
+  const timeDiff = (now - tracker.lastCheckTime) / 1000; // segundos
+  const currentMessagesCount = dataMessages[whatsappId]?.length || 0;
+  const messagesDiff = currentMessagesCount - tracker.messagesAtLastCheck;
+
+  if (timeDiff > 0) {
+    const currentRate = messagesDiff / timeDiff;
+    tracker.messagesPerSecond = currentRate;
+    tracker.messagesAtLastCheck = currentMessagesCount;
+    tracker.lastCheckTime = now;
+
+    const minMessagesPerSecond = 0.017; // 1 msg/minuto = 0.017 msg/s
+    const stallTimeout = 5 * 60 * 1000; // 5 minutos
+
+    // Se taxa < mínima por mais de 5 minutos, considerar travado
+    if (
+      currentRate < minMessagesPerSecond &&
+      timeDiff > stallTimeout / 1000
+    ) {
+      tracker.isStalled = true;
+      addLogs({
+        fileName: `preparingImportMessagesWppId${whatsappId}.txt`,
+        text: `ALERTA: Taxa de coleta muito baixa (${currentRate.toFixed(
+          4
+        )} msg/s). Considerando iniciar importação com ${currentMessagesCount} mensagens já coletadas.`
+      });
+      return "stalled";
+    }
+  }
+
+  tracker.isStalled = false;
+  return "progressing";
+}
+
+/**
+ * Verifica se deve iniciar a importação baseado em múltiplas condições
+ * @param whatsappId ID do WhatsApp
+ * @param dateOldLimit Timestamp da data inicial
+ * @param dateRecentLimit Timestamp da data final
+ * @param lastStatusTimestamp Timestamp do último status
+ * @param lastEventTime Timestamp do último evento messaging-history.set
+ * @param tracker Objeto de rastreamento de progresso (opcional)
+ * @returns true se deve iniciar importação
+ */
+function shouldStartImport(
+  whatsappId: number | string,
+  dateOldLimit: number,
+  dateRecentLimit: number,
+  lastStatusTimestamp: number,
+  lastEventTime: number,
+  tracker?: ProgressTracker
+): boolean {
+  const messagesCount = dataMessages[whatsappId]?.length || 0;
+  const minMessagesToStart = 10; // Mínimo de 10 mensagens
+  const inactivityTimeout = 120 * 1000; // 120 segundos (2 minutos)
+
+  const dynamicTimeout = calculateDynamicTimeout(
+    dateOldLimit,
+    dateRecentLimit
+  );
+  const timeoutReached =
+    Date.now() - lastStatusTimestamp >= dynamicTimeout;
+  const timeSinceLastEvent = Date.now() - lastEventTime;
+
+  // Condição 1: Timeout dinâmico atingido E tem mensagens
+  if (timeoutReached && messagesCount > 0) {
+    addLogs({
+      fileName: `preparingImportMessagesWppId${whatsappId}.txt`,
+      text: `Iniciando importação: Timeout dinâmico atingido (${Math.round(
+        dynamicTimeout / 1000
+      )}s) com ${messagesCount} mensagens coletadas.`
+    });
+    return true;
+  }
+
+  // Condição 2: Tem mensagens suficientes E sem eventos por período de inatividade
+  if (
+    messagesCount >= minMessagesToStart &&
+    timeSinceLastEvent >= inactivityTimeout
+  ) {
+    addLogs({
+      fileName: `preparingImportMessagesWppId${whatsappId}.txt`,
+      text: `Iniciando importação: ${messagesCount} mensagens coletadas e ${Math.round(
+        timeSinceLastEvent / 1000
+      )}s sem novos eventos.`
+    });
+    return true;
+  }
+
+  // Condição 3: Progresso travado E tem mensagens coletadas
+  if (tracker && tracker.isStalled && messagesCount > 0) {
+    addLogs({
+      fileName: `preparingImportMessagesWppId${whatsappId}.txt`,
+      text: `Iniciando importação: Progresso travado detectado (taxa: ${tracker.messagesPerSecond.toFixed(
+        4
+      )} msg/s) com ${messagesCount} mensagens coletadas.`
+    });
+    return true;
+  }
+
+  return false;
+}
+
 export const msgDB = msg();
 
 export const initWASocket = async (whatsapp: Whatsapp): Promise<Session> => {
@@ -508,23 +656,159 @@ Selecionado Data de inicio de importação: ${moment(dateOldLimit).format(
 Selecionado Data final da importação: ${moment(dateRecentLimit).format(
                 "DD/MM/YYYY HH:mm:ss"
               )} 
+Intervalo: ${Math.ceil(
+                (dateRecentLimit - dateOldLimit) / (1000 * 60 * 60 * 24)
+              )} dias
+Timeout dinâmico calculado: ${Math.round(
+                calculateDynamicTimeout(dateOldLimit, dateRecentLimit) / 1000
+              )} segundos
 `
             });
 
             const statusImportMessages = new Date().getTime();
+            const preparationStartTime = Date.now();
+            const maxPreparationTimeout = 30 * 60 * 1000; // 30 minutos
 
             await wpp.update({
               statusImportMessages
             });
-            wsocket.ev.on("messaging-history.set", async (messageSet: any) => {
-              const statusImportMessages = new Date().getTime();
 
+            // Prevenir múltiplos listeners - remover listener anterior se existir
+            if ((wsocket as any).__importListenerRegistered) {
+              wsocket.ev.removeAllListeners("messaging-history.set");
+              addLogs({
+                fileName: `preparingImportMessagesWppId${whatsapp.id}.txt`,
+                text: `Listener anterior removido para evitar duplicação.`
+              });
+            }
+
+            let lastEventTime = Date.now();
+            let lastStatusTimestamp = statusImportMessages;
+            let checkTimeoutInterval: NodeJS.Timeout | null = null;
+            let maxTimeoutTimer: NodeJS.Timeout | null = null;
+            let progressUpdateInterval: NodeJS.Timeout | null = null;
+
+            // Inicializar tracker de progresso
+            const progressTracker: ProgressTracker = {
+              messagesAtStart: 0,
+              messagesAtLastCheck: 0,
+              lastCheckTime: Date.now(),
+              messagesPerSecond: 0,
+              isStalled: false
+            };
+
+            // Processamento em lote com debounce
+            let messageBatch: any[] = [];
+            let batchTimeout: NodeJS.Timeout | null = null;
+            const BATCH_SIZE = 100; // Processar quando atingir 100 mensagens
+            const BATCH_DEBOUNCE_MS = 2000; // Ou após 2 segundos sem novas mensagens
+
+            const processBatch = async () => {
+              if (messageBatch.length === 0) return;
+
+              const batch = [...messageBatch];
+              messageBatch = [];
+              if (batchTimeout) {
+                clearTimeout(batchTimeout);
+                batchTimeout = null;
+              }
+
+              const whatsappId = whatsapp.id;
+
+              if (!dataMessages[whatsappId]) {
+                dataMessages[whatsappId] = [];
+              }
+
+              dataMessages[whatsappId].push(...batch);
+              dataMessages[whatsappId].sort(sortByMessageTimestamp);
+
+              // Atualizar timestamp apenas uma vez por lote (debounce)
+              const statusImportMessages = new Date().getTime();
+              lastStatusTimestamp = statusImportMessages;
               await wpp.update({
                 statusImportMessages
               });
+
+              // Verificar progresso
+              checkProgress(whatsappId, progressTracker);
+
+              // Emitir atualização de progresso
+              const io = getIO();
+              setTimeout(async () => {
+                const wppUpdate = await Whatsapp.findByPk(whatsappId);
+
+                io.of(String(companyId)).emit(
+                  `importMessages-${wppUpdate.companyId}`,
+                  {
+                    action: "update",
+                    status: {
+                      this: -1,
+                      all: -1,
+                      messagesCollected: dataMessages[whatsappId]?.length || 0,
+                      lastEventTime: lastEventTime,
+                      startTime: preparationStartTime,
+                      messagesPerSecond: progressTracker.messagesPerSecond,
+                      isStalled: progressTracker.isStalled
+                    }
+                  }
+                );
+
+                io.of(String(companyId)).emit(
+                  `company-${companyId}-whatsappSession`,
+                  {
+                    action: "update",
+                    session: wppUpdate
+                  }
+                );
+              }, 100);
+            };
+
+            // Timeout máximo para fase de preparação
+            maxTimeoutTimer = setTimeout(async () => {
+              const wppCheck = await Whatsapp.findByPk(whatsapp.id);
+              if (wppCheck?.importOldMessages) {
+                const messagesCount =
+                  dataMessages[whatsapp.id]?.length || 0;
+                addLogs({
+                  fileName: `preparingImportMessagesWppId${whatsapp.id}.txt`,
+                  text: `Timeout máximo atingido (${Math.round(
+                    maxPreparationTimeout / 60000
+                  )} minutos). Iniciando importação com ${messagesCount} mensagens coletadas.`
+                });
+
+                if (messagesCount > 0) {
+                  await ImportWhatsAppMessageService(whatsapp.id);
+                  await wppCheck.update({
+                    statusImportMessages: "Running"
+                  });
+                } else {
+                  await wppCheck.update({
+                    statusImportMessages: null,
+                    importOldMessages: null,
+                    importRecentMessages: null
+                  });
+                  addLogs({
+                    fileName: `preparingImportMessagesWppId${whatsapp.id}.txt`,
+                    text: `Timeout máximo atingido mas nenhuma mensagem foi coletada. Cancelando importação.`
+                  });
+                }
+
+                if (checkTimeoutInterval) {
+                  clearInterval(checkTimeoutInterval);
+                }
+                if (progressUpdateInterval) {
+                  clearInterval(progressUpdateInterval);
+                }
+              }
+            }, maxPreparationTimeout);
+
+            wsocket.ev.on("messaging-history.set", async (messageSet: any) => {
+              lastEventTime = Date.now();
+
               const whatsappId = whatsapp.id;
               let filteredMessages = messageSet.messages;
               let filteredDateMessages = [];
+
               filteredMessages.forEach(msg => {
                 const timestampMsg = Math.floor(
                   msg.messageTimestamp["low"] * 1000
@@ -535,104 +819,168 @@ Selecionado Data final da importação: ${moment(dateRecentLimit).format(
                   timestampMsg <= dateRecentLimit
                 ) {
                   if (msg.key?.remoteJid.split("@")[1] != "g.us") {
-                    addLogs({
-                      fileName: `preparingImportMessagesWppId${whatsapp.id}.txt`,
-                      text: `Adicionando mensagem para pos processamento:
-Não é Mensagem de GRUPO >>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>
-Data e hora da mensagem: ${moment(timestampMsg).format("DD/MM/YYYY HH:mm:ss")}
-Contato da Mensagem : ${msg.key?.remoteJid}
-Tipo da mensagem : ${getTypeMessage(msg)}
-
-`
-                    });
-                    filteredDateMessages.push(msg);
-                  } else {
-                    if (wpp?.importOldMessagesGroups) {
+                    // Log apenas para primeiras mensagens para não sobrecarregar
+                    if (messageBatch.length < 10) {
                       addLogs({
                         fileName: `preparingImportMessagesWppId${whatsapp.id}.txt`,
                         text: `Adicionando mensagem para pos processamento:
-Mensagem de GRUPO >>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>
-Data e hora da mensagem: ${moment(timestampMsg).format("DD/MM/YYYY HH:mm:ss")}
+Não é Mensagem de GRUPO >>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>
+Data e hora da mensagem: ${moment(timestampMsg).format(
+                          "DD/MM/YYYY HH:mm:ss"
+                        )}
 Contato da Mensagem : ${msg.key?.remoteJid}
 Tipo da mensagem : ${getTypeMessage(msg)}
 
 `
                       });
+                    }
+                    filteredDateMessages.push(msg);
+                  } else {
+                    if (wpp?.importOldMessagesGroups) {
+                      // Log apenas para primeiras mensagens
+                      if (messageBatch.length < 10) {
+                        addLogs({
+                          fileName: `preparingImportMessagesWppId${whatsapp.id}.txt`,
+                          text: `Adicionando mensagem para pos processamento:
+Mensagem de GRUPO >>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>
+Data e hora da mensagem: ${moment(timestampMsg).format(
+                            "DD/MM/YYYY HH:mm:ss"
+                          )}
+Contato da Mensagem : ${msg.key?.remoteJid}
+Tipo da mensagem : ${getTypeMessage(msg)}
+
+`
+                        });
+                      }
                       filteredDateMessages.push(msg);
                     }
                   }
                 }
               });
 
-              if (!dataMessages?.[whatsappId]) {
-                dataMessages[whatsappId] = [];
+              // Adicionar mensagens ao lote
+              messageBatch.push(...filteredDateMessages);
+
+              // Processar lote se atingir tamanho ou após debounce
+              if (messageBatch.length >= BATCH_SIZE) {
+                await processBatch();
+              } else {
+                // Resetar timer de debounce
+                if (batchTimeout) {
+                  clearTimeout(batchTimeout);
+                }
+                batchTimeout = setTimeout(processBatch, BATCH_DEBOUNCE_MS);
               }
+            });
 
-              dataMessages[whatsappId].push(...filteredDateMessages);
+            // Marcar listener como registrado
+            (wsocket as any).__importListenerRegistered = true;
 
-              if (
-                dataMessages[whatsappId] &&
-                dataMessages[whatsappId].length > 0
-              ) {
-                dataMessages[whatsappId].sort(sortByMessageTimestamp);
-              }
-
-              setTimeout(async () => {
-                const wpp = await Whatsapp.findByPk(whatsappId);
-
+            // Emitir atualizações periódicas mesmo sem novos eventos
+            progressUpdateInterval = setInterval(async () => {
+              const wppUpdate = await Whatsapp.findByPk(whatsapp.id);
+              if (wppUpdate?.importOldMessages) {
+                const messagesCount = dataMessages[whatsapp.id]?.length || 0;
+                const io = getIO();
+                
                 io.of(String(companyId)).emit(
-                  `importMessages-${wpp.companyId}`,
+                  `importMessages-${wppUpdate.companyId}`,
                   {
                     action: "update",
-                    status: { this: -1, all: -1 }
+                    status: {
+                      this: -1,
+                      all: -1,
+                      messagesCollected: messagesCount,
+                      lastEventTime: lastEventTime,
+                      startTime: preparationStartTime,
+                      messagesPerSecond: progressTracker.messagesPerSecond,
+                      isStalled: progressTracker.isStalled
+                    },
+                    whatsappId: whatsapp.id
                   }
                 );
+              }
+            }, 5000); // A cada 5 segundos
 
-                io.of(String(companyId)).emit(
-                  `company-${companyId}-whatsappSession`,
-                  {
-                    action: "update",
-                    session: wpp
-                  }
+            // Verificar periodicamente se deve iniciar importação
+            const dynamicTimeout = calculateDynamicTimeout(
+              dateOldLimit,
+              dateRecentLimit
+            );
+            const checkInterval = Math.min(dynamicTimeout / 2, 30000); // Verificar a cada metade do timeout ou 30s, o que for menor
+
+            checkTimeoutInterval = setInterval(async () => {
+              const wppCheck = await Whatsapp.findByPk(whatsapp.id);
+
+              if (wppCheck?.importOldMessages) {
+                let isTimeStamp = !isNaN(
+                  new Date(
+                    Math.floor(parseInt(wppCheck?.statusImportMessages))
+                  ).getTime()
                 );
-              }, 500);
-
-              setTimeout(async () => {
-                const wpp = await Whatsapp.findByPk(whatsappId);
-
-                if (wpp?.importOldMessages) {
-                  let isTimeStamp = !isNaN(
-                    new Date(
-                      Math.floor(parseInt(wpp?.statusImportMessages))
-                    ).getTime()
-                  );
 
                   if (isTimeStamp) {
-                    const ultimoStatus = new Date(
-                      Math.floor(parseInt(wpp?.statusImportMessages))
-                    ).getTime();
-                    const dataLimite = +add(ultimoStatus, {
-                      seconds: +15
-                    }).getTime();
+                    // Verificar progresso periodicamente
+                    checkProgress(whatsapp.id, progressTracker);
 
-                    if (dataLimite < new Date().getTime()) {
-                      ImportWhatsAppMessageService(wpp.id);
-                      wpp.update({
-                        statusImportMessages: "Running"
-                      });
-                    } else {
+                    const shouldStart = shouldStartImport(
+                      whatsapp.id,
+                      dateOldLimit,
+                      dateRecentLimit,
+                      lastStatusTimestamp,
+                      lastEventTime,
+                      progressTracker
+                    );
+
+                  if (shouldStart) {
+                    if (checkTimeoutInterval) {
+                      clearInterval(checkTimeoutInterval);
                     }
+                    if (maxTimeoutTimer) {
+                      clearTimeout(maxTimeoutTimer);
+                    }
+                    if (progressUpdateInterval) {
+                      clearInterval(progressUpdateInterval);
+                    }
+
+                    await ImportWhatsAppMessageService(wppCheck.id);
+                    await wppCheck.update({
+                      statusImportMessages: "Running"
+                    });
+                  }
+                } else {
+                  // Status não é timestamp, importação já iniciou ou foi cancelada
+                  if (checkTimeoutInterval) {
+                    clearInterval(checkTimeoutInterval);
+                  }
+                  if (maxTimeoutTimer) {
+                    clearTimeout(maxTimeoutTimer);
+                  }
+                  if (progressUpdateInterval) {
+                    clearInterval(progressUpdateInterval);
                   }
                 }
-                io.of(String(companyId)).emit(
-                  `company-${companyId}-whatsappSession`,
-                  {
-                    action: "update",
-                    session: wpp
-                  }
-                );
-              }, 1000 * 15);
-            });
+              } else {
+                // Importação foi cancelada
+                if (checkTimeoutInterval) {
+                  clearInterval(checkTimeoutInterval);
+                }
+                if (maxTimeoutTimer) {
+                  clearTimeout(maxTimeoutTimer);
+                }
+                if (progressUpdateInterval) {
+                  clearInterval(progressUpdateInterval);
+                }
+              }
+
+              io.of(String(companyId)).emit(
+                `company-${companyId}-whatsappSession`,
+                {
+                  action: "update",
+                  session: wppCheck
+                }
+              );
+            }, checkInterval);
           }
         }, 2500);
 

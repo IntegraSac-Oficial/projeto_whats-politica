@@ -79,6 +79,12 @@ whatsappRoutes.post(
   WhatsAppController.stopImport
 );
 
+whatsappRoutes.post(
+  "/whatsapp/:whatsappId/force-start-import",
+  isAuth,
+  WhatsAppController.forceStartImport
+);
+
 // ========== META API ROUTES ==========
 
 // OAuth - Iniciar conexão Meta

@@ -95,6 +95,31 @@ const ImportWhatsAppMessageService = async (whatsappId: number | string) => {
     const qtd = messages.length;
     let i = 0;
 
+    // Se não houver mensagens, limpar e finalizar
+    if (qtd === 0) {
+      addLogs({
+        fileName: `processImportMessagesWppId${whatsappId}.txt`,
+        text: `Importação iniciada mas nenhuma mensagem foi coletada. Limpando configurações.`
+      });
+
+      dataMessages[whatsappId] = [];
+      await whatsApp.update({
+        statusImportMessages: null,
+        importOldMessages: null,
+        importRecentMessages: null
+      });
+
+      io.of(whatsApp.companyId.toString()).emit(
+        `importMessages-${whatsApp.companyId}`,
+        {
+          action: "refresh",
+          whatsappId
+        }
+      );
+
+      return "no_messages";
+    }
+
     io.of(whatsApp.companyId.toString()).emit(
       `importMessages-${whatsApp.companyId}`,
       {

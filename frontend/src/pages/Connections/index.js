@@ -405,6 +405,8 @@ const Connections = () => {
   const [whatsAppModalOpen, setWhatsAppModalOpen] = useState(false);
   const [websiteModalOpen, setWebsiteModalOpen] = useState(false);
   const [statusImport, setStatusImport] = useState([]);
+  const [preparationProgress, setPreparationProgress] = useState({});
+  const [forceImportLoading, setForceImportLoading] = useState({});
   const [qrModalOpen, setQrModalOpen] = useState(false);
   const [selectedWhatsApp, setSelectedWhatsApp] = useState(null);
   const [confirmModalOpen, setConfirmModalOpen] = useState(false);
@@ -541,6 +543,13 @@ const Connections = () => {
     const handleImportMessages = (data) => {
       if (data.action === "refresh") {
         setStatusImport({});
+        setPreparationProgress((prev) => {
+          const newProgress = { ...prev };
+          if (data.whatsappId) {
+            delete newProgress[data.whatsappId];
+          }
+          return newProgress;
+        });
 
         if (data.whatsappId) {
           updateWhatsApps((prevWhatsApps) =>
@@ -568,23 +577,29 @@ const Connections = () => {
         }
       }
       if (data.action === "update") {
+        const whatsappId = data.whatsappId || data.status?.whatsappId;
+        
         setStatusImport({
           ...data.status,
-          whatsappId: data.whatsappId || data.status.whatsappId,
+          whatsappId: whatsappId,
         });
 
-        if (data.whatsappId) {
-          updateWhatsApps((prevWhatsApps) =>
-            prevWhatsApps.map((wa) =>
-              wa.id === data.whatsappId
-                ? {
-                    ...wa,
-                    statusImportMessages: wa.statusImportMessages || Date.now(),
-                  }
-                : wa
-            )
-          );
+        // Atualizar progresso de preparação se disponível
+        if (data.status && whatsappId) {
+          setPreparationProgress((prev) => ({
+            ...prev,
+            [whatsappId]: {
+              messagesCollected: data.status.messagesCollected || 0,
+              lastEventTime: data.status.lastEventTime || Date.now(),
+              startTime: data.status.startTime || Date.now(),
+              messagesPerSecond: data.status.messagesPerSecond || 0,
+              isStalled: data.status.isStalled || false,
+            },
+          }));
         }
+
+        // Não atualizar whatsApps aqui para evitar re-renderizações desnecessárias
+        // O status já está sendo atualizado via socket em company-whatsappSession
       }
       if (data.action === "preparing") {
         toast.info(i18n.t("connections.toasts.importStarted"));
@@ -659,14 +674,22 @@ const Connections = () => {
       }
     };
 
+    // Só configurar listeners se socket existir
+    if (!socket) {
+      return;
+    }
+    
     socket.on(`importMessages-${user.companyId}`, handleImportMessages);
     socket.on(`whatsapp-status-${user.companyId}`, handleStatusChange);
 
     return () => {
-      socket.off(`importMessages-${user.companyId}`, handleImportMessages);
-      socket.off(`whatsapp-status-${user.companyId}`, handleStatusChange);
+      if (socket) {
+        socket.off(`importMessages-${user.companyId}`, handleImportMessages);
+        socket.off(`whatsapp-status-${user.companyId}`, handleStatusChange);
+      }
     };
-  }, [user.companyId, socket, updateWhatsApps, whatsAppsToUse, toast]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [user.companyId, socket]); // Socket como dependência para evitar re-registros
 
   useEffect(() => {
     const checkInitialStatus = async () => {
@@ -700,15 +723,19 @@ const Connections = () => {
   useEffect(() => {
     const checkImportStatus = async () => {
       try {
-        const relevantWhatsApps = whatsAppsToUse.filter(
+        // Usar whatsAppsToUse atual via closure
+        const currentWhatsApps = whatsAppsToUse;
+        
+        // Verificar apenas WhatsApps que realmente precisam de atualização
+        const relevantWhatsApps = currentWhatsApps.filter(
           (wa) =>
             wa.status === "CONNECTED" &&
-            (wa.importOldMessages ||
-              wa.importRecentMessages ||
-              wa.statusImportMessages ||
-              wa._lastImportingTime ||
-              wa._lastPreparingTime)
+            (wa.importOldMessages || wa.importRecentMessages) &&
+            wa.statusImportMessages // Só verificar se tem status de importação
         );
+
+        // Limitar a 1 verificação por vez para evitar sobrecarga
+        if (relevantWhatsApps.length === 0) return;
 
         for (const wa of relevantWhatsApps) {
           try {
@@ -717,13 +744,15 @@ const Connections = () => {
             const currentStatus = wa.statusImportMessages;
             const newStatus = data.statusImportMessages;
 
+            // Só atualizar se houver mudança significativa
             if (
               (currentStatus === null && newStatus !== null) ||
               (currentStatus !== null && newStatus === null) ||
               (currentStatus === "renderButtonCloseTickets" &&
                 newStatus !== "renderButtonCloseTickets") ||
               (currentStatus !== "renderButtonCloseTickets" &&
-                newStatus === "renderButtonCloseTickets")
+                newStatus === "renderButtonCloseTickets") ||
+              (currentStatus === "Running" && newStatus !== "Running")
             ) {
               updateWhatsApps((prevWhatsApps) =>
                 prevWhatsApps.map((prevWa) =>
@@ -731,22 +760,26 @@ const Connections = () => {
                     ? {
                         ...prevWa,
                         statusImportMessages: data.statusImportMessages,
-
-                        _lastImportingTime: prevWa._lastImportingTime,
-                        _lastPreparingTime: prevWa._lastPreparingTime,
                       }
                     : prevWa
                 )
               );
             }
-          } catch (err) {}
+          } catch (err) {
+            // Silenciar erros para não poluir console
+          }
         }
-      } catch (err) {}
+      } catch (err) {
+        // Silenciar erros para não poluir console
+      }
     };
 
-    const interval = setInterval(checkImportStatus, 3000);
+    // Reduzir frequência de polling para 30 segundos e usar socket como primário
+    // Socket é responsável por updates em tempo real, este é apenas fallback
+    const interval = setInterval(checkImportStatus, 30000);
     return () => clearInterval(interval);
-  }, [whatsAppsToUse, updateWhatsApps]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [whatsAppsToUse]); // Usar whatsAppsToUse como dependência para ter versão atualizada
 
   const responseFacebook = (response) => {
     if (response.status !== "unknown") {
@@ -951,11 +984,74 @@ const Connections = () => {
       );
 
       setStatusImport({});
+      setPreparationProgress((prev) => {
+        const newProgress = { ...prev };
+        delete newProgress[whatsAppId];
+        return newProgress;
+      });
 
       await fetchAndUpdateWhatsApp(whatsAppId);
     } catch (err) {
       toastError(err);
     }
+  };
+
+  const handleForceStartImport = async (whatsAppId) => {
+    // Prevenir cliques múltiplos
+    if (forceImportLoading[whatsAppId]) {
+      return;
+    }
+
+    setForceImportLoading((prev) => ({ ...prev, [whatsAppId]: true }));
+
+    try {
+      await api.post(`/whatsapp/${whatsAppId}/force-start-import`);
+      
+      toast.success(
+        i18n.t("connections.toasts.importForced") ||
+          "Importação iniciada com sucesso"
+      );
+
+      // Atualizar estado imediatamente
+      updateWhatsApps((prevWhatsApps) =>
+        prevWhatsApps.map((wa) =>
+          wa.id === whatsAppId
+            ? {
+                ...wa,
+                statusImportMessages: "Running",
+              }
+            : wa
+        )
+      );
+
+      // Limpar progresso de preparação
+      setPreparationProgress((prev) => {
+        const newProgress = { ...prev };
+        delete newProgress[whatsAppId];
+        return newProgress;
+      });
+
+      // Limpar statusImport para este WhatsApp
+      setStatusImport((prev) => {
+        if (prev.whatsappId === whatsAppId) {
+          return {};
+        }
+        return prev;
+      });
+    } catch (err) {
+      const errorMessage = err.response?.data?.error || err.message || "Erro ao forçar início da importação";
+      toastError(errorMessage);
+    } finally {
+      setForceImportLoading((prev) => ({ ...prev, [whatsAppId]: false }));
+    }
+  };
+
+  const formatElapsedTime = (startTime) => {
+    if (!startTime) return "";
+    const elapsed = Date.now() - startTime;
+    const minutes = Math.floor(elapsed / 60000);
+    const seconds = Math.floor((elapsed % 60000) / 1000);
+    return `${minutes}m ${seconds}s`;
   };
 
   const fetchAndUpdateWhatsApp = useCallback(
@@ -975,105 +1071,108 @@ const Connections = () => {
   const isMetaChannel = (channel) =>
     channel === "facebook" || channel === "instagram";
 
-  const renderCardContent = (whatsApp) => {
-    const isImporting =
-      statusImport?.all && statusImport.whatsappId === whatsApp.id;
 
-    const isPreparing =
-      !isImporting &&
+  const renderCardContent = (whatsApp) => {
+    // isImporting só é true se all > 0 (não -1 que indica preparação)
+    const isImporting =
+      statusImport?.all &&
+      statusImport.all > 0 &&
+      statusImport.whatsappId === whatsApp.id;
+
+    // Verificar se statusImportMessages é um timestamp válido
+    const statusIsTimestamp =
       whatsApp.statusImportMessages &&
       whatsApp.statusImportMessages !== "renderButtonCloseTickets" &&
-      whatsApp.statusImportMessages !== null;
+      whatsApp.statusImportMessages !== "Running" &&
+      whatsApp.statusImportMessages !== null &&
+      !isNaN(parseInt(whatsApp.statusImportMessages));
 
-    const lastImportingTime = whatsApp._lastImportingTime || 0;
-    const lastPreparingTime = whatsApp._lastPreparingTime || 0;
+    // Lógica simplificada: se tem importOldMessages/importRecentMessages E statusImportMessages não é null/Running/renderButtonCloseTickets, está preparando
+    const isPreparing =
+      !isImporting &&
+      whatsApp.status === "CONNECTED" &&
+      (whatsApp.importOldMessages || whatsApp.importRecentMessages) &&
+      whatsApp.statusImportMessages !== null &&
+      whatsApp.statusImportMessages !== "Running" &&
+      whatsApp.statusImportMessages !== "renderButtonCloseTickets";
+
+    // Logs removidos para evitar re-renderizações
+
+    // Usar statusImport para determinar se está importando/preparando
+    // Se statusImport tem dados, está importando
+    // Se statusImportMessages é timestamp e não está importando, está preparando
     const now = Date.now();
-    const recentlyImporting = now - lastImportingTime < 5000;
-    const recentlyPreparing = now - lastPreparingTime < 5000;
+    const recentlyImporting = isImporting; // Se tem statusImport, está importando recentemente
+    const recentlyPreparing = isPreparing; // Se está preparando, está preparando recentemente
 
-    if (isImporting && !whatsApp._lastImportingTime) {
-      updateWhatsApps((prevWhatsApps) =>
-        prevWhatsApps.map((wa) =>
-          wa.id === whatsApp.id ? { ...wa, _lastImportingTime: now } : wa
-        )
-      );
-    }
-
-    if (isPreparing && !whatsApp._lastPreparingTime) {
-      updateWhatsApps((prevWhatsApps) =>
-        prevWhatsApps.map((wa) =>
-          wa.id === whatsApp.id ? { ...wa, _lastPreparingTime: now } : wa
-        )
-      );
-    }
+    // Verificar se está travado (preparando há mais de 5 minutos sem atualização)
+    const preparationTimeout = 5 * 60 * 1000; // 5 minutos (reduzido para detectar mais rápido)
+    const statusTimestamp = statusIsTimestamp
+      ? parseInt(whatsApp.statusImportMessages)
+      : null;
+    const timeSinceLastUpdate = statusTimestamp
+      ? now - statusTimestamp
+      : Infinity;
+    const isStuck =
+      isPreparing &&
+      timeSinceLastUpdate > preparationTimeout;
 
     const shouldShowImporting = isImporting || recentlyImporting;
+    // Mostrar preparando se estiver preparando e não estiver importando
+    // Fallback: se tem importOldMessages/importRecentMessages e não está importando, mostrar preparando
+    const hasImportConfig = whatsApp.importOldMessages || whatsApp.importRecentMessages;
     const shouldShowPreparing =
-      (isPreparing || recentlyPreparing) && !shouldShowImporting;
+      ((isPreparing || recentlyPreparing) && !shouldShowImporting) ||
+      (!isImporting && hasImportConfig && whatsApp.status === "CONNECTED" && whatsApp.statusImportMessages && whatsApp.statusImportMessages !== "Running" && whatsApp.statusImportMessages !== "renderButtonCloseTickets");
+    
+    // Logs removidos para evitar re-renderizações
 
-    if (shouldShowImporting) {
-      const isPreparingImport = statusImport?.this === -1;
-      const progressValue = isPreparingImport
-        ? 0
-        : (statusImport?.this / statusImport?.all) * 100;
+    if (isImporting) {
+      const progressValue = (statusImport?.this / statusImport?.all) * 100;
 
       return (
         <div className={classes.importContainer}>
-          {!isPreparingImport && (
-            <CustomToolTip title={i18n.t("connections.buttons.stopImport")}>
-              <IconButton
-                size="small"
-                className={classes.stopImportIconButton}
-                onClick={() => handleStopImport(whatsApp.id)}
-              >
-                <StopIcon fontSize="small" />
-              </IconButton>
-            </CustomToolTip>
-          )}
-
-          {isPreparingImport ? (
-            <>
-              <div className={classes.preparingAnimation}>
-                <CircularProgress size={24} />
-              </div>
-              <Typography className={classes.importStatusText}>
-                {i18n.t("connections.buttons.preparing")}
-              </Typography>
-              <Typography
-                variant="caption"
-                className={classes.importProgressInfo}
-              >
-                {i18n.t("connections.typography.preparingMessages")}
-              </Typography>
-            </>
-          ) : (
-            <>
-              <Typography className={classes.importStatusText}>
-                {i18n.t("connections.buttons.importing")}
-              </Typography>
-
-              <div className={classes.progressWrapper}>
-                <LinearProgress
-                  variant="determinate"
-                  value={progressValue}
-                  className={classes.progressBar}
-                />
-              </div>
-
-              <Typography
-                variant="caption"
-                className={classes.importProgressInfo}
-                noWrap
-              >
-                {`${Math.round(progressValue)}% - ${
-                  statusImport?.this
-                } ${i18n.t(`connections.typography.in`)} ${statusImport?.all}`}
-              </Typography>
-            </>
-          )}
+          <CustomToolTip title={i18n.t("connections.buttons.stopImport")}>
+            <IconButton
+              size="small"
+              className={classes.stopImportIconButton}
+              onClick={() => handleStopImport(whatsApp.id)}
+            >
+              <StopIcon fontSize="small" />
+            </IconButton>
+          </CustomToolTip>
+          <Typography className={classes.importStatusText}>
+            {i18n.t("connections.buttons.importing")}
+          </Typography>
+          <div className={classes.progressWrapper}>
+            <LinearProgress
+              variant="determinate"
+              value={progressValue}
+              className={classes.progressBar}
+            />
+          </div>
+          <Typography
+            variant="caption"
+            className={classes.importProgressInfo}
+            noWrap
+          >
+            {`${Math.round(progressValue)}% - ${
+              statusImport?.this
+            } ${i18n.t(`connections.typography.in`)} ${statusImport?.all}`}
+          </Typography>
         </div>
       );
-    } else if (shouldShowPreparing) {
+    } else if (isPreparing) {
+      const progress = preparationProgress[whatsApp.id] || {};
+      const messagesCollected = progress.messagesCollected || 0;
+      const elapsedTime = formatElapsedTime(progress.startTime);
+      const isStalled = progress.isStalled || false;
+      const messagesPerSecond = progress.messagesPerSecond || 0;
+      const now = Date.now();
+      const statusTimestamp = statusIsTimestamp ? parseInt(whatsApp.statusImportMessages) : null;
+      const timeSinceLastUpdate = statusTimestamp ? now - statusTimestamp : Infinity;
+      const isStuck = timeSinceLastUpdate > 5 * 60 * 1000; // 5 minutos
+
       return (
         <div className={classes.importContainer}>
           <div className={classes.preparingAnimation}>
@@ -1085,6 +1184,83 @@ const Connections = () => {
           <Typography variant="caption" className={classes.importProgressInfo}>
             {i18n.t("connections.typography.analyzingMessages")}
           </Typography>
+          {messagesCollected > 0 ? (
+            <>
+              <Typography
+                variant="caption"
+                className={classes.importProgressInfo}
+                style={{ marginTop: 4 }}
+              >
+                {messagesCollected} mensagens coletadas
+              </Typography>
+              {elapsedTime && (
+                <Typography
+                  variant="caption"
+                  className={classes.importProgressInfo}
+                >
+                  Tempo decorrido: {elapsedTime}
+                </Typography>
+              )}
+              {messagesPerSecond > 0 && (
+                <Typography
+                  variant="caption"
+                  className={classes.importProgressInfo}
+                >
+                  Taxa: {messagesPerSecond.toFixed(2)} msg/s
+                </Typography>
+              )}
+              {isStalled && (
+                <Typography
+                  variant="caption"
+                  className={classes.importProgressInfo}
+                  style={{ color: "#ff9800", marginTop: 4, fontWeight: 500 }}
+                >
+                  ⚠️ Progresso lento detectado
+                </Typography>
+              )}
+            </>
+          ) : (
+            <Typography
+              variant="caption"
+              className={classes.importProgressInfo}
+              style={{ marginTop: 4 }}
+            >
+              Aguardando mensagens... {statusTimestamp ? Math.round(timeSinceLastUpdate / 1000) : 0}s
+            </Typography>
+          )}
+          <Button
+            size="small"
+            variant="outlined"
+            color="primary"
+            onClick={() => handleForceStartImport(whatsApp.id)}
+            disabled={forceImportLoading[whatsApp.id]}
+            className={classes.stopImportButton}
+            style={{
+              marginTop: 8,
+              fontSize: "0.7rem",
+              padding: "4px 12px",
+            }}
+          >
+            {forceImportLoading[whatsApp.id] ? (
+              <>
+                <CircularProgress size={14} style={{ marginRight: 8 }} />
+                Iniciando...
+              </>
+            ) : messagesCollected > 0 ? (
+              `Iniciar Importação (${messagesCollected} msgs)`
+            ) : (
+              "Forçar Início da Importação"
+            )}
+          </Button>
+          {isStuck && (
+            <Typography
+              variant="caption"
+              className={classes.importProgressInfo}
+              style={{ color: "#f44336", marginTop: 4, fontWeight: 500 }}
+            >
+              ⚠️ Preparação travada há mais de 5 minutos
+            </Typography>
+          )}
         </div>
       );
     } else {
