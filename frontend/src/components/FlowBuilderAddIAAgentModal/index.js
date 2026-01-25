@@ -297,6 +297,15 @@ export default function FlowBuilderAddIAAgentModal({
   const [timeoutEnabled, setTimeoutEnabled] = useState(false);
   const [timeoutDuration, setTimeoutDuration] = useState(300);
   const [timeoutAction, setTimeoutAction] = useState('fallback');
+  
+  // ========== ESTADOS PARA CONFIGURAÇÃO DE ÁUDIO ==========
+  const [audioConfig, setAudioConfig] = useState({
+    enabled: false,
+    provider: 'groq',
+    model: 'whisper-large-v3-turbo',
+    apiKey: '',
+    fallbackBehavior: 'placeholder'
+  });
 
   useEffect(() => {
     // Só carregar dados quando o modal estiver aberto
@@ -363,6 +372,17 @@ export default function FlowBuilderAddIAAgentModal({
               setTimeoutAction(nodeDataFromProps.autonomousConfig.timeout.action || 'fallback');
             }
           }
+          
+          // ========== CARREGAR DADOS DE CONFIGURAÇÃO DE ÁUDIO ==========
+          if (nodeDataFromProps.audioConfig) {
+            setAudioConfig({
+              enabled: nodeDataFromProps.audioConfig.enabled || false,
+              provider: nodeDataFromProps.audioConfig.provider || 'groq',
+              model: nodeDataFromProps.audioConfig.model || 'whisper-large-v3-turbo',
+              apiKey: nodeDataFromProps.audioConfig.apiKey || '',
+              fallbackBehavior: nodeDataFromProps.audioConfig.fallbackBehavior || 'placeholder'
+            });
+          }
         }
       } else {
         // Resetar quando não há dados (criação de novo node)
@@ -386,6 +406,14 @@ export default function FlowBuilderAddIAAgentModal({
         setNewVariableName('');
         setNewVariablePath('');
         setVariableSelectMenuAnchor(null);
+        // Resetar audioConfig
+        setAudioConfig({
+          enabled: false,
+          provider: 'groq',
+          model: 'whisper-large-v3-turbo',
+          apiKey: '',
+          fallbackBehavior: 'placeholder'
+        });
       }
     }
   }, [open, data]);
@@ -470,6 +498,8 @@ export default function FlowBuilderAddIAAgentModal({
           action: timeoutAction
         } : undefined
       } : undefined,
+      // ========== NOVO: CONFIGURAÇÃO DE ÁUDIO ==========
+      audioConfig: audioConfig.enabled ? audioConfig : undefined,
     };
 
     if (open === 'edit') {
@@ -731,6 +761,11 @@ export default function FlowBuilderAddIAAgentModal({
             />
             <Tab 
               label="Modo Autônomo" 
+              icon={<FiSettings style={{ fontSize: '18px' }} />}
+              style={{ color: darkMode ? 'rgba(255, 255, 255, 0.9)' : '#1e293b' }}
+            />
+            <Tab 
+              label="Áudio" 
               icon={<FiSettings style={{ fontSize: '18px' }} />}
               style={{ color: darkMode ? 'rgba(255, 255, 255, 0.9)' : '#1e293b' }}
             />
@@ -1709,7 +1744,203 @@ export default function FlowBuilderAddIAAgentModal({
           )}
         </TabPanel>
 
+        {/* ========== ABA: ÁUDIO ========== */}
         <TabPanel value={tabValue} index={5}>
+          <Typography variant="h6" gutterBottom style={{ color: darkMode ? 'rgba(255, 255, 255, 0.9)' : '#1e293b' }}>
+            🎙️ Configuração de Áudio
+          </Typography>
+          <Typography variant="body2" style={{ color: darkMode ? 'rgba(255, 255, 255, 0.6)' : '#64748b', marginBottom: '24px' }}>
+            Configure como o agente deve processar mensagens de áudio
+          </Typography>
+
+          <Grid container spacing={3}>
+            <Grid item xs={12}>
+              <FormControlLabel
+                control={
+                  <Switch
+                    checked={audioConfig.enabled || false}
+                    onChange={(e) => setAudioConfig({
+                      ...audioConfig,
+                      enabled: e.target.checked
+                    })}
+                    color="primary"
+                  />
+                }
+                label={
+                  <Typography style={{ color: darkMode ? 'rgba(255, 255, 255, 0.9)' : '#1e293b' }}>
+                    Aceitar mensagens de áudio
+                  </Typography>
+                }
+              />
+            </Grid>
+
+            {audioConfig.enabled && (
+              <>
+                <Grid item xs={12}>
+                  <Paper 
+                    elevation={0} 
+                    style={{ 
+                      padding: '16px', 
+                      backgroundColor: darkMode ? 'rgba(59, 130, 246, 0.1)' : 'rgba(59, 130, 246, 0.05)',
+                      border: `1px solid ${darkMode ? 'rgba(59, 130, 246, 0.3)' : 'rgba(59, 130, 246, 0.2)'}`,
+                      borderRadius: '8px'
+                    }}
+                  >
+                    <Typography variant="body2" style={{ color: darkMode ? 'rgba(255, 255, 255, 0.8)' : '#475569' }}>
+                      💡 <strong>Otimização de Custos:</strong> Se a transcrição automática estiver ativa na empresa, 
+                      ela será reutilizada (sem custo adicional). Caso contrário, o áudio será transcrito sob demanda 
+                      usando as configurações abaixo.
+                    </Typography>
+                  </Paper>
+                </Grid>
+
+                <Grid item xs={12} md={6}>
+                  <FormControl fullWidth variant="outlined">
+                    <InputLabel style={{ color: darkMode ? 'rgba(255, 255, 255, 0.7)' : '#64748b' }}>
+                      Provedor de Transcrição
+                    </InputLabel>
+                    <Select
+                      value={audioConfig.provider || 'groq'}
+                      onChange={(e) => setAudioConfig({
+                        ...audioConfig,
+                        provider: e.target.value,
+                        // Reset model when provider changes
+                        model: e.target.value === 'groq' ? 'whisper-large-v3-turbo' : 
+                               e.target.value === 'openai' ? 'whisper-1' : 
+                               'gemini-1.5-flash'
+                      })}
+                      label="Provedor de Transcrição"
+                      style={{
+                        color: darkMode ? 'rgba(255, 255, 255, 0.9)' : '#1e293b',
+                        backgroundColor: darkMode ? 'rgba(255, 255, 255, 0.05)' : 'rgba(248, 250, 252, 0.8)',
+                      }}
+                    >
+                      <MenuItem value="groq" style={{ color: darkMode ? 'rgba(255, 255, 255, 0.9)' : '#1e293b' }}>
+                        Groq (Recomendado - Grátis) ⚡
+                      </MenuItem>
+                      <MenuItem value="openai" style={{ color: darkMode ? 'rgba(255, 255, 255, 0.9)' : '#1e293b' }}>
+                        OpenAI Whisper
+                      </MenuItem>
+                      <MenuItem value="gemini" style={{ color: darkMode ? 'rgba(255, 255, 255, 0.9)' : '#1e293b' }}>
+                        Google Gemini
+                      </MenuItem>
+                    </Select>
+                  </FormControl>
+                </Grid>
+
+                <Grid item xs={12} md={6}>
+                  <FormControl fullWidth variant="outlined" key={`model-select-${audioConfig.provider}`}>
+                    <InputLabel style={{ color: darkMode ? 'rgba(255, 255, 255, 0.7)' : '#64748b' }}>
+                      Modelo
+                    </InputLabel>
+                    <Select
+                      value={audioConfig.model || 'whisper-large-v3-turbo'}
+                      onChange={(e) => {
+                        console.log('Modelo selecionado:', e.target.value);
+                        setAudioConfig({
+                          ...audioConfig,
+                          model: e.target.value
+                        });
+                      }}
+                      label="Modelo"
+                      style={{
+                        color: darkMode ? 'rgba(255, 255, 255, 0.9)' : '#1e293b',
+                        backgroundColor: darkMode ? 'rgba(255, 255, 255, 0.05)' : 'rgba(248, 250, 252, 0.8)',
+                      }}
+                    >
+                      {audioConfig.provider === 'groq' && [
+                        <MenuItem key="whisper-large-v3-turbo" value="whisper-large-v3-turbo" style={{ color: darkMode ? 'rgba(255, 255, 255, 0.9)' : '#1e293b' }}>
+                          whisper-large-v3-turbo (Rápido)
+                        </MenuItem>,
+                        <MenuItem key="whisper-large-v3" value="whisper-large-v3" style={{ color: darkMode ? 'rgba(255, 255, 255, 0.9)' : '#1e293b' }}>
+                          whisper-large-v3 (Preciso)
+                        </MenuItem>,
+                        <MenuItem key="distil-whisper-large-v3-en" value="distil-whisper-large-v3-en" style={{ color: darkMode ? 'rgba(255, 255, 255, 0.9)' : '#1e293b' }}>
+                          distil-whisper (Inglês)
+                        </MenuItem>
+                      ]}
+                      {audioConfig.provider === 'openai' && 
+                        <MenuItem key="whisper-1" value="whisper-1" style={{ color: darkMode ? 'rgba(255, 255, 255, 0.9)' : '#1e293b' }}>
+                          whisper-1
+                        </MenuItem>
+                      }
+                      {audioConfig.provider === 'gemini' && [
+                        <MenuItem key="gemini-1.5-flash" value="gemini-1.5-flash" style={{ color: darkMode ? 'rgba(255, 255, 255, 0.9)' : '#1e293b' }}>
+                          gemini-1.5-flash (Rápido)
+                        </MenuItem>,
+                        <MenuItem key="gemini-1.5-pro" value="gemini-1.5-pro" style={{ color: darkMode ? 'rgba(255, 255, 255, 0.9)' : '#1e293b' }}>
+                          gemini-1.5-pro (Preciso)
+                        </MenuItem>
+                      ]}
+                    </Select>
+                  </FormControl>
+                </Grid>
+
+                <Grid item xs={12}>
+                  <TextField
+                    fullWidth
+                    label="API Key (opcional)"
+                    type="password"
+                    variant="outlined"
+                    value={audioConfig.apiKey || ''}
+                    onChange={(e) => setAudioConfig({
+                      ...audioConfig,
+                      apiKey: e.target.value
+                    })}
+                    helperText="Deixe vazio para usar a chave configurada na empresa"
+                    InputLabelProps={{
+                      style: { color: darkMode ? 'rgba(255, 255, 255, 0.7)' : '#64748b' }
+                    }}
+                    InputProps={{
+                      style: {
+                        color: darkMode ? 'rgba(255, 255, 255, 0.9)' : '#1e293b',
+                        backgroundColor: darkMode ? 'rgba(255, 255, 255, 0.05)' : 'rgba(248, 250, 252, 0.8)',
+                      }
+                    }}
+                    FormHelperTextProps={{
+                      style: { color: darkMode ? 'rgba(255, 255, 255, 0.5)' : '#94a3b8' }
+                    }}
+                  />
+                </Grid>
+
+                <Grid item xs={12}>
+                  <FormControl fullWidth variant="outlined">
+                    <InputLabel style={{ color: darkMode ? 'rgba(255, 255, 255, 0.7)' : '#64748b' }}>
+                      Comportamento de Fallback
+                    </InputLabel>
+                    <Select
+                      value={audioConfig.fallbackBehavior || 'placeholder'}
+                      onChange={(e) => setAudioConfig({
+                        ...audioConfig,
+                        fallbackBehavior: e.target.value
+                      })}
+                      label="Comportamento de Fallback"
+                      style={{
+                        color: darkMode ? 'rgba(255, 255, 255, 0.9)' : '#1e293b',
+                        backgroundColor: darkMode ? 'rgba(255, 255, 255, 0.05)' : 'rgba(248, 250, 252, 0.8)',
+                      }}
+                    >
+                      <MenuItem value="placeholder" style={{ color: darkMode ? 'rgba(255, 255, 255, 0.9)' : '#1e293b' }}>
+                        Usar placeholder (recomendado)
+                      </MenuItem>
+                      <MenuItem value="ignore" style={{ color: darkMode ? 'rgba(255, 255, 255, 0.9)' : '#1e293b' }}>
+                        Ignorar áudio
+                      </MenuItem>
+                      <MenuItem value="error" style={{ color: darkMode ? 'rgba(255, 255, 255, 0.9)' : '#1e293b' }}>
+                        Gerar erro
+                      </MenuItem>
+                    </Select>
+                  </FormControl>
+                  <Typography variant="caption" style={{ color: darkMode ? 'rgba(255, 255, 255, 0.5)' : '#94a3b8', marginTop: '8px', display: 'block' }}>
+                    Define o que fazer quando o áudio não pode ser transcrito
+                  </Typography>
+                </Grid>
+              </>
+            )}
+          </Grid>
+        </TabPanel>
+
+        <TabPanel value={tabValue} index={6}>
           <Grid container spacing={3}>
             <Grid item xs={12}>
               <TextField

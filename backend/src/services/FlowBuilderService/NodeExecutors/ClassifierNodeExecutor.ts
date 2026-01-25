@@ -102,7 +102,22 @@ Use este contexto para fazer uma classificação mais precisa da mensagem atual 
         logger.info(`[Classifier] ✅ Contexto de conversa anterior adicionado ao system prompt`);
       }
       
-      // ========== NOVO: RESOLVER INPUT BASEADO NA CONFIGURAÇÃO ==========
+      // ========== NOVO: TRANSCRIÇÃO DE ÁUDIO (se necessário) ==========
+      const audioResolvedInput = await this.resolveAudioInput(
+        variables,
+        node.data.audioConfig,
+        variables._messageId,
+        variables.companyId || variables._companyId // Buscar companyId das variáveis
+      );
+      
+      // Sobrescrever message com transcrição de áudio (se foi transcrito)
+      if (audioResolvedInput && audioResolvedInput !== variables.message) {
+        logger.info(`[Classifier] 🎙️ Áudio transcrito, sobrescrevendo variável message`);
+        variables.message = audioResolvedInput;
+        variables.mensagem_usuario = audioResolvedInput;
+      }
+      
+      // ========== RESOLVER INPUT BASEADO NA CONFIGURAÇÃO ==========
       const resolvedInput = this.resolveInput(node.data, variables, nodeInput);
       
       // IMPORTANTE: Sobrescrever as variáveis de mensagem com o input resolvido
@@ -681,6 +696,191 @@ Use este contexto para fazer uma classificação mais precisa da mensagem atual 
     // Fallback
     logger.warn(`[Classifier INPUT] ⚠️ Configuração de input inválida, usando mensagem do usuário`);
     return variables.message || variables.mensagem_usuario || variables.userInput || '';
+  }
+  
+  /**
+   * ========== NOVO: TRANSCRIÇÃO DE ÁUDIO ==========
+   * Resolve input de áudio: reutiliza transcrição existente ou transcreve sob demanda
+   */
+  private static async resolveAudioInput(
+    variables: Record<string, any>,
+    audioConfig: any, // IAudioTranscriptionConfig
+    messageId: number | undefined,
+    companyId: number
+  ): Promise<string> {
+    
+    // 1. Verificar se é áudio PRIMEIRO
+    const isAudio = variables._originalMediaType === 'audio' || 
+                    variables._originalMediaType === 'audioMessage';
+    
+    // 2. Se já tem texto na mensagem E não é áudio (ou é áudio mas tem transcrição real), usar
+    const audioPlaceholders = ['Áudio', 'Audio', '[Áudio]', '[Audio]'];
+    const hasRealText = variables.message && 
+                       variables.message.trim() && 
+                       !audioPlaceholders.includes(variables.message.trim());
+    
+    if (hasRealText && !isAudio) {
+      logger.info(`[AUDIO] Mensagem já contém texto, usando diretamente`);
+      return variables.message;
+    }
+    
+    if (!isAudio) {
+      logger.info(`[AUDIO] Não é áudio, retornando mensagem vazia`);
+      return variables.message || '';
+    }
+    
+    logger.info(`[AUDIO] 🎙️ Detectado áudio - verificando transcrição`);
+    
+    // 3. PRIORIDADE 1: Buscar transcrição automática existente
+    if (messageId) {
+      const existingTranscription = await this.getExistingTranscription(messageId);
+      
+      if (existingTranscription) {
+        logger.info(`[AUDIO] ✅ Transcrição automática encontrada (reutilizando)`);
+        logger.info(`[AUDIO] Transcrição: "${existingTranscription.substring(0, 100)}..."`);
+        return existingTranscription;
+      }
+      
+      logger.info(`[AUDIO] ⚠️ Transcrição automática não encontrada`);
+    }
+    
+    // 4. PRIORIDADE 2: Verificar se node aceita áudio
+    if (!audioConfig || !audioConfig.enabled) {
+      logger.warn(`[AUDIO] Node não está configurado para aceitar áudio`);
+      
+      // Comportamento de fallback
+      const fallback = audioConfig?.fallbackBehavior || 'placeholder';
+      
+      switch (fallback) {
+        case 'ignore':
+          return '';
+        case 'error':
+          throw new Error('Node não aceita mensagens de áudio');
+        case 'placeholder':
+        default:
+          return '[Áudio recebido - transcrição não disponível]';
+      }
+    }
+    
+    // 5. PRIORIDADE 3: Transcrever sob demanda
+    if (!messageId) {
+      logger.error(`[AUDIO] ❌ messageId não disponível, não é possível transcrever`);
+      return '[Áudio recebido - erro: messageId não disponível]';
+    }
+    
+    logger.info(`[AUDIO] 🎙️ Transcrevendo áudio sob demanda`);
+    logger.info(`[AUDIO] Provider: ${audioConfig.provider || 'groq'}`);
+    logger.info(`[AUDIO] Model: ${audioConfig.model || 'whisper-large-v3-turbo'}`);
+    
+    try {
+      const transcription = await this.transcribeAudioOnDemand(
+        messageId,
+        companyId,
+        audioConfig
+      );
+      
+      logger.info(`[AUDIO] ✅ Transcrição sob demanda concluída`);
+      logger.info(`[AUDIO] Transcrição: "${transcription.substring(0, 100)}..."`);
+      
+      return transcription;
+    } catch (error: any) {
+      logger.error(`[AUDIO] ❌ Erro ao transcrever: ${error.message}`);
+      
+      // Fallback em caso de erro
+      return '[Áudio recebido - erro na transcrição]';
+    }
+  }
+  
+  /**
+   * Busca transcrição automática existente no banco
+   */
+  private static async getExistingTranscription(
+    messageId: number
+  ): Promise<string | null> {
+    try {
+      const Message = (await import("../../../models/Message")).default;
+      const message = await Message.findByPk(messageId);
+      
+      if (!message) return null;
+      
+      // Transcrição está no campo body
+      // Mas precisamos ignorar placeholders de áudio
+      const audioPlaceholders = ['Áudio', 'Audio', '[Áudio]', '[Audio]'];
+      
+      if (message.body && message.body.trim() && !audioPlaceholders.includes(message.body.trim())) {
+        return message.body;
+      }
+      
+      return null;
+    } catch (error: any) {
+      logger.error(`[AUDIO] Erro ao buscar transcrição existente: ${error.message}`);
+      return null;
+    }
+  }
+  
+  /**
+   * Transcreve áudio sob demanda usando configuração do node
+   */
+  private static async transcribeAudioOnDemand(
+    messageId: number,
+    companyId: number,
+    audioConfig: any // IAudioTranscriptionConfig
+  ): Promise<string> {
+    
+    // 1. Determinar API key (node ou empresa)
+    let apiKey = audioConfig.apiKey;
+    
+    if (!apiKey) {
+      // Buscar API key da empresa
+      const CompaniesSettings = (await import("../../../models/CompaniesSettings")).default;
+      const settings = await CompaniesSettings.findOne({
+        where: { companyId }
+      });
+      
+      if (!settings) {
+        throw new Error(`Configurações da empresa ${companyId} não encontradas`);
+      }
+      
+      const provider = audioConfig.provider || 'groq';
+      
+      switch (provider) {
+        case 'groq':
+          apiKey = settings.aiTranscriberGroqApiKey;
+          break;
+        case 'openai':
+          apiKey = settings.aiTranscriberOpenAiApiKey;
+          break;
+        case 'gemini':
+          apiKey = settings.aiTranscriberGeminiApiKey;
+          break;
+      }
+      
+      if (!apiKey) {
+        throw new Error(`API key não configurada para ${provider}`);
+      }
+    }
+    
+    // 2. Criar transcriptor
+    const model = audioConfig.model || 'whisper-large-v3-turbo';
+    
+    const { AudioTranscriptorFactory } = await import("../../AudioTranscriptor/AudioTranscriptorFactory");
+    
+    const transcriptor = AudioTranscriptorFactory.createFromModel(model, {
+      openai: audioConfig.provider === 'openai' ? apiKey : '',
+      groq: audioConfig.provider === 'groq' ? apiKey : '',
+      gemini: audioConfig.provider === 'gemini' ? apiKey : ''
+    });
+    
+    // 3. Transcrever
+    const TranscribeAudioMessageService = (await import("../../TranscriberServices/TranscribeAudioMessageService")).default;
+    
+    const transcription = await TranscribeAudioMessageService({
+      messageId,
+      transcriptor,
+      transcriptorModel: model
+    });
+    
+    return transcription;
   }
   
   /**

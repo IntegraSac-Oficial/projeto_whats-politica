@@ -850,3 +850,5 @@ MIN_MESSAGES_PER_SECOND=0.017
 - Documentação deve ser mantida atualizada durante todo o processo
 
 
+
+

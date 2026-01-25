@@ -280,3 +280,5 @@ if (dataLimite < new Date().getTime()) {
 O problema principal é que o sistema foi projetado para intervalos pequenos de importação. Para intervalos grandes (>15 dias), a lógica de timeout de 15 segundos não funciona porque o WhatsApp continua enviando eventos enquanto carrega o histórico, resetando continuamente o contador. Isso causa um loop infinito onde o sistema nunca sai da fase de preparação.
 
 
+
+

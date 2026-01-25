@@ -388,6 +388,15 @@ export interface IActiveMessageNode extends IBaseNode {
 
 export type TIAModel = 'openai' | 'anthropic' | 'gemini' | 'ollama' | 'custom' | 'groq';
 
+// ========== CONFIGURAÇÃO DE TRANSCRIÇÃO DE ÁUDIO ==========
+export interface IAudioTranscriptionConfig {
+  enabled: boolean; // Habilita aceitação de áudio
+  provider?: 'groq' | 'openai' | 'gemini'; // Provedor de transcrição
+  apiKey?: string; // API key específica (opcional - usa da empresa se vazio)
+  model?: string; // Modelo de transcrição
+  fallbackBehavior?: 'ignore' | 'error' | 'placeholder'; // Comportamento quando áudio não pode ser transcrito
+}
+
 export interface IIAAgentNodeData {
   name?: string; // Nome do agente (opcional)
   model: TIAModel;
@@ -420,6 +429,9 @@ export interface IIAAgentNodeData {
     source: 'user_message' | 'variable' | 'previous_node'; // Fonte do input
     variableName?: string; // Usado se source = 'variable'
   };
+  
+  // ========== NOVO: CONFIGURAÇÃO DE ÁUDIO ==========
+  audioConfig?: IAudioTranscriptionConfig;
   
   // ========== NOVO: MODO AUTÔNOMO ==========
   autonomousConfig?: {
@@ -481,6 +493,9 @@ export interface IClassifierNodeData {
     source: 'user_message' | 'variable' | 'previous_node'; // Fonte do input
     variableName?: string; // Usado se source = 'variable'
   };
+  
+  // ========== NOVO: CONFIGURAÇÃO DE ÁUDIO ==========
+  audioConfig?: IAudioTranscriptionConfig;
 }
 
 export interface IClassifierNode extends IBaseNode {

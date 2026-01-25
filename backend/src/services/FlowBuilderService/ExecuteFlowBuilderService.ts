@@ -433,6 +433,23 @@ class ExecuteFlowBuilderService {
     
     logger.info(`🔧 [CONTEXT DEBUG] Merged variables (before system variables): ${JSON.stringify(variables)}`);
     
+    // ========== NOVO: BUSCAR ÚLTIMA MENSAGEM PARA DETECTAR ÁUDIO ==========
+    let lastMessage: any = null;
+    try {
+      const Message = (await import("../../models/Message")).default;
+      lastMessage = await Message.findOne({
+        where: { ticketId: ticket.id },
+        order: [['createdAt', 'DESC']],
+        limit: 1
+      });
+      
+      if (lastMessage) {
+        logger.info(`🔧 [CONTEXT DEBUG] Última mensagem encontrada: id=${lastMessage.id}, mediaType=${lastMessage.mediaType}`);
+      }
+    } catch (error: any) {
+      logger.warn(`Failed to load last message: ${error.message}`);
+    }
+    
     // Load full ticket with relations for system variables (queue, whatsapp, company)
     let fullTicket: Ticket;
     try {
@@ -495,7 +512,11 @@ class ExecuteFlowBuilderService {
         connection: connectionName, // Connection/WhatsApp name (not ID)
         protocol: protocolValue, // Protocol format
         nameCompany: companyName, // Company name
-        name_company: companyName // Alias for nameCompany (some systems use underscore)
+        name_company: companyName, // Alias for nameCompany (some systems use underscore)
+        // ========== NOVO: INFORMAÇÕES DE ÁUDIO ==========
+        _messageId: lastMessage?.id, // ID da última mensagem (para transcrição)
+        _originalMediaType: lastMessage?.mediaType, // Tipo de mídia (audio, text, image, etc)
+        _companyId: companyId // Company ID (para transcrição de áudio)
       }
     };
     
