@@ -19,7 +19,9 @@ export class ClassifierNodeExecutor {
    */
   static async execute(
     node: IClassifierNode,
-    variables: Record<string, any>
+    variables: Record<string, any>,
+    // NOVO: Input do node anterior (para receber resumo de conversa)
+    nodeInput?: { conversationSummary?: any; message?: string }
   ): Promise<ClassifierExecutorResult> {
     try {
       const { 
@@ -61,6 +63,12 @@ export class ClassifierNodeExecutor {
       logger.info(`[Classifier] Executando nó Classificador ${node.id}`);
       logger.info(`[Classifier] Modelo: ${model}/${modelName}`);
       logger.info(`[Classifier] Saídas configuradas: ${outputs.length}`);
+      
+      // Verificar se recebeu resumo de conversa anterior
+      if (nodeInput?.conversationSummary) {
+        logger.info(`[Classifier] 📋 Recebeu resumo de conversa anterior do agente autônomo`);
+        logger.info(`[Classifier] Resumo:`, JSON.stringify(nodeInput.conversationSummary, null, 2));
+      }
 
       // 1. Interpolar variáveis nos prompts
       logger.info(`[Classifier] ========== INTERPOLAÇÃO DE VARIÁVEIS ==========`);
@@ -68,42 +76,64 @@ export class ClassifierNodeExecutor {
       logger.info(`[Classifier] Valores das variáveis principais:`, {
         mensagem_usuario: variables.mensagem_usuario,
         message: variables.message,
-        userInput: variables.userInput
+        userInput: variables.userInput,
+        conversationSummary: variables.conversationSummary
       });
       logger.info(`[Classifier] userPromptTemplate original: '${userPromptTemplate || "{{message}}"}'`);
       
-      const processedSystemPrompt = this.replaceVariables(systemPrompt, variables);
+      // Processar system prompt com contexto adicional se houver resumo
+      let processedSystemPrompt = this.replaceVariables(systemPrompt, variables);
+      
+      // Se recebeu resumo, adicionar contexto ao system prompt
+      if (nodeInput?.conversationSummary) {
+        const summary = nodeInput.conversationSummary;
+        const contextPrompt = `
+[CONTEXTO DA CONVERSA ANTERIOR]
+Cliente: ${summary.clientName || 'Cliente'}
+Estava falando sobre: ${summary.context || 'Conversa anterior'}
+Última mensagem: ${summary.lastMessage || ''}
+Intenção detectada: ${summary.detectedIntent || 'não identificada'}
+Tópicos mencionados: ${summary.keyTopics?.join(', ') || 'nenhum'}
+
+Use este contexto para fazer uma classificação mais precisa da mensagem atual do usuário.
+        `.trim();
+        
+        processedSystemPrompt = `${processedSystemPrompt}\n\n${contextPrompt}`;
+        logger.info(`[Classifier] ✅ Contexto de conversa anterior adicionado ao system prompt`);
+      }
+      
+      // ========== NOVO: RESOLVER INPUT BASEADO NA CONFIGURAÇÃO ==========
+      const resolvedInput = this.resolveInput(node.data, variables, nodeInput);
+      
+      // IMPORTANTE: Sobrescrever as variáveis de mensagem com o input resolvido
+      // Isso garante que {{message}} e {{mensagem_usuario}} usem o input correto
+      variables.message = resolvedInput;
+      variables.mensagem_usuario = resolvedInput;
+      variables._resolvedInput = resolvedInput; // Manter para compatibilidade
+      
+      logger.info(`[Classifier] Input resolvido (primeiros 200 chars): ${resolvedInput.substring(0, 200)}...`);
       
       // Verificar se o template contém QUALQUER variável (padrão {{...}})
-      // O template deve aceitar qualquer variável, não apenas as 3 conhecidas
       const templateHasAnyVariable = userPromptTemplate && /\{\{[^}]+\}\}/.test(userPromptTemplate);
       
       let processedUserPrompt: string;
       
-      // Se o template NÃO contém NENHUMA variável (texto estático) E temos mensagem_usuario/message/userInput nas variáveis,
-      // significa que estamos em modo de TESTE e o usuário quer usar a mensagem de teste diretamente
-      // IMPORTANTE: Em produção, a variável "message" sempre existe, mas só entramos em modo teste
-      // se o template for realmente texto estático (sem variáveis)
-      if (!templateHasAnyVariable && (variables.mensagem_usuario || variables.message || variables.userInput)) {
-        // Usar diretamente a mensagem de teste (prioridade: mensagem_usuario > message > userInput)
-        processedUserPrompt = variables.mensagem_usuario || variables.message || variables.userInput || "";
-        logger.info(`[Classifier] 🔄 MODO TESTE DETECTADO: Template não contém variáveis (texto estático), usando mensagem de teste diretamente`);
-        logger.info(`[Classifier] Mensagem de teste usada: '${processedUserPrompt}'`);
+      // Se o template NÃO contém NENHUMA variável (texto estático)
+      if (!templateHasAnyVariable) {
+        // Usar o template como está (texto estático)
+        processedUserPrompt = userPromptTemplate || resolvedInput;
+        logger.info(`[Classifier] Template é texto estático, usando como está`);
       } else {
         // Processar normalmente com substituição de variáveis
-        // O replaceVariables processa QUALQUER variável que esteja no objeto variables
         processedUserPrompt = this.replaceVariables(userPromptTemplate || "{{message}}", variables);
-        logger.info(`[Classifier] Template processado normalmente com substituição de variáveis`);
-        if (templateHasAnyVariable) {
-          logger.info(`[Classifier] Template contém variável(is) - processando todas as variáveis disponíveis`);
-        }
+        logger.info(`[Classifier] Template processado com substituição de variáveis`);
       }
 
       logger.info(`[Classifier] System prompt processado: ${processedSystemPrompt.substring(0, 200)}...`);
       logger.info(`[Classifier] User prompt processado: '${processedUserPrompt}'`);
       logger.info(`[Classifier] User prompt processado (primeiros 200 chars): ${processedUserPrompt.substring(0, 200)}...`);
       
-      // Verificar se a substituição funcionou (apenas se não estivermos em modo teste)
+      // Verificar se a substituição funcionou
       if (templateHasAnyVariable && processedUserPrompt.includes('{{')) {
         logger.warn(`[Classifier] ⚠️ ATENÇÃO: Ainda há placeholders não substituídos no userPrompt: '${processedUserPrompt}'`);
         logger.warn(`[Classifier] Isso pode indicar que a variável não foi encontrada ou está com nome diferente.`);
@@ -263,7 +293,37 @@ export class ClassifierNodeExecutor {
           status: apiError.response?.status,
           data: apiError.response?.data
         });
-        throw new Error(apiError.response?.data?.error?.message || apiError.message || `Erro ao chamar API ${model}`);
+        
+        // ========== TRATAMENTO DE RATE LIMIT ==========
+        const errorMessage = apiError.response?.data?.error?.message || apiError.message || '';
+        const isRateLimit = apiError.response?.status === 429 || errorMessage.toLowerCase().includes('rate limit');
+        
+        if (isRateLimit) {
+          logger.warn(`[Classifier] ⚠️ RATE LIMIT detectado! Não enviando erro técnico para o cliente.`);
+          
+          // Extrair tempo de espera sugerido (se disponível)
+          const waitTimeMatch = errorMessage.match(/try again in ([\d.]+)s/i);
+          const waitTime = waitTimeMatch ? parseFloat(waitTimeMatch[1]) : null;
+          
+          if (waitTime) {
+            logger.info(`[Classifier] API sugere aguardar ${waitTime}s antes de tentar novamente`);
+          }
+          
+          // Retornar erro especial de rate limit (será tratado pelo ExecuteFlowBuilderService)
+          return {
+            success: false,
+            error: 'RATE_LIMIT_EXCEEDED',
+            selectedOutput: undefined,
+            outputs: {
+              errorType: 'rate_limit',
+              waitTime: waitTime,
+              originalError: errorMessage
+            }
+          };
+        }
+        
+        // Outros erros: lançar normalmente
+        throw new Error(errorMessage || `Erro ao chamar API ${model}`);
       }
 
       // 6. Extrair a resposta do assistente baseado no modelo
@@ -579,6 +639,51 @@ export class ClassifierNodeExecutor {
   }
 
   /**
+   * Resolve o input baseado na configuração do node
+   */
+  private static resolveInput(
+    nodeData: any,
+    variables: Record<string, any>,
+    nodeInput?: { conversationSummary?: any; message?: string; previousNodeOutput?: string }
+  ): string {
+    const inputConfig = nodeData.inputConfig;
+    
+    // Se não houver configuração, usar comportamento padrão (mensagem do usuário)
+    if (!inputConfig || inputConfig.source === 'user_message') {
+      logger.info(`[Classifier INPUT] Usando mensagem do usuário (padrão)`);
+      return variables.message || variables.mensagem_usuario || variables.userInput || '';
+    }
+    
+    // Se for variável específica
+    if (inputConfig.source === 'variable' && inputConfig.variableName) {
+      const value = variables[inputConfig.variableName];
+      logger.info(`[Classifier INPUT] Usando variável específica: ${inputConfig.variableName} = ${value}`);
+      return value || '';
+    }
+    
+    // Se for output do node anterior
+    if (inputConfig.source === 'previous_node') {
+      if (nodeInput?.previousNodeOutput) {
+        logger.info(`[Classifier INPUT] Usando output do node anterior: ${nodeInput.previousNodeOutput.substring(0, 100)}...`);
+        return nodeInput.previousNodeOutput;
+      } else if (nodeInput?.conversationSummary) {
+        // Se não houver output direto, mas houver resumo (fallback de agente autônomo)
+        const summary = nodeInput.conversationSummary;
+        const summaryText = `Cliente: ${summary.clientName}\nContexto: ${summary.context}\nÚltima mensagem: ${summary.lastMessage}\nIntenção: ${summary.detectedIntent}`;
+        logger.info(`[Classifier INPUT] Usando resumo do node anterior (fallback autônomo)`);
+        return summaryText;
+      } else {
+        logger.warn(`[Classifier INPUT] ⚠️ Output do node anterior não disponível, usando mensagem do usuário como fallback`);
+        return variables.message || variables.mensagem_usuario || variables.userInput || '';
+      }
+    }
+    
+    // Fallback
+    logger.warn(`[Classifier INPUT] ⚠️ Configuração de input inválida, usando mensagem do usuário`);
+    return variables.message || variables.mensagem_usuario || variables.userInput || '';
+  }
+  
+  /**
    * Replace variables in text with actual values
    */
   private static replaceVariables(text: string, variables: Record<string, any>): string {
@@ -595,8 +700,9 @@ export class ClassifierNodeExecutor {
     sortedKeys.forEach(key => {
       const placeholder = `{{${key}}}`;
       const value = String(variables[key] ?? "");
-      // Use regex for more reliable replacement
-      const regex = new RegExp(placeholder.replace(/[{}]/g, '\\$&'), 'g');
+      // Escape special regex characters in the placeholder
+      const escapedPlaceholder = placeholder.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+      const regex = new RegExp(escapedPlaceholder, 'g');
       result = result.replace(regex, value);
     });
 

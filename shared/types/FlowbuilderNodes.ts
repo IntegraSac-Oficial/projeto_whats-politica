@@ -414,6 +414,39 @@ export interface IIAAgentNodeData {
   setters?: Record<string, string>;
   customHeaders?: Record<string, string>;
   apiKey?: string;
+  
+  // ========== NOVO: CONFIGURAÇÃO DE ENTRADA ==========
+  inputConfig?: {
+    source: 'user_message' | 'variable' | 'previous_node'; // Fonte do input
+    variableName?: string; // Usado se source = 'variable'
+  };
+  
+  // ========== NOVO: MODO AUTÔNOMO ==========
+  autonomousConfig?: {
+    // Ativação
+    enabled: boolean;
+    
+    // Auto-avaliação
+    selfEvaluationPrompt?: string; // Prompt para o agente decidir se pode responder
+    
+    // Limites
+    maxInteractions?: number; // Máximo de loops antes de forçar fallback (padrão: 10)
+    
+    // Fallback
+    enableFallback?: boolean; // Habilita saída de fallback
+    generateSummary?: boolean; // Gera resumo ao sair
+    summaryPrompt?: string; // Opcional: prompt customizado para resumo
+    
+    // Timeout
+    timeout?: {
+      enabled: boolean;
+      duration: number; // Em segundos (padrão: 300)
+      action: 'fallback' | 'end_flow' | 'transfer_agent';
+    };
+    
+    // Variáveis (opcional)
+    saveSummaryToVariable?: string; // Nome da variável para salvar resumo
+  };
 }
 
 export interface IIAAgentNode extends IBaseNode {
@@ -442,6 +475,12 @@ export interface IClassifierNodeData {
     value: string;
   }>;
   variablesTestValues?: Record<string, string>;
+  
+  // ========== NOVO: CONFIGURAÇÃO DE ENTRADA ==========
+  inputConfig?: {
+    source: 'user_message' | 'variable' | 'previous_node'; // Fonte do input
+    variableName?: string; // Usado se source = 'variable'
+  };
 }
 
 export interface IClassifierNode extends IBaseNode {

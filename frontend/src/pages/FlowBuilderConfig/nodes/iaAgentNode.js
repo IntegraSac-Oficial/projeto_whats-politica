@@ -183,6 +183,7 @@ const IAAgentNode = ({ data, selected, id, isConnectable }) => {
   const modelName = data?.modelName || 'Não configurado';
   const systemPrompt = data?.systemPrompt || '';
   const enableMemory = data?.enableMemory || false;
+  const autonomousEnabled = data?.autonomousConfig?.enabled || false;
   
   // Use data.label if available (from header editing), otherwise use data.name or default title
   const displayTitle = data?.label ? fixEncoding(data.label) : (data?.name || 'Agente IA');
@@ -248,6 +249,22 @@ const IAAgentNode = ({ data, selected, id, isConnectable }) => {
               backgroundColor: theme.palette.info.main,
               color: theme.palette.info.contrastText,
               height: '16px',
+              fontSize: '9px',
+              marginRight: theme.spacing(0.5)
+            }}
+            size="small"
+          />
+        )}
+
+        {/* Autonomous Badge */}
+        {autonomousEnabled && (
+          <Chip
+            label="Autônomo"
+            className={classes.memoryBadge}
+            style={{
+              backgroundColor: '#10b981',
+              color: '#fff',
+              height: '16px',
               fontSize: '9px'
             }}
             size="small"
@@ -287,24 +304,102 @@ const IAAgentNode = ({ data, selected, id, isConnectable }) => {
         isConnectable={isConnectable}
       />
 
-      {/* Handle de saída (bottom) */}
-      <Handle
-        type="source"
-        position={Position.Bottom}
-        id="ia-agent-source"
-        style={{
-          width: 10,
-          height: 10,
-          backgroundColor: theme.palette.type === 'dark' ? '#fff' : '#000',
-          border: `3px solid ${currentNodeColor}`,
-          bottom: -12,
-          left: '50%',
-          transform: 'translateX(-50%)',
-          borderRadius: '50%',
-          cursor: 'crosshair'
-        }}
-        isConnectable={isConnectable}
-      />
+      {/* Handle de saída - comportamento diferente se autônomo */}
+      {!autonomousEnabled ? (
+        // Modo normal: saída padrão
+        <Handle
+          type="source"
+          position={Position.Bottom}
+          id="ia-agent-source"
+          style={{
+            width: 10,
+            height: 10,
+            backgroundColor: theme.palette.type === 'dark' ? '#fff' : '#000',
+            border: `3px solid ${currentNodeColor}`,
+            bottom: -12,
+            left: '50%',
+            transform: 'translateX(-50%)',
+            borderRadius: '50%',
+            cursor: 'crosshair'
+          }}
+          isConnectable={isConnectable}
+        />
+      ) : (
+        // Modo autônomo: apenas handle de fallback
+        <>
+          {/* Indicador visual de loop */}
+          <Box
+            style={{
+              position: 'absolute',
+              bottom: -8,
+              left: '50%',
+              transform: 'translateX(-50%)',
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'center',
+              width: 24,
+              height: 24,
+              borderRadius: '50%',
+              backgroundColor: currentNodeColor,
+              border: `2px solid ${theme.palette.type === 'dark' ? '#1e1e1e' : '#ffffff'}`,
+              boxShadow: '0 2px 8px rgba(0, 0, 0, 0.2)',
+              zIndex: 10
+            }}
+          >
+            <Typography
+              style={{
+                fontSize: '14px',
+                color: '#fff',
+                fontWeight: 'bold',
+                lineHeight: 1
+              }}
+            >
+              ↻
+            </Typography>
+          </Box>
+          
+          {/* Handle de fallback */}
+          <Handle
+            type="source"
+            position={Position.Right}
+            id="fallback"
+            style={{
+              width: 12,
+              height: 12,
+              backgroundColor: '#ef4444',
+              border: `3px solid ${theme.palette.type === 'dark' ? '#1e1e1e' : '#ffffff'}`,
+              right: -6,
+              top: '50%',
+              transform: 'translateY(-50%)',
+              borderRadius: '50%',
+              cursor: 'crosshair',
+              boxShadow: '0 2px 8px rgba(239, 68, 68, 0.4)'
+            }}
+            isConnectable={isConnectable}
+          />
+          
+          {/* Label do fallback */}
+          <Box
+            style={{
+              position: 'absolute',
+              right: -70,
+              top: '50%',
+              transform: 'translateY(-50%)',
+              backgroundColor: '#ef4444',
+              color: '#fff',
+              padding: '2px 6px',
+              borderRadius: '4px',
+              fontSize: '9px',
+              fontWeight: 'bold',
+              whiteSpace: 'nowrap',
+              pointerEvents: 'none',
+              boxShadow: '0 2px 4px rgba(0, 0, 0, 0.2)'
+            }}
+          >
+            FALLBACK
+          </Box>
+        </>
+      )}
     </Paper>
   );
 };

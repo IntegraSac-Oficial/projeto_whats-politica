@@ -282,6 +282,21 @@ export default function FlowBuilderAddIAAgentModal({
   
   // Estado para o menu de seleção de variável existente
   const [variableSelectMenuAnchor, setVariableSelectMenuAnchor] = useState(null);
+  
+  // ========== ESTADOS PARA CONFIGURAÇÃO DE ENTRADA ==========
+  const [inputSource, setInputSource] = useState('user_message');
+  const [inputVariableName, setInputVariableName] = useState('');
+  
+  // ========== ESTADOS PARA MODO AUTÔNOMO ==========
+  const [autonomousEnabled, setAutonomousEnabled] = useState(false);
+  const [selfEvaluationPrompt, setSelfEvaluationPrompt] = useState('');
+  const [maxInteractions, setMaxInteractions] = useState(10);
+  const [enableFallback, setEnableFallback] = useState(true);
+  const [generateSummary, setGenerateSummary] = useState(true);
+  const [saveSummaryToVariable, setSaveSummaryToVariable] = useState('');
+  const [timeoutEnabled, setTimeoutEnabled] = useState(false);
+  const [timeoutDuration, setTimeoutDuration] = useState(300);
+  const [timeoutAction, setTimeoutAction] = useState('fallback');
 
   useEffect(() => {
     // Só carregar dados quando o modal estiver aberto
@@ -327,6 +342,27 @@ export default function FlowBuilderAddIAAgentModal({
             }
           }
           setSetters(settersData);
+          
+          // ========== CARREGAR DADOS DE CONFIGURAÇÃO DE ENTRADA ==========
+          if (nodeDataFromProps.inputConfig) {
+            setInputSource(nodeDataFromProps.inputConfig.source || 'user_message');
+            setInputVariableName(nodeDataFromProps.inputConfig.variableName || '');
+          }
+          
+          // ========== CARREGAR DADOS DO MODO AUTÔNOMO ==========
+          if (nodeDataFromProps.autonomousConfig) {
+            setAutonomousEnabled(nodeDataFromProps.autonomousConfig.enabled || false);
+            setSelfEvaluationPrompt(nodeDataFromProps.autonomousConfig.selfEvaluationPrompt || '');
+            setMaxInteractions(nodeDataFromProps.autonomousConfig.maxInteractions || 10);
+            setEnableFallback(nodeDataFromProps.autonomousConfig.enableFallback !== false);
+            setGenerateSummary(nodeDataFromProps.autonomousConfig.generateSummary !== false);
+            setSaveSummaryToVariable(nodeDataFromProps.autonomousConfig.saveSummaryToVariable || '');
+            if (nodeDataFromProps.autonomousConfig.timeout) {
+              setTimeoutEnabled(nodeDataFromProps.autonomousConfig.timeout.enabled || false);
+              setTimeoutDuration(nodeDataFromProps.autonomousConfig.timeout.duration || 300);
+              setTimeoutAction(nodeDataFromProps.autonomousConfig.timeout.action || 'fallback');
+            }
+          }
         }
       } else {
         // Resetar quando não há dados (criação de novo node)
@@ -415,6 +451,25 @@ export default function FlowBuilderAddIAAgentModal({
       tools,
       setters,
       displayResponse,
+      // ========== NOVO: CONFIGURAÇÃO DE ENTRADA ==========
+      inputConfig: {
+        source: inputSource,
+        variableName: inputSource === 'variable' ? inputVariableName : undefined
+      },
+      // ========== NOVO: CONFIGURAÇÃO DE MODO AUTÔNOMO ==========
+      autonomousConfig: autonomousEnabled ? {
+        enabled: true,
+        selfEvaluationPrompt: selfEvaluationPrompt || undefined,
+        maxInteractions: maxInteractions,
+        enableFallback: enableFallback,
+        generateSummary: generateSummary,
+        saveSummaryToVariable: saveSummaryToVariable || undefined,
+        timeout: timeoutEnabled ? {
+          enabled: true,
+          duration: timeoutDuration,
+          action: timeoutAction
+        } : undefined
+      } : undefined,
     };
 
     if (open === 'edit') {
@@ -672,6 +727,11 @@ export default function FlowBuilderAddIAAgentModal({
             <Tab 
               label="Variáveis" 
               icon={<FiCpu style={{ fontSize: '18px' }} />}
+              style={{ color: darkMode ? 'rgba(255, 255, 255, 0.9)' : '#1e293b' }}
+            />
+            <Tab 
+              label="Modo Autônomo" 
+              icon={<FiSettings style={{ fontSize: '18px' }} />}
               style={{ color: darkMode ? 'rgba(255, 255, 255, 0.9)' : '#1e293b' }}
             />
             <Tab 
@@ -1002,6 +1062,97 @@ export default function FlowBuilderAddIAAgentModal({
 
         <TabPanel value={tabValue} index={1}>
           <Grid container spacing={3}>
+            {/* ========== SEÇÃO: CONFIGURAÇÃO DE ENTRADA ========== */}
+            <Grid item xs={12}>
+              <Paper className={classes.sectionPaper}>
+                <Typography variant="h6" gutterBottom style={{ color: darkMode ? 'rgba(255, 255, 255, 0.9)' : '#1e293b', marginBottom: 16 }}>
+                  ⚙️ Configuração de Entrada
+                </Typography>
+                <Typography variant="body2" gutterBottom style={{ color: darkMode ? 'rgba(255, 255, 255, 0.7)' : '#64748b', marginBottom: 16 }}>
+                  Defina de onde o agente receberá a informação para processar
+                </Typography>
+                
+                <FormControl component="fieldset" fullWidth>
+                  <Typography variant="subtitle2" gutterBottom style={{ color: darkMode ? 'rgba(255, 255, 255, 0.9)' : '#1e293b', marginBottom: 8 }}>
+                    Fonte do Input:
+                  </Typography>
+                  <RadioGroup
+                    value={inputSource}
+                    onChange={(e) => setInputSource(e.target.value)}
+                  >
+                    <FormControlLabel
+                      value="user_message"
+                      control={<Radio color="primary" />}
+                      label={
+                        <Box>
+                          <Typography variant="body1" style={{ color: darkMode ? 'rgba(255, 255, 255, 0.9)' : '#1e293b' }}>
+                            Mensagem do usuário (padrão)
+                          </Typography>
+                          <Typography variant="caption" style={{ color: darkMode ? 'rgba(255, 255, 255, 0.6)' : '#94a3b8' }}>
+                            Usa a variável {`{{message}}`} automaticamente
+                          </Typography>
+                        </Box>
+                      }
+                    />
+                    
+                    <FormControlLabel
+                      value="variable"
+                      control={<Radio color="primary" />}
+                      label={
+                        <Box>
+                          <Typography variant="body1" style={{ color: darkMode ? 'rgba(255, 255, 255, 0.9)' : '#1e293b' }}>
+                            Variável específica
+                          </Typography>
+                          <Typography variant="caption" style={{ color: darkMode ? 'rgba(255, 255, 255, 0.6)' : '#94a3b8' }}>
+                            Escolha uma variável existente no fluxo
+                          </Typography>
+                        </Box>
+                      }
+                    />
+                    
+                    {inputSource === 'variable' && (
+                      <Box style={{ marginLeft: 32, marginTop: 8, marginBottom: 16 }}>
+                        <FormControl fullWidth variant="outlined" size="small">
+                          <InputLabel style={{ color: darkMode ? 'rgba(255, 255, 255, 0.7)' : '#64748b' }}>Selecione a variável</InputLabel>
+                          <Select
+                            value={inputVariableName}
+                            onChange={(e) => setInputVariableName(e.target.value)}
+                            label="Selecione a variável"
+                            style={{ color: darkMode ? 'rgba(255, 255, 255, 0.9)' : '#1e293b' }}
+                          >
+                            <MenuItem value="" style={{ color: darkMode ? 'rgba(255, 255, 255, 0.9)' : '#1e293b' }}>
+                              <em>Selecione uma variável</em>
+                            </MenuItem>
+                            {Object.keys(variables || {}).map((varName) => (
+                              <MenuItem key={varName} value={varName} style={{ color: darkMode ? 'rgba(255, 255, 255, 0.9)' : '#1e293b' }}>
+                                {`{{${varName}}}`}
+                              </MenuItem>
+                            ))}
+                          </Select>
+                        </FormControl>
+                      </Box>
+                    )}
+                    
+                    <FormControlLabel
+                      value="previous_node"
+                      control={<Radio color="primary" />}
+                      label={
+                        <Box>
+                          <Typography variant="body1" style={{ color: darkMode ? 'rgba(255, 255, 255, 0.9)' : '#1e293b' }}>
+                            Output do node anterior (automático)
+                          </Typography>
+                          <Typography variant="caption" style={{ color: darkMode ? 'rgba(255, 255, 255, 0.6)' : '#94a3b8' }}>
+                            Pega automaticamente o resultado do node conectado antes
+                          </Typography>
+                        </Box>
+                      }
+                    />
+                  </RadioGroup>
+                </FormControl>
+              </Paper>
+            </Grid>
+            
+            {/* ========== SEÇÃO: PROMPTS ========== */}
             <Grid item xs={12}>
               <TextField
                 label="Prompt do Sistema"
@@ -1394,6 +1545,171 @@ export default function FlowBuilderAddIAAgentModal({
         </TabPanel>
 
         <TabPanel value={tabValue} index={4}>
+          <Typography variant="h6" gutterBottom style={{ color: darkMode ? 'rgba(255, 255, 255, 0.9)' : '#1e293b' }}>
+            Modo Autônomo
+          </Typography>
+          <Typography variant="body2" gutterBottom style={{ color: darkMode ? 'rgba(255, 255, 255, 0.7)' : '#64748b', marginBottom: 16 }}>
+            Configure o agente para responder automaticamente e decidir quando precisa de ajuda
+          </Typography>
+          
+          <FormControlLabel
+            control={
+              <Switch
+                checked={autonomousEnabled}
+                onChange={(e) => setAutonomousEnabled(e.target.checked)}
+                color="primary"
+              />
+            }
+            label={<span style={{ color: darkMode ? 'rgba(255, 255, 255, 0.9)' : '#1e293b' }}>Ativar Modo Autônomo</span>}
+          />
+          
+          {autonomousEnabled && (
+            <>
+              <Divider className={classes.divider} />
+              
+              <Typography variant="subtitle2" gutterBottom style={{ color: darkMode ? 'rgba(255, 255, 255, 0.9)' : '#1e293b' }}>
+                Auto-avaliação
+              </Typography>
+              <Typography variant="body2" gutterBottom style={{ color: darkMode ? 'rgba(255, 255, 255, 0.7)' : '#64748b', marginBottom: 16 }}>
+                O agente avaliará automaticamente se consegue responder adequadamente. Se não conseguir, acionará o fallback.
+              </Typography>
+              
+              <TextField
+                label="Prompt de Auto-avaliação (opcional)"
+                multiline
+                rows={4}
+                value={selfEvaluationPrompt}
+                onChange={(e) => setSelfEvaluationPrompt(e.target.value)}
+                fullWidth
+                placeholder="Deixe vazio para usar avaliação automática"
+                variant="outlined"
+                helperText="Instruções adicionais para o agente avaliar se pode responder (opcional)"
+                className={classes.formControl}
+              />
+              
+              <Divider className={classes.divider} />
+              
+              <Typography variant="subtitle2" gutterBottom style={{ color: darkMode ? 'rgba(255, 255, 255, 0.9)' : '#1e293b' }}>
+                Limites
+              </Typography>
+              
+              <TextField
+                label="Máximo de Interações"
+                type="number"
+                value={maxInteractions}
+                onChange={(e) => setMaxInteractions(Number(e.target.value))}
+                fullWidth
+                inputProps={{ min: 1, max: 50 }}
+                variant="outlined"
+                helperText="Número máximo de loops antes de forçar fallback (padrão: 10)"
+                className={classes.formControl}
+              />
+              
+              <Divider className={classes.divider} />
+              
+              <Typography variant="subtitle2" gutterBottom style={{ color: darkMode ? 'rgba(255, 255, 255, 0.9)' : '#1e293b' }}>
+                Fallback
+              </Typography>
+              
+              <FormControlLabel
+                control={
+                  <Switch
+                    checked={enableFallback}
+                    onChange={(e) => setEnableFallback(e.target.checked)}
+                    color="primary"
+                  />
+                }
+                label={<span style={{ color: darkMode ? 'rgba(255, 255, 255, 0.9)' : '#1e293b' }}>Habilitar Saída de Fallback</span>}
+              />
+              
+              {enableFallback && (
+                <>
+                  <FormControlLabel
+                    control={
+                      <Switch
+                        checked={generateSummary}
+                        onChange={(e) => setGenerateSummary(e.target.checked)}
+                        color="primary"
+                      />
+                    }
+                    label={<span style={{ color: darkMode ? 'rgba(255, 255, 255, 0.9)' : '#1e293b' }}>Gerar Resumo da Conversa</span>}
+                    style={{ marginTop: 8 }}
+                  />
+                  
+                  {generateSummary && (
+                    <FormControl fullWidth variant="outlined" style={{ marginTop: 16 }} className={classes.formControl}>
+                      <InputLabel style={{ color: darkMode ? 'rgba(255, 255, 255, 0.7)' : '#64748b' }}>Salvar Resumo em Variável (opcional)</InputLabel>
+                      <Select
+                        value={saveSummaryToVariable}
+                        onChange={(e) => setSaveSummaryToVariable(e.target.value)}
+                        label="Salvar Resumo em Variável (opcional)"
+                        style={{ color: darkMode ? 'rgba(255, 255, 255, 0.9)' : '#1e293b' }}
+                      >
+                        <MenuItem value="" style={{ color: darkMode ? 'rgba(255, 255, 255, 0.9)' : '#1e293b' }}><em>Não salvar em variável</em></MenuItem>
+                        {Object.keys(variables || {}).map((varName) => (
+                          <MenuItem key={varName} value={varName} style={{ color: darkMode ? 'rgba(255, 255, 255, 0.9)' : '#1e293b' }}>{varName}</MenuItem>
+                        ))}
+                      </Select>
+                      <Typography variant="caption" style={{ color: darkMode ? 'rgba(255, 255, 255, 0.6)' : '#94a3b8', marginTop: 8 }}>
+                        O resumo será salvo como texto formatado. O objeto completo estará em {saveSummaryToVariable}_object
+                      </Typography>
+                    </FormControl>
+                  )}
+                </>
+              )}
+              
+              <Divider className={classes.divider} />
+              
+              <Typography variant="subtitle2" gutterBottom style={{ color: darkMode ? 'rgba(255, 255, 255, 0.9)' : '#1e293b' }}>
+                Timeout
+              </Typography>
+              
+              <FormControlLabel
+                control={
+                  <Switch
+                    checked={timeoutEnabled}
+                    onChange={(e) => setTimeoutEnabled(e.target.checked)}
+                    color="primary"
+                  />
+                }
+                label={<span style={{ color: darkMode ? 'rgba(255, 255, 255, 0.9)' : '#1e293b' }}>Habilitar Timeout de Inatividade</span>}
+              />
+              
+              {timeoutEnabled && (
+                <>
+                  <TextField
+                    label="Duração do Timeout (segundos)"
+                    type="number"
+                    value={timeoutDuration}
+                    onChange={(e) => setTimeoutDuration(Number(e.target.value))}
+                    fullWidth
+                    inputProps={{ min: 30, max: 3600 }}
+                    variant="outlined"
+                    helperText="Tempo de inatividade antes de acionar ação (padrão: 300s = 5min)"
+                    style={{ marginTop: 16 }}
+                    className={classes.formControl}
+                  />
+                  
+                  <FormControl fullWidth variant="outlined" className={classes.formControl}>
+                    <InputLabel style={{ color: darkMode ? 'rgba(255, 255, 255, 0.7)' : '#64748b' }}>Ação ao Atingir Timeout</InputLabel>
+                    <Select
+                      value={timeoutAction}
+                      onChange={(e) => setTimeoutAction(e.target.value)}
+                      label="Ação ao Atingir Timeout"
+                      style={{ color: darkMode ? 'rgba(255, 255, 255, 0.9)' : '#1e293b' }}
+                    >
+                      <MenuItem value="fallback" style={{ color: darkMode ? 'rgba(255, 255, 255, 0.9)' : '#1e293b' }}>Acionar Fallback</MenuItem>
+                      <MenuItem value="end_flow" style={{ color: darkMode ? 'rgba(255, 255, 255, 0.9)' : '#1e293b' }}>Encerrar Fluxo</MenuItem>
+                      <MenuItem value="transfer_agent" style={{ color: darkMode ? 'rgba(255, 255, 255, 0.9)' : '#1e293b' }}>Transferir para Atendente</MenuItem>
+                    </Select>
+                  </FormControl>
+                </>
+              )}
+            </>
+          )}
+        </TabPanel>
+
+        <TabPanel value={tabValue} index={5}>
           <Grid container spacing={3}>
             <Grid item xs={12}>
               <TextField

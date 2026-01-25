@@ -1,13 +1,52 @@
-import { IIAAgentNode } from "@shared/types/FlowbuilderNodes";
+import { IIAAgentNode, IIAAgentNodeData } from "@shared/types/FlowbuilderNodes";
 import logger from "../../../utils/logger";
 import OpenAI from "openai";
 import { GetIAAgentMemoryService, SaveIAAgentMemoryService } from "../IAAgentMemoryService";
 import { limitMessagesToTokenBudget } from "../../../utils/tokenEstimator";
+import { 
+  IAAgentAutonomousOutput, 
+  ConversationSummary, 
+  IAAgentNodeInput 
+} from "@shared/types/FlowExecutionContext";
 
 interface IAAgentExecutorResult {
   success: boolean;
   response?: string;
   error?: string;
+  // NOVO: Propriedades para modo autônomo
+  type?: 'response' | 'fallback' | 'end' | 'transfer';
+  reason?: string;
+  summary?: ConversationSummary;
+  userMessage?: string;
+  shouldContinue?: boolean;
+  transferReason?: string;
+  // NOVO: Propriedades para rate limit
+  isRateLimit?: boolean;
+  waitTime?: number;
+}
+
+/**
+ * Helper function to detect and handle rate limit errors
+ */
+function isRateLimitError(error: any): { isRateLimit: boolean; waitTime?: number; message?: string } {
+  const errorMessage = error.response?.data?.error?.message || error.message || '';
+  const status = error.response?.status;
+  
+  const isRateLimit = status === 429 || errorMessage.toLowerCase().includes('rate limit');
+  
+  if (!isRateLimit) {
+    return { isRateLimit: false };
+  }
+  
+  // Extrair tempo de espera sugerido
+  const waitTimeMatch = errorMessage.match(/try again in ([\d.]+)s/i);
+  const waitTime = waitTimeMatch ? parseFloat(waitTimeMatch[1]) : null;
+  
+  return {
+    isRateLimit: true,
+    waitTime: waitTime || undefined,
+    message: errorMessage
+  };
 }
 
 /**
@@ -21,10 +60,73 @@ export class IAAgentNodeExecutor {
   static async execute(
     node: IIAAgentNode,
     variables: Record<string, any>,
-    conversationHistory: string[] = [],
+    conversationHistory: Array<{role: string; content: string}> = [],
     conversationId?: string,
     flowId?: number,
-    companyId?: number
+    companyId?: number,
+    // NOVO: Input do node anterior (para modo autônomo)
+    nodeInput?: IAAgentNodeInput
+  ): Promise<IAAgentExecutorResult> {
+    try {
+      // Verificar se está em modo autônomo
+      const isAutonomous = node.data.autonomousConfig?.enabled === true;
+      
+      if (isAutonomous) {
+        logger.info(`[IAAgent] 🤖 Modo AUTÔNOMO ativado para node ${node.id}`);
+        return await this.executeAutonomousMode(
+          node,
+          variables,
+          conversationHistory,
+          conversationId,
+          flowId,
+          companyId,
+          nodeInput
+        );
+      }
+      
+      // Modo normal (comportamento atual)
+      logger.info(`[IAAgent] 📝 Modo NORMAL para node ${node.id}`);
+      return await this.executeNormalMode(
+        node,
+        variables,
+        conversationHistory,
+        conversationId,
+        flowId,
+        companyId,
+        nodeInput
+      );
+      
+    } catch (error: any) {
+      const errorMessage = error.response?.data?.error?.message || 
+                          error.response?.data?.message || 
+                          error.message || 
+                          'Unknown error occurred';
+      const errorDetails = error.response?.data ? JSON.stringify(error.response.data) : '';
+      
+      logger.error(`Error executing IA Agent node: ${errorMessage}`, {
+        error: errorMessage,
+        details: errorDetails,
+        stack: error.stack
+      });
+      
+      return {
+        success: false,
+        error: errorMessage
+      };
+    }
+  }
+  
+  /**
+   * Executa agente em modo NORMAL (comportamento atual)
+   */
+  private static async executeNormalMode(
+    node: IIAAgentNode,
+    variables: Record<string, any>,
+    conversationHistory: Array<{role: string; content: string}> = [],
+    conversationId?: string,
+    flowId?: number,
+    companyId?: number,
+    nodeInput?: IAAgentNodeInput
   ): Promise<IAAgentExecutorResult> {
     try {
       const { 
@@ -63,13 +165,16 @@ export class IAAgentNodeExecutor {
       // Process prompts with variables
       const processedSystemPrompt = this.replaceVariables(systemPrompt || "", variables);
       
-      logger.info(`[IAAgent] ========== INTERPOLAÇÃO DE VARIÁVEIS ==========`);
+      logger.info(`[IAAgent] ========== CONFIGURAÇÃO DE ENTRADA ==========`);
+      
+      // ========== NOVO: RESOLVER INPUT BASEADO NA CONFIGURAÇÃO ==========
+      const resolvedInput = this.resolveInput(node.data, variables, nodeInput);
+      
+      // Adicionar o input resolvido às variáveis para uso no template
+      variables._resolvedInput = resolvedInput;
+      
+      logger.info(`[IAAgent] Input resolvido (primeiros 200 chars): ${resolvedInput.substring(0, 200)}...`);
       logger.info(`[IAAgent] Variáveis disponíveis: ${JSON.stringify(Object.keys(variables))}`);
-      logger.info(`[IAAgent] Valores das variáveis principais:`, {
-        mensagem_usuario: variables.mensagem_usuario,
-        message: variables.message,
-        userInput: variables.userInput
-      });
       logger.info(`[IAAgent] userPromptTemplate original: '${userPromptTemplate || "{{message}}"}'`);
       
       // Process user prompt template
@@ -80,42 +185,26 @@ export class IAAgentNodeExecutor {
       userPromptTemplateProcessed = userPromptTemplateProcessed.replace(/\{\{userInput\}\}/g, "{{message}}");
       
       // Verificar se o template contém QUALQUER variável (padrão {{...}})
-      // O template deve aceitar qualquer variável, não apenas as 3 conhecidas
       const templateHasAnyVariable = userPromptTemplateProcessed && /\{\{[^}]+\}\}/.test(userPromptTemplateProcessed);
       
       let processedUserPrompt: string;
       
-      // Se o template NÃO contém NENHUMA variável (texto estático) E temos mensagem_usuario/message/userInput nas variáveis,
-      // significa que estamos em modo de TESTE e o usuário quer usar a mensagem de teste diretamente
-      // IMPORTANTE: Em produção, a variável "message" sempre existe, mas só entramos em modo teste
-      // se o template for realmente texto estático (sem variáveis)
-      if (!templateHasAnyVariable && (variables.mensagem_usuario || variables.message || variables.userInput)) {
-        // Usar diretamente a mensagem de teste (prioridade: mensagem_usuario > message > userInput)
-        processedUserPrompt = variables.mensagem_usuario || variables.message || variables.userInput || "";
-        logger.info(`[IAAgent] 🔄 MODO TESTE DETECTADO: Template não contém variáveis (texto estático), usando mensagem de teste diretamente`);
-        logger.info(`[IAAgent] Mensagem de teste usada: '${processedUserPrompt}'`);
+      // Se o template NÃO contém NENHUMA variável (texto estático)
+      if (!templateHasAnyVariable) {
+        // Usar o template como está (texto estático)
+        processedUserPrompt = userPromptTemplateProcessed;
+        logger.info(`[IAAgent] Template é texto estático, usando como está`);
       } else {
-        // If template doesn't contain {{message}} and is not empty, it means it's a hardcoded text
-        // In this case, use the template as-is (it will be processed for other variables like {{variavel}})
-        // Only if template is empty or undefined, use {{message}} as default
-        if (!userPromptTemplateProcessed || userPromptTemplateProcessed.trim() === "") {
-          userPromptTemplateProcessed = "{{message}}";
-        }
-        
         // Process the template with variables (this will replace {{message}}, {{variavel}}, etc.)
-        // O replaceVariables processa QUALQUER variável que esteja no objeto variables
         processedUserPrompt = this.replaceVariables(userPromptTemplateProcessed, variables);
-        logger.info(`[IAAgent] Template processado normalmente com substituição de variáveis`);
-        if (templateHasAnyVariable) {
-          logger.info(`[IAAgent] Template contém variável(is) - processando todas as variáveis disponíveis`);
-        }
+        logger.info(`[IAAgent] Template processado com substituição de variáveis`);
       }
       
       // Log for debugging
       logger.info(`[IAAgent] User prompt template: "${userPromptTemplateProcessed}" -> Processed: "${processedUserPrompt}"`);
       logger.info(`[IAAgent] User prompt processado (primeiros 200 chars): ${processedUserPrompt.substring(0, 200)}...`);
       
-      // Verificar se a substituição funcionou (apenas se não estivermos em modo teste)
+      // Verificar se a substituição funcionou
       if (templateHasAnyVariable && processedUserPrompt.includes('{{')) {
         logger.warn(`[IAAgent] ⚠️ ATENÇÃO: Ainda há placeholders não substituídos no userPrompt: '${processedUserPrompt}'`);
         logger.warn(`[IAAgent] Isso pode indicar que a variável não foi encontrada ou está com nome diferente.`);
@@ -208,80 +297,95 @@ export class IAAgentNodeExecutor {
       // Preparar mensagens com histórico se memória estiver habilitada
       const useMemory = enableMemory && memoryMessages.length > 0;
 
-      switch (model) {
-        case "openai":
-          response = await this.executeOpenAI({
-            apiKey,
-            modelName,
-            systemPrompt: processedSystemPrompt,
-            userPrompt: processedUserPrompt,
-            temperature,
-            maxTokens,
-            conversationHistory: useMemory ? memoryMessages : (conversationHistory || [])
-          });
-          break;
+      try {
+        switch (model) {
+          case "openai":
+            response = await this.executeOpenAI({
+              apiKey,
+              modelName,
+              systemPrompt: processedSystemPrompt,
+              userPrompt: processedUserPrompt,
+              temperature,
+              maxTokens,
+              conversationHistory: useMemory ? memoryMessages : (conversationHistory || [])
+            });
+            break;
 
-        case "anthropic":
-          response = await this.executeAnthropic({
-            apiKey,
-            modelName,
-            systemPrompt: processedSystemPrompt,
-            userPrompt: processedUserPrompt,
-            temperature,
-            maxTokens,
-            conversationHistory: useMemory ? memoryMessages : []
-          });
-          break;
+          case "anthropic":
+            response = await this.executeAnthropic({
+              apiKey,
+              modelName,
+              systemPrompt: processedSystemPrompt,
+              userPrompt: processedUserPrompt,
+              temperature,
+              maxTokens,
+              conversationHistory: useMemory ? memoryMessages : []
+            });
+            break;
 
-        case "gemini":
-          response = await this.executeGemini({
-            apiKey,
-            modelName,
-            systemPrompt: processedSystemPrompt,
-            userPrompt: processedUserPrompt,
-            temperature,
-            maxTokens,
-            conversationHistory: useMemory ? memoryMessages : []
-          });
-          break;
+          case "gemini":
+            response = await this.executeGemini({
+              apiKey,
+              modelName,
+              systemPrompt: processedSystemPrompt,
+              userPrompt: processedUserPrompt,
+              temperature,
+              maxTokens,
+              conversationHistory: useMemory ? memoryMessages : []
+            });
+            break;
 
-        case "groq":
-          response = await this.executeGroq({
-            apiKey,
-            modelName,
-            systemPrompt: processedSystemPrompt,
-            userPrompt: processedUserPrompt,
-            temperature,
-            maxTokens,
-            conversationHistory: useMemory ? memoryMessages : []
-          });
-          break;
+          case "groq":
+            response = await this.executeGroq({
+              apiKey,
+              modelName,
+              systemPrompt: processedSystemPrompt,
+              userPrompt: processedUserPrompt,
+              temperature,
+              maxTokens,
+              conversationHistory: useMemory ? memoryMessages : []
+            });
+            break;
 
-        case "ollama":
-          response = await this.executeOllama({
-            endpoint: customEndpoint || "http://localhost:11434",
-            modelName,
-            systemPrompt: processedSystemPrompt,
-            userPrompt: processedUserPrompt,
-            temperature,
-            conversationHistory: useMemory ? memoryMessages : []
-          });
-          break;
+          case "ollama":
+            response = await this.executeOllama({
+              endpoint: customEndpoint || "http://localhost:11434",
+              modelName,
+              systemPrompt: processedSystemPrompt,
+              userPrompt: processedUserPrompt,
+              temperature,
+              conversationHistory: useMemory ? memoryMessages : []
+            });
+            break;
 
-        case "custom":
-          response = await this.executeCustom({
-            endpoint: customEndpoint || "",
-            modelName,
-            systemPrompt: processedSystemPrompt,
-            userPrompt: processedUserPrompt,
-            temperature,
-            maxTokens,
-            conversationHistory: useMemory ? memoryMessages : []
-          });
-          break;
+          case "custom":
+            response = await this.executeCustom({
+              endpoint: customEndpoint || "",
+              modelName,
+              systemPrompt: processedSystemPrompt,
+              userPrompt: processedUserPrompt,
+              temperature,
+              maxTokens,
+              conversationHistory: useMemory ? memoryMessages : []
+            });
+            break;
 
-        default:
-          throw new Error(`Unsupported IA model: ${model}`);
+          default:
+            throw new Error(`Unsupported IA model: ${model}`);
+        }
+      } catch (error: any) {
+        // Verificar se é erro de rate limit
+        if (error.message === 'RATE_LIMIT_EXCEEDED' && error.isRateLimit) {
+          logger.error(`[IAAgent Normal Mode] Rate limit detectado`);
+          return {
+            success: false,
+            error: 'RATE_LIMIT_EXCEEDED',
+            isRateLimit: true,
+            waitTime: error.waitTime
+          };
+        }
+        // Se não for rate limit, lançar erro normalmente
+        throw error;
       }
 
       // Salvar mensagens na memória se habilitado
@@ -368,7 +472,6 @@ export class IAAgentNodeExecutor {
         success: true,
         response
       };
-
     } catch (error: any) {
       const errorMessage = error.response?.data?.error?.message || 
                           error.response?.data?.message || 
@@ -376,7 +479,7 @@ export class IAAgentNodeExecutor {
                           'Unknown error occurred';
       const errorDetails = error.response?.data ? JSON.stringify(error.response.data) : '';
       
-      logger.error(`Error executing IA Agent node: ${errorMessage}`, {
+      logger.error(`Error executing IA Agent node (normal mode): ${errorMessage}`, {
         error: errorMessage,
         details: errorDetails,
         stack: error.stack
@@ -387,6 +490,437 @@ export class IAAgentNodeExecutor {
         error: errorMessage
       };
     }
+  }
+  
+  /**
+   * Executa agente em modo AUTÔNOMO
+   * O agente responde automaticamente, escuta a próxima mensagem e decide se continua ou aciona fallback
+   */
+  private static async executeAutonomousMode(
+    node: IIAAgentNode,
+    variables: Record<string, any>,
+    conversationHistory: Array<{role: string; content: string}> = [],
+    conversationId?: string,
+    flowId?: number,
+    companyId?: number,
+    nodeInput?: IAAgentNodeInput
+  ): Promise<IAAgentExecutorResult> {
+    
+    const config = node.data.autonomousConfig!;
+    const { 
+      model, 
+      modelName, 
+      systemPrompt, 
+      userPromptTemplate,
+      temperature, 
+      maxTokens,
+      openaiApiKey,
+      anthropicApiKey,
+      geminiApiKey,
+      groqApiKey,
+      customEndpoint,
+      enableMemory,
+      memoryTurnLimit,
+      memoryContextWindow
+    } = node.data;
+    
+    logger.info(`[AUTONOMOUS] ========== INICIANDO MODO AUTÔNOMO ==========`);
+    logger.info(`[AUTONOMOUS] Node: ${node.id}`);
+    logger.info(`[AUTONOMOUS] ConversationId: ${conversationId}`);
+    logger.info(`[AUTONOMOUS] FlowId: ${flowId}`);
+    logger.info(`[AUTONOMOUS] CompanyId: ${companyId}`);
+    
+    // 1. Verificar timeout (se habilitado)
+    if (config.timeout?.enabled && conversationId && flowId && companyId) {
+      const timeoutResult = await this.checkTimeout(
+        conversationId,
+        node.id,
+        flowId,
+        companyId,
+        config.timeout,
+        conversationHistory,
+        variables,
+        node.data
+      );
+      
+      if (timeoutResult) {
+        logger.info(`[AUTONOMOUS] ⏱️ Timeout acionado`);
+        return timeoutResult;
+      }
+    }
+    
+    // 2. Verificar limite de interações (se habilitado)
+    const maxInteractions = config.maxInteractions || 10;
+    const interactionCount = await this.getInteractionCount(
+      conversationId || '',
+      node.id,
+      flowId || 0,
+      companyId || 0
+    );
+    
+    if (interactionCount >= maxInteractions) {
+      logger.info(`[AUTONOMOUS] 🔄 Limite de interações atingido: ${interactionCount}/${maxInteractions}`);
+      
+      // Gerar resumo e acionar fallback
+      if (config.enableFallback && config.generateSummary) {
+        const summary = await this.generateConversationSummary(
+          conversationHistory,
+          variables,
+          node.data
+        );
+        
+        // Salvar resumo em variável (se configurado)
+        if (config.saveSummaryToVariable) {
+          // Salvar como string formatada para exibição
+          variables[config.saveSummaryToVariable] = this.formatSummaryAsString(summary);
+          // Também salvar o objeto completo em uma variável separada (para uso programático)
+          variables[`${config.saveSummaryToVariable}_object`] = summary;
+        }
+        
+        return {
+          success: true,
+          type: 'fallback',
+          reason: 'max_interactions',
+          summary: summary,
+          userMessage: variables.message || '',
+          response: undefined
+        };
+      }
+    }
+    
+    // 3. Preparar system prompt com auto-avaliação
+    const enhancedSystemPrompt = this.buildAutonomousSystemPrompt(
+      systemPrompt,
+      config.selfEvaluationPrompt
+    );
+    
+    // 4. ========== NOVO: RESOLVER INPUT BASEADO NA CONFIGURAÇÃO ==========
+    const resolvedInput = this.resolveInput(node.data, variables, nodeInput);
+    
+    // Adicionar o input resolvido às variáveis
+    variables._resolvedInput = resolvedInput;
+    
+    logger.info(`[AUTONOMOUS] Input resolvido (primeiros 200 chars): ${resolvedInput.substring(0, 200)}...`);
+    
+    // 5. Preparar user prompt com contexto (se vem de fallback)
+    let contextualizedUserPrompt = userPromptTemplate || "{{message}}";
+    
+    if (nodeInput?.conversationSummary) {
+      logger.info(`[AUTONOMOUS] 📋 Recebeu resumo de conversa anterior`);
+      logger.info(`[AUTONOMOUS] Resumo:`, JSON.stringify(nodeInput.conversationSummary, null, 2));
+      
+      // Adicionar contexto do resumo ao prompt
+      const contextPrompt = `
+[CONTEXTO DA CONVERSA ANTERIOR]
+Cliente: ${nodeInput.conversationSummary.clientName}
+Estava falando sobre: ${nodeInput.conversationSummary.context}
+Última mensagem: ${nodeInput.conversationSummary.lastMessage}
+Intenção detectada: ${nodeInput.conversationSummary.detectedIntent}
+
+[MENSAGEM ATUAL DO USUÁRIO]
+{{message}}
+
+Use o contexto acima para dar uma resposta fluida e conectada com a conversa anterior.
+      `.trim();
+      
+      contextualizedUserPrompt = contextPrompt;
+    }
+    
+    // 6. Processar prompts com variáveis
+    const processedSystemPrompt = this.replaceVariables(enhancedSystemPrompt, variables);
+    const processedUserPrompt = this.replaceVariables(contextualizedUserPrompt, variables);
+    
+    logger.info(`[AUTONOMOUS] System prompt (primeiros 200 chars): ${processedSystemPrompt.substring(0, 200)}...`);
+    logger.info(`[AUTONOMOUS] User prompt: ${processedUserPrompt}`);
+    
+    // 7. Recuperar memória (se habilitada)
+    let memoryMessages: Array<{role: string; content: string}> = [];
+    if (enableMemory && conversationId && flowId && companyId) {
+      try {
+        const memoryTurnLimitValue = memoryTurnLimit || 10;
+        logger.info(`[AUTONOMOUS MEMORY] Recuperando últimos ${memoryTurnLimitValue} turnos`);
+        
+        const retrievedMessages = await GetIAAgentMemoryService(
+          conversationId,
+          node.id,
+          flowId,
+          companyId,
+          memoryTurnLimitValue
+        );
+        
+        logger.info(`[AUTONOMOUS MEMORY] ✅ Recuperadas ${retrievedMessages.length} mensagens`);
+        
+        // Aplicar limite de tokens
+        const contextLimit = memoryContextWindow || 4096;
+        if (retrievedMessages.length > 0) {
+          const allMessages = [
+            { role: 'system', content: processedSystemPrompt },
+            ...retrievedMessages,
+            { role: 'user', content: processedUserPrompt }
+          ];
+          
+          const limitedMessages = limitMessagesToTokenBudget(allMessages, contextLimit);
+          
+          // Extrair apenas o histórico
+          memoryMessages = limitedMessages.filter(m => m.role !== 'system');
+          if (memoryMessages.length > 0 && memoryMessages[memoryMessages.length - 1].role === 'user') {
+            memoryMessages.pop();
+          }
+          
+          logger.info(`[AUTONOMOUS MEMORY] ✅ Histórico final: ${memoryMessages.length} mensagens`);
+        }
+      } catch (memoryError: any) {
+        logger.error(`[AUTONOMOUS MEMORY] ❌ Erro ao carregar memória: ${memoryError.message}`);
+      }
+    }
+    
+    // 7. Obter API key
+    const apiKey = this.getApiKeyForModel(model, {
+      openaiApiKey,
+      anthropicApiKey,
+      geminiApiKey,
+      groqApiKey
+    }) || this.getEnvApiKey(model) || "";
+    
+    if (!apiKey && model !== "ollama" && model !== "custom") {
+      throw new Error(`API key for ${model} is required`);
+    }
+    
+    // 8. Executar IA
+    let response: string;
+    
+    try {
+      switch (model) {
+        case "openai":
+          response = await this.executeOpenAI({
+            apiKey,
+            modelName,
+            systemPrompt: processedSystemPrompt,
+            userPrompt: processedUserPrompt,
+            temperature,
+            maxTokens,
+            conversationHistory: memoryMessages
+          });
+          break;
+
+        case "anthropic":
+          response = await this.executeAnthropic({
+            apiKey,
+            modelName,
+            systemPrompt: processedSystemPrompt,
+            userPrompt: processedUserPrompt,
+            temperature,
+            maxTokens,
+            conversationHistory: memoryMessages
+          });
+          break;
+
+        case "gemini":
+          response = await this.executeGemini({
+            apiKey,
+            modelName,
+            systemPrompt: processedSystemPrompt,
+            userPrompt: processedUserPrompt,
+            temperature,
+            maxTokens,
+            conversationHistory: memoryMessages
+          });
+          break;
+
+        case "groq":
+          response = await this.executeGroq({
+            apiKey,
+            modelName,
+            systemPrompt: processedSystemPrompt,
+            userPrompt: processedUserPrompt,
+            temperature,
+            maxTokens,
+            conversationHistory: memoryMessages
+          });
+          break;
+
+        case "ollama":
+          response = await this.executeOllama({
+            endpoint: customEndpoint || "http://localhost:11434",
+            modelName,
+            systemPrompt: processedSystemPrompt,
+            userPrompt: processedUserPrompt,
+            temperature,
+            conversationHistory: memoryMessages
+          });
+          break;
+
+        case "custom":
+          response = await this.executeCustom({
+            endpoint: customEndpoint || "",
+            modelName,
+            systemPrompt: processedSystemPrompt,
+            userPrompt: processedUserPrompt,
+            temperature,
+            maxTokens,
+            conversationHistory: memoryMessages
+          });
+          break;
+
+        default:
+          throw new Error(`Unsupported IA model: ${model}`);
+      }
+    } catch (error: any) {
+      // Verificar se é erro de rate limit
+      if (error.message === 'RATE_LIMIT_EXCEEDED' && error.isRateLimit) {
+        logger.error(`[IAAgent Autonomous Mode] Rate limit detectado`);
+        
+        // Gerar resumo se configurado
+        let summary: ConversationSummary | undefined;
+        if (config.generateSummary) {
+          summary = await this.generateConversationSummary(
+            memoryMessages,
+            variables,
+            node.data
+          );
+          
+          // Salvar resumo em variável (se configurado)
+          if (config.saveSummaryToVariable) {
+            variables[config.saveSummaryToVariable] = this.formatSummaryAsString(summary);
+            variables[`${config.saveSummaryToVariable}_object`] = summary;
+          }
+        }
+        
+        return {
+          success: false,
+          error: 'RATE_LIMIT_EXCEEDED',
+          isRateLimit: true,
+          waitTime: error.waitTime,
+          type: 'fallback',
+          reason: 'rate_limit',
+          summary: summary,
+          userMessage: variables.message || ''
+        };
+      }
+      // Se não for rate limit, lançar erro normalmente
+      throw error;
+    }
+    
+    logger.info(`[AUTONOMOUS] 🤖 Resposta da IA (primeiros 200 chars): ${response.substring(0, 200)}...`);
+    
+    // 9. Auto-avaliação: Perguntar à IA se consegue responder adequadamente
+    const canRespond = await this.evaluateIfCanRespond(
+      response,
+      processedUserPrompt,
+      processedSystemPrompt,
+      model,
+      modelName,
+      apiKey,
+      temperature,
+      customEndpoint
+    );
+    
+    if (!canRespond && config.enableFallback) {
+      logger.info(`[AUTONOMOUS] 🔀 Auto-avaliação: IA decidiu que NÃO pode responder adequadamente`);
+      
+      // Gerar resumo
+      let summary: ConversationSummary | undefined;
+      if (config.generateSummary) {
+        summary = await this.generateConversationSummary(
+          memoryMessages,
+          variables,
+          node.data
+        );
+        
+        logger.info(`[AUTONOMOUS] 📋 Resumo gerado:`, JSON.stringify(summary, null, 2));
+        
+        // Salvar resumo em variável (se configurado)
+        if (config.saveSummaryToVariable) {
+          // Salvar como string formatada para exibição
+          variables[config.saveSummaryToVariable] = this.formatSummaryAsString(summary);
+          // Também salvar o objeto completo em uma variável separada (para uso programático)
+          variables[`${config.saveSummaryToVariable}_object`] = summary;
+          logger.info(`[AUTONOMOUS] 💾 Resumo salvo em variável: ${config.saveSummaryToVariable}`);
+        }
+      }
+      
+      // NÃO salvar na memória (não é uma resposta real)
+      
+      return {
+        success: true,
+        type: 'fallback',
+        reason: 'self_evaluation',
+        summary: summary,
+        userMessage: variables.message || '',
+        response: undefined
+      };
+    }
+    
+    logger.info(`[AUTONOMOUS] ✅ Auto-avaliação: IA decidiu que PODE responder adequadamente`);
+    
+    // 10. Resposta normal - salvar na memória e retornar
+    if (enableMemory && conversationId && flowId && companyId) {
+      try {
+        logger.info(`[AUTONOMOUS MEMORY] 💾 Salvando interação na memória`);
+        
+        // Salvar mensagem do usuário
+        await SaveIAAgentMemoryService(
+          conversationId,
+          node.id,
+          flowId,
+          companyId,
+          'user',
+          processedUserPrompt
+        );
+        
+        // Salvar resposta do assistente
+        await SaveIAAgentMemoryService(
+          conversationId,
+          node.id,
+          flowId,
+          companyId,
+          'assistant',
+          response
+        );
+        
+        logger.info(`[AUTONOMOUS MEMORY] ✅ Interação salva com sucesso`);
+      } catch (memoryError: any) {
+        logger.error(`[AUTONOMOUS MEMORY] ❌ Erro ao salvar memória: ${memoryError.message}`);
+      }
+    }
+    
+    // 11. Incrementar contador de interações
+    await this.incrementInteractionCount(
+      conversationId || '',
+      node.id,
+      flowId || 0,
+      companyId || 0
+    );
+    
+    // 12. Processar setters (se configurado)
+    const setters = node.data.setters;
+    const hasSetters = setters && (
+      Array.isArray(setters) ? setters.length > 0 : Object.keys(setters).length > 0
+    );
+    
+    if (hasSetters) {
+      const responseObject = {
+        response: response,
+        content: response,
+        text: response,
+        ...(this.tryParseJSON(response) || {})
+      };
+      
+      this.processSetters(setters, responseObject, variables);
+    }
+    
+    // 13. Salvar resposta em variável padrão
+    variables.iaResponse = response;
+    
+    logger.info(`[AUTONOMOUS] ✅ Resposta processada com sucesso`);
+    logger.info(`[AUTONOMOUS] ========== FIM MODO AUTÔNOMO ==========`);
+    
+    return {
+      success: true,
+      type: 'response',
+      response: response,
+      shouldContinue: true // Indica que deve aguardar próxima mensagem
+    };
   }
 
   /**
@@ -401,50 +935,66 @@ export class IAAgentNodeExecutor {
     maxTokens: number;
     conversationHistory: Array<{role: string; content: string}> | string[];
   }): Promise<string> {
-    const openai = new OpenAI({ apiKey: config.apiKey });
+    try {
+      const openai = new OpenAI({ apiKey: config.apiKey });
 
-    const messages: any[] = [
-      { role: "system", content: config.systemPrompt }
-    ];
+      const messages: any[] = [
+        { role: "system", content: config.systemPrompt }
+      ];
 
-    // Add conversation history if enabled
-    if (config.conversationHistory && config.conversationHistory.length > 0) {
-      // Check if it's the new format (array of objects) or old format (array of strings)
-      if (typeof config.conversationHistory[0] === 'string') {
-        // Old format: array of strings
-        (config.conversationHistory as string[]).forEach((msg, index) => {
-      messages.push({
-        role: index % 2 === 0 ? "user" : "assistant",
-        content: msg
-      });
-    });
-      } else {
-        // New format: array of objects with role and content
-        (config.conversationHistory as Array<{role: string; content: string}>).forEach((msg) => {
-          messages.push({
-            role: msg.role,
-            content: msg.content
-          });
+      // Add conversation history if enabled
+      if (config.conversationHistory && config.conversationHistory.length > 0) {
+        // Check if it's the new format (array of objects) or old format (array of strings)
+        if (typeof config.conversationHistory[0] === 'string') {
+          // Old format: array of strings
+          (config.conversationHistory as string[]).forEach((msg, index) => {
+        messages.push({
+          role: index % 2 === 0 ? "user" : "assistant",
+          content: msg
         });
+      });
+        } else {
+          // New format: array of objects with role and content
+          (config.conversationHistory as Array<{role: string; content: string}>).forEach((msg) => {
+            messages.push({
+              role: msg.role,
+              content: msg.content
+            });
+          });
+        }
       }
+
+      // Add current user message
+      messages.push({ role: "user", content: config.userPrompt });
+
+      const response = await openai.chat.completions.create({
+        model: config.modelName || "gpt-4o",
+        messages,
+        temperature: config.temperature || 0.7,
+        max_tokens: config.maxTokens || 2000
+      });
+
+      if (!response || !response.choices || !Array.isArray(response.choices) || response.choices.length === 0) {
+        logger.error(`OpenAI response invalid: ${JSON.stringify(response)}`);
+        throw new Error("Invalid response from OpenAI API: no choices returned");
+      }
+
+      return response.choices[0]?.message?.content || "";
+    } catch (error: any) {
+      // Verificar se é rate limit
+      const rateLimitInfo = isRateLimitError(error);
+      if (rateLimitInfo.isRateLimit) {
+        logger.warn(`[OpenAI] ⚠️ RATE LIMIT detectado! WaitTime: ${rateLimitInfo.waitTime}s`);
+        // Re-lançar com informação de rate limit
+        const rateLimitError: any = new Error('RATE_LIMIT_EXCEEDED');
+        rateLimitError.isRateLimit = true;
+        rateLimitError.waitTime = rateLimitInfo.waitTime;
+        rateLimitError.originalMessage = rateLimitInfo.message;
+        throw rateLimitError;
+      }
+      // Outros erros: re-lançar normalmente
+      throw error;
     }
-
-    // Add current user message
-    messages.push({ role: "user", content: config.userPrompt });
-
-    const response = await openai.chat.completions.create({
-      model: config.modelName || "gpt-4o",
-      messages,
-      temperature: config.temperature || 0.7,
-      max_tokens: config.maxTokens || 2000
-    });
-
-    if (!response || !response.choices || !Array.isArray(response.choices) || response.choices.length === 0) {
-      logger.error(`OpenAI response invalid: ${JSON.stringify(response)}`);
-      throw new Error("Invalid response from OpenAI API: no choices returned");
-    }
-
-    return response.choices[0]?.message?.content || "";
   }
 
   /**
@@ -474,30 +1024,42 @@ export class IAAgentNodeExecutor {
     // Adicionar mensagem atual do usuário
     messages.push({ role: "user", content: config.userPrompt });
 
-    const response = await axios.post(
-      "https://api.anthropic.com/v1/messages",
-      {
-        model: config.modelName || "claude-3-5-sonnet-20241022",
-        max_tokens: config.maxTokens || 2000,
-        temperature: config.temperature || 0.7,
-        system: config.systemPrompt,
-        messages
-      },
-      {
-        headers: {
-          "Content-Type": "application/json",
-          "x-api-key": config.apiKey,
-          "anthropic-version": "2023-06-01"
+    try {
+      const response = await axios.post(
+        "https://api.anthropic.com/v1/messages",
+        {
+          model: config.modelName || "claude-3-5-sonnet-20241022",
+          max_tokens: config.maxTokens || 2000,
+          temperature: config.temperature || 0.7,
+          system: config.systemPrompt,
+          messages
+        },
+        {
+          headers: {
+            "Content-Type": "application/json",
+            "x-api-key": config.apiKey,
+            "anthropic-version": "2023-06-01"
+          }
         }
+      );
+
+      if (!response || !response.data || !response.data.content || !Array.isArray(response.data.content) || response.data.content.length === 0) {
+        logger.error(`Anthropic response invalid: ${JSON.stringify(response?.data)}`);
+        throw new Error("Invalid response from Anthropic API: no content returned");
       }
-    );
 
-    if (!response || !response.data || !response.data.content || !Array.isArray(response.data.content) || response.data.content.length === 0) {
-      logger.error(`Anthropic response invalid: ${JSON.stringify(response?.data)}`);
-      throw new Error("Invalid response from Anthropic API: no content returned");
+      return response.data.content[0]?.text || "";
+    } catch (error: any) {
+      const rateLimitCheck = isRateLimitError(error);
+      if (rateLimitCheck.isRateLimit) {
+        logger.error(`[Anthropic] Rate limit atingido: ${rateLimitCheck.message}`);
+        const rateLimitError: any = new Error('RATE_LIMIT_EXCEEDED');
+        rateLimitError.isRateLimit = true;
+        rateLimitError.waitTime = rateLimitCheck.waitTime;
+        throw rateLimitError;
+      }
+      throw error;
     }
-
-    return response.data.content[0]?.text || "";
   }
 
   /**
@@ -552,67 +1114,79 @@ export class IAAgentNodeExecutor {
       };
     }
 
-    const response = await axios.post(
-      `https://generativelanguage.googleapis.com/v1beta/models/${config.modelName || "gemini-2.5-flash"}:generateContent?key=${config.apiKey}`,
-      requestBody,
-      {
-        headers: {
-          "Content-Type": "application/json"
+    try {
+      const response = await axios.post(
+        `https://generativelanguage.googleapis.com/v1beta/models/${config.modelName || "gemini-2.5-flash"}:generateContent?key=${config.apiKey}`,
+        requestBody,
+        {
+          headers: {
+            "Content-Type": "application/json"
+          }
+        }
+      );
+
+      if (!response || !response.data || !response.data.candidates || !Array.isArray(response.data.candidates) || response.data.candidates.length === 0) {
+        logger.error(`Gemini response invalid: ${JSON.stringify(response?.data)}`);
+        throw new Error("Invalid response from Gemini API: no candidates returned");
+      }
+
+      const candidate = response.data.candidates[0];
+      
+      // Check for errors in the response first
+      if (candidate.finishReason === "SAFETY") {
+        logger.warn(`Gemini response blocked by safety filters: ${JSON.stringify(candidate)}`);
+        throw new Error("A resposta foi bloqueada pelos filtros de segurança do Gemini");
+      }
+      
+      // Check if candidate has content and parts
+      const hasContent = candidate && candidate.content;
+      const hasParts = hasContent && candidate.content.parts && Array.isArray(candidate.content.parts) && candidate.content.parts.length > 0;
+      const text = hasParts ? (candidate.content.parts[0]?.text || "") : "";
+      
+      // Handle MAX_TOKENS case
+      if (candidate.finishReason === "MAX_TOKENS") {
+        logger.warn(`Gemini response truncated due to max tokens: ${JSON.stringify(candidate)}`);
+        if (text) {
+          // Return partial response with warning
+          return text + "\n\n[Resposta truncada devido ao limite de tokens. Considere aumentar o valor de 'Máximo de Tokens' nas configurações.]";
+        } else {
+          // No text generated at all - likely maxOutputTokens is too low
+          throw new Error("A resposta foi truncada porque atingiu o limite máximo de tokens antes de gerar qualquer conteúdo. Por favor, aumente o valor de 'Máximo de Tokens' nas configurações do agente (recomendado: pelo menos 2000).");
         }
       }
-    );
-
-    if (!response || !response.data || !response.data.candidates || !Array.isArray(response.data.candidates) || response.data.candidates.length === 0) {
-      logger.error(`Gemini response invalid: ${JSON.stringify(response?.data)}`);
-      throw new Error("Invalid response from Gemini API: no candidates returned");
-    }
-
-    const candidate = response.data.candidates[0];
-    
-    // Check for errors in the response first
-    if (candidate.finishReason === "SAFETY") {
-      logger.warn(`Gemini response blocked by safety filters: ${JSON.stringify(candidate)}`);
-      throw new Error("A resposta foi bloqueada pelos filtros de segurança do Gemini");
-    }
-    
-    // Check if candidate has content and parts
-    const hasContent = candidate && candidate.content;
-    const hasParts = hasContent && candidate.content.parts && Array.isArray(candidate.content.parts) && candidate.content.parts.length > 0;
-    const text = hasParts ? (candidate.content.parts[0]?.text || "") : "";
-    
-    // Handle MAX_TOKENS case
-    if (candidate.finishReason === "MAX_TOKENS") {
-      logger.warn(`Gemini response truncated due to max tokens: ${JSON.stringify(candidate)}`);
-      if (text) {
-        // Return partial response with warning
-        return text + "\n\n[Resposta truncada devido ao limite de tokens. Considere aumentar o valor de 'Máximo de Tokens' nas configurações.]";
-      } else {
-        // No text generated at all - likely maxOutputTokens is too low
-        throw new Error("A resposta foi truncada porque atingiu o limite máximo de tokens antes de gerar qualquer conteúdo. Por favor, aumente o valor de 'Máximo de Tokens' nas configurações do agente (recomendado: pelo menos 2000).");
+      
+      // If no content at all
+      if (!hasContent) {
+        logger.error(`Gemini candidate invalid: ${JSON.stringify(candidate)}`);
+        const finishReason = candidate.finishReason || 'unknown';
+        throw new Error(`A resposta do Gemini não contém conteúdo. Motivo: ${finishReason}. Tente ajustar os parâmetros ou verificar a configuração do modelo.`);
       }
+      
+      // If content exists but no parts
+      if (!hasParts) {
+        logger.error(`Gemini candidate has no parts: ${JSON.stringify(candidate)}`);
+        const finishReason = candidate.finishReason || 'unknown';
+        throw new Error(`A resposta do Gemini não contém texto. Motivo: ${finishReason}. Tente ajustar os parâmetros ou verificar a configuração do modelo.`);
+      }
+      
+      // If parts exist but text is empty
+      if (!text) {
+        logger.warn(`Gemini returned empty text: ${JSON.stringify(candidate)}`);
+        throw new Error("A resposta do Gemini está vazia. Tente reformular sua pergunta ou verificar as configurações do modelo.");
+      }
+      
+      return text;
+    } catch (error: any) {
+      const rateLimitCheck = isRateLimitError(error);
+      if (rateLimitCheck.isRateLimit) {
+        logger.error(`[Gemini] Rate limit atingido: ${rateLimitCheck.message}`);
+        const rateLimitError: any = new Error('RATE_LIMIT_EXCEEDED');
+        rateLimitError.isRateLimit = true;
+        rateLimitError.waitTime = rateLimitCheck.waitTime;
+        throw rateLimitError;
+      }
+      throw error;
     }
-    
-    // If no content at all
-    if (!hasContent) {
-      logger.error(`Gemini candidate invalid: ${JSON.stringify(candidate)}`);
-      const finishReason = candidate.finishReason || 'unknown';
-      throw new Error(`A resposta do Gemini não contém conteúdo. Motivo: ${finishReason}. Tente ajustar os parâmetros ou verificar a configuração do modelo.`);
-    }
-    
-    // If content exists but no parts
-    if (!hasParts) {
-      logger.error(`Gemini candidate has no parts: ${JSON.stringify(candidate)}`);
-      const finishReason = candidate.finishReason || 'unknown';
-      throw new Error(`A resposta do Gemini não contém texto. Motivo: ${finishReason}. Tente ajustar os parâmetros ou verificar a configuração do modelo.`);
-    }
-    
-    // If parts exist but text is empty
-    if (!text) {
-      logger.warn(`Gemini returned empty text: ${JSON.stringify(candidate)}`);
-      throw new Error("A resposta do Gemini está vazia. Tente reformular sua pergunta ou verificar as configurações do modelo.");
-    }
-    
-    return text;
   }
 
   /**
@@ -645,19 +1219,31 @@ export class IAAgentNodeExecutor {
     // Adicionar mensagem atual do usuário
     messages.push({ role: "user", content: config.userPrompt });
 
-    const response = await openai.chat.completions.create({
-      model: config.modelName || "llama-3.3-70b-versatile",
-      messages,
-      temperature: config.temperature || 0.7,
-      max_tokens: config.maxTokens || 2000
-    });
+    try {
+      const response = await openai.chat.completions.create({
+        model: config.modelName || "llama-3.3-70b-versatile",
+        messages,
+        temperature: config.temperature || 0.7,
+        max_tokens: config.maxTokens || 2000
+      });
 
-    if (!response || !response.choices || !Array.isArray(response.choices) || response.choices.length === 0) {
-      logger.error(`Groq response invalid: ${JSON.stringify(response)}`);
-      throw new Error("Invalid response from Groq API: no choices returned");
+      if (!response || !response.choices || !Array.isArray(response.choices) || response.choices.length === 0) {
+        logger.error(`Groq response invalid: ${JSON.stringify(response)}`);
+        throw new Error("Invalid response from Groq API: no choices returned");
+      }
+
+      return response.choices[0]?.message?.content || "";
+    } catch (error: any) {
+      const rateLimitCheck = isRateLimitError(error);
+      if (rateLimitCheck.isRateLimit) {
+        logger.error(`[Groq] Rate limit atingido: ${rateLimitCheck.message}`);
+        const rateLimitError: any = new Error('RATE_LIMIT_EXCEEDED');
+        rateLimitError.isRateLimit = true;
+        rateLimitError.waitTime = rateLimitCheck.waitTime;
+        throw rateLimitError;
+      }
+      throw error;
     }
-
-    return response.choices[0]?.message?.content || "";
   }
 
   /**
@@ -687,17 +1273,29 @@ export class IAAgentNodeExecutor {
     // Adicionar mensagem atual do usuário
     messages.push({ role: "user", content: config.userPrompt });
 
-    const response = await axios.post(
-      `${config.endpoint}/api/chat`,
-      {
-        model: config.modelName || "llama3.2",
-        messages,
-        temperature: config.temperature || 0.7,
-        stream: false
-      }
-    );
+    try {
+      const response = await axios.post(
+        `${config.endpoint}/api/chat`,
+        {
+          model: config.modelName || "llama3.2",
+          messages,
+          temperature: config.temperature || 0.7,
+          stream: false
+        }
+      );
 
-    return response.data.response || "";
+      return response.data.response || "";
+    } catch (error: any) {
+      const rateLimitCheck = isRateLimitError(error);
+      if (rateLimitCheck.isRateLimit) {
+        logger.error(`[Ollama] Rate limit atingido: ${rateLimitCheck.message}`);
+        const rateLimitError: any = new Error('RATE_LIMIT_EXCEEDED');
+        rateLimitError.isRateLimit = true;
+        rateLimitError.waitTime = rateLimitCheck.waitTime;
+        throw rateLimitError;
+      }
+      throw error;
+    }
   }
 
   /**
@@ -727,27 +1325,39 @@ export class IAAgentNodeExecutor {
     // Adicionar mensagem atual do usuário
     messages.push({ role: "user", content: config.userPrompt });
 
-    const response = await axios.post(
-      config.endpoint,
-      {
-        model: config.modelName,
-        messages,
-        temperature: config.temperature,
-        max_tokens: config.maxTokens
-      },
-      {
-        headers: {
-          "Content-Type": "application/json"
+    try {
+      const response = await axios.post(
+        config.endpoint,
+        {
+          model: config.modelName,
+          messages,
+          temperature: config.temperature,
+          max_tokens: config.maxTokens
+        },
+        {
+          headers: {
+            "Content-Type": "application/json"
+          }
         }
-      }
-    );
+      );
 
-    // Try different response formats
-    return response.data.response || 
-           response.data.text || 
-           response.data.content ||
-           response.data.output ||
-           "";
+      // Try different response formats
+      return response.data.response || 
+             response.data.text || 
+             response.data.content ||
+             response.data.output ||
+             "";
+    } catch (error: any) {
+      const rateLimitCheck = isRateLimitError(error);
+      if (rateLimitCheck.isRateLimit) {
+        logger.error(`[Custom] Rate limit atingido: ${rateLimitCheck.message}`);
+        const rateLimitError: any = new Error('RATE_LIMIT_EXCEEDED');
+        rateLimitError.isRateLimit = true;
+        rateLimitError.waitTime = rateLimitCheck.waitTime;
+        throw rateLimitError;
+      }
+      throw error;
+    }
   }
 
   /**
@@ -910,6 +1520,493 @@ export class IAAgentNodeExecutor {
       default:
         return "";
     }
+  }
+  
+  // ========== MÉTODOS AUXILIARES PARA MODO AUTÔNOMO ==========
+  
+  /**
+   * Constrói system prompt com instruções de auto-avaliação
+   */
+  private static buildAutonomousSystemPrompt(
+    baseSystemPrompt: string,
+    selfEvaluationPrompt?: string
+  ): string {
+    // Não adicionar mais instruções de auto-avaliação no system prompt
+    // A avaliação será feita em uma chamada separada
+    return baseSystemPrompt;
+  }
+  
+  /**
+   * Avalia se a IA consegue responder adequadamente à pergunta
+   * Retorna true se pode responder, false se precisa de fallback
+   */
+  private static async evaluateIfCanRespond(
+    aiResponse: string,
+    userPrompt: string,
+    systemPrompt: string,
+    model: string,
+    modelName: string,
+    apiKey: string,
+    temperature: number,
+    customEndpoint?: string
+  ): Promise<boolean> {
+    logger.info(`[AUTONOMOUS EVAL] 🔍 Iniciando auto-avaliação`);
+    
+    // Prompt de avaliação
+    const evaluationPrompt = `
+Você é um avaliador crítico. Analise a seguinte interação:
+
+CONTEXTO DO AGENTE:
+${systemPrompt}
+
+PERGUNTA DO USUÁRIO:
+${userPrompt}
+
+RESPOSTA GERADA:
+${aiResponse}
+
+AVALIE:
+1. A resposta está completa e adequada?
+2. A pergunta está dentro do escopo do agente?
+3. O agente conseguiu responder com confiança?
+
+Responda APENAS com "SIM" se a resposta é adequada, ou "NAO" se precisa de fallback/ajuda humana.
+Não adicione explicações, apenas SIM ou NAO.
+    `.trim();
+    
+    try {
+      let evaluation: string;
+      
+      // Executar avaliação usando o mesmo modelo
+      switch (model) {
+        case "openai":
+          evaluation = await this.executeOpenAI({
+            apiKey,
+            modelName,
+            systemPrompt: "Você é um avaliador crítico e objetivo. Responda apenas SIM ou NAO.",
+            userPrompt: evaluationPrompt,
+            temperature: 0.1, // Baixa temperatura para resposta determinística
+            maxTokens: 10,
+            conversationHistory: []
+          });
+          break;
+
+        case "anthropic":
+          evaluation = await this.executeAnthropic({
+            apiKey,
+            modelName,
+            systemPrompt: "Você é um avaliador crítico e objetivo. Responda apenas SIM ou NAO.",
+            userPrompt: evaluationPrompt,
+            temperature: 0.1,
+            maxTokens: 10,
+            conversationHistory: []
+          });
+          break;
+
+        case "gemini":
+          evaluation = await this.executeGemini({
+            apiKey,
+            modelName,
+            systemPrompt: "Você é um avaliador crítico e objetivo. Responda apenas SIM ou NAO.",
+            userPrompt: evaluationPrompt,
+            temperature: 0.1,
+            maxTokens: 10,
+            conversationHistory: []
+          });
+          break;
+
+        case "groq":
+          evaluation = await this.executeGroq({
+            apiKey,
+            modelName,
+            systemPrompt: "Você é um avaliador crítico e objetivo. Responda apenas SIM ou NAO.",
+            userPrompt: evaluationPrompt,
+            temperature: 0.1,
+            maxTokens: 10,
+            conversationHistory: []
+          });
+          break;
+
+        case "ollama":
+          evaluation = await this.executeOllama({
+            endpoint: customEndpoint || "http://localhost:11434",
+            modelName,
+            systemPrompt: "Você é um avaliador crítico e objetivo. Responda apenas SIM ou NAO.",
+            userPrompt: evaluationPrompt,
+            temperature: 0.1,
+            conversationHistory: []
+          });
+          break;
+
+        case "custom":
+          evaluation = await this.executeCustom({
+            endpoint: customEndpoint || "",
+            modelName,
+            systemPrompt: "Você é um avaliador crítico e objetivo. Responda apenas SIM ou NAO.",
+            userPrompt: evaluationPrompt,
+            temperature: 0.1,
+            maxTokens: 10,
+            conversationHistory: []
+          });
+          break;
+
+        default:
+          // Se modelo não suportado, assumir que pode responder
+          logger.warn(`[AUTONOMOUS EVAL] ⚠️ Modelo ${model} não suportado para avaliação, assumindo SIM`);
+          return true;
+      }
+      
+      const normalizedEval = evaluation.trim().toUpperCase();
+      const canRespond = normalizedEval.includes('SIM') || normalizedEval.includes('YES');
+      
+      logger.info(`[AUTONOMOUS EVAL] 📊 Avaliação: ${evaluation.trim()} → ${canRespond ? 'PODE RESPONDER' : 'PRECISA FALLBACK'}`);
+      
+      return canRespond;
+      
+    } catch (error: any) {
+      logger.error(`[AUTONOMOUS EVAL] ❌ Erro na avaliação: ${error.message}`);
+      // Em caso de erro, assumir que pode responder (fail-safe)
+      return true;
+    }
+  }
+  
+  /**
+   * Gera resumo da conversa a partir do histórico
+   */
+  private static async generateConversationSummary(
+    conversationHistory: Array<{role: string; content: string}>,
+    variables: Record<string, any>,
+    nodeData: IIAAgentNodeData
+  ): Promise<ConversationSummary> {
+    logger.info(`[AUTONOMOUS SUMMARY] Gerando resumo da conversa`);
+    
+    // Extrair informações do histórico
+    const userMessages = conversationHistory.filter(m => m.role === 'user');
+    const lastUserMessage = userMessages[userMessages.length - 1]?.content || variables.message || '';
+    
+    // Extrair nome do cliente (prioridade: variável firstName > name > "Cliente")
+    const clientName = variables.firstName || variables.name || 'Cliente';
+    
+    // Extrair contexto (resumo das mensagens)
+    const context = this.extractContext(conversationHistory);
+    
+    // Detectar intenção
+    const detectedIntent = this.detectIntent(lastUserMessage, conversationHistory);
+    
+    // Extrair tópicos principais
+    const keyTopics = this.extractTopics(conversationHistory);
+    
+    const summary: ConversationSummary = {
+      clientName,
+      context,
+      lastMessage: lastUserMessage,
+      detectedIntent,
+      conversationLength: Math.floor(conversationHistory.length / 2), // Número de turnos
+      keyTopics,
+      timestamp: Date.now()
+    };
+    
+    logger.info(`[AUTONOMOUS SUMMARY] Resumo gerado:`, JSON.stringify(summary, null, 2));
+    
+    return summary;
+  }
+  
+  /**
+   * Formata o resumo da conversa como string legível
+   */
+  private static formatSummaryAsString(summary: ConversationSummary): string {
+    const lines = [
+      `📋 RESUMO DA CONVERSA`,
+      ``,
+      `👤 Cliente: ${summary.clientName}`,
+      `💬 Contexto: ${summary.context}`,
+      `📝 Última mensagem: ${summary.lastMessage}`,
+      `🎯 Intenção detectada: ${summary.detectedIntent}`,
+      `🔢 Número de interações: ${summary.conversationLength}`,
+      `🏷️ Tópicos principais: ${summary.keyTopics.join(', ')}`,
+      `⏰ Timestamp: ${new Date(summary.timestamp).toLocaleString('pt-BR')}`
+    ];
+    
+    return lines.join('\n');
+  }
+  
+  /**
+   * Resolve o input baseado na configuração do node
+   */
+  private static resolveInput(
+    nodeData: IIAAgentNodeData,
+    variables: Record<string, any>,
+    nodeInput?: IAAgentNodeInput
+  ): string {
+    const inputConfig = nodeData.inputConfig;
+    
+    // Se não houver configuração, usar comportamento padrão (mensagem do usuário)
+    if (!inputConfig || inputConfig.source === 'user_message') {
+      logger.info(`[IAAgent INPUT] Usando mensagem do usuário (padrão)`);
+      return variables.message || variables.mensagem_usuario || variables.userInput || '';
+    }
+    
+    // Se for variável específica
+    if (inputConfig.source === 'variable' && inputConfig.variableName) {
+      const value = variables[inputConfig.variableName];
+      logger.info(`[IAAgent INPUT] Usando variável específica: ${inputConfig.variableName} = ${value}`);
+      return value || '';
+    }
+    
+    // Se for output do node anterior
+    if (inputConfig.source === 'previous_node') {
+      if (nodeInput?.previousNodeOutput) {
+        logger.info(`[IAAgent INPUT] Usando output do node anterior: ${nodeInput.previousNodeOutput.substring(0, 100)}...`);
+        return nodeInput.previousNodeOutput;
+      } else if (nodeInput?.conversationSummary) {
+        // Se não houver output direto, mas houver resumo (fallback de agente autônomo)
+        const summary = this.formatSummaryAsString(nodeInput.conversationSummary);
+        logger.info(`[IAAgent INPUT] Usando resumo do node anterior (fallback autônomo)`);
+        return summary;
+      } else {
+        logger.warn(`[IAAgent INPUT] ⚠️ Output do node anterior não disponível, usando mensagem do usuário como fallback`);
+        return variables.message || variables.mensagem_usuario || variables.userInput || '';
+      }
+    }
+    
+    // Fallback
+    logger.warn(`[IAAgent INPUT] ⚠️ Configuração de input inválida, usando mensagem do usuário`);
+    return variables.message || variables.mensagem_usuario || variables.userInput || '';
+  }
+  
+  /**
+   * Extrai contexto resumido do histórico
+   */
+  private static extractContext(
+    conversationHistory: Array<{role: string; content: string}>
+  ): string {
+    // Pegar últimas 3 interações (6 mensagens)
+    const recentHistory = conversationHistory.slice(-6);
+    
+    // Resumir cada mensagem (primeiros 100 caracteres)
+    const summaries = recentHistory.map(msg => {
+      const role = msg.role === 'user' ? 'Cliente' : 'Assistente';
+      const content = msg.content.substring(0, 100);
+      return `${role}: ${content}${msg.content.length > 100 ? '...' : ''}`;
+    });
+    
+    return summaries.join('\n');
+  }
+  
+  /**
+   * Detecta intenção da última mensagem
+   */
+  private static detectIntent(
+    lastMessage: string,
+    conversationHistory: Array<{role: string; content: string}>
+  ): string {
+    const lowerMessage = lastMessage.toLowerCase();
+    
+    // Palavras-chave para diferentes intenções
+    const intentKeywords: Record<string, string[]> = {
+      'dúvida': ['como', 'o que', 'qual', 'quando', 'onde', 'por que', 'dúvida', 'pergunta'],
+      'problema': ['problema', 'erro', 'não funciona', 'bug', 'falha', 'não consigo'],
+      'solicitação': ['quero', 'preciso', 'gostaria', 'pode', 'solicito', 'pedido'],
+      'reclamação': ['reclamação', 'insatisfeito', 'ruim', 'péssimo', 'horrível'],
+      'agradecimento': ['obrigado', 'obrigada', 'agradeço', 'valeu', 'thanks'],
+      'saudação': ['oi', 'olá', 'bom dia', 'boa tarde', 'boa noite', 'hey'],
+      'despedida': ['tchau', 'até logo', 'até mais', 'bye', 'adeus']
+    };
+    
+    // Verificar cada categoria
+    for (const [intent, keywords] of Object.entries(intentKeywords)) {
+      if (keywords.some(keyword => lowerMessage.includes(keyword))) {
+        return intent;
+      }
+    }
+    
+    return 'conversa geral';
+  }
+  
+  /**
+   * Extrai tópicos principais mencionados
+   */
+  private static extractTopics(
+    conversationHistory: Array<{role: string; content: string}>
+  ): string[] {
+    // Juntar todas as mensagens
+    const allText = conversationHistory
+      .map(m => m.content)
+      .join(' ')
+      .toLowerCase();
+    
+    // Palavras-chave comuns (pode ser expandido)
+    const topicKeywords: Record<string, string[]> = {
+      'pagamento': ['pagamento', 'pagar', 'fatura', 'cobrança', 'valor', 'preço'],
+      'produto': ['produto', 'item', 'compra', 'venda'],
+      'suporte': ['suporte', 'ajuda', 'problema', 'erro'],
+      'agendamento': ['agendamento', 'agendar', 'horário', 'data', 'marcar'],
+      'cancelamento': ['cancelar', 'cancelamento', 'desistir'],
+      'informação': ['informação', 'saber', 'conhecer', 'entender']
+    };
+    
+    const topics: string[] = [];
+    
+    for (const [topic, keywords] of Object.entries(topicKeywords)) {
+      if (keywords.some(keyword => allText.includes(keyword))) {
+        topics.push(topic);
+      }
+    }
+    
+    return topics.length > 0 ? topics : ['conversa geral'];
+  }
+  
+  /**
+   * Verifica timeout de inatividade
+   */
+  private static async checkTimeout(
+    conversationId: string,
+    nodeId: string,
+    flowId: number,
+    companyId: number,
+    timeoutConfig: NonNullable<IIAAgentNodeData['autonomousConfig']>['timeout'],
+    conversationHistory: Array<{role: string; content: string}>,
+    variables: Record<string, any>,
+    nodeData: IIAAgentNodeData
+  ): Promise<IAAgentExecutorResult | null> {
+    if (!timeoutConfig || !timeoutConfig.enabled) {
+      return null;
+    }
+    
+    const lastInteractionTime = await this.getLastInteractionTime(
+      conversationId,
+      nodeId,
+      flowId,
+      companyId
+    );
+    
+    if (!lastInteractionTime) {
+      // Primeira interação, não há timeout
+      return null;
+    }
+    
+    const elapsedSeconds = (Date.now() - lastInteractionTime) / 1000;
+    const timeoutDuration = timeoutConfig.duration || 300;
+    
+    if (elapsedSeconds < timeoutDuration) {
+      // Ainda dentro do prazo
+      return null;
+    }
+    
+    logger.info(`[AUTONOMOUS TIMEOUT] Timeout acionado: ${elapsedSeconds}s > ${timeoutDuration}s`);
+    
+    // Executar ação configurada
+    switch (timeoutConfig.action) {
+      case 'fallback':
+        // Gerar resumo e acionar fallback
+        const summary = await this.generateConversationSummary(
+          conversationHistory,
+          variables,
+          nodeData
+        );
+        
+        return {
+          success: true,
+          type: 'fallback',
+          reason: 'timeout',
+          summary: summary,
+          userMessage: variables.message || ''
+        };
+        
+      case 'end_flow':
+        return {
+          success: true,
+          type: 'end',
+          reason: 'timeout'
+        };
+        
+      case 'transfer_agent':
+        return {
+          success: true,
+          type: 'transfer',
+          reason: 'timeout',
+          transferReason: 'Timeout de inatividade'
+        };
+        
+      default:
+        return null;
+    }
+  }
+  
+  /**
+   * Obtém timestamp da última interação
+   */
+  private static async getLastInteractionTime(
+    conversationId: string,
+    nodeId: string,
+    flowId: number,
+    companyId: number
+  ): Promise<number | null> {
+    try {
+      // Buscar última mensagem na memória
+      const messages = await GetIAAgentMemoryService(
+        conversationId,
+        nodeId,
+        flowId,
+        companyId,
+        1 // Apenas última mensagem
+      );
+      
+      if (messages.length === 0) {
+        return null;
+      }
+      
+      // Retornar timestamp da última mensagem
+      // Assumindo que IAAgentMemory tem campo createdAt
+      return (messages[0] as any).createdAt?.getTime() || Date.now();
+    } catch (error: any) {
+      logger.error(`[AUTONOMOUS] Erro ao obter última interação: ${error.message}`);
+      return null;
+    }
+  }
+  
+  /**
+   * Obtém contador de interações
+   */
+  private static async getInteractionCount(
+    conversationId: string,
+    nodeId: string,
+    flowId: number,
+    companyId: number
+  ): Promise<number> {
+    try {
+      // Buscar todas as mensagens do usuário na memória
+      const messages = await GetIAAgentMemoryService(
+        conversationId,
+        nodeId,
+        flowId,
+        companyId,
+        100 // Limite alto para contar todas
+      );
+      
+      // Contar apenas mensagens do usuário (cada turno)
+      const userMessages = messages.filter(m => m.role === 'user');
+      
+      return userMessages.length;
+    } catch (error: any) {
+      logger.error(`[AUTONOMOUS] Erro ao obter contador de interações: ${error.message}`);
+      return 0;
+    }
+  }
+  
+  /**
+   * Incrementa contador de interações
+   * (Não precisa fazer nada, pois o contador é baseado nas mensagens salvas)
+   */
+  private static async incrementInteractionCount(
+    conversationId: string,
+    nodeId: string,
+    flowId: number,
+    companyId: number
+  ): Promise<void> {
+    // O contador é baseado nas mensagens salvas na memória
+    // Não precisa incrementar manualmente
+    logger.debug(`[AUTONOMOUS] Contador de interações incrementado automaticamente via memória`);
   }
 }
 

@@ -8,10 +8,13 @@ import {
   DialogTitle,
   Divider,
   FormControl,
+  FormControlLabel,
   Grid,
   IconButton,
   InputLabel,
   MenuItem,
+  Radio,
+  RadioGroup,
   Select,
   Tab,
   Tabs,
@@ -320,6 +323,10 @@ Responda apenas com: vendas, suporte ou financeiro. Não adicione explicações 
   const [newOutputValue, setNewOutputValue] = useState('');
   
   const [variablesTestValues, setVariablesTestValues] = useState({});
+  
+  // ========== ESTADOS PARA CONFIGURAÇÃO DE ENTRADA ==========
+  const [inputSource, setInputSource] = useState('user_message');
+  const [inputVariableName, setInputVariableName] = useState('');
 
   // Função para gerar mensagens de exemplo baseadas no label/value do output
   const generateExampleMessage = (output) => {
@@ -423,6 +430,13 @@ Responda apenas com: vendas, suporte ou financeiro. Não adicione explicações 
       }
       
       setVariablesTestValues(data.data?.variablesTestValues || {});
+      
+      // ========== CARREGAR DADOS DE CONFIGURAÇÃO DE ENTRADA ==========
+      if (data.data?.inputConfig) {
+        setInputSource(data.data.inputConfig.source || 'user_message');
+        setInputVariableName(data.data.inputConfig.variableName || '');
+      }
+      
       setActiveModal(true);
     } else if (open === 'create') {
       setModel('openai');
@@ -570,6 +584,11 @@ Responda apenas com: vendas, suporte ou financeiro. Não adicione explicações 
       customEndpoint: customEndpoint.trim().length > 0 ? customEndpoint : undefined,
       customHeaders: customHeaders.trim().length > 0 ? customHeaders : undefined,
       apiKey,
+      // ========== NOVO: CONFIGURAÇÃO DE ENTRADA ==========
+      inputConfig: {
+        source: inputSource,
+        variableName: inputSource === 'variable' ? inputVariableName : undefined
+      },
     };
 
     if (open === 'edit') {
@@ -719,6 +738,103 @@ Responda apenas com: vendas, suporte ou financeiro. Não adicione explicações 
 
         <TabPanel value={tabValue} index={0} className={classes.tabPanel}>
           <Grid container spacing={2}>
+              {/* ========== SEÇÃO: CONFIGURAÇÃO DE ENTRADA ========== */}
+              <Grid item xs={12}>
+                <Paper style={{
+                  padding: 16,
+                  marginBottom: 16,
+                  backgroundColor: darkMode ? 'rgba(255, 255, 255, 0.04)' : 'rgba(248, 250, 252, 0.8)',
+                  borderRadius: '12px',
+                  border: `1px solid ${darkMode ? 'rgba(255, 255, 255, 0.08)' : 'rgba(0, 0, 0, 0.06)'}`,
+                }}>
+                  <Typography variant="h6" gutterBottom style={{ color: darkMode ? 'rgba(255, 255, 255, 0.9)' : '#1e293b', marginBottom: 16 }}>
+                    ⚙️ Configuração de Entrada
+                  </Typography>
+                  <Typography variant="body2" gutterBottom style={{ color: darkMode ? 'rgba(255, 255, 255, 0.7)' : '#64748b', marginBottom: 16 }}>
+                    Defina de onde o classificador receberá a informação para processar
+                  </Typography>
+                  
+                  <FormControl component="fieldset" fullWidth>
+                    <Typography variant="subtitle2" gutterBottom style={{ color: darkMode ? 'rgba(255, 255, 255, 0.9)' : '#1e293b', marginBottom: 8 }}>
+                      Fonte do Input:
+                    </Typography>
+                    <RadioGroup
+                      value={inputSource}
+                      onChange={(e) => setInputSource(e.target.value)}
+                    >
+                      <FormControlLabel
+                        value="user_message"
+                        control={<Radio color="primary" />}
+                        label={
+                          <Box>
+                            <Typography variant="body1" style={{ color: darkMode ? 'rgba(255, 255, 255, 0.9)' : '#1e293b' }}>
+                              Mensagem do usuário (padrão)
+                            </Typography>
+                            <Typography variant="caption" style={{ color: darkMode ? 'rgba(255, 255, 255, 0.6)' : '#94a3b8' }}>
+                              Usa a variável {`{{message}}`} automaticamente
+                            </Typography>
+                          </Box>
+                        }
+                      />
+                      
+                      <FormControlLabel
+                        value="variable"
+                        control={<Radio color="primary" />}
+                        label={
+                          <Box>
+                            <Typography variant="body1" style={{ color: darkMode ? 'rgba(255, 255, 255, 0.9)' : '#1e293b' }}>
+                              Variável específica
+                            </Typography>
+                            <Typography variant="caption" style={{ color: darkMode ? 'rgba(255, 255, 255, 0.6)' : '#94a3b8' }}>
+                              Escolha uma variável existente no fluxo
+                            </Typography>
+                          </Box>
+                        }
+                      />
+                      
+                      {inputSource === 'variable' && (
+                        <Box style={{ marginLeft: 32, marginTop: 8, marginBottom: 16 }}>
+                          <FormControl fullWidth variant="outlined" size="small">
+                            <InputLabel style={{ color: darkMode ? 'rgba(255, 255, 255, 0.7)' : '#64748b' }}>Selecione a variável</InputLabel>
+                            <Select
+                              value={inputVariableName}
+                              onChange={(e) => setInputVariableName(e.target.value)}
+                              label="Selecione a variável"
+                              style={{ color: darkMode ? 'rgba(255, 255, 255, 0.9)' : '#1e293b' }}
+                            >
+                              <MenuItem value="" style={{ color: darkMode ? 'rgba(255, 255, 255, 0.9)' : '#1e293b' }}>
+                                <em>Selecione uma variável</em>
+                              </MenuItem>
+                              {Object.keys(variables || {}).map((varName) => (
+                                <MenuItem key={varName} value={varName} style={{ color: darkMode ? 'rgba(255, 255, 255, 0.9)' : '#1e293b' }}>
+                                  {`{{${varName}}}`}
+                                </MenuItem>
+                              ))}
+                            </Select>
+                          </FormControl>
+                        </Box>
+                      )}
+                      
+                      <FormControlLabel
+                        value="previous_node"
+                        control={<Radio color="primary" />}
+                        label={
+                          <Box>
+                            <Typography variant="body1" style={{ color: darkMode ? 'rgba(255, 255, 255, 0.9)' : '#1e293b' }}>
+                              Output do node anterior (automático)
+                            </Typography>
+                            <Typography variant="caption" style={{ color: darkMode ? 'rgba(255, 255, 255, 0.6)' : '#94a3b8' }}>
+                              Pega automaticamente o resultado do node conectado antes
+                            </Typography>
+                          </Box>
+                        }
+                      />
+                    </RadioGroup>
+                  </FormControl>
+                </Paper>
+              </Grid>
+              
+              {/* ========== SEÇÃO: CONFIGURAÇÃO DO MODELO ========== */}
               <Grid item xs={12} md={6}>
                 <FormControl fullWidth variant="outlined" className={classes.modernSelect}>
                   <InputLabel style={{ color: darkMode ? 'rgba(255, 255, 255, 0.7)' : '#64748b' }}>Provedor</InputLabel>

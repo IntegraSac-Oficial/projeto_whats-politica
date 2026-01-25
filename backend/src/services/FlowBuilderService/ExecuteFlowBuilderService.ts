@@ -309,7 +309,40 @@ class ExecuteFlowBuilderService {
         throw new AppError("Start node not found in flow", 400);
       }
 
-      // Execute flow
+      // Verificar se há um loop autônomo ativo
+      const autonomousLoopActive = this.context.variables._autonomousLoopActive === true;
+      const autonomousLoopNodeId = this.context.variables._autonomousLoopNodeId;
+      
+      if (autonomousLoopActive && autonomousLoopNodeId) {
+        logger.info(`[AUTONOMOUS LOOP] 🔄 Loop autônomo ativo detectado - retomando do node ${autonomousLoopNodeId}`);
+        
+        // Encontrar o node do loop
+        const loopNode = this.nodes.find(n => n.id === autonomousLoopNodeId);
+        
+        if (loopNode && loopNode.type === 'iaAgent') {
+          logger.info(`[AUTONOMOUS LOOP] ✅ Retomando execução do agente autônomo`);
+          
+          // Executar o node do loop (que processará a nova mensagem)
+          await this.executeNode(loopNode);
+          
+          // Emit flow completed event
+          this.emitFlowEvent("flow:completed", {
+            flowId: +flowId,
+            ticketId,
+            contactId
+          });
+          
+          logger.info(`Flow execution completed (autonomous loop): flowId=${flowId}, ticketId=${ticketId}`);
+          return;
+        } else {
+          logger.warn(`[AUTONOMOUS LOOP] ⚠️ Node do loop não encontrado ou não é iaAgent - iniciando do start`);
+          // Limpar flags de loop
+          delete this.context.variables._autonomousLoopActive;
+          delete this.context.variables._autonomousLoopNodeId;
+        }
+      }
+
+      // Execute flow normalmente (do start node)
       await this.executeNode(startNode);
 
       // Emit flow completed event
@@ -3630,18 +3663,20 @@ class ExecuteFlowBuilderService {
       // Get node configuration for test display
       const { model = '', modelName = '', enableMemory = false, systemPrompt = '' } = node.data || {};
       const agentName = (node.data as any)?.label || 'Agente IA';
+      const isAutonomous = node.data.autonomousConfig?.enabled === true;
       
       if (this.isTestMode) {
         this.testActions.push({
           type: "iaAgent",
           nodeId: node.id,
           nodeType: "iaAgent",
-          description: `🤖 Executando ${agentName} (${model}/${modelName})${enableMemory ? ' com memória' : ''}`,
+          description: `🤖 Executando ${agentName} (${model}/${modelName})${enableMemory ? ' com memória' : ''}${isAutonomous ? ' [MODO AUTÔNOMO]' : ''}`,
           details: {
             agentName,
             model,
             modelName,
             enableMemory,
+            isAutonomous,
             systemPromptPreview: systemPrompt ? (systemPrompt.length > 100 ? `${systemPrompt.substring(0, 100)}...` : systemPrompt) : undefined
           },
           timestamp: Date.now()
@@ -3681,10 +3716,158 @@ class ExecuteFlowBuilderService {
         this.context.companyId
       );
       
-      logger.info(`[IA Agent ${node.id}] Execution result: success=${result.success}, hasResponse=${!!result.response}, responseLength=${result.response?.length || 0}, displayResponse=${node.data?.displayResponse}`);
+      logger.info(`[IA Agent ${node.id}] Execution result: success=${result.success}, type=${result.type}, hasResponse=${!!result.response}, responseLength=${result.response?.length || 0}, displayResponse=${node.data?.displayResponse}`);
       
-      // Verificar se a execução foi bem-sucedida (mesmo que response seja vazio)
+      // Verificar se a execução foi bem-sucedida
       if (result.success) {
+        // ========== MODO AUTÔNOMO ==========
+        if (isAutonomous && result.type) {
+          logger.info(`[IA Agent ${node.id}] Modo autônomo - tipo de resultado: ${result.type}`);
+          
+          switch (result.type) {
+            case 'response':
+              // Resposta normal - enviar mensagem e CONTINUAR NO LOOP (voltar para o próprio node)
+              if (result.response) {
+                const shouldDisplayResponse = node.data?.displayResponse !== false;
+                
+                if (shouldDisplayResponse) {
+                  logger.info(`[IA Agent ${node.id}] Enviando resposta autônoma ao usuário`);
+                  await this.sendMessage(result.response);
+                }
+                
+                if (this.isTestMode) {
+                  const responsePreview = result.response.length > 150 
+                    ? `${result.response.substring(0, 150)}...` 
+                    : result.response;
+                  
+                  this.testActions.push({
+                    type: "iaAgent",
+                    nodeId: node.id,
+                    nodeType: "iaAgent",
+                    description: `✅ ${agentName} respondeu (autônomo - loop ativo): ${responsePreview}`,
+                    details: {
+                      agentName,
+                      model,
+                      modelName,
+                      response: result.response,
+                      responseLength: result.response.length,
+                      success: true,
+                      autonomous: true,
+                      loopActive: true
+                    },
+                    timestamp: Date.now()
+                  });
+                }
+              }
+              
+              // LOOP INTERNO: Aguardar próxima mensagem do usuário e voltar para este mesmo node
+              // O fluxo NÃO continua para o próximo node - fica em loop no agente
+              logger.info(`[IA Agent ${node.id}] Modo autônomo: LOOP ATIVO - aguardando próxima mensagem do usuário`);
+              
+              // Marcar que o fluxo está em loop autônomo (para quando receber próxima mensagem)
+              this.context.variables._autonomousLoopNodeId = node.id;
+              this.context.variables._autonomousLoopActive = true;
+              
+              return; // Importante: retornar aqui para não continuar o fluxo
+              
+            case 'fallback':
+              // Fallback - acionar saída de fallback
+              logger.info(`[IA Agent ${node.id}] Modo autônomo: FALLBACK acionado - motivo: ${result.reason}`);
+              
+              if (this.isTestMode) {
+                this.testActions.push({
+                  type: "iaAgent",
+                  nodeId: node.id,
+                  nodeType: "iaAgent",
+                  description: `🔀 ${agentName} acionou FALLBACK (${result.reason})`,
+                  details: {
+                    agentName,
+                    model,
+                    modelName,
+                    reason: result.reason,
+                    summary: result.summary,
+                    success: true,
+                    autonomous: true,
+                    fallback: true
+                  },
+                  timestamp: Date.now()
+                });
+              }
+              
+              // Salvar resumo nas variáveis (se disponível)
+              if (result.summary) {
+                this.context.variables.conversationSummary = result.summary;
+                this.context.variables.lastUserMessage = result.userMessage || '';
+              }
+              
+              // Continuar para o handle "fallback"
+              logger.info(`[IA Agent ${node.id}] Continuando para handle: fallback`);
+              await this.continueToNextNode(node.id, 'fallback');
+              return;
+              
+            case 'end':
+              // Encerrar fluxo
+              logger.info(`[IA Agent ${node.id}] Modo autônomo: encerrando fluxo - motivo: ${result.reason}`);
+              
+              if (this.isTestMode) {
+                this.testActions.push({
+                  type: "iaAgent",
+                  nodeId: node.id,
+                  nodeType: "iaAgent",
+                  description: `🛑 ${agentName} encerrou o fluxo (${result.reason})`,
+                  details: {
+                    agentName,
+                    model,
+                    modelName,
+                    reason: result.reason,
+                    success: true,
+                    autonomous: true,
+                    endFlow: true
+                  },
+                  timestamp: Date.now()
+                });
+              }
+              
+              // Não continuar - fluxo encerrado
+              return;
+              
+            case 'transfer':
+              // Transferir para atendente
+              logger.info(`[IA Agent ${node.id}] Modo autônomo: transferindo para atendente - motivo: ${result.transferReason}`);
+              
+              if (this.isTestMode) {
+                this.testActions.push({
+                  type: "iaAgent",
+                  nodeId: node.id,
+                  nodeType: "iaAgent",
+                  description: `👤 ${agentName} solicitou transferência (${result.transferReason})`,
+                  details: {
+                    agentName,
+                    model,
+                    modelName,
+                    transferReason: result.transferReason,
+                    success: true,
+                    autonomous: true,
+                    transfer: true
+                  },
+                  timestamp: Date.now()
+                });
+              }
+              
+              // Enviar mensagem informando transferência
+              await this.sendMessage(result.transferReason || 'Transferindo para um atendente humano...');
+              
+              // Continuar para próximo node (que deve ser um node de transferência)
+              await this.continueToNextNode(node.id);
+              return;
+              
+            default:
+              logger.warn(`[IA Agent ${node.id}] Tipo de resultado desconhecido: ${result.type}`);
+              break;
+          }
+        }
+        
+        // ========== MODO NORMAL ==========
         // Verificar se deve exibir a resposta como mensagem
         // Se displayResponse for undefined, assume true (compatibilidade com nodes antigos)
         const shouldDisplayResponse = node.data?.displayResponse !== false;
@@ -3736,6 +3919,43 @@ class ExecuteFlowBuilderService {
         }
       } else {
         logger.error(`IA Agent failed: ${result.error}`);
+        
+        // ========== TRATAMENTO DE RATE LIMIT ==========
+        if (result.isRateLimit) {
+          logger.error(`[IA Agent ${node.id}] ⚠️ RATE LIMIT ATINGIDO`);
+          
+          const waitTimeMsg = result.waitTime 
+            ? ` Tente novamente em ${result.waitTime} segundos.` 
+            : '';
+          
+          const friendlyMessage = `Estamos com um alto volume de atendimentos no momento. Por favor, aguarde alguns instantes e tente novamente.${waitTimeMsg}`;
+          
+          if (this.isTestMode) {
+            this.testActions.push({
+              type: "iaAgent",
+              nodeId: node.id,
+              nodeType: "iaAgent",
+              description: `⚠️ ${agentName} - Rate Limit Atingido`,
+              details: {
+                agentName,
+                model,
+                modelName,
+                success: false,
+                error: 'RATE_LIMIT_EXCEEDED',
+                waitTime: result.waitTime,
+                friendlyMessage
+              },
+              timestamp: Date.now()
+            });
+          }
+          
+          // Enviar mensagem amigável ao usuário
+          await this.sendMessage(friendlyMessage);
+          
+          // NÃO continuar para próximo node - finalizar fluxo
+          logger.info(`[IA Agent ${node.id}] Fluxo finalizado devido a rate limit`);
+          return;
+        }
         
         if (this.isTestMode) {
           this.testActions.push({
@@ -3796,9 +4016,18 @@ class ExecuteFlowBuilderService {
       }
 
       // Execute classifier
+      // Preparar nodeInput com resumo se disponível
+      const nodeInput = this.context.variables.conversationSummary 
+        ? { 
+            conversationSummary: this.context.variables.conversationSummary,
+            message: this.context.variables.message || this.context.variables.lastUserMessage
+          }
+        : undefined;
+      
       const result = await ClassifierNodeExecutor.execute(
         node,
-        this.context.variables
+        this.context.variables,
+        nodeInput
       );
 
       if (result.success && result.selectedOutput) {
@@ -3841,37 +4070,76 @@ class ExecuteFlowBuilderService {
         logger.info(`[Classifier ${node.id}] Continuando para handle: ${result.selectedOutput}`);
         await this.continueToNextNode(node.id, result.selectedOutput);
       } else {
+        // ========== TRATAMENTO DE FALHA DO CLASSIFICADOR ==========
         logger.error(`[Classifier ${node.id}] Classificação falhou: ${result.error || 'Erro desconhecido'}`);
         
-        if (this.isTestMode) {
-          this.testActions.push({
-            type: "classifier",
-            nodeId: node.id,
-            nodeType: "classifier",
-            description: `❌ ${classifierName} falhou: ${result.error || 'Erro desconhecido'}`,
-            details: {
-              classifierName,
-              model,
-              modelName,
-              success: false,
-              error: result.error
-            },
-            timestamp: Date.now()
-          });
-        }
-
-        // Enviar mensagem de erro ao usuário
-        const errorMessage = result.error || "Ocorreu um erro ao processar a classificação.";
-        await this.sendMessage(`Desculpe, ${errorMessage}`);
+        // Verificar se é erro de rate limit
+        const isRateLimit = result.error === 'RATE_LIMIT_EXCEEDED';
         
-        // Tentar continuar para a primeira saída disponível como fallback
-        if (node.data.outputs && node.data.outputs.length > 0) {
-          logger.warn(`[Classifier ${node.id}] Usando primeira saída como fallback`);
-          await this.continueToNextNode(node.id, node.data.outputs[0].id);
+        if (isRateLimit) {
+          logger.warn(`[Classifier ${node.id}] 🚨 RATE LIMIT detectado - Não enviando mensagem de erro técnico`);
+          
+          if (this.isTestMode) {
+            this.testActions.push({
+              type: "classifier",
+              nodeId: node.id,
+              nodeType: "classifier",
+              description: `⚠️ ${classifierName} atingiu limite de requisições (rate limit)`,
+              details: {
+                classifierName,
+                model,
+                modelName,
+                success: false,
+                error: 'Rate limit exceeded',
+                waitTime: result.outputs?.waitTime
+              },
+              timestamp: Date.now()
+            });
+          }
+          
+          // Enviar mensagem amigável ao usuário
+          await this.sendMessage(
+            "Estamos com um alto volume de atendimentos no momento. " +
+            "Por favor, aguarde alguns instantes ou fale com um de nossos atendentes. 😊"
+          );
+          
+          // NÃO continuar para primeira saída (evita loop)
+          // Finalizar fluxo ou transferir para humano
+          logger.info(`[Classifier ${node.id}] Finalizando fluxo devido a rate limit`);
+          return; // Para a execução do fluxo
+          
         } else {
-          // Se não houver saídas, continuar sem handle específico
-          logger.warn(`[Classifier ${node.id}] Nenhuma saída disponível, continuando sem handle específico`);
-          await this.continueToNextNode(node.id);
+          // Outros erros: comportamento normal
+          if (this.isTestMode) {
+            this.testActions.push({
+              type: "classifier",
+              nodeId: node.id,
+              nodeType: "classifier",
+              description: `❌ ${classifierName} falhou: ${result.error || 'Erro desconhecido'}`,
+              details: {
+                classifierName,
+                model,
+                modelName,
+                success: false,
+                error: result.error
+              },
+              timestamp: Date.now()
+            });
+          }
+
+          // Enviar mensagem de erro ao usuário
+          const errorMessage = result.error || "Ocorreu um erro ao processar a classificação.";
+          await this.sendMessage(`Desculpe, ${errorMessage}`);
+          
+          // Tentar continuar para a primeira saída disponível como fallback
+          if (node.data.outputs && node.data.outputs.length > 0) {
+            logger.warn(`[Classifier ${node.id}] Usando primeira saída como fallback`);
+            await this.continueToNextNode(node.id, node.data.outputs[0].id);
+          } else {
+            // Se não houver saídas, continuar sem handle específico
+            logger.warn(`[Classifier ${node.id}] Nenhuma saída disponível, continuando sem handle específico`);
+            await this.continueToNextNode(node.id);
+          }
         }
       }
     } catch (error: any) {
