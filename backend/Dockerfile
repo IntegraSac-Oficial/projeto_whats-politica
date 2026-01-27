@@ -1,5 +1,5 @@
 # syntax=docker/dockerfile:1.6
-# Cache bust: 2026-01-26-v2
+# Cache bust: 2026-01-27-v1
 
 FROM node:20.19.5-alpine AS builder
 
@@ -45,6 +45,7 @@ RUN --mount=type=cache,target=/var/cache/apk \
     mkdir -p /backend/public /backend/private /backend/piper-models /opt/piper && \
     # Baixar binario pre-compilado do Piper para amd64
     curl -L https://github.com/rhasspy/piper/releases/download/2023.11.14-2/piper_linux_x86_64.tar.gz | tar -xzf - -C /opt/piper && \
+    chmod +x /opt/piper/piper && \
     ln -s /opt/piper/piper /usr/local/bin/piper && \
     # Baixar modelo Faber (masculino)
     curl -L -o /backend/piper-models/pt_BR-faber-medium.onnx https://huggingface.co/rhasspy/piper-voices/resolve/main/pt/pt_BR/faber/medium/pt_BR-faber-medium.onnx && \
