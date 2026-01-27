@@ -1,14 +1,14 @@
-import { QueryInterface, DataTypes } from "sequelize";
+import { QueryInterface, DataTypes, QueryTypes } from "sequelize";
 
 module.exports = {
   up: async (queryInterface: QueryInterface) => {
     // Verificar se a tabela já existe
     const tableExists = await queryInterface.sequelize.query(
       `SELECT EXISTS (SELECT FROM information_schema.tables WHERE table_name = 'WhatsappTemplates');`,
-      { type: queryInterface.sequelize.QueryTypes.SELECT }
-    );
+      { type: QueryTypes.SELECT }
+    ) as { exists: boolean }[];
 
-    if (!tableExists[0].exists) {
+    if (!tableExists[0]?.exists) {
       await queryInterface.createTable("WhatsappTemplates", {
         id: {
           type: DataTypes.INTEGER,
