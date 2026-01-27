@@ -1,4 +1,4 @@
-import { exec } from 'child_process';
+import { exec, spawn } from 'child_process';
 import { promisify } from 'util';
 import * as fs from 'fs/promises';
 import * as path from 'path';
@@ -100,14 +100,10 @@ export default class PiperTTSService implements ITTSProvider {
     const timestamp = Date.now();
     const randomSuffix = Math.random().toString(36).substring(7);
     const outputFile = path.join(tempDir, `tts_${timestamp}_${randomSuffix}.wav`);
-    const textFile = path.join(tempDir, `tts_${timestamp}_${randomSuffix}.txt`);
 
     try {
       // Criar diretório tmp se não existir
       await fs.mkdir(tempDir, { recursive: true });
-
-      // Criar arquivo temporário com o texto
-      await fs.writeFile(textFile, text, 'utf-8');
 
       // Caminho do modelo
       const modelPath = path.join(this.modelsDir, `${this.voice}.onnx`);
@@ -122,23 +118,10 @@ export default class PiperTTSService implements ITTSProvider {
       // Construir parâmetros do Piper
       const piperParams = this.buildPiperParams(options);
 
-      // Executar Piper usando --input_file (mais compatível entre sistemas)
-      const command = `piper --model "${modelPath}" --output_file "${outputFile}" --input_file "${textFile}"${piperParams}`;
-      
       logger.info(`[Piper TTS] Gerando áudio: ${text.substring(0, 50)}...`);
-      logger.debug(`[Piper TTS] Comando: ${command}`);
-      
-      await execAsync(command, { timeout });
 
-      // Verificar se arquivo foi criado
-      try {
-        await fs.access(outputFile);
-      } catch {
-        throw new Error('Arquivo de áudio não foi gerado pelo Piper');
-      }
-
-      // Ler arquivo gerado
-      const audioBuffer = await fs.readFile(outputFile);
+      // Usar spawn com pipe para stdin (mais confiável que --input_file)
+      const audioBuffer = await this.runPiperWithPipe(text, modelPath, outputFile, piperParams, timeout);
 
       if (audioBuffer.length < 100) {
         throw new Error('Arquivo de áudio gerado está vazio ou corrompido');
@@ -147,7 +130,6 @@ export default class PiperTTSService implements ITTSProvider {
       // Converter para MP3 se necessário e se ffmpeg estiver disponível
       const format = options?.format || 'mp3';
       if (format === 'mp3') {
-        // Verificar se ffmpeg está disponível
         const ffmpegAvailable = await this.isFfmpegAvailable();
         
         if (ffmpegAvailable) {
@@ -155,8 +137,7 @@ export default class PiperTTSService implements ITTSProvider {
           await this.convertToMp3(outputFile, mp3File);
           const mp3Buffer = await fs.readFile(mp3File);
           
-          // Limpar arquivos temporários
-          await this.cleanupFiles([outputFile, mp3File, textFile]);
+          await this.cleanupFiles([outputFile, mp3File]);
           
           logger.info(`[Piper TTS] Áudio MP3 gerado com sucesso (${mp3Buffer.length} bytes)`);
           return mp3Buffer;
@@ -165,8 +146,8 @@ export default class PiperTTSService implements ITTSProvider {
         }
       }
 
-      // Limpar arquivos temporários e retornar WAV
-      await this.cleanupFiles([outputFile, textFile]);
+      // Limpar arquivo temporário e retornar WAV
+      await this.cleanupFiles([outputFile]);
       
       logger.info(`[Piper TTS] Áudio WAV gerado com sucesso (${audioBuffer.length} bytes)`);
       return audioBuffer;
@@ -174,15 +155,66 @@ export default class PiperTTSService implements ITTSProvider {
     } catch (error: any) {
       logger.error(`[Piper TTS] Erro: ${error.message}`);
       
-      // Limpar arquivos em caso de erro
-      await this.cleanupFiles([
-        outputFile,
-        outputFile.replace('.wav', '.mp3'),
-        textFile
-      ]);
+      await this.cleanupFiles([outputFile, outputFile.replace('.wav', '.mp3')]);
       
       throw new Error(`Falha ao gerar áudio com Piper: ${error.message}`);
     }
+  }
+
+  private runPiperWithPipe(text: string, modelPath: string, outputFile: string, piperParams: string, timeout: number): Promise<Buffer> {
+    return new Promise((resolve, reject) => {
+      const args = ['--model', modelPath, '--output_file', outputFile];
+      
+      // Adicionar parâmetros extras
+      if (piperParams.trim()) {
+        const extraArgs = piperParams.trim().split(/\s+/);
+        args.push(...extraArgs);
+      }
+
+      logger.debug(`[Piper TTS] Executando: piper ${args.join(' ')}`);
+
+      const piper = spawn('piper', args, {
+        stdio: ['pipe', 'pipe', 'pipe']
+      });
+
+      let stderr = '';
+      let timeoutId: NodeJS.Timeout;
+
+      // Timeout
+      timeoutId = setTimeout(() => {
+        piper.kill('SIGKILL');
+        reject(new Error(`Timeout após ${timeout}ms`));
+      }, timeout);
+
+      piper.stderr.on('data', (data) => {
+        stderr += data.toString();
+      });
+
+      piper.on('close', async (code) => {
+        clearTimeout(timeoutId);
+        
+        if (code !== 0) {
+          reject(new Error(`Piper saiu com código ${code}: ${stderr}`));
+          return;
+        }
+
+        try {
+          const audioBuffer = await fs.readFile(outputFile);
+          resolve(audioBuffer);
+        } catch (err: any) {
+          reject(new Error(`Erro ao ler arquivo de saída: ${err.message}`));
+        }
+      });
+
+      piper.on('error', (err) => {
+        clearTimeout(timeoutId);
+        reject(new Error(`Erro ao executar Piper: ${err.message}`));
+      });
+
+      // Enviar texto via stdin e fechar
+      piper.stdin.write(text);
+      piper.stdin.end();
+    });
   }
 
   /**
