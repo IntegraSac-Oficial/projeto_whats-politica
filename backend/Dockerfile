@@ -1,4 +1,5 @@
 # syntax=docker/dockerfile:1.6
+# Cache bust: 2026-01-26-v2
 
 FROM node:20.19.5-alpine AS builder
 
