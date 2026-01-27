@@ -47,7 +47,6 @@ const GetPublicSettingService = async ({
   key
 }: Request): Promise<string | undefined> => {
   if (!publicSettingsKeys.includes(key)) {
-    console.log(`[GetPublicSettingService] Key ${key} não está na lista de publicSettingsKeys`);
     return null;
   }
 
@@ -70,7 +69,6 @@ const GetPublicSettingService = async ({
 
     // Se encontrou com outro companyId, migra para companyId: 1
     if (setting && setting.companyId !== 1) {
-      console.log(`[GetPublicSettingService] Migrando ${key} de companyId ${setting.companyId} para companyId 1`);
       const [migratedSetting] = await Setting.findOrCreate({
         where: {
           companyId: 1,
@@ -92,7 +90,6 @@ const GetPublicSettingService = async ({
   }
 
   const value = setting?.value;
-  console.log(`[GetPublicSettingService] Key: ${key}, Found: ${!!setting}, Value: ${value || 'null/undefined'}, CompanyId: ${setting?.companyId || 'N/A'}, ValueType: ${typeof value}`);
   
   // Retornar null explicitamente se não encontrou, em vez de undefined
   // Isso garante que o JSON seja serializado corretamente

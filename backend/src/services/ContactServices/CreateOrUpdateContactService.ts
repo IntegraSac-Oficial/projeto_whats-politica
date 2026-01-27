@@ -192,19 +192,7 @@ const updateContactImage = async (
                 
                 // Usar URL local em vez da URL do WhatsApp (que pode expirar)
                 newProfilePicUrl = `${process.env.FRONTEND_URL}/public/company${companyId}/contacts/${filename}`;
-                
-                logger.info({ 
-                  whatsappId: whatsapp.id, 
-                  jid: remoteJid,
-                  filename,
-                  localUrl: newProfilePicUrl
-                }, '✅ Foto de perfil do grupo baixada e salva localmente');
               } catch (downloadError: any) {
-                logger.warn({ 
-                  whatsappId: whatsapp.id, 
-                  jid: remoteJid,
-                  error: downloadError?.message || downloadError
-                }, '⚠️ Erro ao baixar foto de perfil do grupo, usando URL do WhatsApp (pode expirar)');
                 // Se falhar o download, usar a URL do WhatsApp mesmo (pode expirar)
                 newProfilePicUrl = pictureInfo.url;
               }
@@ -213,12 +201,6 @@ const updateContactImage = async (
               newProfilePicUrl = pictureInfo.url;
             }
           } else {
-            logger.debug({ 
-              whatsappId: whatsapp.id, 
-              jid: remoteJid,
-              exists: pictureInfo?.exists,
-              hasUrl: !!pictureInfo?.url
-            }, 'Foto de perfil não encontrada via WhatsMeow');
             newProfilePicUrl = `${process.env.FRONTEND_URL}/nopicture.png`;
           }
         } else if (wbot) {
@@ -229,31 +211,6 @@ const updateContactImage = async (
         }
       } catch (error: any) {
         Sentry.captureException(error);
-        const errorMessage = error?.message || String(error);
-        const isNotAuthorized = errorMessage.includes("not-authorized");
-        const isItemNotFound = errorMessage.includes("item-not-found");
-        const isGroup = remoteJid?.includes("@g.us");
-        
-        // Para grupos, "not-authorized" ou "item-not-found" pode ser normal
-        if (isGroup && (isNotAuthorized || isItemNotFound)) {
-          logger.debug({ 
-            whatsappId: contact.whatsappId || wbot?.id,
-            jid: remoteJid,
-            error: errorMessage
-          }, 'Foto de perfil do grupo não disponível - usando padrão');
-        } else if (isNotAuthorized || isItemNotFound) {
-          logger.debug({ 
-            whatsappId: contact.whatsappId || wbot?.id,
-            jid: remoteJid,
-            error: errorMessage
-          }, 'Foto de perfil não disponível');
-        } else {
-          logger.warn({ 
-            error: errorMessage, 
-            whatsappId: contact.whatsappId || wbot?.id,
-            jid: remoteJid 
-          }, 'Erro ao buscar foto de perfil');
-        }
         
         if (hasValidImage) {
           return;
@@ -281,23 +238,10 @@ const updateContactImage = async (
   // Para grupos, sempre atualizar mesmo se parece ser a mesma foto
   // Para contatos individuais, verificar se é a mesma foto
   if (!isGroup && hasValidImage && isSameProfilePic(contact.profilePicUrl, newProfilePicUrl)) {
-    logger.debug({ 
-      contactId: contact.id,
-      isGroup: false,
-      reason: "Mesma foto detectada (contato individual)"
-    }, '⏭️ Pulando atualização de foto (mesma foto para contato individual)');
     return;
   }
   
   // Se chegou aqui, precisa atualizar
-  logger.info({ 
-    contactId: contact.id,
-    isGroup,
-    hasValidImage,
-    oldUrl: contact.profilePicUrl?.substring(0, 50) + "...",
-    newUrl: newProfilePicUrl?.substring(0, 50) + "...",
-    reason: isGroup ? "Grupo - sempre atualizar" : "Foto diferente detectada"
-  }, '🔄 Iniciando atualização de foto de perfil');
 
   createFolderIfNotExists(contactFolder);
 
@@ -307,21 +251,11 @@ const updateContactImage = async (
   if (isDefaultProfilePic(newProfilePicUrl)) {
     // Se já tem imagem válida, manter ela (não atualizar para nopicture)
     if (hasValidImage) {
-      logger.info({ 
-        contactId: contact.id,
-        isGroup: contact.isGroup,
-        reason: "Nova foto é nopicture.png mas já existe imagem válida - mantendo imagem atual"
-      }, '⏭️ Mantendo foto atual (nova é nopicture.png mas já tem imagem válida)');
       return; // Não atualizar, manter foto atual
     }
     
     // Se não tem imagem válida, usar nopicture
     filename = "nopicture.png";
-    logger.info({ 
-      contactId: contact.id,
-      isGroup: contact.isGroup,
-      reason: "Foto padrão (nopicture.png) e não tem imagem válida anterior"
-    }, '📸 Usando foto padrão (nopicture.png)');
   } else {
     // Verificar se a URL já é local (não precisa baixar novamente)
     const isUrlLocal = newProfilePicUrl.includes("public/company") || newProfilePicUrl.includes("localhost");
@@ -332,27 +266,10 @@ const updateContactImage = async (
       filename = urlParts[urlParts.length - 1];
       const filePath = path.join(contactFolder, filename);
       
-      if (fs.existsSync(filePath)) {
-        logger.info({ 
-          contactId: contact.id,
-          filename,
-          isGroup: contact.isGroup,
-          reason: "URL local - arquivo já existe, usando diretamente"
-        }, '✅ Usando arquivo local existente');
-      } else {
-        logger.error({ 
-          contactId: contact.id,
-          filePath,
-          url: newProfilePicUrl?.substring(0, 100) + "...",
-          reason: "URL local mas arquivo não existe"
-        }, '❌ Arquivo local não encontrado!');
+      if (!fs.existsSync(filePath)) {
         // Se arquivo não existe, manter arquivo antigo se houver
         if (hasValidImage) {
           filename = contact.getDataValue("urlPicture") || "nopicture.png";
-          logger.warn({ 
-            contactId: contact.id,
-            reason: "Arquivo local não existe, mantendo arquivo antigo"
-          }, '⚠️ Mantendo arquivo antigo (arquivo local não encontrado)');
         } else {
           filename = "nopicture.png";
         }
@@ -362,16 +279,8 @@ const updateContactImage = async (
       if (picturePath && fs.existsSync(picturePath) && !picturePath.includes("nopicture.png")) {
         try {
           fs.unlinkSync(picturePath);
-          logger.info({ 
-            contactId: contact.id,
-            oldFile: picturePath,
-            isGroup: contact.isGroup
-          }, '🗑️ Arquivo de foto antigo removido do sistema de arquivos');
         } catch (unlinkError) {
-          logger.warn({ 
-            error: unlinkError,
-            oldFile: picturePath
-          }, '⚠️ Erro ao remover arquivo antigo (não crítico)');
+          // Erro ao remover arquivo antigo (não crítico)
         }
       }
       
@@ -383,26 +292,11 @@ const updateContactImage = async (
           filename,
           contactFolder
         );
-        logger.info({ 
-          contactId: contact.id,
-          filename,
-          isGroup: contact.isGroup
-        }, '✅ Nova foto baixada e salva');
       } catch (error) {
         Sentry.captureException(error);
-        logger.error({ 
-          contactId: contact.id,
-          error: error.message,
-          url: newProfilePicUrl?.substring(0, 100) + "...",
-          isGroup: contact.isGroup
-        }, `❌ Erro ao baixar foto de perfil`);
         
         // Se erro no download mas já tem imagem válida, manter a antiga
         if (hasValidImage) {
-          logger.warn({ 
-            contactId: contact.id,
-            reason: "Erro no download mas mantendo arquivo antigo"
-          }, '⚠️ Erro ao baixar nova foto, mantendo arquivo antigo');
           // Manter arquivo antigo
           filename = contact.getDataValue("urlPicture") || "nopicture.png";
           // MAS atualizar profilePicUrl no banco com a nova URL (pode ter expirado)
@@ -410,10 +304,6 @@ const updateContactImage = async (
         } else {
           // Se não tem imagem válida, usar nopicture
           filename = "nopicture.png";
-          logger.info({ 
-            contactId: contact.id,
-            reason: "Erro ao baixar foto e não tem imagem válida, usando nopicture.png"
-          }, '⚠️ Erro ao baixar foto, usando padrão');
         }
       }
     }
@@ -704,12 +594,6 @@ const findOrCreateContact = async (request: Request): Promise<Contact> => {
   if (contactIsGroup && isUrlLocal && profilePicUrl && !profilePicUrl.includes("nopicture") && shouldUpdateImage) {
     // Para grupos via WhatsMeow: profilePicUrl já é URL local, só precisa atualizar banco
     // Não precisa chamar updateContactImage (já foi baixado), só atualizar campos
-    logger.info({ 
-      contactId: contact.id,
-      isGroup: true,
-      profilePicUrl: profilePicUrl.substring(0, 100) + "...",
-      reason: "Grupo via WhatsMeow - URL local já baixada, atualizando apenas banco"
-    }, '💾 Atualizando foto do grupo (URL local já processada)');
     
     // Extrair filename da URL local se for URL local
     let filename = "nopicture.png";
@@ -727,22 +611,9 @@ const findOrCreateContact = async (request: Request): Promise<Contact> => {
       const filePath = path.join(contactFolder, filename);
       
       if (!fs.existsSync(filePath)) {
-        logger.error({ 
-          contactId: contact.id,
-          filePath,
-          profilePicUrl: profilePicUrl.substring(0, 100) + "...",
-          reason: "Arquivo local não encontrado - pode ter sido removido ou não foi salvo corretamente"
-        }, '❌ Arquivo local da foto do grupo não existe!');
         // Não atualizar se arquivo não existe
         return;
       }
-      
-      logger.info({ 
-        contactId: contact.id,
-        filename,
-        filePath,
-        fileExists: true
-      }, '✅ Arquivo local da foto do grupo encontrado');
     }
     
     // Atualizar contato com profilePicUrl e urlPicture
@@ -752,12 +623,6 @@ const findOrCreateContact = async (request: Request): Promise<Contact> => {
       pictureUpdated: true
     });
     await contact.reload();
-    
-    logger.info({ 
-      contactId: contact.id,
-      filename,
-      profilePicUrl: profilePicUrl.substring(0, 100) + "..."
-    }, '✅ Foto do grupo atualizada no banco (URL local)');
   } else if (
     shouldUpdateImage &&
     (wbot || ["instagram", "facebook"].includes(request.channel))

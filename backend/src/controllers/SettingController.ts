@@ -136,8 +136,6 @@ export const publicShow = async (
 
   const settingValue = await GetPublicSettingService({ key });
 
-  console.log(`[SettingController.publicShow] Key: ${key}, Value: ${settingValue || 'null/undefined'}, Type: ${typeof settingValue}`);
-
   // Se o valor for null ou undefined, retornar null explicitamente (não undefined)
   // Isso garante que o JSON seja serializado corretamente
   return res.status(200).json(settingValue !== undefined ? settingValue : null);

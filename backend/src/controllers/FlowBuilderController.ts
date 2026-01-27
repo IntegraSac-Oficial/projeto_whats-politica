@@ -62,15 +62,10 @@ export const showFlow = async (req: Request, res: Response): Promise<Response> =
   const { id } = req.params;
   const { companyId } = req.user;
 
-  logger.info(`🔧 [CONTROLLER DEBUG] showFlow called for flowId: ${id}, companyId: ${companyId}`);
-
   const flowBuilder = await ShowFlowBuilderService({
     id,
     companyId
   });
-
-  logger.info(`🔧 [CONTROLLER DEBUG] FlowBuilder found: ${flowBuilder.id}`);
-  logger.info(`🔧 [CONTROLLER DEBUG] FlowBuilder variables from DB: ${JSON.stringify(flowBuilder.variables)}`);
 
   const response = { 
     id: flowBuilder.id,
@@ -79,8 +74,6 @@ export const showFlow = async (req: Request, res: Response): Promise<Response> =
     flow: flowBuilder.flow || { nodes: [], connections: [] },
     variables: flowBuilder.variables || {}
   };
-
-  logger.info(`✅ [CONTROLLER DEBUG] Returning response with variables: ${JSON.stringify(response.variables)}`);
 
   return res.status(200).json(response);
 };
@@ -113,30 +106,6 @@ export const saveFlow = async (req: Request, res: Response): Promise<Response> =
   const { flowBuilderId, nodes, connections, variables } = req.body;
   const { companyId } = req.user;
 
-  // DEBUG: Log da requisição de salvamento
-  console.log('🔧 [DEBUG] saveFlow chamado:', {
-    flowBuilderId,
-    companyId,
-    nodesCount: nodes?.length || 0,
-    connectionsCount: connections?.length || 0,
-    variablesKeys: variables ? Object.keys(variables) : [],
-    timestamp: new Date().toISOString()
-  });
-
-  if (nodes && nodes.length > 0) {
-    const singleBlockNodes = nodes.filter(n => n.type === 'singleBlock');
-    singleBlockNodes.forEach((node, idx) => {
-      console.log(`   📋 SingleBlock ${idx + 1}:`, {
-        id: node.id,
-        dataType: typeof node.data,
-        elementsType: typeof node.data?.elements,
-        elementsIsArray: Array.isArray(node.data?.elements),
-        elementsValue: node.data?.elements,
-        fullNodeData: node.data
-      });
-    });
-  }
-
   // Guard: não enviar variables vazias para evitar apagar dados no DB
   const variablesPayload = variables && Object.keys(variables).length > 0 ? variables : undefined;
 
@@ -145,11 +114,6 @@ export const saveFlow = async (req: Request, res: Response): Promise<Response> =
     companyId,
     flow: { nodes, connections },
     variables: variablesPayload
-  });
-
-  console.log('✅ [DEBUG] Flow salvo com sucesso:', {
-    flowId: flowBuilder.id,
-    updatedAt: flowBuilder.updatedAt
   });
 
   return res.status(200).json({ message: "Flow saved successfully", flow: flowBuilder });
@@ -161,24 +125,6 @@ export const update = async (req: Request, res: Response): Promise<Response> => 
   const { name, flow, variables, active } = req.body;
   const { companyId } = req.user;
 
-  // DEBUG: Log da requisição de atualização
-  console.log('🔧 [DEBUG] update chamado:', {
-    flowId: id,
-    companyId,
-    name,
-    hasFlow: !!flow,
-    hasVariables: !!variables,
-    active,
-    timestamp: new Date().toISOString()
-  });
-
-  if (flow && typeof flow === 'object') {
-    console.log('   📋 Flow recebido:', {
-      nodesCount: flow.nodes?.length || 0,
-      connectionsCount: flow.connections?.length || 0
-    });
-  }
-
   // Guard: não enviar variables vazias
   const variablesPayload = variables && Object.keys(variables).length > 0 ? variables : undefined;
 
@@ -189,11 +135,6 @@ export const update = async (req: Request, res: Response): Promise<Response> => 
     flow,
     variables: variablesPayload,
     active
-  });
-
-  console.log('✅ [DEBUG] FlowBuilder atualizado:', {
-    flowId: flowBuilder.id,
-    updatedAt: flowBuilder.updatedAt
   });
 
   return res.status(200).json(flowBuilder);
