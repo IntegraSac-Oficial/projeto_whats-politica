@@ -11,6 +11,7 @@ import {
   BadgeDollarSign as PlansIcon,
   HelpCircle as HelpsIcon,
   Palette as WhitelabelIcon,
+  Volume2 as TTSIcon,
 } from "lucide-react";
 
 const itemsBase = ({ schedulesEnabled, isSuper }) => [
@@ -25,6 +26,12 @@ const itemsBase = ({ schedulesEnabled, isSuper }) => [
     label: "Horários",
     Icon: CalendarIcon,
     show: !!schedulesEnabled,
+  },
+  {
+    key: "tts",
+    label: "TTS (Áudio)",
+    Icon: TTSIcon,
+    show: true,
   },
   { key: "companies", label: "Empresas", Icon: CompaniesIcon, show: !!isSuper },
   {

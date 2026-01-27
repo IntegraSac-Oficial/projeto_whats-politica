@@ -8,6 +8,11 @@ import {
   ConversationSummary, 
   IAAgentNodeInput 
 } from "@shared/types/FlowExecutionContext";
+import { TTSServiceFactory, TTSConfig, TTSProviderType } from "../../TTSService";
+import Company from "../../../models/Company";
+import fs from "fs";
+import path from "path";
+import { getWbot } from "../../../libs/wbot";
 
 interface IAAgentExecutorResult {
   success: boolean;
@@ -483,6 +488,38 @@ export class IAAgentNodeExecutor {
         logger.info(`Variables after processing setters: ${JSON.stringify(Object.keys(variables))}`);
       }
 
+      // ========== NOVO: GERAR E ENVIAR ÁUDIO TTS ==========
+      // Verificar sendMode: audio_and_text, audio_only, text_only
+      const ttsSendMode = node.data.ttsConfig?.sendMode || 'audio_and_text';
+      const shouldGenerateAudio = ttsSendMode !== 'text_only';
+      
+      if (node.data.ttsConfig?.enabled && variables._ticketId && companyId && shouldGenerateAudio) {
+        logger.info(`[TTS] Iniciando geracao de audio TTS (sendMode: ${ttsSendMode})`);
+        
+        // Enviar status "gravando audio" antes de gerar
+        await this.sendRecordingStatus(variables._ticketId, true);
+        
+        try {
+          const audioBuffer = await this.generateTTSAudio(response, node.data, companyId);
+          
+          if (audioBuffer) {
+            const sent = await this.sendTTSAudio(audioBuffer, variables._ticketId, companyId);
+            if (sent) {
+              logger.info(`[TTS] Audio TTS enviado com sucesso`);
+            } else {
+              logger.warn(`[TTS] Falha ao enviar audio TTS`);
+            }
+          } else {
+            logger.debug(`[TTS] Nenhum audio gerado (TTS pode estar desabilitado ou erro)`);
+          }
+        } finally {
+          // Sempre parar o status de gravacao, mesmo em caso de erro
+          await this.sendRecordingStatus(variables._ticketId, false);
+        }
+      } else if (node.data.ttsConfig?.enabled && ttsSendMode === 'text_only') {
+        logger.info(`[TTS] sendMode=text_only, pulando geracao de audio`);
+      }
+
       return {
         success: true,
         response
@@ -942,8 +979,40 @@ Use o contexto acima para dar uma resposta fluida e conectada com a conversa ant
     // 13. Salvar resposta em variável padrão
     variables.iaResponse = response;
     
-    logger.info(`[AUTONOMOUS] ✅ Resposta processada com sucesso`);
-    logger.info(`[AUTONOMOUS] ========== FIM MODO AUTÔNOMO ==========`);
+    // ========== NOVO: GERAR E ENVIAR ÁUDIO TTS ==========
+    // Verificar sendMode: audio_and_text, audio_only, text_only
+    const ttsSendModeAutonomous = node.data.ttsConfig?.sendMode || 'audio_and_text';
+    const shouldGenerateAudioAutonomous = ttsSendModeAutonomous !== 'text_only';
+    
+    if (node.data.ttsConfig?.enabled && variables._ticketId && companyId && shouldGenerateAudioAutonomous) {
+      logger.info(`[TTS AUTONOMOUS] Iniciando geracao de audio TTS (sendMode: ${ttsSendModeAutonomous})`);
+      
+      // Enviar status "gravando audio" antes de gerar
+      await this.sendRecordingStatus(variables._ticketId, true);
+      
+      try {
+        const audioBuffer = await this.generateTTSAudio(response, node.data, companyId);
+        
+        if (audioBuffer) {
+          const sent = await this.sendTTSAudio(audioBuffer, variables._ticketId, companyId);
+          if (sent) {
+            logger.info(`[TTS AUTONOMOUS] Audio TTS enviado com sucesso`);
+          } else {
+            logger.warn(`[TTS AUTONOMOUS] Falha ao enviar audio TTS`);
+          }
+        } else {
+          logger.debug(`[TTS AUTONOMOUS] Nenhum audio gerado (TTS pode estar desabilitado ou erro)`);
+        }
+      } finally {
+        // Sempre parar o status de gravacao, mesmo em caso de erro
+        await this.sendRecordingStatus(variables._ticketId, false);
+      }
+    } else if (node.data.ttsConfig?.enabled && ttsSendModeAutonomous === 'text_only') {
+      logger.info(`[TTS AUTONOMOUS] sendMode=text_only, pulando geracao de audio`);
+    }
+    
+    logger.info(`[AUTONOMOUS] Resposta processada com sucesso`);
+    logger.info(`[AUTONOMOUS] ========== FIM MODO AUTONOMO ==========`);
     
     return {
       success: true,
@@ -2222,6 +2291,268 @@ Não adicione explicações, apenas SIM ou NAO.
     // O contador é baseado nas mensagens salvas na memória
     // Não precisa incrementar manualmente
     logger.debug(`[AUTONOMOUS] Contador de interações incrementado automaticamente via memória`);
+  }
+
+  /**
+   * ========== MÉTODOS TTS (TEXT-TO-SPEECH) ==========
+   */
+
+  /**
+   * Gera áudio TTS a partir do texto da resposta
+   * @param text Texto para converter em áudio
+   * @param nodeData Dados do node (pode ter config TTS específica)
+   * @param companyId ID da empresa (para buscar config padrão)
+   * @returns Buffer do áudio MP3 ou null se TTS desabilitado
+   */
+  private static async generateTTSAudio(
+    text: string,
+    nodeData: IIAAgentNodeData,
+    companyId?: number
+  ): Promise<Buffer | null> {
+    try {
+      // 1. Verificar se TTS está habilitado no node
+      const nodeTTSConfig = nodeData.ttsConfig;
+      
+      if (!nodeTTSConfig?.enabled) {
+        logger.debug(`[TTS] TTS desabilitado no node`);
+        return null;
+      }
+
+      // 2. Buscar configuração da empresa (fallback)
+      let ttsConfig: TTSConfig | null = null;
+      let ttsOptions: {
+        voice?: string;
+        format?: 'mp3' | 'wav' | 'ogg';
+        speed?: number;
+        expressiveness?: number;
+        sentenceSilence?: number;
+      } = {};
+
+      const nodeProvider = nodeTTSConfig.provider as string;
+      
+      if (nodeProvider && nodeProvider !== 'disabled' && nodeProvider !== 'company_default') {
+        // Node tem configuração própria
+        ttsConfig = {
+          provider: nodeTTSConfig.provider as TTSProviderType,
+          voice: nodeTTSConfig.voice,
+          apiKey: nodeTTSConfig.apiKey,
+          azureRegion: nodeTTSConfig.azureRegion,
+          format: (nodeTTSConfig.format as 'mp3' | 'wav' | 'ogg') || 'mp3'
+        };
+        // Parâmetros avançados do node
+        ttsOptions = {
+          voice: nodeTTSConfig.voice,
+          format: (nodeTTSConfig.format as 'mp3' | 'wav' | 'ogg') || 'mp3',
+          speed: nodeTTSConfig.speed,
+          expressiveness: nodeTTSConfig.expressiveness,
+          sentenceSilence: nodeTTSConfig.sentenceSilence
+        };
+        logger.info(`[TTS] Usando config do node: ${ttsConfig.provider}`);
+      } else if (companyId) {
+        // Buscar config da empresa
+        const company = await Company.findByPk(companyId);
+        
+        if (!company || !company.ttsProvider || company.ttsProvider === 'disabled') {
+          logger.debug(`[TTS] TTS desabilitado na empresa ${companyId}`);
+          return null;
+        }
+
+        ttsConfig = {
+          provider: company.ttsProvider as TTSProviderType,
+          voice: company.ttsConfig?.voice,
+          apiKey: company.ttsConfig?.apiKey,
+          azureRegion: company.ttsConfig?.azureRegion,
+          format: (company.ttsConfig?.format as 'mp3' | 'wav' | 'ogg') || 'mp3'
+        };
+        // Parâmetros avançados da empresa
+        ttsOptions = {
+          voice: company.ttsConfig?.voice,
+          format: (company.ttsConfig?.format as 'mp3' | 'wav' | 'ogg') || 'mp3',
+          speed: company.ttsConfig?.speed,
+          expressiveness: company.ttsConfig?.expressiveness,
+          sentenceSilence: company.ttsConfig?.sentenceSilence
+        };
+        logger.info(`[TTS] Usando config da empresa: ${ttsConfig.provider}`);
+      } else {
+        logger.warn(`[TTS] Nenhuma configuração TTS disponível`);
+        return null;
+      }
+
+      // 3. Criar provider e gerar áudio
+      const provider = TTSServiceFactory.create(ttsConfig);
+      
+      // Verificar disponibilidade
+      const isAvailable = await provider.isAvailable();
+      if (!isAvailable) {
+        logger.error(`[TTS] Provider ${ttsConfig.provider} não está disponível`);
+        return null;
+      }
+
+      // Gerar áudio com parâmetros avançados
+      logger.info(`[TTS] Gerando áudio com ${ttsConfig.provider} (${text.length} caracteres)`);
+      if (ttsOptions.speed !== undefined && ttsOptions.speed !== 1.0) {
+        logger.debug(`[TTS] Velocidade: ${ttsOptions.speed}x`);
+      }
+      if (ttsOptions.expressiveness !== undefined) {
+        logger.debug(`[TTS] Expressividade: ${(ttsOptions.expressiveness * 100).toFixed(0)}%`);
+      }
+      if (ttsOptions.sentenceSilence !== undefined && ttsOptions.sentenceSilence > 0) {
+        logger.debug(`[TTS] Pausa entre frases: ${ttsOptions.sentenceSilence}s`);
+      }
+      
+      const audioBuffer = await provider.textToSpeech(text, ttsOptions);
+
+      logger.info(`[TTS] Audio gerado com sucesso (${audioBuffer.length} bytes)`);
+      return audioBuffer;
+
+    } catch (error: any) {
+      logger.error(`[TTS] Erro ao gerar audio TTS: ${error.message}`, {
+        error: error.message,
+        stack: error.stack
+      });
+      return null;
+    }
+  }
+
+  /**
+   * Envia status de "gravando audio" para o cliente via WhatsApp
+   * @param ticketId ID do ticket
+   * @param isRecording true para iniciar gravacao, false para parar
+   */
+  private static async sendRecordingStatus(ticketId: number, isRecording: boolean): Promise<void> {
+    try {
+      // Buscar ticket para obter whatsappId e contato
+      const Ticket = (await import('../../../models/Ticket')).default;
+      const ticket = await Ticket.findByPk(ticketId, {
+        include: ['contact', 'whatsapp']
+      });
+
+      if (!ticket || !ticket.whatsappId || !ticket.contact) {
+        logger.debug(`[TTS Recording Status] Ticket ${ticketId} nao encontrado ou sem WhatsApp/contato`);
+        return;
+      }
+
+      // Verificar se e canal WhatsApp
+      if (ticket.channel !== 'whatsapp') {
+        logger.debug(`[TTS Recording Status] Canal nao e WhatsApp, ignorando status`);
+        return;
+      }
+
+      // Obter conexao do WhatsApp
+      const wbot = getWbot(ticket.whatsappId);
+      if (!wbot) {
+        logger.debug(`[TTS Recording Status] Wbot nao encontrado para whatsappId ${ticket.whatsappId}`);
+        return;
+      }
+
+      // Construir remoteJid
+      const remoteJid = `${ticket.contact.number}@s.whatsapp.net`;
+
+      // Enviar status de presenca
+      const presenceType = isRecording ? 'recording' : 'paused';
+      await wbot.sendPresenceUpdate(presenceType, remoteJid);
+      
+      logger.info(`[TTS Recording Status] Status '${presenceType}' enviado para ${remoteJid}`);
+
+    } catch (error: any) {
+      // Nao lancar erro, apenas logar - o status e opcional
+      logger.debug(`[TTS Recording Status] Erro ao enviar status: ${error.message}`);
+    }
+  }
+
+  /**
+   * Envia audio TTS via WhatsApp
+   * @param audioBuffer Buffer do audio MP3
+   * @param ticketId ID do ticket
+   * @param companyId ID da empresa
+   * @returns true se enviado com sucesso
+   */
+  private static async sendTTSAudio(
+    audioBuffer: Buffer,
+    ticketId: number,
+    companyId: number
+  ): Promise<boolean> {
+    try {
+      // Buscar ticket completo do banco
+      const Ticket = (await import('../../../models/Ticket')).default;
+      const ticket = await Ticket.findByPk(ticketId, {
+        include: ['contact', 'whatsapp']
+      });
+
+      if (!ticket) {
+        logger.error(`[TTS] ❌ Ticket ${ticketId} não encontrado`);
+        return false;
+      }
+
+      if (!ticket.whatsappId) {
+        logger.error(`[TTS] ❌ Ticket ${ticketId} não tem WhatsApp associado`);
+        return false;
+      }
+
+      // Salvar áudio temporariamente
+      const tempDir = path.join(__dirname, '../../../../public/temp');
+      if (!fs.existsSync(tempDir)) {
+        fs.mkdirSync(tempDir, { recursive: true });
+      }
+
+      // Determinar extensão baseado no conteúdo do buffer
+      // WAV começa com "RIFF", MP3 começa com "ID3" ou 0xFF
+      const isWav = audioBuffer.toString('utf8', 0, 4) === 'RIFF';
+      const extension = isWav ? 'wav' : 'mp3';
+      const mimetype = isWav ? 'audio/wav' : 'audio/mpeg';
+      
+      const filename = `tts_${Date.now()}_${Math.random().toString(36).substring(7)}.${extension}`;
+      const filepath = path.join(tempDir, filename);
+      
+      // Salvar arquivo
+      fs.writeFileSync(filepath, audioBuffer);
+      logger.info(`[TTS] Áudio salvo temporariamente: ${filepath}`);
+
+      // Criar objeto compatível com Express.Multer.File
+      const mediaFile = {
+        fieldname: 'media',
+        originalname: filename,
+        encoding: '7bit',
+        mimetype: mimetype,
+        destination: tempDir,
+        filename: filename,
+        path: filepath,
+        size: audioBuffer.length
+      } as Express.Multer.File;
+
+      // Importar serviço de mensagem dinamicamente para evitar dependência circular
+      const { default: SendWhatsAppMedia } = await import('../../WbotServices/SendWhatsAppMedia');
+      
+      // Enviar áudio
+      await SendWhatsAppMedia({
+        ticket,
+        media: mediaFile,
+        body: '' // Sem legenda
+      });
+
+      logger.info(`[TTS] ✅ Áudio TTS enviado com sucesso para ticket ${ticketId}`);
+
+      // Limpar arquivo temporário após 30 segundos
+      setTimeout(() => {
+        try {
+          if (fs.existsSync(filepath)) {
+            fs.unlinkSync(filepath);
+            logger.debug(`[TTS] Arquivo temporário removido: ${filepath}`);
+          }
+        } catch (err: any) {
+          logger.warn(`[TTS] Erro ao remover arquivo temporário: ${err.message}`);
+        }
+      }, 30000);
+
+      return true;
+
+    } catch (error: any) {
+      logger.error(`[TTS] ❌ Erro ao enviar áudio TTS: ${error.message}`, {
+        error: error.message,
+        stack: error.stack
+      });
+      return false;
+    }
   }
 }
 

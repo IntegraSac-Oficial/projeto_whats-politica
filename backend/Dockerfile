@@ -39,13 +39,18 @@ COPY --from=dockerize /usr/local/bin/dockerize /usr/local/bin/dockerize
 COPY --from=dumb-init /usr/local/bin/dumb-init /usr/local/bin/dumb-init
 
 RUN --mount=type=cache,target=/var/cache/apk \
-    apk add --no-cache bash ffmpeg nano tzdata && \
+    apk add --no-cache bash ffmpeg nano tzdata python3 py3-pip espeak-ng curl && \
     ln -snf /usr/share/zoneinfo/America/Sao_Paulo /etc/localtime && echo America/Sao_Paulo > /etc/timezone && \
-    mkdir -p /backend/public /backend/private
+    mkdir -p /backend/public /backend/private /backend/piper-models && \
+    pip3 install --no-cache-dir --break-system-packages piper-tts && \
+    piper --download-dir /backend/piper-models --model pt_BR-faber-medium && \
+    curl -L -o /backend/piper-models/pt_BR-dii-medium.onnx https://huggingface.co/OpenVoiceOS/pipertts_pt-BR_dii/resolve/main/dii_pt-BR.onnx && \
+    curl -L -o /backend/piper-models/pt_BR-dii-medium.onnx.json https://huggingface.co/OpenVoiceOS/pipertts_pt-BR_dii/resolve/main/dii_pt-BR.onnx.json
 
 ENV TZ=America/Sao_Paulo
 ENV NODE_ENV=production
 ENV PORT=8080
+ENV PIPER_MODELS_DIR=/backend/piper-models
 
 ARG SOURCE_REPO=https://github.com/oplanov2-entrega/entrega-oplanov2
 LABEL org.opencontainers.image.source="${SOURCE_REPO}"

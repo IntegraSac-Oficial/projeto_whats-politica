@@ -19,3 +19,13 @@ yarn-error.log
 backups/*
 
 logs/
+
+# Modelos Piper TTS (baixados durante o Docker build)
+piper-models/*.onnx
+piper-models/*.onnx.json
+
+# Arquivos de teste temporarios
+tmp/
+*.wav
+test-*.js
+test-*.py

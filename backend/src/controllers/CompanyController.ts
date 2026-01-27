@@ -16,6 +16,7 @@ import User from "../models/User";
 import ListCompaniesPlanService from "../services/CompanyService/ListCompaniesPlanService";
 import Plan from "../models/Plan";
 import GetDiskUsageService from "../services/CompanyService/GetDiskUsageService";
+import { TTSServiceFactory, TTSConfig, TTSProviderType } from "../services/TTSService";
 
 interface TokenPayload {
   id: string;
@@ -323,5 +324,92 @@ export const getDiskUsage = async (req: Request, res: Response): Promise<Respons
     }
     console.error("Erro ao buscar uso de disco:", error);
     return res.status(500).json({ error: "Erro interno ao processar a solicitação de uso de disco." });
+  }
+};
+
+
+/**
+ * Testa a configuração de TTS da empresa
+ * Gera um áudio de teste e retorna como base64
+ */
+export const testTTS = async (req: Request, res: Response): Promise<Response> => {
+  const { id: targetCompanyId } = req.params;
+  const { provider, config } = req.body;
+  const authHeader = req.headers.authorization;
+
+  if (!authHeader) {
+    return res.status(401).json({ error: "Token não fornecido" });
+  }
+
+  const [, token] = authHeader.split(" ");
+
+  try {
+    const decoded = verify(token, authConfig.secret) as TokenPayload;
+    const { companyId: requesterCompanyId, id: requesterUserId } = decoded;
+
+    const requesterUser = await User.findByPk(requesterUserId);
+    if (!requesterUser) {
+      return res.status(404).json({ error: "Usuário solicitante não encontrado." });
+    }
+
+    if (!requesterUser.super && requesterCompanyId.toString() !== targetCompanyId) {
+      return res.status(403).json({ error: "Você não tem permissão para testar TTS desta empresa." });
+    }
+
+    // Validar provider
+    if (!provider || provider === 'disabled') {
+      return res.status(400).json({ error: "Provedor TTS não configurado." });
+    }
+
+    // Criar configuração TTS
+    const ttsConfig: TTSConfig = {
+      provider: provider as TTSProviderType,
+      voice: config?.voice,
+      apiKey: config?.apiKey,
+      azureRegion: config?.azureRegion,
+      format: (config?.format as 'mp3' | 'wav' | 'ogg') || 'mp3'
+    };
+
+    // Criar provider
+    const ttsProvider = TTSServiceFactory.create(ttsConfig);
+
+    // Verificar disponibilidade
+    const isAvailable = await ttsProvider.isAvailable();
+    if (!isAvailable) {
+      return res.status(400).json({ 
+        error: `Provedor ${provider} não está disponível. Verifique a instalação e configuração.` 
+      });
+    }
+
+    // Texto de teste
+    const testText = "Olá! Este é um teste do sistema de conversão de texto em áudio. Se você está ouvindo esta mensagem, a configuração está funcionando corretamente.";
+
+    // Gerar áudio com parâmetros avançados
+    const audioBuffer = await ttsProvider.textToSpeech(testText, {
+      voice: config?.voice,
+      format: config?.format || 'mp3',
+      speed: config?.speed,
+      expressiveness: config?.expressiveness,
+      sentenceSilence: config?.sentenceSilence
+    });
+
+    // Converter para base64
+    const audioBase64 = audioBuffer.toString('base64');
+    const mimeType = config?.format === 'wav' ? 'audio/wav' : 
+                     config?.format === 'ogg' ? 'audio/ogg' : 'audio/mpeg';
+
+    return res.status(200).json({
+      success: true,
+      message: "Áudio gerado com sucesso!",
+      audio: `data:${mimeType};base64,${audioBase64}`,
+      format: config?.format || 'mp3',
+      size: audioBuffer.length
+    });
+
+  } catch (error: any) {
+    console.error("Erro ao testar TTS:", error);
+    return res.status(500).json({ 
+      error: `Erro ao gerar áudio: ${error.message}` 
+    });
   }
 };

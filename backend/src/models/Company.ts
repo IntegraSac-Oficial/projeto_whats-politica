@@ -86,6 +86,22 @@ class Company extends Model<Company> {
   @Column
   updatedAtFolder: string;
 
+  @Column({ defaultValue: "disabled" })
+  ttsProvider: string;
+
+  @Column({
+    type: DataType.JSONB
+  })
+  ttsConfig: {
+    apiKey?: string;
+    azureRegion?: string;
+    voice?: string;
+    format?: string;
+    speed?: number;
+    expressiveness?: number;
+    sentenceSilence?: number;
+  };
+
   @HasMany(() => User, {
     onUpdate: "CASCADE",
     onDelete: "CASCADE",

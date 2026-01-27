@@ -15,4 +15,5 @@ companyRoutes.delete("/companies/:id", isAuth, CompanyController.remove);
 companyRoutes.get("/companies/listPlan/:id", isAuth, CompanyController.listPlan);
 companyRoutes.get("/companiesPlan", isAuth, CompanyController.indexPlan);
 companyRoutes.get("/companies/:id/disk-usage", isAuth, CompanyController.getDiskUsage);
+companyRoutes.post("/companies/:id/test-tts", isAuth, CompanyController.testTTS);
 export default companyRoutes;

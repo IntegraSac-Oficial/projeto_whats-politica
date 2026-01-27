@@ -516,7 +516,8 @@ class ExecuteFlowBuilderService {
         // ========== NOVO: INFORMAÇÕES DE ÁUDIO ==========
         _messageId: lastMessage?.id, // ID da última mensagem (para transcrição)
         _originalMediaType: lastMessage?.mediaType, // Tipo de mídia (audio, text, image, etc)
-        _companyId: companyId // Company ID (para transcrição de áudio)
+        _companyId: companyId, // Company ID (para transcrição de áudio)
+        _ticketId: ticket.id // Ticket ID (para envio de áudio TTS)
       }
     };
     
@@ -3743,7 +3744,12 @@ class ExecuteFlowBuilderService {
       if (result.success) {
         // ========== MODO AUTÔNOMO ==========
         if (isAutonomous && result.type) {
-          logger.info(`[IA Agent ${node.id}] Modo autônomo - tipo de resultado: ${result.type}`);
+          logger.info(`[IA Agent ${node.id}] Modo autonomo - tipo de resultado: ${result.type}`);
+          
+          // Verificar sendMode do TTS para modo autônomo
+          const ttsSendModeAuto = node.data?.ttsConfig?.sendMode || 'audio_and_text';
+          const ttsEnabledAuto = node.data?.ttsConfig?.enabled === true;
+          const shouldSuppressTextAuto = ttsEnabledAuto && ttsSendModeAuto === 'audio_only';
           
           switch (result.type) {
             case 'response':
@@ -3751,9 +3757,11 @@ class ExecuteFlowBuilderService {
               if (result.response) {
                 const shouldDisplayResponse = node.data?.displayResponse !== false;
                 
-                if (shouldDisplayResponse) {
-                  logger.info(`[IA Agent ${node.id}] Enviando resposta autônoma ao usuário`);
+                if (shouldDisplayResponse && !shouldSuppressTextAuto) {
+                  logger.info(`[IA Agent ${node.id}] Enviando resposta autonoma ao usuario`);
                   await this.sendMessage(result.response);
+                } else if (shouldSuppressTextAuto) {
+                  logger.info(`[IA Agent ${node.id}] Texto suprimido (sendMode=audio_only)`);
                 }
                 
                 if (this.isTestMode) {
@@ -3765,7 +3773,7 @@ class ExecuteFlowBuilderService {
                     type: "iaAgent",
                     nodeId: node.id,
                     nodeType: "iaAgent",
-                    description: `✅ ${agentName} respondeu (autônomo - loop ativo): ${responsePreview}`,
+                    description: `${agentName} respondeu (autonomo - loop ativo): ${responsePreview}`,
                     details: {
                       agentName,
                       model,
@@ -3893,12 +3901,19 @@ class ExecuteFlowBuilderService {
         // Se displayResponse for undefined, assume true (compatibilidade com nodes antigos)
         const shouldDisplayResponse = node.data?.displayResponse !== false;
         
-        logger.info(`[IA Agent ${node.id}] shouldDisplayResponse=${shouldDisplayResponse}, response exists=${!!result.response}`);
+        // Verificar sendMode do TTS: audio_only suprime o texto
+        const ttsSendMode = node.data?.ttsConfig?.sendMode || 'audio_and_text';
+        const ttsEnabled = node.data?.ttsConfig?.enabled === true;
+        const shouldSuppressText = ttsEnabled && ttsSendMode === 'audio_only';
         
-        if (shouldDisplayResponse && result.response) {
+        logger.info(`[IA Agent ${node.id}] shouldDisplayResponse=${shouldDisplayResponse}, ttsEnabled=${ttsEnabled}, ttsSendMode=${ttsSendMode}, shouldSuppressText=${shouldSuppressText}`);
+        
+        if (shouldDisplayResponse && result.response && !shouldSuppressText) {
           logger.info(`[IA Agent ${node.id}] Sending message to user`);
           await this.sendMessage(result.response);
           logger.info(`IA Agent responded successfully and message sent to user`);
+        } else if (shouldSuppressText) {
+          logger.info(`IA Agent responded successfully, text suppressed (sendMode=audio_only)`);
         } else if (!shouldDisplayResponse) {
           logger.info(`IA Agent responded successfully, response saved to variables only (displayResponse=false)`);
         } else {

@@ -957,11 +957,14 @@ Responda apenas com: vendas, suporte ou financeiro. Não adicione explicações 
                   onChange={(e) => setSystemPrompt(e.target.value)}
                   fullWidth
                   multiline
-                  rows={8}
+                  minRows={8}
                   variant="outlined"
                   helperText="Instruções para o classificador sobre como categorizar as mensagens"
                   InputLabelProps={{
                     style: { color: darkMode ? 'rgba(255, 255, 255, 0.7)' : '#64748b' }
+                  }}
+                  inputProps={{
+                    style: { resize: 'vertical', minHeight: '160px' }
                   }}
                   InputProps={{
                     style: { 
@@ -983,9 +986,10 @@ Responda apenas com: vendas, suporte ou financeiro. Não adicione explicações 
                   variables={variables}
                   fullWidth
                   multiline
-                  rows={2}
+                  minRows={2}
                   variant="outlined"
                   helperText="Template para formatar a mensagem do usuário. Use {{mensagem_usuario}} para inserir a mensagem"
+                  inputProps={{ style: { resize: 'vertical', minHeight: '40px' } }}
                 />
               </Grid>
 
@@ -1493,12 +1497,15 @@ Responda apenas com: vendas, suporte ou financeiro. Não adicione explicações 
                 onChange={(e) => setTestPrompt(e.target.value)}
                 fullWidth
                 multiline
-                rows={3}
+                minRows={3}
                 variant="outlined"
                 helperText="Digite uma mensagem para testar o classificador ou use os exemplos acima"
                 style={{ marginTop: 16 }}
                 InputLabelProps={{
                   style: { color: darkMode ? 'rgba(255, 255, 255, 0.7)' : '#64748b' }
+                }}
+                inputProps={{
+                  style: { resize: 'vertical', minHeight: '60px' }
                 }}
                 InputProps={{
                   style: { 
@@ -1553,8 +1560,11 @@ Responda apenas com: vendas, suporte ou financeiro. Não adicione explicações 
                         }
                         fullWidth
                         multiline
-                        rows={3}
+                        minRows={3}
                         variant="outlined"
+                        inputProps={{
+                          style: { resize: 'vertical', minHeight: '60px' }
+                        }}
                         InputProps={{
                           readOnly: true,
                           style: { 

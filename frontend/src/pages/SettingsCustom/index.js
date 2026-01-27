@@ -14,6 +14,7 @@ import PlansManager from "../../components/PlansManager";
 import { ContextualHelpsManagerContent } from "../Helps/ContextualHelpsManager";
 import Options from "../../components/Settings/Options";
 import Whitelabel from "../../components/Settings/Whitelabel";
+import TTSSettings from "../../components/Settings/TTSSettings";
 
 import { i18n } from "../../translate/i18n.js";
 import { useToast } from "../../hooks/useToast";
@@ -190,6 +191,14 @@ const SettingsCustom = () => {
                     onSubmit={handleSubmitSchedules}
                     initialValues={schedules}
                   />
+                </TabPanel>
+
+                <TabPanel
+                  className={`${classes.container} ${sClasses.tabScroll}`}
+                  value={tab}
+                  name={"tts"}
+                >
+                  <TTSSettings companyId={user.companyId} />
                 </TabPanel>
 
                 <OnlyForSuperUser

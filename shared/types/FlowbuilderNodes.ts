@@ -397,6 +397,24 @@ export interface IAudioTranscriptionConfig {
   fallbackBehavior?: 'ignore' | 'error' | 'placeholder'; // Comportamento quando áudio não pode ser transcrito
 }
 
+// ========== CONFIGURAÇÃO DE TEXT-TO-SPEECH (TTS) ==========
+export type TTSSendMode = 'audio_and_text' | 'audio_only' | 'text_only';
+
+export interface ITTSConfig {
+  enabled: boolean; // Habilita conversão de texto em áudio
+  provider: 'piper' | 'openai' | 'azure' | 'company_default' | 'disabled'; // Provedor de TTS
+  voice?: string; // Voz específica (opcional)
+  apiKey?: string; // API key específica (opcional - usa da empresa se vazio)
+  azureRegion?: string; // Região do Azure (apenas para Azure)
+  format?: 'mp3' | 'wav' | 'ogg'; // Formato do áudio de saída
+  // Parâmetros de controle (Piper)
+  speed?: number; // Velocidade da fala (0.75 a 1.5)
+  expressiveness?: number; // Expressividade (0.0 a 1.0)
+  sentenceSilence?: number; // Pausa entre frases (0 a 2 segundos)
+  // Modo de envio
+  sendMode?: TTSSendMode; // audio_and_text (default), audio_only, text_only
+}
+
 export interface IIAAgentNodeData {
   name?: string; // Nome do agente (opcional)
   model: TIAModel;
@@ -432,6 +450,9 @@ export interface IIAAgentNodeData {
   
   // ========== NOVO: CONFIGURAÇÃO DE ÁUDIO ==========
   audioConfig?: IAudioTranscriptionConfig;
+  
+  // ========== NOVO: CONFIGURAÇÃO DE TTS (TEXT-TO-SPEECH) ==========
+  ttsConfig?: ITTSConfig;
   
   // ========== NOVO: MODO AUTÔNOMO ==========
   autonomousConfig?: {

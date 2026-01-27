@@ -40,6 +40,16 @@ type CompanyData = {
   recurrence?: string;
   document?: string;
   paymentMethod?: string;
+  ttsProvider?: string;
+  ttsConfig?: {
+    apiKey?: string;
+    azureRegion?: string;
+    voice?: string;
+    format?: string;
+    speed?: number;
+    expressiveness?: number;
+    sentenceSilence?: number;
+  };
 };
 
 type SchedulesData = {
