@@ -2599,9 +2599,15 @@ export const verifyMediaMessage = async (
 
     // Emitir evento ticket sempre após criar mensagem (para atualizar unreadMessages no frontend)
     if (!ticket.imported) {
+      // Garantir que unreadMessages está presente no objeto emitido
+      const ticketData = {
+        ...ticket.toJSON(),
+        unreadMessages: ticket.unreadMessages ?? 0
+      };
+      
       io.of(String(companyId)).emit(`company-${companyId}-ticket`, {
         action: "update",
-        ticket,
+        ticket: ticketData,
         ticketId: ticket.id
       });
     }
@@ -2776,6 +2782,30 @@ export const verifyMessage = async (
 
   // Recarregar ticket para ter dados atualizados (incluindo unreadMessages)
   await ticket.reload({
+    attributes: [
+      "id",
+      "uuid",
+      "queueId",
+      "isGroup",
+      "channel",
+      "status",
+      "contactId",
+      "useIntegration",
+      "lastMessage",
+      "updatedAt",
+      "unreadMessages",
+      "companyId",
+      "whatsappId",
+      "imported",
+      "lgpdAcceptedAt",
+      "amountUsedBotQueues",
+      "integrationId",
+      "userId",
+      "amountUsedBotQueuesNPS",
+      "lgpdSendMessageAt",
+      "isBot",
+      "flowStopped"
+    ],
     include: [
       { model: Queue, as: "queue" },
       { model: User, as: "user" },
@@ -2789,6 +2819,30 @@ export const verifyMessage = async (
   if (!msg.key.fromMe && ticket.status === "closed") {
     await ticket.update({ status: "pending" });
     await ticket.reload({
+      attributes: [
+        "id",
+        "uuid",
+        "queueId",
+        "isGroup",
+        "channel",
+        "status",
+        "contactId",
+        "useIntegration",
+        "lastMessage",
+        "updatedAt",
+        "unreadMessages",
+        "companyId",
+        "whatsappId",
+        "imported",
+        "lgpdAcceptedAt",
+        "amountUsedBotQueues",
+        "integrationId",
+        "userId",
+        "amountUsedBotQueuesNPS",
+        "lgpdSendMessageAt",
+        "isBot",
+        "flowStopped"
+      ],
       include: [
         { model: Queue, as: "queue" },
         { model: User, as: "user" },
@@ -2801,9 +2855,15 @@ export const verifyMessage = async (
 
   // Emitir evento ticket sempre após criar mensagem (para atualizar unreadMessages no frontend)
   if (!ticket.imported) {
+    // Garantir que unreadMessages está presente no objeto emitido
+    const ticketData = {
+      ...ticket.toJSON(),
+      unreadMessages: ticket.unreadMessages ?? 0
+    };
+    
     io.of(String(companyId)).emit(`company-${companyId}-ticket`, {
       action: "update",
-      ticket,
+      ticket: ticketData,
       ticketId: ticket.id
     });
   }
@@ -5416,12 +5476,21 @@ export const handleMessage = async (
     if (msg.key.fromMe) {
       await cacheLayer.set(`contacts:${contact.id}:unreads`, "0");
     } else {
-      const unreads = await cacheLayer.get(`contacts:${contact.id}:unreads`);
-      unreadMessages = +unreads + 1;
-      await cacheLayer.set(
-        `contacts:${contact.id}:unreads`,
-        `${unreadMessages}`
-      );
+      // Incrementar unreadMessages de forma atômica usando Redis INCR
+      // Isso evita race conditions quando múltiplas mensagens chegam simultaneamente
+      const cacheKey = `contacts:${contact.id}:unreads`;
+      const redis = cacheLayer.getRedisInstance();
+      
+      try {
+        // INCR é atômico no Redis - incrementa e retorna o novo valor
+        unreadMessages = await redis.incr(cacheKey);
+      } catch (incrError) {
+        // Fallback para o método antigo se INCR falhar
+        logger.warn(`Fallback para método não-atômico de unreadMessages: ${incrError?.message || incrError}`);
+        const unreads = await cacheLayer.get(cacheKey);
+        unreadMessages = (parseInt(unreads, 10) || 0) + 1;
+        await cacheLayer.set(cacheKey, `${unreadMessages}`);
+      }
     }
 
     const settings = await CompaniesSettings.findOne({

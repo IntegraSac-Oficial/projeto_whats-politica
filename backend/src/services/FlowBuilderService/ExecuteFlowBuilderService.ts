@@ -48,6 +48,8 @@ import { GrupoNodeExecutor } from "./NodeExecutors/GrupoNodeExecutor";
 import { CarteiraNodeExecutor } from "./NodeExecutors/CarteiraNodeExecutor";
 import { MessageBufferNodeExecutor } from "./NodeExecutors/MessageBufferNodeExecutor";
 import { MessageBufferScheduler } from "./MessageBufferScheduler";
+import { TTSServiceFactory, TTSConfig, TTSProviderType } from "../TTSService";
+import Company from "../../models/Company";
 
 interface ExecuteRequest {
   flowId: number | string;
@@ -89,7 +91,7 @@ interface TestSession {
     variableName: string;
     waitingForInput: boolean;
   } | null;
-  messages: Array<{ type: string; content: string; timestamp: number }>;
+  messages: Array<{ type: string; content: string; timestamp: number; audioBase64?: string }>;
   nodesExecuted: string[];
   actions: Array<{ 
     type: string; 
@@ -224,7 +226,7 @@ class ExecuteFlowBuilderService {
   
   // Test mode
   private isTestMode: boolean = false;
-  private testMessages: Array<{ type: string; content: string; timestamp: number }> = [];
+  private testMessages: Array<{ type: string; content: string; timestamp: number; audioBase64?: string }> = [];
   private testNodesExecuted: string[] = [];
   private testActions: Array<{ 
     type: string; 
@@ -238,6 +240,19 @@ class ExecuteFlowBuilderService {
     currentNodeId: string;
     variableName: string;
     waitingForInput: boolean;
+  } | null = null;
+  
+  // TTS config for current node (used in test mode)
+  private currentNodeTTSConfig: {
+    enabled: boolean;
+    provider?: string;
+    voice?: string;
+    apiKey?: string;
+    azureRegion?: string;
+    format?: string;
+    speed?: number;
+    expressiveness?: number;
+    sentenceSilence?: number;
   } | null = null;
 
   constructor() {
@@ -2642,12 +2657,35 @@ class ExecuteFlowBuilderService {
     
     // In test mode, just capture the message instead of sending
     if (this.isTestMode) {
+      // Generate TTS audio if enabled for current node
+      let audioBase64: string | undefined;
+      
+      logger.info(`[TEST sendMessage] currentNodeTTSConfig: ${JSON.stringify(this.currentNodeTTSConfig)}`);
+      
+      if (this.currentNodeTTSConfig?.enabled) {
+        try {
+          logger.info(`[TEST TTS] Attempting to generate audio...`);
+          const audioBuffer = await this.generateTestTTSAudio(text);
+          if (audioBuffer) {
+            audioBase64 = audioBuffer.toString('base64');
+            logger.info(`[TEST TTS] Audio generated: ${audioBuffer.length} bytes`);
+          } else {
+            logger.warn(`[TEST TTS] generateTestTTSAudio returned null`);
+          }
+        } catch (ttsError: any) {
+          logger.warn(`[TEST TTS] Failed to generate audio: ${ttsError.message}`);
+        }
+      } else {
+        logger.info(`[TEST sendMessage] TTS not enabled for this message`);
+      }
+      
       // Split message if needed for test mode too
       if (text.length <= MAX_MESSAGE_LENGTH) {
         this.testMessages.push({
           type: "message",
           content: text,
-          timestamp: Date.now()
+          timestamp: Date.now(),
+          audioBase64
         });
         logger.info(`[TEST] Message would be sent: ${text.substring(0, 100)}...`);
       } else {
@@ -2657,7 +2695,9 @@ class ExecuteFlowBuilderService {
           this.testMessages.push({
             type: "message",
             content: chunk,
-            timestamp: Date.now() + index
+            timestamp: Date.now() + index,
+            // Only include audio in first chunk
+            audioBase64: index === 0 ? audioBase64 : undefined
           });
         });
         logger.info(`[TEST] Message would be sent in ${chunks.length} parts`);
@@ -3747,9 +3787,56 @@ class ExecuteFlowBuilderService {
           logger.info(`[IA Agent ${node.id}] Modo autonomo - tipo de resultado: ${result.type}`);
           
           // Verificar sendMode do TTS para modo autônomo
-          const ttsSendModeAuto = node.data?.ttsConfig?.sendMode || 'audio_and_text';
-          const ttsEnabledAuto = node.data?.ttsConfig?.enabled === true;
+          // Se o node não tem ttsConfig, fazer fallback para config da empresa
+          let ttsEnabledAuto = node.data?.ttsConfig?.enabled === true;
+          let ttsSendModeAuto = node.data?.ttsConfig?.sendMode || 'audio_and_text';
+          let ttsConfigSourceAuto = 'node';
+          
+          // Se o node não tem ttsConfig, verificar config da empresa (para modo teste)
+          if (this.isTestMode && !node.data?.ttsConfig?.enabled) {
+            try {
+              const company = await Company.findByPk(this.context.companyId);
+              if (company?.ttsProvider && company.ttsProvider !== 'disabled') {
+                ttsEnabledAuto = true;
+                ttsSendModeAuto = (company.ttsConfig as any)?.sendMode || 'audio_and_text';
+                ttsConfigSourceAuto = 'company';
+                logger.info(`[IA Agent ${node.id}] Using company TTS config: provider=${company.ttsProvider}`);
+              }
+            } catch (err: any) {
+              logger.warn(`[IA Agent ${node.id}] Failed to fetch company TTS config: ${err.message}`);
+            }
+          }
+          
           const shouldSuppressTextAuto = ttsEnabledAuto && ttsSendModeAuto === 'audio_only';
+          
+          logger.info(`[IA Agent ${node.id}] TTS Config Check (autonomous): enabled=${ttsEnabledAuto}, sendMode=${ttsSendModeAuto}, source=${ttsConfigSourceAuto}, isTestMode=${this.isTestMode}`);
+          
+          // Set TTS config for test mode (so sendMessage can generate audio)
+          if (this.isTestMode && ttsEnabledAuto && ttsSendModeAuto !== 'text_only') {
+            if (ttsConfigSourceAuto === 'node') {
+              this.currentNodeTTSConfig = {
+                enabled: true,
+                provider: node.data?.ttsConfig?.provider,
+                voice: node.data?.ttsConfig?.voice,
+                apiKey: node.data?.ttsConfig?.apiKey,
+                azureRegion: node.data?.ttsConfig?.azureRegion,
+                format: node.data?.ttsConfig?.format,
+                speed: node.data?.ttsConfig?.speed,
+                expressiveness: node.data?.ttsConfig?.expressiveness,
+                sentenceSilence: node.data?.ttsConfig?.sentenceSilence
+              };
+            } else {
+              // Usar config da empresa (company_default)
+              this.currentNodeTTSConfig = {
+                enabled: true,
+                provider: 'company_default'
+              };
+            }
+            logger.info(`[IA Agent ${node.id}] TTS Config set for test mode: provider=${this.currentNodeTTSConfig.provider}, source=${ttsConfigSourceAuto}`);
+          } else {
+            this.currentNodeTTSConfig = null;
+            logger.info(`[IA Agent ${node.id}] TTS Config NOT set: isTestMode=${this.isTestMode}, ttsEnabled=${ttsEnabledAuto}, sendMode=${ttsSendModeAuto}`);
+          }
           
           switch (result.type) {
             case 'response':
@@ -3762,6 +3849,11 @@ class ExecuteFlowBuilderService {
                   await this.sendMessage(result.response);
                 } else if (shouldSuppressTextAuto) {
                   logger.info(`[IA Agent ${node.id}] Texto suprimido (sendMode=audio_only)`);
+                  // No modo de teste, ainda precisamos gerar o áudio mesmo que o texto seja suprimido
+                  if (this.isTestMode && this.currentNodeTTSConfig?.enabled) {
+                    logger.info(`[IA Agent ${node.id}] Gerando audio TTS no modo de teste (audio_only)`);
+                    await this.sendMessage(result.response); // sendMessage vai gerar o áudio
+                  }
                 }
                 
                 if (this.isTestMode) {
@@ -3796,6 +3888,17 @@ class ExecuteFlowBuilderService {
               // Marcar que o fluxo está em loop autônomo (para quando receber próxima mensagem)
               this.context.variables._autonomousLoopNodeId = node.id;
               this.context.variables._autonomousLoopActive = true;
+              
+              // CORREÇÃO: Definir estado de pausa para o modo de teste
+              // Isso permite que o frontend habilite o input para o usuário continuar a conversa
+              if (this.isTestMode) {
+                this.testPausedState = {
+                  currentNodeId: node.id,
+                  variableName: 'message',
+                  waitingForInput: true
+                };
+                logger.info(`[IA Agent ${node.id}] Modo de teste: definido testPausedState para aguardar input do usuário`);
+              }
               
               return; // Importante: retornar aqui para não continuar o fluxo
               
@@ -3902,23 +4005,77 @@ class ExecuteFlowBuilderService {
         const shouldDisplayResponse = node.data?.displayResponse !== false;
         
         // Verificar sendMode do TTS: audio_only suprime o texto
-        const ttsSendMode = node.data?.ttsConfig?.sendMode || 'audio_and_text';
-        const ttsEnabled = node.data?.ttsConfig?.enabled === true;
+        // Se o node não tem ttsConfig, fazer fallback para config da empresa
+        let ttsSendMode = node.data?.ttsConfig?.sendMode || 'audio_and_text';
+        let ttsEnabled = node.data?.ttsConfig?.enabled === true;
+        let ttsConfigSource = 'node';
+        
+        // Se o node não tem ttsConfig, verificar config da empresa (para modo teste)
+        if (this.isTestMode && !node.data?.ttsConfig?.enabled) {
+          try {
+            const company = await Company.findByPk(this.context.companyId);
+            if (company?.ttsProvider && company.ttsProvider !== 'disabled') {
+              ttsEnabled = true;
+              ttsSendMode = (company.ttsConfig as any)?.sendMode || 'audio_and_text';
+              ttsConfigSource = 'company';
+              logger.info(`[IA Agent ${node.id}] Using company TTS config (normal): provider=${company.ttsProvider}`);
+            }
+          } catch (err: any) {
+            logger.warn(`[IA Agent ${node.id}] Failed to fetch company TTS config (normal): ${err.message}`);
+          }
+        }
+        
         const shouldSuppressText = ttsEnabled && ttsSendMode === 'audio_only';
         
         logger.info(`[IA Agent ${node.id}] shouldDisplayResponse=${shouldDisplayResponse}, ttsEnabled=${ttsEnabled}, ttsSendMode=${ttsSendMode}, shouldSuppressText=${shouldSuppressText}`);
+        logger.info(`[IA Agent ${node.id}] TTS Config Check (normal): enabled=${ttsEnabled}, sendMode=${ttsSendMode}, source=${ttsConfigSource}, isTestMode=${this.isTestMode}`);
+        
+        // Set TTS config for test mode (so sendMessage can generate audio)
+        if (this.isTestMode && ttsEnabled && ttsSendMode !== 'text_only') {
+          if (ttsConfigSource === 'node') {
+            this.currentNodeTTSConfig = {
+              enabled: true,
+              provider: node.data?.ttsConfig?.provider,
+              voice: node.data?.ttsConfig?.voice,
+              apiKey: node.data?.ttsConfig?.apiKey,
+              azureRegion: node.data?.ttsConfig?.azureRegion,
+              format: node.data?.ttsConfig?.format,
+              speed: node.data?.ttsConfig?.speed,
+              expressiveness: node.data?.ttsConfig?.expressiveness,
+              sentenceSilence: node.data?.ttsConfig?.sentenceSilence
+            };
+          } else {
+            // Usar config da empresa (company_default)
+            this.currentNodeTTSConfig = {
+              enabled: true,
+              provider: 'company_default'
+            };
+          }
+          logger.info(`[IA Agent ${node.id}] TTS Config set for test mode (normal): provider=${this.currentNodeTTSConfig.provider}, source=${ttsConfigSource}`);
+        } else {
+          this.currentNodeTTSConfig = null;
+          logger.info(`[IA Agent ${node.id}] TTS Config NOT set (normal): isTestMode=${this.isTestMode}, ttsEnabled=${ttsEnabled}, sendMode=${ttsSendMode}`);
+        }
         
         if (shouldDisplayResponse && result.response && !shouldSuppressText) {
           logger.info(`[IA Agent ${node.id}] Sending message to user`);
           await this.sendMessage(result.response);
           logger.info(`IA Agent responded successfully and message sent to user`);
-        } else if (shouldSuppressText) {
+        } else if (shouldSuppressText && result.response) {
           logger.info(`IA Agent responded successfully, text suppressed (sendMode=audio_only)`);
+          // No modo de teste, ainda precisamos gerar o áudio mesmo que o texto seja suprimido
+          if (this.isTestMode && this.currentNodeTTSConfig?.enabled) {
+            logger.info(`[IA Agent ${node.id}] Gerando audio TTS no modo de teste (audio_only)`);
+            await this.sendMessage(result.response); // sendMessage vai gerar o áudio
+          }
         } else if (!shouldDisplayResponse) {
           logger.info(`IA Agent responded successfully, response saved to variables only (displayResponse=false)`);
         } else {
           logger.warn(`IA Agent succeeded but response is empty or undefined`);
         }
+        
+        // Clear TTS config after sending
+        this.currentNodeTTSConfig = null;
         
         if (this.isTestMode) {
           const responsePreview = result.response && result.response.length > 150 
@@ -5539,14 +5696,44 @@ class ExecuteFlowBuilderService {
   }
 
   /**
+   * Limpa a memória de teste para evitar acúmulo de interações entre testes
+   * O mockTicket.id é sempre 999999, então a memória persiste entre testes
+   * Isso causava o problema de FALLBACK imediato por max_interactions
+   */
+  private async clearTestMemory(flowId: number, companyId: number): Promise<void> {
+    try {
+      // O conversationId de teste segue o padrão: ticket-999999-node-{nodeId}
+      // Vamos limpar todas as memórias que começam com "ticket-999999"
+      const IAAgentMemory = (await import("../../models/IAAgentMemory")).default;
+      const { Op } = await import("sequelize");
+      
+      const deletedCount = await IAAgentMemory.destroy({
+        where: {
+          conversationId: {
+            [Op.like]: 'ticket-999999%'
+          },
+          companyId
+        }
+      });
+      
+      if (deletedCount > 0) {
+        logger.info(`[TEST] 🧹 Memória de teste limpa: ${deletedCount} mensagens removidas (companyId=${companyId})`);
+      }
+    } catch (error: any) {
+      // Não bloquear o teste se a limpeza falhar
+      logger.warn(`[TEST] Erro ao limpar memória de teste (não crítico): ${error.message}`);
+    }
+  }
+
+  /**
    * Test flow execution without creating real tickets or sending messages
    * Returns immediately if flow pauses (waiting for input)
    */
   /**
    * Helper: Merge messages and actions into a single timeline ordered by timestamp
    */
-  private mergeMessagesAndActions(): Array<{ type: string; content: string; timestamp: number; isAction?: boolean; actionDetails?: any }> {
-    const timeline: Array<{ type: string; content: string; timestamp: number; isAction?: boolean; actionDetails?: any }> = [];
+  private mergeMessagesAndActions(): Array<{ type: string; content: string; timestamp: number; isAction?: boolean; actionDetails?: any; audioBase64?: string }> {
+    const timeline: Array<{ type: string; content: string; timestamp: number; isAction?: boolean; actionDetails?: any; audioBase64?: string }> = [];
     
     // Add all messages
     this.testMessages.forEach(msg => {
@@ -5554,7 +5741,8 @@ class ExecuteFlowBuilderService {
         type: msg.type || 'message',
         content: msg.content,
         timestamp: msg.timestamp,
-        isAction: false
+        isAction: false,
+        audioBase64: msg.audioBase64
       });
     });
     
@@ -5596,7 +5784,7 @@ class ExecuteFlowBuilderService {
     userInput?: string | null;
   }): Promise<{
     success: boolean;
-    messages: Array<{ type: string; content: string; timestamp: number; isAction?: boolean; actionDetails?: any }>;
+    messages: Array<{ type: string; content: string; timestamp: number; isAction?: boolean; actionDetails?: any; audioBase64?: string }>;
     variables: Record<string, any>;
     nodesExecuted: string[];
     actions: Array<{ 
@@ -5809,6 +5997,12 @@ class ExecuteFlowBuilderService {
             } else if (pausedNode.type === "messageBuffer") {
               this.isResumedMessageBufferExecution = true;
               logger.info(`[TEST] Set isResumedMessageBufferExecution = true for messageBuffer node`);
+            } else if (pausedNode.type === "iaAgent") {
+              // Para iaAgent em modo autônomo, garantir que o loop continue funcionando
+              logger.info(`[TEST] Resuming iaAgent node in autonomous mode`);
+              // Manter as flags de loop autônomo ativas
+              this.context.variables._autonomousLoopNodeId = pausedNode.id;
+              this.context.variables._autonomousLoopActive = true;
             }
             
             // Continue execution from paused node
@@ -5826,6 +6020,10 @@ class ExecuteFlowBuilderService {
           message,
           testVariables
         });
+
+        // Limpar memória de teste anterior para evitar acúmulo de interações
+        // O mockTicket.id é sempre 999999, então a memória persiste entre testes
+        await this.clearTestMemory(+flowId, companyId);
 
         // Get start node
         const startNode = this.getStartNode();
@@ -5949,6 +6147,106 @@ class ExecuteFlowBuilderService {
     const raw = node.data.outputVariable || fallback;
     const sanitized = raw.replace(/[{}]/g, '').trim();
     return sanitized || fallback;
+  }
+
+  /**
+   * Generate TTS audio for test mode
+   * Uses the current node's TTS config or falls back to company config
+   */
+  private async generateTestTTSAudio(text: string): Promise<Buffer | null> {
+    try {
+      logger.info(`[TEST TTS generateTestTTSAudio] Starting... currentNodeTTSConfig=${JSON.stringify(this.currentNodeTTSConfig)}`);
+      
+      if (!this.currentNodeTTSConfig?.enabled) {
+        logger.info(`[TEST TTS generateTestTTSAudio] TTS not enabled in currentNodeTTSConfig`);
+        return null;
+      }
+
+      let ttsConfig: TTSConfig | null = null;
+      let ttsOptions: {
+        voice?: string;
+        format?: 'mp3' | 'wav' | 'ogg';
+        speed?: number;
+        expressiveness?: number;
+        sentenceSilence?: number;
+      } = {};
+
+      const nodeProvider = this.currentNodeTTSConfig.provider as string;
+      logger.info(`[TEST TTS generateTestTTSAudio] nodeProvider=${nodeProvider}, companyId=${this.context.companyId}`);
+
+      if (nodeProvider && nodeProvider !== 'disabled' && nodeProvider !== 'company_default') {
+        // Node has its own TTS config
+        ttsConfig = {
+          provider: nodeProvider as TTSProviderType,
+          voice: this.currentNodeTTSConfig.voice,
+          apiKey: this.currentNodeTTSConfig.apiKey,
+          azureRegion: this.currentNodeTTSConfig.azureRegion,
+          format: (this.currentNodeTTSConfig.format as 'mp3' | 'wav' | 'ogg') || 'mp3'
+        };
+        ttsOptions = {
+          voice: this.currentNodeTTSConfig.voice,
+          format: (this.currentNodeTTSConfig.format as 'mp3' | 'wav' | 'ogg') || 'mp3',
+          speed: this.currentNodeTTSConfig.speed,
+          expressiveness: this.currentNodeTTSConfig.expressiveness,
+          sentenceSilence: this.currentNodeTTSConfig.sentenceSilence
+        };
+        logger.info(`[TEST TTS] Using node config: ${ttsConfig.provider}`);
+      } else if (this.context.companyId) {
+        // Fallback to company config (including company_default)
+        logger.info(`[TEST TTS] Fetching company config for companyId=${this.context.companyId}`);
+        const company = await Company.findByPk(this.context.companyId);
+        
+        logger.info(`[TEST TTS] Company found: ${!!company}, ttsProvider=${company?.ttsProvider}`);
+
+        if (!company || !company.ttsProvider || company.ttsProvider === 'disabled') {
+          logger.debug(`[TEST TTS] TTS disabled for company ${this.context.companyId}`);
+          return null;
+        }
+
+        ttsConfig = {
+          provider: company.ttsProvider as TTSProviderType,
+          voice: company.ttsConfig?.voice,
+          apiKey: company.ttsConfig?.apiKey,
+          azureRegion: company.ttsConfig?.azureRegion,
+          format: (company.ttsConfig?.format as 'mp3' | 'wav' | 'ogg') || 'mp3'
+        };
+        ttsOptions = {
+          voice: company.ttsConfig?.voice,
+          format: (company.ttsConfig?.format as 'mp3' | 'wav' | 'ogg') || 'mp3',
+          speed: company.ttsConfig?.speed,
+          expressiveness: company.ttsConfig?.expressiveness,
+          sentenceSilence: company.ttsConfig?.sentenceSilence
+        };
+        logger.info(`[TEST TTS] Using company config: ${ttsConfig.provider}`);
+      } else {
+        logger.warn(`[TEST TTS] No TTS config available - no companyId`);
+        return null;
+      }
+
+      // Create provider and generate audio
+      const provider = TTSServiceFactory.create(ttsConfig);
+
+      // Check availability
+      const isAvailable = await provider.isAvailable();
+      if (!isAvailable) {
+        logger.error(`[TEST TTS] Provider ${ttsConfig.provider} is not available`);
+        return null;
+      }
+
+      // Generate audio
+      logger.info(`[TEST TTS] Generating audio with ${ttsConfig.provider} (${text.length} chars)`);
+      const audioBuffer = await provider.textToSpeech(text, ttsOptions);
+
+      logger.info(`[TEST TTS] Audio generated successfully (${audioBuffer.length} bytes)`);
+      return audioBuffer;
+
+    } catch (error: any) {
+      logger.error(`[TEST TTS] Error generating audio: ${error.message}`, {
+        error: error.message,
+        stack: error.stack
+      });
+      return null;
+    }
   }
 }
 

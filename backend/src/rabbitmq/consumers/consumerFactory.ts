@@ -348,7 +348,7 @@ export async function startConsumer(
         const retryDelay = Math.pow(2, retryCount + 1) * 1000; // 2s, 4s, 8s...
 
         logger.warn(
-          `🔄 Reagendando mensagem de ${currentQueue.name} para retry em ${retryDelay}ms`
+          `🔄 Reagendando mensagem de ${currentQueue.name} para retry em ${retryDelay}ms (tentativa ${retryCount + 1}/${MAX_RETRIES})`
         );
 
         // Republicar com contador de retry incrementado
@@ -388,8 +388,13 @@ export async function startConsumer(
             logger.error(
               `❌ Falha ao confirmar republicação para retry em ${currentQueue.name}: ${(confirmErr as Error).message}. Mensagem original será reprocessada.`
             );
-            // Não fazer ack nem reject - mensagem ficará na fila para reprocessamento
-            // Isso evita perda de mensagem
+            // NACK com requeue=true para garantir que a mensagem não seja perdida
+            try {
+              ch.nack(msg, false, true);
+              logger.warn(`⚠️ Mensagem devolvida à fila ${currentQueue.name} para reprocessamento`);
+            } catch (nackErr) {
+              logger.error(`❌ Falha ao fazer NACK da mensagem: ${(nackErr as Error).message}`);
+            }
             return;
           }
         } catch (republishErr) {
@@ -405,14 +410,18 @@ export async function startConsumer(
             queueMetrics[queueType].deadLettered++;
             logger.warn(`⚠️ Mensagem enviada para DLQ após falha ao republicar em ${currentQueue.name}`);
           } else {
-            // Sem DLX, não rejeitar imediatamente - deixar na fila para tentar novamente
-            // Isso evita perda permanente
-            logger.error(
-              `❌ Falha ao republicar mensagem em ${currentQueue.name} e DLX não está habilitado. ` +
-              `Mensagem permanecerá na fila. Considere habilitar DLX para evitar perda de mensagens.`
-            );
-            // Não fazer ack nem reject - mensagem ficará na fila
-            // Isso é melhor que perder permanentemente
+            // Sem DLX, fazer NACK com requeue para não perder a mensagem
+            try {
+              ch.nack(msg, false, true);
+              logger.warn(
+                `⚠️ Mensagem devolvida à fila ${currentQueue.name} para reprocessamento (DLX não habilitado)`
+              );
+            } catch (nackErr) {
+              logger.error(
+                `❌ Falha ao fazer NACK da mensagem em ${currentQueue.name}: ${(nackErr as Error).message}. ` +
+                `Mensagem pode ser perdida!`
+              );
+            }
             return;
           }
         }

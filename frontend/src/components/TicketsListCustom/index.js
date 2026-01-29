@@ -140,9 +140,11 @@ const reducer = (state, action) => {
 
     if (ticketIndex !== -1) {
       // Preservar unreadMessages se não estiver no payload (para evitar sobrescrever com undefined)
-      const unreadMessages = ticket.unreadMessages !== undefined 
-        ? ticket.unreadMessages 
-        : ticketList[ticketIndex].unreadMessages;
+      // Usar !== undefined E !== null para garantir que 0 seja tratado corretamente
+      const unreadMessages = 
+        ticket.unreadMessages !== undefined && ticket.unreadMessages !== null
+          ? ticket.unreadMessages 
+          : ticketList[ticketIndex].unreadMessages;
       
       ticketList[ticketIndex] = {
         ...ticketList[ticketIndex],

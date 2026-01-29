@@ -64,6 +64,8 @@ const FindOrCreateTicketService = async (
         queueId: queueId !== ticket.queueId ? ticket.queueId : queueId
       });
     } else {
+      // Atualizar unreadMessages de forma incremental se não for fromMe
+      // O valor passado já foi incrementado no wbotMessageListener
       await ticket.update({ unreadMessages, isBot: false });
     }
 

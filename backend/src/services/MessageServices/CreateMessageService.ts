@@ -209,11 +209,18 @@ const CreateMessageService = async ({
   // Log detalhado antes de emitir
   if (!messageData?.ticketImported) {
     try {
+      // Garantir que o ticket emitido tenha unreadMessages
+      // O ticket já foi recarregado com os dados atualizados
+      const ticketData = message.ticket ? {
+        ...message.ticket.toJSON(),
+        unreadMessages: message.ticket.unreadMessages ?? 0
+      } : null;
+      
       io.of(String(companyId)).emit(`company-${companyId}-appMessage`, {
         action: "create",
         message,
-        ticket: message.ticket,
-        contact: message.ticket.contact
+        ticket: ticketData,
+        contact: message.ticket?.contact
       });
     } catch (emitError: any) {
       logger.error({ error: emitError?.message, messageId: message.id }, '❌ Erro Socket.IO');

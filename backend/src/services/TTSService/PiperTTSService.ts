@@ -60,16 +60,62 @@ export default class PiperTTSService implements ITTSProvider {
     }
   }
 
+  /**
+   * Sanitiza o texto removendo emojis e caracteres Unicode problemáticos
+   * que o eSpeak (usado pelo Piper para fonemas) não consegue processar
+   */
+  private sanitizeTextForTTS(text: string): string {
+    // Remove emojis e símbolos Unicode problemáticos
+    // Ranges cobertos:
+    // - Emoticons (1F600-1F64F)
+    // - Misc Symbols and Pictographs (1F300-1F5FF)
+    // - Transport and Map Symbols (1F680-1F6FF)
+    // - Flags (1F1E0-1F1FF)
+    // - Misc symbols (2600-26FF)
+    // - Dingbats (2700-27BF)
+    // - Supplemental Symbols (1F900-1F9FF)
+    // - Symbols and Pictographs Extended-A (1FA00-1FA6F)
+    // - Chess Symbols (1FA70-1FAFF)
+    // - Variation Selectors (FE00-FE0F)
+    // - Surrogates (D800-DFFF) - caracteres que causam o erro específico
+    const emojiRegex = /[\u{1F600}-\u{1F64F}\u{1F300}-\u{1F5FF}\u{1F680}-\u{1F6FF}\u{1F1E0}-\u{1F1FF}\u{2600}-\u{26FF}\u{2700}-\u{27BF}\u{1F900}-\u{1F9FF}\u{1FA00}-\u{1FA6F}\u{1FA70}-\u{1FAFF}\u{FE00}-\u{FE0F}\u{D800}-\u{DFFF}]/gu;
+    
+    let sanitized = text.replace(emojiRegex, '');
+    
+    // Remove caracteres de controle e outros problemáticos
+    // eslint-disable-next-line no-control-regex
+    sanitized = sanitized.replace(/[\x00-\x08\x0B\x0C\x0E-\x1F\x7F]/g, '');
+    
+    // Remove surrogates órfãos (que podem causar UnicodeEncodeError)
+    // Estes são caracteres que fazem parte de pares surrogate mas estão sozinhos
+    sanitized = sanitized.replace(/[\uD800-\uDBFF](?![\uDC00-\uDFFF])/g, '');
+    sanitized = sanitized.replace(/(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/g, '');
+    
+    // Normaliza espaços múltiplos
+    sanitized = sanitized.replace(/\s+/g, ' ').trim();
+    
+    return sanitized;
+  }
+
   async textToSpeech(text: string, options?: TTSOptions): Promise<Buffer> {
+    // Sanitizar texto removendo emojis e caracteres problemáticos
+    let processedText = this.sanitizeTextForTTS(text);
+    
     // Validar e truncar texto se necessário
-    let processedText = text.trim();
     if (processedText.length > MAX_TEXT_LENGTH) {
       logger.warn(`[Piper TTS] Texto muito longo (${processedText.length} chars), truncando para ${MAX_TEXT_LENGTH}`);
       processedText = processedText.substring(0, MAX_TEXT_LENGTH) + '...';
     }
 
     if (!processedText) {
-      throw new Error('Texto vazio não pode ser convertido em áudio');
+      logger.warn(`[Piper TTS] Texto ficou vazio após sanitização. Texto original: "${text.substring(0, 100)}..."`);
+      throw new Error('Texto vazio não pode ser convertido em áudio (após remover emojis)');
+    }
+    
+    logger.debug(`[Piper TTS] Texto sanitizado: "${processedText.substring(0, 100)}..." (${processedText.length} chars)`);
+    
+    if (text.length !== processedText.length) {
+      logger.info(`[Piper TTS] Removidos ${text.length - processedText.length} caracteres problemáticos do texto`);
     }
 
     // Calcular timeout dinâmico baseado no tamanho do texto
@@ -174,7 +220,15 @@ export default class PiperTTSService implements ITTSProvider {
       logger.debug(`[Piper TTS] Executando: piper ${args.join(' ')}`);
 
       const piper = spawn('piper', args, {
-        stdio: ['pipe', 'pipe', 'pipe']
+        stdio: ['pipe', 'pipe', 'pipe'],
+        env: {
+          ...process.env,
+          // Forçar encoding UTF-8 para o Python/Piper
+          PYTHONIOENCODING: 'utf-8',
+          PYTHONUTF8: '1',
+          LC_ALL: 'C.UTF-8',
+          LANG: 'C.UTF-8'
+        }
       });
 
       let stderr = '';
@@ -211,8 +265,10 @@ export default class PiperTTSService implements ITTSProvider {
         reject(new Error(`Erro ao executar Piper: ${err.message}`));
       });
 
-      // Enviar texto via stdin e fechar
-      piper.stdin.write(text);
+      // Enviar texto via stdin com encoding UTF-8 explícito
+      // Isso é crucial para caracteres acentuados em português
+      piper.stdin.setDefaultEncoding('utf8');
+      piper.stdin.write(text, 'utf8');
       piper.stdin.end();
     });
   }

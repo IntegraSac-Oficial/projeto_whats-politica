@@ -35,7 +35,8 @@ import {
   FiCode,
   FiSend,
   FiUser,
-  FiMessageCircle
+  FiMessageCircle,
+  FiVolume2
 } from 'react-icons/fi';
 import { makeStyles, useTheme } from '@material-ui/core/styles';
 import { toast } from 'react-toastify';
@@ -204,6 +205,26 @@ const useStyles = makeStyles((theme) => ({
       boxShadow: '0 4px 12px rgba(0, 0, 0, 0.15)',
     },
   },
+  audioPlayer: {
+    marginTop: theme.spacing(1),
+    width: '100%',
+    height: '36px',
+    borderRadius: '8px',
+    '&::-webkit-media-controls-panel': {
+      backgroundColor: theme.palette.type === 'dark' 
+        ? 'rgba(255, 255, 255, 0.1)' 
+        : 'rgba(0, 0, 0, 0.05)',
+    },
+  },
+  audioIndicator: {
+    display: 'flex',
+    alignItems: 'center',
+    gap: theme.spacing(0.5),
+    marginTop: theme.spacing(0.5),
+    fontSize: '11px',
+    opacity: 0.7,
+    color: theme.palette.primary.main,
+  },
 }));
 
 export default function FlowBuilderTestModal({
@@ -267,12 +288,13 @@ export default function FlowBuilderTestModal({
     }
   }, [waitingForInput]);
 
-  const addMessage = (content, type = 'bot', timestamp = null) => {
+  const addMessage = (content, type = 'bot', timestamp = null, audioBase64 = null) => {
     setChatMessages(prev => [...prev, {
       id: Date.now() + Math.random(),
       content,
       type,
-      timestamp: timestamp || new Date()
+      timestamp: timestamp || new Date(),
+      audioBase64
     }]);
   };
 
@@ -371,8 +393,8 @@ export default function FlowBuilderTestModal({
             // Add action as a system message in the chat
             addMessage(msg.content, 'action', new Date(msg.timestamp));
           } else {
-            // Regular message
-            addMessage(msg.content, 'bot', new Date(msg.timestamp));
+            // Regular message - include audio if available
+            addMessage(msg.content, 'bot', new Date(msg.timestamp), msg.audioBase64 || null);
           }
           setProcessedMessageIds(prev => new Set([...prev, messageId]));
         }
@@ -707,10 +729,25 @@ export default function FlowBuilderTestModal({
                     <Typography variant="caption" style={{ fontWeight: 600 }}>
                       {msg.type === 'user' ? 'Você' : msg.type === 'error' ? 'Erro' : msg.type === 'action' ? 'Ação' : 'Bot'}
                     </Typography>
+                    {msg.audioBase64 && (
+                      <Box className={classes.audioIndicator}>
+                        <FiVolume2 style={{ fontSize: 12 }} />
+                        <span>TTS</span>
+                      </Box>
+                    )}
                   </Box>
                   <Typography className={classes.messageContent}>
                     {msg.content}
                   </Typography>
+                  {msg.audioBase64 && (
+                    <audio 
+                      controls 
+                      className={classes.audioPlayer}
+                      src={`data:audio/mp3;base64,${msg.audioBase64}`}
+                    >
+                      Seu navegador não suporta o elemento de áudio.
+                    </audio>
+                  )}
                   <Typography className={classes.messageTime}>
                     {msg.timestamp instanceof Date 
                       ? msg.timestamp.toLocaleTimeString('pt-BR')
