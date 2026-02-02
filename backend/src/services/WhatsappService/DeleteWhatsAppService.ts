@@ -10,6 +10,7 @@ import { Op } from "sequelize";
 import TransferWhatsappReferencesService, {
   TransferWhatsappReferencesSummary
 } from "./TransferWhatsappReferencesService";
+import logger from "../../utils/logger";
 
 export interface DeleteWhatsappServiceRequest {
   whatsappId: string | number;
@@ -108,7 +109,7 @@ const DeleteWhatsAppService = async ({
       const provider = WhatsAppServiceFactory.getProvider(whatsapp);
       await provider.stopSession(whatsapp.id, true); // true = logout
     } catch (error) {
-      console.error(`Erro ao fazer logout do WhatsMeow para whatsappId ${id}:`, error);
+      logger.error(`[DeleteWhatsAppService] Erro ao fazer logout do WhatsMeow para whatsappId ${id}:`, error);
     }
   }
 

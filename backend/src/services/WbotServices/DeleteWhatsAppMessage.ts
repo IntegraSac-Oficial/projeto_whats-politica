@@ -4,6 +4,7 @@ import GetTicketWbot from "../../helpers/GetTicketWbot";
 import GetWbotMessage from "../../helpers/GetWbotMessage";
 import Message from "../../models/Message";
 import Ticket from "../../models/Ticket";
+import logger from "../../utils/logger";
 
 const DeleteWhatsAppMessage = async (
   messageId: string,
@@ -43,7 +44,7 @@ const DeleteWhatsAppMessage = async (
         delete: jsonStringToParse.key
       });
     } catch (err) {
-      console.log(err);
+      logger.error("[DeleteWhatsAppMessage] Erro ao deletar mensagem:", err);
       throw new AppError("ERR_DELETE_WAPP_MSG");
     }
   }

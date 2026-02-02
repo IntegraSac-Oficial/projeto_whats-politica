@@ -3,6 +3,7 @@ import TicketTraking from "../../models/TicketTraking";
 import AppError from "../../errors/AppError";
 import sequelize from "../../database";
 import { CacheInvalidationService } from "../Statistics";
+import logger from "../../utils/logger";
 
 const DeleteTicketService = async (id: string, userId: string, companyId: number): Promise<Ticket> => {
   const transaction = await sequelize.transaction();
@@ -37,7 +38,7 @@ const DeleteTicketService = async (id: string, userId: string, companyId: number
       throw error;
     }
 
-    console.error("Error on delete ticket: ", error);
+    logger.error("[DeleteTicketService] Erro ao deletar ticket:", error);
     throw new AppError("ERR_DELETE_TICKET_TRACKING", 500);
   }
 };

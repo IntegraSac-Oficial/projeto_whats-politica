@@ -10,6 +10,7 @@ import cacheLayer from "../libs/cache";
 import Whatsapp from "../models/Whatsapp";
 import path from "path";
 import { promises as fs } from "fs";
+import logger from "../utils/logger";
 
 export const useMultiFileAuthState = async (
   whatsapp: Whatsapp
@@ -41,7 +42,7 @@ export const useMultiFileAuthState = async (
         } catch {}
       }
     } catch (error) {
-      console.log("writeData error", error);
+      logger.error("[useMultiFileAuthState] Erro ao escrever dados:", error);
       return null;
     }
   };

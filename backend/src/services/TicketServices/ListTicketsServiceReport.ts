@@ -3,6 +3,7 @@
 import { QueryTypes } from "sequelize";
 import * as _ from "lodash";
 import sequelize from "../../database";
+import logger from "../../utils/logger";
 
 export interface DashboardData {
   tickets: any[];
@@ -34,7 +35,7 @@ export default async function ListTicketsServiceReport(
 
   const onlyRated = params.onlyRated === "true" ? true : false;
   let query = "";
-  console.log(params)
+  logger.debug("[ListTicketsServiceReport] Parâmetros recebidos:", params);
   if (onlyRated) {
    query = `
 

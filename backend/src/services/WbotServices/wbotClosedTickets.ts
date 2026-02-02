@@ -229,6 +229,6 @@ export const ClosedAllOpenTickets = async (companyId: number): Promise<void> => 
     }
 
   } catch (error) {
-    console.error('Erro:', error);
+    logger.error('[ClosedAllOpenTickets] Erro ao processar tickets:', error);
   }
 };

@@ -12,6 +12,7 @@ import { handleMessage } from "../WbotServices/wbotMessageListener";
 import moment from "moment";
 import { addLogs } from "../../helpers/addLogs";
 import { dataMessages } from "../../libs/wbot";
+import logger from "../../utils/logger";
 
 const canceledImports = new Set();
 
@@ -182,7 +183,7 @@ Processando lote de mensagens ${i + 1} a ${Math.min(
 
           return msg;
         } catch (error) {
-          console.error(`Erro ao processar mensagem ${i + index + 1}:`, error);
+          logger.error(`[ImportWhatsAppMessageService] Erro ao processar mensagem ${i + index + 1}:`, error);
           return null;
         }
       });

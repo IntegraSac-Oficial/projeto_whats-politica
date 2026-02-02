@@ -268,8 +268,10 @@ func (c *Client) handleEvent(evt interface{}) error {
 		fmt.Printf("[WhatsMeow] ✅ Evento Connected recebido para WhatsApp ID %d\n", c.whatsappID)
 		// Parar reconexão automática se estiver ativa
 		c.stopAutoReconnect()
-		// Salvar mapeamento device quando conectar
-		c.saveDeviceMapping()
+		
+		// CORREÇÃO: Aguardar Store.ID ser populado antes de salvar (timing issue fix)
+		// Store.ID é populado assincronamente pelo WhatsMeow após Connected
+		go c.saveDeviceMappingWithRetry()
 		
 		// Obter número do telefone do próprio usuário conectado
 		var phoneNumber string = ""
@@ -328,8 +330,10 @@ func (c *Client) handleEvent(evt interface{}) error {
 		fmt.Printf("[WhatsMeow] 🎉 Pareamento bem-sucedido para WhatsApp ID %d!\n", c.whatsappID)
 		// Parar reconexão automática
 		c.stopAutoReconnect()
-		// Salvar mapeamento device após pareamento bem-sucedido
-		c.saveDeviceMapping()
+		
+		// CORREÇÃO: Aguardar Store.ID ser populado antes de salvar (timing issue fix)
+		// Store.ID é populado assincronamente pelo WhatsMeow após PairSuccess
+		go c.saveDeviceMappingWithRetry()
 		
 		// Obter número do telefone do próprio usuário conectado
 		var phoneNumber string = ""
@@ -581,6 +585,40 @@ func (c *Client) saveDeviceMapping() {
 	} else {
 		fmt.Printf("[WhatsMeow] ✅ Mapeamento salvo com sucesso: WhatsApp ID %d -> %s\n", c.whatsappID, deviceJID)
 	}
+}
+
+// saveDeviceMappingWithRetry tenta salvar o mapeamento com retry
+// Aguarda o Store.ID ser populado pelo WhatsMeow antes de salvar
+// Isso resolve o problema de timing onde Store.ID ainda é nil quando Connected é disparado
+func (c *Client) saveDeviceMappingWithRetry() {
+	maxRetries := 10
+	retryDelay := 500 * time.Millisecond
+	
+	fmt.Printf("[WhatsMeow] 🔄 Iniciando saveDeviceMappingWithRetry para WhatsApp ID %d\n", c.whatsappID)
+	
+	for i := 0; i < maxRetries; i++ {
+		// Verificar se Store.ID já está disponível
+		if c.client != nil && c.client.Store != nil && c.client.Store.ID != nil {
+			deviceJID := c.client.Store.ID.User
+			if deviceJID != "" {
+				fmt.Printf("[WhatsMeow] ✅ Store.ID disponível após %d tentativas (delay total: %v)\n", 
+					i+1, time.Duration(i) * retryDelay)
+				c.saveDeviceMapping()
+				return
+			}
+		}
+		
+		if i < maxRetries-1 {
+			fmt.Printf("[WhatsMeow] ⏳ Store.ID ainda não disponível, aguardando... (tentativa %d/%d)\n", 
+				i+1, maxRetries)
+			time.Sleep(retryDelay)
+		}
+	}
+	
+	fmt.Printf("[WhatsMeow] ❌ ERRO CRÍTICO: Store.ID não foi populado após %d tentativas (total: %v)\n", 
+		maxRetries, time.Duration(maxRetries) * retryDelay)
+	fmt.Printf("[WhatsMeow] ⚠️ Mapeamento NÃO foi salvo para WhatsApp ID %d - envio de mensagens FALHARÁ!\n", 
+		c.whatsappID)
 }
 
 // getLIDStoreFromContainer tenta acessar o LIDStore do Container usando reflection

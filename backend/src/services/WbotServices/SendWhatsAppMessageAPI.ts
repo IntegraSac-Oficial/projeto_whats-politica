@@ -5,6 +5,7 @@ import Message from "../../models/Message";
 import Contact from "../../models/Contact";
 import { getWbot } from "../../libs/wbot";
 import buildQuotedMessage from "../../helpers/BuildQuotedMessage";
+import logger from "../../utils/logger";
 
 interface Request {
   body: string;
@@ -59,7 +60,7 @@ const SendWhatsAppMessage = async ({
       throw new AppError("ERR_WAPP_PAUSED", 423);
     }
     Sentry.captureException(err);
-    console.log(err);
+    logger.error("[SendWhatsAppMessageAPI] Erro ao enviar mensagem:", err);
     throw new AppError("ERR_SENDING_WAPP_MSG");
   }
 };

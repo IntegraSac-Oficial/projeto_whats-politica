@@ -1,21 +1,21 @@
 #!/bin/bash
-# Script para compilar o serviço WhatsMeow
+
+# Script de build do serviço WhatsMeow
+# Execute este script no ambiente Linux/Docker onde Go está instalado
 
 echo "🔨 Compilando serviço WhatsMeow..."
 
-# Build via Docker
-docker compose -f ../services-dev.yml build whatsmeow-service
+# Limpar build anterior
+rm -f whatsmeow-service
+
+# Compilar
+go build -o whatsmeow-service ./cmd/server
 
 if [ $? -eq 0 ]; then
-    echo "✅ Compilação concluída com sucesso!"
-    echo ""
-    echo "Para iniciar o serviço, execute:"
-    echo "  docker compose -f ../services-dev.yml up -d whatsmeow-service"
-    echo ""
-    echo "Para ver os logs:"
-    echo "  docker compose -f ../services-dev.yml logs -f whatsmeow-service"
+    echo "✅ Compilação bem-sucedida!"
+    echo "📦 Binário gerado: whatsmeow-service"
+    ls -lh whatsmeow-service
 else
-    echo "❌ Erro na compilação. Verifique os logs acima."
+    echo "❌ Erro na compilação!"
     exit 1
 fi
-

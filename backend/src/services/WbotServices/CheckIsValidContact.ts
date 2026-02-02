@@ -2,6 +2,7 @@ import { WASocket } from "baileys";
 import AppError from "../../errors/AppError";
 import GetDefaultWhatsApp from "../../helpers/GetDefaultWhatsApp";
 import { getWbot } from "../../libs/wbot";
+import logger from "../../utils/logger";
 
 const CheckIsValidContact = async (
   number: string,
@@ -19,7 +20,7 @@ const CheckIsValidContact = async (
       throw new AppError("invalidNumber");
     }
   } catch (err) {
-    console.log(err);
+    logger.error("Erro ao verificar contato:", err);
     if (err.message === "invalidNumber") {
       throw new AppError("ERR_WAPP_INVALID_CONTACT");
     }

@@ -5,6 +5,7 @@ import AppError from "../../errors/AppError";
 import Whatsapp from "../../models/Whatsapp";
 import ShowWhatsAppService from "./ShowWhatsAppService";
 import AssociateWhatsappQueue from "./AssociateWhatsappQueue";
+import logger from "../../utils/logger";
 
 interface WhatsappData {
   name?: string;
@@ -193,7 +194,7 @@ const UpdateWhatsAppService = async ({
   // Isso garante que null seja processado corretamente pelo Sequelize
   if (flowIdWelcome !== undefined) {
     updateData.flowIdWelcome = flowIdWelcome === null ? null : Number(flowIdWelcome);
-    console.log('🔧 [UpdateWhatsAppService] Atualizando flowIdWelcome:', {
+    logger.debug('[UpdateWhatsAppService] Atualizando flowIdWelcome:', {
       valor: flowIdWelcome,
       tipo: typeof flowIdWelcome,
       valorFinal: updateData.flowIdWelcome
@@ -202,7 +203,7 @@ const UpdateWhatsAppService = async ({
 
   if (flowIdReturning !== undefined) {
     updateData.flowIdReturning = flowIdReturning === null ? null : Number(flowIdReturning);
-    console.log('🔧 [UpdateWhatsAppService] Atualizando flowIdReturning:', {
+    logger.debug('[UpdateWhatsAppService] Atualizando flowIdReturning:', {
       valor: flowIdReturning,
       tipo: typeof flowIdReturning,
       valorFinal: updateData.flowIdReturning
