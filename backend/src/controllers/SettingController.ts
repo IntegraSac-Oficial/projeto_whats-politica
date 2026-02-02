@@ -151,20 +151,34 @@ export const storeLogo = async (
   const validModes = ["Light", "Dark", "Favicon"];
 
   if (validModes.indexOf(mode) === -1) {
-    return res.status(406);
+    return res.status(406).json({ error: "Invalid mode" });
   }
 
   if (file && file.mimetype.startsWith("image/")) {
+    // Mover o arquivo para a raiz do public (para ser acessível publicamente)
+    const publicFolder = uploadConfig.directory;
+    const currentPath = path.resolve(publicFolder, `company${companyId}`, file.filename);
+    const targetPath = path.resolve(publicFolder, file.filename);
+    
+    try {
+      if (fs.existsSync(currentPath) && !fs.existsSync(targetPath)) {
+        fs.renameSync(currentPath, targetPath);
+      }
+    } catch (err) {
+      console.error("Error moving logo file:", err);
+    }
+
+    // Salvar com companyId 1 para ser público
     const setting = await UpdateSettingService({
       key: `appLogo${mode}`,
       value: file.filename,
-      companyId
+      companyId: 1
     });
 
     return res.status(200).json(setting.value);
   }
 
-  return res.status(406);
+  return res.status(406).json({ error: "Invalid file type" });
 };
 
 export const storePrivateFile = async (

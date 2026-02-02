@@ -67,3 +67,6 @@ backups/
 *.zip
 *.rar
 *.tar.gz
+
+# Frontend Berry (em desenvolvimento)
+frontend-berry/

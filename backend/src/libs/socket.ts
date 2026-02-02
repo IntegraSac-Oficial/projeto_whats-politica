@@ -11,9 +11,42 @@ let io: SocketIO;
 const userConnectionCounts = new Map<number, number>();
 
 export const initIO = (httpServer: Server): SocketIO => {
+  // Configurar origens permitidas para Socket.IO
+  const allowedOrigins: string[] = [];
+  
+  if (process.env.FRONTEND_URL) {
+    allowedOrigins.push(process.env.FRONTEND_URL);
+  }
+  
+  // Em desenvolvimento, permitir localhost em diferentes portas
+  if (process.env.NODE_ENV === "development" || !process.env.NODE_ENV) {
+    allowedOrigins.push("http://localhost:3000");
+    allowedOrigins.push("http://localhost:3001");
+    allowedOrigins.push("http://localhost:3002");
+    allowedOrigins.push("http://localhost:8080");
+  }
+
   io = new SocketIO(httpServer, {
     cors: {
-      origin: process.env.FRONTEND_URL
+      origin: (origin, callback) => {
+        // Permitir requisições sem origin
+        if (!origin) {
+          return callback(null, true);
+        }
+        
+        // Verificar se a origin está na lista de permitidas
+        if (allowedOrigins.includes(origin)) {
+          return callback(null, true);
+        }
+        
+        // Em desenvolvimento, permitir qualquer localhost
+        if ((process.env.NODE_ENV === "development" || !process.env.NODE_ENV) && origin.includes("localhost")) {
+          return callback(null, true);
+        }
+        
+        callback(new Error("Not allowed by CORS"));
+      },
+      credentials: true
     }
   });
 

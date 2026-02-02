@@ -2,6 +2,22 @@ import { QueryInterface } from "sequelize";
 
 module.exports = {
   up: async (queryInterface: QueryInterface) => {
+    // Verificar se a empresa padrão existe antes de inserir configurações
+    const companyExists = await queryInterface.rawSelect(
+      "Companies",
+      {
+        where: { id: 1 }
+      },
+      ["id"]
+    );
+
+    // Se a empresa não existe, não inserir as configurações
+    // Elas serão inseridas quando a seed criar a empresa
+    if (!companyExists) {
+      console.log("⏭️  Empresa padrão ainda não existe. Configurações de landing page serão inseridas posteriormente.");
+      return;
+    }
+
     const landingSettings = [
       { key: "landingHeroTitle", value: "Bem-vindo ao HelpchatsV2", companyId: 1 },
       { key: "landingHeroSubtitle", value: "Sua solução completa para atendimento ao cliente", companyId: 1 },
