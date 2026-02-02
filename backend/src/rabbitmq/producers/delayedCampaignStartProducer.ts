@@ -7,6 +7,9 @@ import {
   MessageData
 } from "../connection";
 
+// Flag para habilitar DLX (deve corresponder ao consumerFactory)
+const ENABLE_DLX = process.env.RABBITMQ_ENABLE_DLX === "true";
+
 export async function publishDelayedCampaignStart(
   message: MessageData,
   delayMs: number
@@ -31,10 +34,29 @@ export async function publishDelayedCampaignStart(
       durable: true
     });
 
-    // Main queue for campaign start
-    await channel.assertQueue(rabbitmqConfig.queueCampaignStart, {
-      durable: true
-    });
+    // Criar fila principal com a mesma configuração do consumerFactory
+    if (ENABLE_DLX) {
+      try {
+        await channel.assertQueue(rabbitmqConfig.queueCampaignStart, {
+          durable: true,
+          arguments: {
+            "x-dead-letter-exchange": `${rabbitmqConfig.exchange}.dlx`,
+            "x-dead-letter-routing-key": "dead.campaign.start"
+          }
+        });
+      } catch (queueError: any) {
+        // Se a fila já existe com configuração diferente, tentar sem DLX
+        if (queueError.message?.includes("PRECONDITION_FAILED") || 
+            queueError.code === 406 ||
+            queueError.message?.includes("inequivalent arg")) {
+          await channel.assertQueue(rabbitmqConfig.queueCampaignStart, { durable: true });
+        } else {
+          throw queueError;
+        }
+      }
+    } else {
+      await channel.assertQueue(rabbitmqConfig.queueCampaignStart, { durable: true });
+    }
     await channel.bindQueue(
       rabbitmqConfig.queueCampaignStart,
       rabbitmqConfig.exchange,
