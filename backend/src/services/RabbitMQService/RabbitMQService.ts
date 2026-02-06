@@ -953,7 +953,15 @@ class RabbitMQService {
       Sentry.captureException(err);
       logger.error(
         `Erro ao processar mensagem com ticket ${ticket.id}:`,
-        err.message
+        {
+          error: err.message,
+          stack: err.stack,
+          messageId: messageData.messageId || messageData.id,
+          ticketId: ticket.id,
+          companyId: messageData.companyId,
+          hasMedia: !!messageData.mediaUrl,
+          mediaType: messageData.mediaType
+        }
       );
     }
   }

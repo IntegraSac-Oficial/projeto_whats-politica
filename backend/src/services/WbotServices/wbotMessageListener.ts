@@ -4943,37 +4943,43 @@ export const handleMessage = async (
           const participantContactData = await getContactMessage(msg, wbot);
 
           let groupContactForTicket: Contact | undefined = undefined;
-          try {
-            const grupoMeta = await getGroupMetadata(wbot, msg.key.remoteJid);
-            const msgGroupContact = {
-              id: grupoMeta.id,
-              name: grupoMeta.subject
-            };
-            groupContactForTicket = await verifyContact(
-              msgGroupContact,
-              wbot,
-              companyId,
-              false,
-              msg
-            );
-          } catch (groupErr) {
-            logger.error(
-              `Álbum: falha ao obter metadados do grupo; usando fallback. Err: ${
-                groupErr?.message || groupErr
-              }`
-            );
-            const groupId = msg.key.remoteJid;
-            const msgGroupContact = {
-              id: groupId,
-              name: groupId.split("@")[0]
-            };
-            groupContactForTicket = await verifyContact(
-              msgGroupContact,
-              wbot,
-              companyId,
-              false,
-              msg
-            );
+          
+          // CORREÇÃO: Só tentar buscar metadados se for realmente um grupo
+          const isGroup = msg.key.remoteJid?.includes("@g.us");
+          
+          if (isGroup) {
+            try {
+              const grupoMeta = await getGroupMetadata(wbot, msg.key.remoteJid);
+              const msgGroupContact = {
+                id: grupoMeta.id,
+                name: grupoMeta.subject
+              };
+              groupContactForTicket = await verifyContact(
+                msgGroupContact,
+                wbot,
+                companyId,
+                false,
+                msg
+              );
+            } catch (groupErr) {
+              logger.error(
+                `Álbum: falha ao obter metadados do grupo; usando fallback. Err: ${
+                  groupErr?.message || groupErr
+                }`
+              );
+              const groupId = msg.key.remoteJid;
+              const msgGroupContact = {
+                id: groupId,
+                name: groupId.split("@")[0]
+              };
+              groupContactForTicket = await verifyContact(
+                msgGroupContact,
+                wbot,
+                companyId,
+                false,
+                msg
+              );
+            }
           }
 
           const skipPersistParticipant = Boolean(

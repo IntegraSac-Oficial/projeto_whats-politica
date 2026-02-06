@@ -219,3 +219,224 @@ Funcionalidades que estavam implementadas e precisam ser re-adicionadas:
 
 **Data de criação**: 01/02/2026
 **Status**: Backup concluído, aguardando adaptações
+
+
+---
+
+## ✅ IMPLEMENTAÇÕES CONCLUÍDAS - SESSÃO ATUAL
+
+### **24. Sistema de Tags Melhorado** ✅
+- **Popover com Autocomplete** ao invés de Menu simples
+- Campo de busca integrado para filtrar tags
+- Foco automático no campo ao abrir
+- Adiciona múltiplas tags sem fechar o popover
+- Indicador visual de cor mantido (bolinha colorida)
+- Mensagens contextuais:
+  - "Carregando tags..." enquanto busca
+  - "Todas as tags já foram adicionadas" quando não há mais opções
+  - "Nenhuma tag encontrada" quando a busca não retorna resultados
+- Layout mais limpo com largura fixa (320px)
+- **Arquivo**: `TicketChat.jsx`
+
+### **25. Funcionalidades do Menu de Ações** ✅
+
+#### **a) Exportar PDF** ✅
+- Gera PDF do histórico de mensagens do ticket
+- Download automático com nome formatado: `ticket-{id}-{data}.pdf`
+- Indicador de loading durante exportação
+- Endpoint: `GET /tickets/:id/messages/export`
+- **Implementação**: `handleExportPdf()` em `TicketChat.jsx`
+
+#### **b) Ver Histórico** ✅
+- Modal com timeline de ações do ticket
+- Componente novo: `TicketHistoryModal.jsx`
+- Timeline visual usando `@mui/lab/Timeline`
+- Ícones e cores por tipo de ação:
+  - 🔵 Create (primary) - Ticket criado
+  - 🔵 Update (info) - Status alterado
+  - 🟡 Transfer (warning) - Transferido
+  - 🟢 Resolve (success) - Resolvido
+  - 🟣 Reopen (secondary) - Reaberto
+  - 🔵 Assign (info) - Atribuído
+  - 🔵 Tag (primary) - Tag adicionada
+- Formatação de data/hora com `date-fns`
+- Endpoint: `GET /tickets/:id/logs`
+- **Arquivos**: `TicketHistoryModal.jsx`, `TicketChat.jsx`
+
+#### **c) Toggle Integração** ✅
+- Habilita/desabilita integração do ticket
+- Ícone muda de cor (verde quando ativo, cinza quando inativo)
+- Label dinâmico: "Habilitar/Desabilitar integração"
+- Endpoint: `PUT /tickets/:id` com `useIntegration: boolean`
+- **Implementação**: `handleToggleIntegration()` em `TicketChat.jsx`
+
+#### **d) Toggle Aceitar Áudio** ✅
+- Habilita/desabilita recebimento de mensagens de áudio
+- Ícone muda de cor (verde quando ativo, cinza quando inativo)
+- Label dinâmico: "Habilitar/Desabilitar áudio"
+- Endpoint: `PUT /tickets/:id` com `acceptAudioMessage: boolean`
+- **Implementação**: `handleToggleAcceptAudio()` em `TicketChat.jsx`
+
+---
+
+## 📦 DEPENDÊNCIAS UTILIZADAS
+
+### **Já Instaladas:**
+- ✅ `@mui/lab@7.0.1-beta.19` - Timeline component
+- ✅ `date-fns@4.1.0` - Formatação de datas
+- ✅ `@tabler/icons-react` - Ícones modernos
+
+---
+
+## 🎯 PRÓXIMAS IMPLEMENTAÇÕES SUGERIDAS
+
+### **Funcionalidades Adicionais:**
+
+1. **Botão de Ajuda (HelpButton flutuante)**
+   - Botão flutuante no canto inferior direito
+   - Abre modal com documentação/FAQ
+   - Atalhos de teclado
+
+2. **Agendamento de Mensagens**
+   - Modal para agendar envio de mensagem
+   - Seletor de data/hora
+   - Lista de mensagens agendadas
+
+3. **Aceitar Ticket (para tickets pendentes)**
+   - Botão destacado quando ticket está pendente
+   - Atribui ticket ao usuário atual
+   - Muda status para "open"
+
+4. **Indicador de Digitação**
+   - "Fulano está digitando..." no header
+   - Socket.io event: `typing`
+   - Timeout automático após 3s
+
+5. **Citação/Reply de Mensagens**
+   - Clicar com botão direito na mensagem
+   - Mostra preview da mensagem citada
+   - Envia com referência à mensagem original
+
+6. **Busca de Mensagens no Chat**
+   - Campo de busca no header do chat
+   - Highlight nas mensagens encontradas
+   - Navegação entre resultados
+
+7. **Paginação de Mensagens (Infinite Scroll)**
+   - Carregar mais mensagens ao scrollar para cima
+   - Indicador de loading
+   - Manter posição do scroll
+
+8. **Atalhos de Teclado**
+   - `Ctrl+K` - Buscar tickets
+   - `Ctrl+N` - Novo ticket
+   - `Ctrl+/` - Respostas rápidas
+   - `Esc` - Fechar modais
+
+---
+
+## 📊 STATUS GERAL DA REFATORAÇÃO
+
+### **Componentes Principais:**
+- ✅ `index.jsx` - Página principal
+- ✅ `TicketDrawer.jsx` - Lista de tickets
+- ✅ `TicketChat.jsx` - Área de chat
+- ✅ `TicketInfo.jsx` - Painel de informações
+- ✅ `TicketListItem.jsx` - Item da lista
+- ✅ `MessageBubble.jsx` - Bolha de mensagem
+- ✅ `NewTicketModal.jsx` - Criar novo ticket
+- ✅ `TransferTicketModal.jsx` - Transferir ticket
+- ✅ `ResolveTicketModal.jsx` - Resolver ticket
+- ✅ `TicketHistoryModal.jsx` - Histórico do ticket
+- ✅ `TicketSortMenu.jsx` - Menu de ordenação
+- ✅ `QuickRepliesPopover.jsx` - Respostas rápidas
+- ✅ `ImageViewerModal.jsx` - Visualizador de imagens
+
+### **Funcionalidades Implementadas:**
+- ✅ Sistema de tabs (Abertos, Aguardando, Grupos, Resolvidos)
+- ✅ Busca de tickets com filtro em mensagens
+- ✅ Filtros inline (Canal, Filas, Atendentes, Conexões)
+- ✅ Ordenação (7 opções)
+- ✅ Toggle "Ver Todos"
+- ✅ Sistema de tags com busca
+- ✅ Envio de mensagens
+- ✅ Upload de arquivos
+- ✅ Emojis
+- ✅ Respostas rápidas (/)
+- ✅ Transferir ticket
+- ✅ Resolver ticket
+- ✅ Retornar à fila
+- ✅ Exportar PDF
+- ✅ Ver histórico
+- ✅ Toggle integração
+- ✅ Toggle aceitar áudio
+- ✅ Visualizador de imagens
+- ✅ Socket.io em tempo real
+- ✅ Contadores de tickets
+- ✅ Indicador de mensagens não lidas
+
+### **Design e UX:**
+- ✅ Padrão Berry mantido
+- ✅ Ícones Tabler (18px)
+- ✅ Espaçamentos uniformes
+- ✅ Tooltips em todos os botões
+- ✅ Loading states
+- ✅ Empty states
+- ✅ Responsivo
+- ✅ Dark mode suportado
+
+---
+
+## 🎨 PADRÕES DE CÓDIGO ESTABELECIDOS
+
+### **Imports:**
+```javascript
+// material-ui
+import Box from '@mui/material/Box';
+import Grid from '@mui/material/Grid'; // NÃO Grid2
+
+// project imports
+import MainCard from 'ui-component/cards/MainCard';
+
+// assets
+import { IconName } from '@tabler/icons-react';
+
+// services
+import api from 'services/api';
+```
+
+### **Botões:**
+```javascript
+<IconButton size="small">
+  <IconName size={18} />
+</IconButton>
+```
+
+### **API Calls:**
+```javascript
+const { data } = await api.get('/endpoint');
+await api.post('/endpoint', payload);
+await api.put('/endpoint/:id', payload);
+```
+
+### **Socket Events:**
+```javascript
+socket.on(`company-${user.companyId}-ticket`, handleTicketUpdate);
+```
+
+---
+
+## 📝 NOTAS IMPORTANTES
+
+1. **NÃO alterar TicketListItem** - Está completo e funcional
+2. **Backend URL**: `http://localhost:8080` (SEM sufixo `/api`)
+3. **Ícones**: Sempre usar Tabler Icons quando possível
+4. **Espaçamentos**: Usar `spacing` e `gap` consistentes
+5. **Código mínimo**: Evitar implementações verbosas
+6. **Design profissional**: Layouts limpos e modernos
+7. **UX moderna**: Popovers compactos ao invés de Drawers grandes
+
+---
+
+**Última atualização**: 2026-02-03
+**Status**: ✅ Funcionalidades do menu de ações implementadas

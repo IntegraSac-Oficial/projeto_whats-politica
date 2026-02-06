@@ -1094,18 +1094,14 @@ const processMessageText = (text, classes, { message, user } = {}) => {
 const reducer = (state, action) => {
   if (action.type === "LOAD_MESSAGES") {
     const messages = action.payload;
-    const newMessages = [];
-
+    const stateMap = new Map(state.map(m => [m.id, m]));
+    
+    // Atualiza mensagens existentes e adiciona novas
     messages.forEach((message) => {
-      const messageIndex = state.findIndex((m) => m.id === message.id);
-      if (messageIndex !== -1) {
-        state[messageIndex] = message;
-      } else {
-        newMessages.push(message);
-      }
+      stateMap.set(message.id, message);
     });
 
-    return [...newMessages, ...state].sort((a, b) => {
+    return Array.from(stateMap.values()).sort((a, b) => {
       return new Date(a.createdAt).getTime() - new Date(b.createdAt).getTime();
     });
   }
@@ -1114,38 +1110,47 @@ const reducer = (state, action) => {
     const newMessage = action.payload;
     const messageIndex = state.findIndex((m) => m.id === newMessage.id);
 
+    // CORREÇÃO: Não mutar o estado diretamente, criar novo array
     if (messageIndex !== -1) {
-      state[messageIndex] = newMessage;
+      // Atualiza mensagem existente
+      const newState = [...state];
+      newState[messageIndex] = newMessage;
+      return newState.sort((a, b) => {
+        return new Date(a.createdAt).getTime() - new Date(b.createdAt).getTime();
+      });
     } else {
-      state.push(newMessage);
+      // Adiciona nova mensagem
+      return [...state, newMessage].sort((a, b) => {
+        return new Date(a.createdAt).getTime() - new Date(b.createdAt).getTime();
+      });
     }
-
-    return [...state].sort((a, b) => {
-      return new Date(a.createdAt).getTime() - new Date(b.createdAt).getTime();
-    });
   }
 
   if (action.type === "UPDATE_MESSAGE") {
     const messageToUpdate = action.payload;
     const messageIndex = state.findIndex((m) => m.id === messageToUpdate.id);
 
+    // CORREÇÃO: Não mutar o estado diretamente
     if (messageIndex !== -1) {
-      state[messageIndex] = messageToUpdate;
+      const newState = [...state];
+      newState[messageIndex] = messageToUpdate;
+      return newState.sort((a, b) => {
+        return new Date(a.createdAt).getTime() - new Date(b.createdAt).getTime();
+      });
     }
-    return [...state].sort((a, b) => {
-      return new Date(a.createdAt).getTime() - new Date(b.createdAt).getTime();
-    });
+    return state;
   }
 
   if (action.type === "DELETE_MESSAGE") {
     const messageId = action.payload;
-    const newState = state.filter((m) => m.id !== messageId);
-    return newState;
+    return state.filter((m) => m.id !== messageId);
   }
 
   if (action.type === "RESET") {
     return [];
   }
+  
+  return state;
 };
 
 const MessagesList = ({ isGroup, onDrop, whatsappId, queueId, channel, websiteUrl }) => {

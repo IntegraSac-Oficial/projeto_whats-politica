@@ -566,6 +566,7 @@ const TicketsCustom = () => {
         data.action === "update" ||
         data.action === "delete"
       ) {
+        // Atualização imediata para badges
         setIsRefreshing((prev) => prev + 1);
       }
     };
@@ -575,12 +576,13 @@ const TicketsCustom = () => {
       if (refreshTimeout) clearTimeout(refreshTimeout);
       refreshTimeout = setTimeout(() => {
         setIsRefreshing((prev) => prev + 1);
-      }, 400);
+      }, 150); // Reduzido de 400ms para 150ms
     };
 
     const handleAppMessageEvent = (data) => {
       if (data.action === "create") {
-        if (data?.message?.fromMe) return;
+        // ✅ CORREÇÃO: Não ignorar mensagens próprias - elas devem atualizar a lista
+        // Apenas agendar refresh para qualquer mensagem nova
         scheduleRefresh();
       }
     };
