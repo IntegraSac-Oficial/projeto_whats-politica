@@ -960,7 +960,7 @@ class RabbitMQService {
           ticketId: ticket.id,
           companyId: messageData.companyId,
           hasMedia: !!messageData.mediaUrl,
-          mediaType: messageData.mediaType
+          mediaUrl: messageData.mediaUrl
         }
       );
     }
