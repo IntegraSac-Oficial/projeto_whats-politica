@@ -1130,13 +1130,11 @@ const reducer = (state, action) => {
     const messageToUpdate = action.payload;
     const messageIndex = state.findIndex((m) => m.id === messageToUpdate.id);
 
-    // CORREÇÃO: Não mutar o estado diretamente
     if (messageIndex !== -1) {
       const newState = [...state];
-      newState[messageIndex] = messageToUpdate;
-      return newState.sort((a, b) => {
-        return new Date(a.createdAt).getTime() - new Date(b.createdAt).getTime();
-      });
+      // Merge: preserva campos existentes, atualiza apenas os que vieram
+      newState[messageIndex] = { ...state[messageIndex], ...messageToUpdate };
+      return newState;
     }
     return state;
   }

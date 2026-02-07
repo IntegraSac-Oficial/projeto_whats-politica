@@ -15,7 +15,7 @@ const HEALTH_CHECK_INTERVAL = parseInt(process.env.RABBITMQ_HEALTH_CHECK_INTERVA
 export const prefetchConfig = {
   incoming: parseInt(process.env.RABBITMQ_PREFETCH_INCOMING || "10", 10),
   outgoing: parseInt(process.env.RABBITMQ_PREFETCH_OUTGOING || "5", 10),
-  ack: parseInt(process.env.RABBITMQ_PREFETCH_ACK || "50", 10),
+  ack: parseInt(process.env.RABBITMQ_PREFETCH_ACK || "100", 10),
   campaign: parseInt(process.env.RABBITMQ_PREFETCH_CAMPAIGN || "3", 10),
   campaignStart: parseInt(process.env.RABBITMQ_PREFETCH_CAMPAIGN_START || "1", 10),
   schedule: parseInt(process.env.RABBITMQ_PREFETCH_SCHEDULE || "5", 10),

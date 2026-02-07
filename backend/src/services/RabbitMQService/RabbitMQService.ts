@@ -1065,103 +1065,71 @@ class RabbitMQService {
           return;
         }
 
-        // Fase 1: Query leve — só busca campos necessários para decidir se precisa atualizar
-        const messageToUpdate = await Message.findOne({
-          where: {
-            wid: messageData.messageId
-          },
-          attributes: ["id", "ack", "fromMe", "ticketId", "companyId", "contactId"]
-        });
+        // Fase 1: UPDATE condicional direto via SQL — 1 query em vez de SELECT + UPDATE
+        const [affectedCount] = await Message.update(
+          { ack: messageData.ack },
+          {
+            where: {
+              wid: messageData.messageId,
+              ack: { [Op.lt]: messageData.ack }
+            }
+          }
+        );
 
-        if (!messageToUpdate) {
-          pendingAcks.set(messageData.messageId, {
-            messageId: messageData.messageId,
-            ack: messageData.ack,
-            companyId: messageData.companyId,
-            timestamp: Date.now()
+        // Nenhuma linha afetada — mensagem não existe ou ACK já era >= 
+        if (affectedCount === 0) {
+          // Verificar se a mensagem existe (pode ser ACK que chegou antes da mensagem)
+          const exists = await Message.count({
+            where: { wid: messageData.messageId }
           });
+          if (exists === 0) {
+            pendingAcks.set(messageData.messageId, {
+              messageId: messageData.messageId,
+              ack: messageData.ack,
+              companyId: messageData.companyId,
+              timestamp: Date.now()
+            });
+          }
           return;
         }
 
-        // ACK já é igual ou maior — nada a fazer
-        if (messageToUpdate.ack >= messageData.ack) {
-          return;
-        }
-
-        // Fase 2: UPDATE direto
-        await messageToUpdate.update({ ack: messageData.ack });
-
-        // Fase 3: Reload com includes para o socket emit (frontend precisa do objeto completo)
-        const fullMessage = await Message.findByPk(messageToUpdate.id, {
+        // Fase 2: Buscar apenas os campos mínimos para o socket emit
+        // O frontend filtra por ticket.uuid e faz merge no state
+        const updatedMsg = await Message.findOne({
+          where: { wid: messageData.messageId },
+          attributes: ["id", "ack", "fromMe", "ticketId", "companyId", "contactId", "body", "mediaUrl", "mediaType", "wid", "createdAt", "updatedAt", "isDeleted", "isEdited"],
           include: [
-            "contact",
             {
               model: Ticket,
               as: "ticket",
-              include: [
-                {
-                  model: Contact,
-                  attributes: [
-                    "id", "name", "number", "email", "profilePicUrl",
-                    "acceptAudioMessage", "active", "urlPicture", "companyId"
-                  ],
-                  include: ["extraInfo", "tags"]
-                },
-                { model: Queue, attributes: ["id", "name", "color"] },
-                { model: Whatsapp, attributes: ["id", "name", "groupAsTicket"] },
-                { model: User, attributes: ["id", "name"] },
-                { model: Tag, as: "tags", attributes: ["id", "name", "color"] }
-              ]
-            },
-            {
-              model: Message,
-              as: "quotedMsg",
-              include: ["contact"]
+              attributes: ["id", "uuid"]
             }
           ]
         });
 
-        if (fullMessage) {
+        if (updatedMsg) {
           const io = getIO();
-          io.of(String(messageData.companyId)).emit(
-            `company-${messageData.companyId}-appMessage`,
+          io.of(String(updatedMsg.companyId)).emit(
+            `company-${updatedMsg.companyId}-appMessage`,
             {
               action: "update",
-              message: fullMessage
+              message: updatedMsg
             }
           );
-        }
 
-        // Fase 4: Atualizar unreadMessages do ticket se necessário
-        if (
-          messageData.ack >= 3 &&
-          !messageToUpdate.fromMe &&
-          messageToUpdate.ticketId
-        ) {
-          const ticket = await Ticket.findOne({
-            where: { id: messageToUpdate.ticketId },
-            attributes: ["id", "unreadMessages", "companyId"]
-          });
-
-          if (ticket && ticket.unreadMessages > 0) {
-            await ticket.update({ unreadMessages: 0 });
-
-            await ticket.reload({
-              include: [
-                { model: Queue, as: "queue", attributes: ["id", "name", "color"] },
-                { model: User, as: "user", attributes: ["id", "name"] },
-                { model: Contact, as: "contact", attributes: ["id", "name", "number", "profilePicUrl", "companyId"], include: ["tags", "extraInfo"] },
-                { model: Whatsapp, as: "whatsapp", attributes: ["id", "name"] },
-                { model: Tag, as: "tags", attributes: ["id", "name", "color"] }
-              ]
-            });
-
-            const io = getIO();
-            io.of(String(messageData.companyId)).emit(
-              `company-${messageData.companyId}-ticket`,
+          // Fase 3: Atualizar unreadMessages do ticket se necessário (ack >= 3 = lido)
+          if (
+            messageData.ack >= 3 &&
+            !updatedMsg.fromMe &&
+            updatedMsg.ticketId
+          ) {
+            await Ticket.update(
+              { unreadMessages: 0 },
               {
-                action: "update",
-                ticket: ticket
+                where: {
+                  id: updatedMsg.ticketId,
+                  unreadMessages: { [Op.gt]: 0 }
+                }
               }
             );
           }

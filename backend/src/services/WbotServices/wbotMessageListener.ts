@@ -7181,7 +7181,11 @@ const wbotMessageListener = (wbot: Session, companyId: number): void => {
         return;
       }
 
-      (wbot as WASocket)!.readMessages([message.key]);
+      // Só marcar como lida mensagens RECEBIDAS (não fromMe) que têm conteúdo novo
+      // NÃO chamar readMessages para updates de status/ACK — isso causa loop de feedback
+      if (!message.key.fromMe && message.update?.message) {
+        (wbot as WASocket)!.readMessages([message.key]);
+      }
 
       const msgUp = { ...messageUpdate };
 
@@ -7197,11 +7201,22 @@ const wbotMessageListener = (wbot: Session, companyId: number): void => {
         );
       }
 
+      // Só publicar ACK se houver status definido
+      const status = message.update.status;
+      if (status === undefined || status === null) {
+        return;
+      }
+
       let ack;
-      if (message.update.status === 3 && message?.key?.fromMe) {
+      if (status === 3 && message?.key?.fromMe) {
         ack = 2;
       } else {
-        ack = message.update.status;
+        ack = status;
+      }
+
+      // Ignorar ACK 0 (status desconhecido)
+      if (!ack || ack < 1) {
+        return;
       }
 
       try {
