@@ -70,7 +70,14 @@ export class CampaignCache {
   static async clearCampaignCache(campaignId: number): Promise<void> {
     try {
       const pattern = `${this.PREFIX}*:${campaignId}:*`;
-      const keys = await redisClient.keys(pattern);
+      // Fase 3: SCAN em vez de KEYS
+      const keys: string[] = [];
+      let cursor = "0";
+      do {
+        const [next, batch] = await redisClient.scan(cursor, "MATCH", pattern, "COUNT", 200);
+        cursor = next;
+        keys.push(...batch);
+      } while (cursor !== "0");
       if (keys.length > 0) {
         await redisClient.del(...keys);
       }

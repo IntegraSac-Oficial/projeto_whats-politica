@@ -97,6 +97,8 @@ services:
       "--requirepass", "${REDIS_PASSWORD:-123456}",
       # Persistência via snapshots (Dragonfly não suporta AOF)
       "--dir", "/data",
+      # Fase 5: Limite de memória explícito (evita OOM kill)
+      "--maxmemory", "${DRAGONFLY_MAXMEMORY:-1gb}",
       # Performance para chat em tempo real
       # Dragonfly é multi-threaded por padrão
       "--maxclients", "10000",

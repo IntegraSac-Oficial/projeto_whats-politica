@@ -41,8 +41,22 @@ class CacheSingleton {
     return this.redis.get(key);
   }
 
-  public getKeys(pattern: string): Promise<string[]> {
-    return this.redis.keys(pattern);
+  public async getKeys(pattern: string): Promise<string[]> {
+    // Fase 3: SCAN em vez de KEYS — não bloqueia o Redis em keyspaces grandes
+    const results: string[] = [];
+    let cursor = "0";
+    do {
+      const [nextCursor, keys] = await this.redis.scan(
+        cursor,
+        "MATCH",
+        pattern,
+        "COUNT",
+        200
+      );
+      cursor = nextCursor;
+      results.push(...keys);
+    } while (cursor !== "0");
+    return results;
   }
 
   public del(key: string): Promise<number> {

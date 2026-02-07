@@ -8,6 +8,7 @@ import {
   isJidGroup,
   updateLastSuccessfulOperation
 } from "../connection";
+import { ensureQueue } from "../queueSetup";
 
 // Flag para habilitar DLX (deve corresponder ao consumerFactory)
 const ENABLE_DLX = process.env.RABBITMQ_ENABLE_DLX === "true";
@@ -114,10 +115,6 @@ export async function publishMessage(
       messageBuffer = Buffer.from(JSON.stringify(simplifiedMessage));
     }
 
-    await channel.assertExchange(rabbitmqConfig.exchange, "topic", {
-      durable: true
-    });
-
     let queueNameToPublish = "";
     let baseRouting = routingKey;
     switch (routingKey) {
@@ -140,41 +137,8 @@ export async function publishMessage(
         throw new Error(`Routing key desconhecida: ${routingKey}`);
     }
 
-    // Criar fila com a mesma configuração do consumerFactory
-    // Se DLX estiver habilitado, criar com DLX; caso contrário, sem DLX
-    if (ENABLE_DLX) {
-      try {
-        await channel.assertQueue(queueNameToPublish, {
-          durable: true,
-          arguments: {
-            "x-dead-letter-exchange": `${rabbitmqConfig.exchange}.dlx`,
-            "x-dead-letter-routing-key": `dead.${baseRouting}`
-          }
-        });
-      } catch (queueError: any) {
-        // Se a fila já existe com configuração diferente, tentar sem DLX
-        if (queueError.message?.includes("PRECONDITION_FAILED") || 
-            queueError.code === 406 ||
-            queueError.message?.includes("inequivalent arg")) {
-          // Fila existe com configuração diferente - usar configuração existente
-          await channel.assertQueue(queueNameToPublish, { durable: true });
-        } else {
-          throw queueError;
-        }
-      }
-    } else {
-      await channel.assertQueue(queueNameToPublish, { durable: true });
-    }
-    await channel.bindQueue(
-      queueNameToPublish,
-      rabbitmqConfig.exchange,
-      `${baseRouting}`
-    );
-    await channel.bindQueue(
-      queueNameToPublish,
-      rabbitmqConfig.exchange,
-      `company.*.${baseRouting}`
-    );
+    // Fase 2: declaração cacheada — assertExchange/assertQueue/bindQueue só na 1ª vez
+    await ensureQueue(queueNameToPublish, baseRouting, channel);
 
     const companyPrefix = message.companyId
       ? `company.${message.companyId}.`

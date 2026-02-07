@@ -2,6 +2,7 @@ import * as Sentry from "@sentry/node";
 import logger from "../../utils/logger";
 import {
   getChannel,
+  getConsumeChannel,
   ensureConnection,
   rabbitmqConfig,
   MessageData,
@@ -141,7 +142,7 @@ export async function startConsumer(
       return;
     }
 
-    const channel = getChannel();
+    const channel = getConsumeChannel();
     if (!channel) {
       logger.error(
         `❌ Canal RabbitMQ não disponível para consumir fila: ${queueType}`
@@ -209,7 +210,7 @@ export async function startConsumer(
           if (!(await ensureConnection())) {
             throw new Error("Falha ao reconectar após erro de DLX");
           }
-          const newChannel = getChannel();
+          const newChannel = getConsumeChannel();
           if (!newChannel) {
             throw new Error("Canal não disponível após reconexão");
           }
@@ -228,7 +229,7 @@ export async function startConsumer(
     queueDLXStatus[queueType] = dlxEnabled;
 
     // Obter o canal atual (pode ter mudado após reconexão)
-    const activeChannel = getChannel();
+    const activeChannel = getConsumeChannel();
     if (!activeChannel) {
       throw new Error("Canal não disponível para configurar bindings");
     }
@@ -258,7 +259,7 @@ export async function startConsumer(
       if (!msg) return;
 
       // Obter canal atual (pode mudar durante a vida do consumer)
-      const ch = getChannel();
+      const ch = getConsumeChannel();
       if (!ch) {
         logger.error(`❌ Canal não disponível para processar mensagem de ${currentQueue.name}`);
         return;

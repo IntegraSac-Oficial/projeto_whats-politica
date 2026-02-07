@@ -10,6 +10,44 @@ import authConfig from "../config/auth";
 let io: SocketIO;
 const userConnectionCounts = new Map<number, number>();
 
+/**
+ * Fase 6: Configura Redis adapter para Socket.io (escalabilidade horizontal).
+ * Requer: npm install @socket.io/redis-adapter
+ * Se o pacote não estiver instalado, funciona sem adapter (single-instance).
+ */
+async function setupRedisAdapter(socketServer: SocketIO): Promise<void> {
+  try {
+    // Dynamic require — não quebra se o pacote não estiver instalado
+    // eslint-disable-next-line @typescript-eslint/no-var-requires
+    const { createAdapter } = require("@socket.io/redis-adapter");
+    const Redis = require("ioredis");
+
+    const redisUri = process.env.REDIS_URI || "redis://localhost:6379";
+    const pubClient = new Redis(redisUri);
+    const subClient = pubClient.duplicate();
+
+    await Promise.all([
+      new Promise<void>((resolve, reject) => {
+        pubClient.on("ready", resolve);
+        pubClient.on("error", reject);
+      }),
+      new Promise<void>((resolve, reject) => {
+        subClient.on("ready", resolve);
+        subClient.on("error", reject);
+      })
+    ]);
+
+    socketServer.adapter(createAdapter(pubClient, subClient));
+    logger.info("✅ Socket.io Redis adapter configurado (horizontal scaling habilitado)");
+  } catch (err: any) {
+    if (err.code === "ERR_MODULE_NOT_FOUND" || err.code === "MODULE_NOT_FOUND") {
+      logger.info("ℹ️ @socket.io/redis-adapter não instalado — Socket.io rodando em modo single-instance");
+    } else {
+      logger.warn(`⚠️ Falha ao configurar Redis adapter para Socket.io: ${err.message}. Continuando sem adapter.`);
+    }
+  }
+}
+
 export const initIO = (httpServer: Server): SocketIO => {
   // Configurar origens permitidas para Socket.IO
   const allowedOrigins: string[] = [];
@@ -62,6 +100,11 @@ export const initIO = (httpServer: Server): SocketIO => {
       });
     });
   }
+
+  // Fase 6: Configurar Redis adapter para horizontal scaling
+  setupRedisAdapter(io).catch(err => {
+    logger.warn(`⚠️ Redis adapter setup falhou: ${err.message}`);
+  });
 
   const workspaces = io.of(/^\/\w+$/);
   workspaces.on("connection", socket => {

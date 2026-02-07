@@ -1,6 +1,7 @@
 import * as amqp from "amqplib";
 import * as Sentry from "@sentry/node";
 import logger from "../utils/logger";
+import { clearQueueCache } from "./queueSetup";
 
 const queuePrefix = process.env.RABBITMQ_QUEUE_PREFIX || "onticket";
 
@@ -14,7 +15,7 @@ const HEALTH_CHECK_INTERVAL = parseInt(process.env.RABBITMQ_HEALTH_CHECK_INTERVA
 export const prefetchConfig = {
   incoming: parseInt(process.env.RABBITMQ_PREFETCH_INCOMING || "10", 10),
   outgoing: parseInt(process.env.RABBITMQ_PREFETCH_OUTGOING || "5", 10),
-  ack: parseInt(process.env.RABBITMQ_PREFETCH_ACK || "20", 10),
+  ack: parseInt(process.env.RABBITMQ_PREFETCH_ACK || "50", 10),
   campaign: parseInt(process.env.RABBITMQ_PREFETCH_CAMPAIGN || "3", 10),
   campaignStart: parseInt(process.env.RABBITMQ_PREFETCH_CAMPAIGN_START || "1", 10),
   schedule: parseInt(process.env.RABBITMQ_PREFETCH_SCHEDULE || "5", 10),
@@ -87,7 +88,8 @@ export interface MessageData {
 
 // Estado da conexão
 let connection: amqp.Connection | null = null;
-let channel: amqp.Channel | null = null;
+let publishChannel: amqp.Channel | null = null;
+let consumeChannel: amqp.Channel | null = null;
 let reconnectAttempts = 0;
 let reconnecting = false;
 let rabbitMQConnected = false;
@@ -116,17 +118,25 @@ export const connectionMetrics = {
 };
 
 /**
- * Retorna o canal atual
+ * Retorna o canal de publish (usado por producers)
  */
 export function getChannel(): amqp.Channel | null {
-  return channel;
+  return publishChannel;
+}
+
+/**
+ * Retorna o canal de consume (usado por consumers)
+ * Fase 4: canal dedicado para consumo — não bloqueia publish
+ */
+export function getConsumeChannel(): amqp.Channel | null {
+  return consumeChannel;
 }
 
 /**
  * Verifica se está conectado ao RabbitMQ
  */
 export function isRabbitMQConnected(): boolean {
-  return rabbitMQConnected && connection !== null && channel !== null;
+  return rabbitMQConnected && connection !== null && publishChannel !== null && consumeChannel !== null;
 }
 
 /**
@@ -194,26 +204,22 @@ async function handleReconnectInternal(): Promise<void> {
 
   // Limpar recursos existentes
   try {
-    if (channel) {
-      try {
-        await channel.close();
-      } catch (err) {
-        // Ignorar erros ao fechar canal já fechado
-      }
+    if (publishChannel) {
+      try { await publishChannel.close(); } catch (err) { /* ignorar */ }
+    }
+    if (consumeChannel) {
+      try { await consumeChannel.close(); } catch (err) { /* ignorar */ }
     }
     if (connection) {
-      try {
-        await connection.close();
-      } catch (err) {
-        // Ignorar erros ao fechar conexão já fechada
-      }
+      try { await connection.close(); } catch (err) { /* ignorar */ }
     }
   } catch (err) {
     // Ignorar
   }
 
   connection = null;
-  channel = null;
+  publishChannel = null;
+  consumeChannel = null;
 
   // Loop de reconexão com backoff
   while (!shuttingDown) {
@@ -276,7 +282,7 @@ export async function connectRabbitMQ(): Promise<boolean> {
     }
 
     // Já está conectado
-    if (connection && channel && rabbitMQConnected) {
+    if (connection && publishChannel && consumeChannel && rabbitMQConnected) {
       return true;
     }
 
@@ -298,7 +304,8 @@ export async function connectRabbitMQ(): Promise<boolean> {
 
     connection.on("close", () => {
       logger.warn("⚠️ Conexão RabbitMQ fechada");
-      channel = null;
+      publishChannel = null;
+      consumeChannel = null;
       rabbitMQConnected = false;
       connectionMetrics.lastDisconnectedAt = new Date();
       if (!shuttingDown) {
@@ -315,38 +322,62 @@ export async function connectRabbitMQ(): Promise<boolean> {
       logger.info("✅ Conexão RabbitMQ desbloqueada");
     });
 
-    // Criar canal com Publisher Confirms habilitado
-    // Isso garante que mensagens foram realmente aceitas pelo RabbitMQ
-    channel = await connection.createConfirmChannel();
-    logger.info("✅ Publisher Confirms habilitado no canal RabbitMQ");
+    // Fase 4: Criar canais separados para publish e consume
+    // Publish channel com Publisher Confirms
+    publishChannel = await connection.createConfirmChannel();
+    logger.info("✅ Canal de PUBLISH criado (Publisher Confirms habilitado)");
 
-    channel.on("error", err => {
+    // Limpar cache de filas declaradas (novo canal)
+    clearQueueCache();
+
+    publishChannel.on("error", err => {
       Sentry.captureException(err);
       connectionMetrics.lastError = err.message;
-      logger.error(`❌ Erro no canal RabbitMQ: ${err.message}`);
-      channel = null; // Limpar referência ao canal com erro
+      logger.error(`❌ Erro no canal de PUBLISH: ${err.message}`);
+      publishChannel = null;
       rabbitMQConnected = false;
     });
 
-    channel.on("close", () => {
-      logger.warn("⚠️ Canal RabbitMQ fechado");
-      channel = null; // Limpar referência ao canal fechado
+    publishChannel.on("close", () => {
+      logger.warn("⚠️ Canal de PUBLISH fechado");
+      publishChannel = null;
       rabbitMQConnected = false;
     });
 
-    // Configurar exchange principal
-    await channel.assertExchange(rabbitmqConfig.exchange, "topic", {
+    // Consume channel (sem Publisher Confirms — não precisa)
+    consumeChannel = await connection.createChannel();
+    logger.info("✅ Canal de CONSUME criado");
+
+    consumeChannel.on("error", err => {
+      Sentry.captureException(err);
+      connectionMetrics.lastError = err.message;
+      logger.error(`❌ Erro no canal de CONSUME: ${err.message}`);
+      consumeChannel = null;
+      rabbitMQConnected = false;
+    });
+
+    consumeChannel.on("close", () => {
+      logger.warn("⚠️ Canal de CONSUME fechado");
+      consumeChannel = null;
+      rabbitMQConnected = false;
+    });
+
+    // Configurar exchange principal em ambos os canais
+    await publishChannel.assertExchange(rabbitmqConfig.exchange, "topic", {
+      durable: true
+    });
+    await consumeChannel.assertExchange(rabbitmqConfig.exchange, "topic", {
       durable: true
     });
 
     // Configurar Dead Letter Exchange (opcional - pode falhar se já existir com config diferente)
     try {
-      await channel.assertExchange(`${rabbitmqConfig.exchange}.dlx`, "topic", {
+      await consumeChannel.assertExchange(`${rabbitmqConfig.exchange}.dlx`, "topic", {
         durable: true
       });
 
       // Fila para mensagens mortas
-      await channel.assertQueue(`${queuePrefix}.dead`, {
+      await consumeChannel.assertQueue(`${queuePrefix}.dead`, {
         durable: true,
         arguments: {
           "x-message-ttl": 604800000 // 7 dias
@@ -354,14 +385,13 @@ export async function connectRabbitMQ(): Promise<boolean> {
       });
 
       // Bind da fila de dead letters
-      await channel.bindQueue(
+      await consumeChannel.bindQueue(
         `${queuePrefix}.dead`,
         `${rabbitmqConfig.exchange}.dlx`,
         "#"
       );
       logger.info("✅ Dead Letter Exchange configurado com sucesso");
     } catch (dlxError: any) {
-      // Se falhar a configuração de DLX, logar mas continuar
       logger.warn(
         `⚠️ Não foi possível configurar Dead Letter Exchange: ${dlxError.message}. ` +
         `O sistema continuará sem DLX.`
@@ -421,8 +451,8 @@ function startHealthCheck(): void {
 
     // Tentar uma operação leve para verificar a conexão
     try {
-      if (channel) {
-        await channel.checkExchange(rabbitmqConfig.exchange);
+      if (publishChannel) {
+        await publishChannel.checkExchange(rabbitmqConfig.exchange);
         updateLastSuccessfulOperation();
       }
     } catch (err) {
@@ -431,9 +461,76 @@ function startHealthCheck(): void {
         handleReconnectInternal();
       }
     }
+
+    // Fase 7: Verificar profundidade das filas periodicamente
+    checkQueueDepths();
   }, HEALTH_CHECK_INTERVAL);
 
   logger.info(`✅ Health check RabbitMQ iniciado (intervalo: ${HEALTH_CHECK_INTERVAL}ms)`);
+}
+
+/**
+ * Fase 7: Monitora profundidade das filas via RabbitMQ Management API.
+ * Loga alertas quando filas acumulam muitas mensagens.
+ */
+const QUEUE_DEPTH_WARN_THRESHOLD = parseInt(process.env.RABBITMQ_QUEUE_DEPTH_WARN || "1000", 10);
+const QUEUE_DEPTH_CRITICAL_THRESHOLD = parseInt(process.env.RABBITMQ_QUEUE_DEPTH_CRITICAL || "5000", 10);
+
+async function checkQueueDepths(): Promise<void> {
+  try {
+    const mgmtPort = process.env.RABBITMQ_MGMT_PORT || "15672";
+    const mgmtUser = process.env.RABBITMQ_DEFAULT_USER || "admin";
+    const mgmtPass = process.env.RABBITMQ_DEFAULT_PASS || "123456";
+    const mgmtHost = process.env.RABBITMQ_HOST || "localhost";
+
+    const url = `http://${mgmtHost}:${mgmtPort}/api/queues/%2F`;
+    const auth = Buffer.from(`${mgmtUser}:${mgmtPass}`).toString("base64");
+
+    const controller = new AbortController();
+    const timeout = setTimeout(() => controller.abort(), 5000);
+
+    const response = await fetch(url, {
+      headers: { Authorization: `Basic ${auth}` },
+      signal: controller.signal
+    });
+    clearTimeout(timeout);
+
+    if (!response.ok) return;
+
+    const queues = (await response.json()) as Array<{
+      name: string;
+      messages: number;
+      consumers: number;
+    }>;
+
+    for (const q of queues) {
+      if (!q.name.startsWith(queuePrefix)) continue;
+
+      if (q.messages >= QUEUE_DEPTH_CRITICAL_THRESHOLD) {
+        logger.error(
+          `🚨 CRITICAL: Fila ${q.name} com ${q.messages} mensagens acumuladas (consumers: ${q.consumers})`
+        );
+        Sentry.captureMessage(
+          `RabbitMQ queue depth critical: ${q.name} = ${q.messages}`
+        );
+      } else if (q.messages >= QUEUE_DEPTH_WARN_THRESHOLD) {
+        logger.warn(
+          `⚠️ WARN: Fila ${q.name} com ${q.messages} mensagens acumuladas (consumers: ${q.consumers})`
+        );
+      }
+
+      if (q.consumers === 0 && q.messages > 0) {
+        logger.error(
+          `🚨 Fila ${q.name} sem consumers ativos e com ${q.messages} mensagens!`
+        );
+      }
+    }
+  } catch (err: any) {
+    // Silencioso — Management API pode não estar acessível
+    if (err.name !== "AbortError") {
+      logger.debug(`Queue depth check falhou: ${err.message}`);
+    }
+  }
 }
 
 /**
@@ -452,44 +549,70 @@ function stopHealthCheck(): void {
  */
 export async function ensureConnection(): Promise<boolean> {
   // Conexão completa e funcionando
-  if (connection && channel && rabbitMQConnected) {
+  if (connection && publishChannel && consumeChannel && rabbitMQConnected) {
     return true;
   }
 
-  // Se a conexão existe mas o canal não, tentar criar apenas o canal
-  if (connection && !channel) {
+  // Se a conexão existe mas algum canal não, tentar recriar os canais
+  if (connection && (!publishChannel || !consumeChannel)) {
     try {
-      logger.info("🔄 Recriando canal RabbitMQ (conexão ativa)...");
-      // Criar canal com Publisher Confirms habilitado
-      channel = await connection.createConfirmChannel();
-      logger.info("✅ Publisher Confirms habilitado no canal recriado");
-      
-      channel.on("error", err => {
-        Sentry.captureException(err);
-        connectionMetrics.lastError = err.message;
-        logger.error(`❌ Erro no canal RabbitMQ: ${err.message}`);
-        channel = null;
-        rabbitMQConnected = false;
-      });
+      logger.info("🔄 Recriando canais RabbitMQ (conexão ativa)...");
 
-      channel.on("close", () => {
-        logger.warn("⚠️ Canal RabbitMQ fechado");
-        channel = null;
-        rabbitMQConnected = false;
-      });
+      if (!publishChannel) {
+        publishChannel = await connection.createConfirmChannel();
+        logger.info("✅ Canal de PUBLISH recriado (Publisher Confirms)");
 
-      // Configurar exchange principal
-      await channel.assertExchange(rabbitmqConfig.exchange, "topic", {
-        durable: true
-      });
+        clearQueueCache();
+
+        publishChannel.on("error", err => {
+          Sentry.captureException(err);
+          connectionMetrics.lastError = err.message;
+          logger.error(`❌ Erro no canal de PUBLISH: ${err.message}`);
+          publishChannel = null;
+          rabbitMQConnected = false;
+        });
+
+        publishChannel.on("close", () => {
+          logger.warn("⚠️ Canal de PUBLISH fechado");
+          publishChannel = null;
+          rabbitMQConnected = false;
+        });
+
+        await publishChannel.assertExchange(rabbitmqConfig.exchange, "topic", {
+          durable: true
+        });
+      }
+
+      if (!consumeChannel) {
+        consumeChannel = await connection.createChannel();
+        logger.info("✅ Canal de CONSUME recriado");
+
+        consumeChannel.on("error", err => {
+          Sentry.captureException(err);
+          connectionMetrics.lastError = err.message;
+          logger.error(`❌ Erro no canal de CONSUME: ${err.message}`);
+          consumeChannel = null;
+          rabbitMQConnected = false;
+        });
+
+        consumeChannel.on("close", () => {
+          logger.warn("⚠️ Canal de CONSUME fechado");
+          consumeChannel = null;
+          rabbitMQConnected = false;
+        });
+
+        await consumeChannel.assertExchange(rabbitmqConfig.exchange, "topic", {
+          durable: true
+        });
+      }
 
       rabbitMQConnected = true;
       updateLastSuccessfulOperation();
-      logger.info("✅ Canal RabbitMQ recriado com sucesso!");
+      logger.info("✅ Canais RabbitMQ recriados com sucesso!");
       
       // Reiniciar consumers se callback estiver registrada
       if (onChannelRecreatedCallback) {
-        logger.info("🔄 Reiniciando consumers após recriação do canal...");
+        logger.info("🔄 Reiniciando consumers após recriação dos canais...");
         try {
           await onChannelRecreatedCallback();
           logger.info("✅ Consumers reiniciados com sucesso!");
@@ -500,9 +623,9 @@ export async function ensureConnection(): Promise<boolean> {
       
       return true;
     } catch (err) {
-      logger.error(`❌ Erro ao recriar canal: ${(err as Error).message}`);
-      channel = null;
-      // Se falhar ao criar canal, tentar reconexão completa
+      logger.error(`❌ Erro ao recriar canais: ${(err as Error).message}`);
+      publishChannel = null;
+      consumeChannel = null;
       return connectRabbitMQ();
     }
   }
@@ -527,16 +650,24 @@ export async function closeConnection(): Promise<void> {
   await delay(1000);
 
   try {
-    if (channel) {
+    if (publishChannel) {
       try {
-        await channel.close();
-        logger.info("✅ Canal RabbitMQ fechado com sucesso");
+        await publishChannel.close();
+        logger.info("✅ Canal de PUBLISH fechado com sucesso");
       } catch (chErr) {
-        logger.warn(
-          `⚠️ Erro ao fechar canal RabbitMQ: ${(chErr as Error).message}`
-        );
+        logger.warn(`⚠️ Erro ao fechar canal de PUBLISH: ${(chErr as Error).message}`);
       }
-      channel = null;
+      publishChannel = null;
+    }
+
+    if (consumeChannel) {
+      try {
+        await consumeChannel.close();
+        logger.info("✅ Canal de CONSUME fechado com sucesso");
+      } catch (chErr) {
+        logger.warn(`⚠️ Erro ao fechar canal de CONSUME: ${(chErr as Error).message}`);
+      }
+      consumeChannel = null;
     }
 
     if (connection) {
@@ -556,7 +687,8 @@ export async function closeConnection(): Promise<void> {
       `❌ Erro inesperado ao fechar conexão RabbitMQ: ${(err as Error).message}`
     );
   } finally {
-    channel = null;
+    publishChannel = null;
+    consumeChannel = null;
     connection = null;
     reconnecting = false;
     shuttingDown = false;

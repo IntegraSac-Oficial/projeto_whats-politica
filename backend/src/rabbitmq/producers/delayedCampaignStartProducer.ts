@@ -6,9 +6,7 @@ import {
   rabbitmqConfig,
   MessageData
 } from "../connection";
-
-// Flag para habilitar DLX (deve corresponder ao consumerFactory)
-const ENABLE_DLX = process.env.RABBITMQ_ENABLE_DLX === "true";
+import { ensureQueue, ensureDelayQueue } from "../queueSetup";
 
 export async function publishDelayedCampaignStart(
   message: MessageData,
@@ -30,61 +28,13 @@ export async function publishDelayedCampaignStart(
       return false;
     }
 
-    await channel.assertExchange(rabbitmqConfig.exchange, "topic", {
-      durable: true
-    });
-
-    // Criar fila principal com a mesma configuração do consumerFactory
-    if (ENABLE_DLX) {
-      try {
-        await channel.assertQueue(rabbitmqConfig.queueCampaignStart, {
-          durable: true,
-          arguments: {
-            "x-dead-letter-exchange": `${rabbitmqConfig.exchange}.dlx`,
-            "x-dead-letter-routing-key": "dead.campaign.start"
-          }
-        });
-      } catch (queueError: any) {
-        // Se a fila já existe com configuração diferente, tentar sem DLX
-        if (queueError.message?.includes("PRECONDITION_FAILED") || 
-            queueError.code === 406 ||
-            queueError.message?.includes("inequivalent arg")) {
-          await channel.assertQueue(rabbitmqConfig.queueCampaignStart, { durable: true });
-        } else {
-          throw queueError;
-        }
-      }
-    } else {
-      await channel.assertQueue(rabbitmqConfig.queueCampaignStart, { durable: true });
-    }
-    await channel.bindQueue(
-      rabbitmqConfig.queueCampaignStart,
-      rabbitmqConfig.exchange,
-      "campaign.start"
-    );
-    await channel.bindQueue(
-      rabbitmqConfig.queueCampaignStart,
-      rabbitmqConfig.exchange,
-      "company.*.campaign.start"
-    );
-
-    const delayQueue = `${rabbitmqConfig.queueCampaignStart}.delay`;
-    await channel.assertQueue(delayQueue, {
-      durable: true,
-      arguments: {
-        "x-dead-letter-exchange": rabbitmqConfig.exchange,
-        "x-dead-letter-routing-key": "campaign.start"
-      }
-    });
-    await channel.bindQueue(
-      delayQueue,
-      rabbitmqConfig.exchange,
-      "campaign.start.delay"
-    );
-    await channel.bindQueue(
-      delayQueue,
-      rabbitmqConfig.exchange,
-      "company.*.campaign.start.delay"
+    // Fase 2: declaração cacheada
+    await ensureQueue(rabbitmqConfig.queueCampaignStart, "campaign.start", channel);
+    await ensureDelayQueue(
+      `${rabbitmqConfig.queueCampaignStart}.delay`,
+      "campaign.start",
+      "campaign.start.delay",
+      channel
     );
 
     const buffer = Buffer.from(JSON.stringify(message));

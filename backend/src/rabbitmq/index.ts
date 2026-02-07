@@ -4,6 +4,7 @@ import {
   closeConnection as closeRabbitMQConnection,
   ensureConnection,
   getChannel,
+  getConsumeChannel,
   MessageData,
   isRabbitMQConnected,
   getConnectionMetrics,
@@ -24,7 +25,7 @@ import { getQueueMetrics } from "./consumers/consumerFactory";
 export { MessageData };
 export { publishRabbitMQMessage as publishMessage };
 export { closeRabbitMQConnection as closeConnection };
-export { ensureConnection, getChannel, isRabbitMQConnected, connectRabbitMQ };
+export { ensureConnection, getChannel, getConsumeChannel, isRabbitMQConnected, connectRabbitMQ };
 export { getConnectionMetrics, getQueueMetrics, prefetchConfig };
 
 let consumersInitialized = false;

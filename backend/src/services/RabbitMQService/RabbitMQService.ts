@@ -47,7 +47,18 @@ import { CampaignBlacklistService } from "../CampaignService/BlacklistService";
 import { BusinessHoursService } from "../CampaignService/BusinessHoursService";
 import { publishDelayedCampaign } from "../../rabbitmq/producers/delayedProducer";
 
+// --- Fase 1.3: processedMessages com limite (LRU manual) ---
+const PROCESSED_MESSAGES_MAX = 10000;
 const processedMessages = new Set<string>();
+
+function addProcessedMessage(id: string): void {
+  if (processedMessages.size >= PROCESSED_MESSAGES_MAX) {
+    // Remove o primeiro (mais antigo) — Set mantém ordem de inserção
+    const first = processedMessages.values().next().value;
+    processedMessages.delete(first);
+  }
+  processedMessages.add(id);
+}
 
 interface PendingAck {
   messageId: string;
@@ -68,8 +79,11 @@ setInterval(() => {
   }
 }, 60 * 1000);
 
+// --- Fase 1.2: Mutex Maps com cleanup periódico ---
 const contactLocks = new Map<string, Mutex>();
 const numberLocks = new Map<string, Mutex>();
+const MUTEX_MAX_SIZE = 5000;
+const MUTEX_CLEANUP_INTERVAL = 5 * 60 * 1000; // 5 min
 
 const getContactMutex = (contactId: number, companyId: number): Mutex => {
   const key = `${companyId}:${contactId}`;
@@ -86,6 +100,38 @@ const getNumberMutex = (number: string, companyId: number): Mutex => {
   }
   return numberLocks.get(key);
 };
+
+// Cleanup periódico: remove mutexes que não estão em uso (não locked)
+setInterval(() => {
+  let contactCleaned = 0;
+  let numberCleaned = 0;
+
+  if (contactLocks.size > MUTEX_MAX_SIZE) {
+    for (const [key, mutex] of contactLocks.entries()) {
+      if (!mutex.isLocked()) {
+        contactLocks.delete(key);
+        contactCleaned++;
+      }
+      if (contactLocks.size <= MUTEX_MAX_SIZE / 2) break;
+    }
+  }
+
+  if (numberLocks.size > MUTEX_MAX_SIZE) {
+    for (const [key, mutex] of numberLocks.entries()) {
+      if (!mutex.isLocked()) {
+        numberLocks.delete(key);
+        numberCleaned++;
+      }
+      if (numberLocks.size <= MUTEX_MAX_SIZE / 2) break;
+    }
+  }
+
+  if (contactCleaned > 0 || numberCleaned > 0) {
+    logger.info(
+      `🧹 Mutex cleanup: contactLocks -${contactCleaned} (${contactLocks.size}), numberLocks -${numberCleaned} (${numberLocks.size})`
+    );
+  }
+}, MUTEX_CLEANUP_INTERVAL);
 
 const recentTicketKeys = new Set<string>();
 function makeTicketKey(
@@ -155,7 +201,7 @@ class RabbitMQService {
         return;
       }
 
-      processedMessages.add(cacheKey);
+      addProcessedMessage(cacheKey);
 
       setTimeout(() => {
         processedMessages.delete(cacheKey);
@@ -1014,120 +1060,119 @@ class RabbitMQService {
   }
 
   public async processAckMessage(messageData: MessageData): Promise<void> {
-    try {
-      if (!messageData.messageId || messageData.ack === undefined) {
-        return;
-      }
-
-      const messageToUpdate = await Message.findOne({
-        where: {
-          wid: messageData.messageId
-        },
-        include: [
-          "contact",
-          {
-            model: Ticket,
-            as: "ticket",
-            include: [
-              {
-                model: Contact,
-                attributes: [
-                  "id",
-                  "name",
-                  "number",
-                  "email",
-                  "profilePicUrl",
-                  "acceptAudioMessage",
-                  "active",
-                  "urlPicture",
-                  "companyId"
-                ],
-                include: ["extraInfo", "tags"]
-              },
-              {
-                model: Queue,
-                attributes: ["id", "name", "color"]
-              },
-              {
-                model: Whatsapp,
-                attributes: ["id", "name", "groupAsTicket"]
-              },
-              {
-                model: User,
-                attributes: ["id", "name"]
-              },
-              {
-                model: Tag,
-                as: "tags",
-                attributes: ["id", "name", "color"]
-              }
-            ]
-          },
-          {
-            model: Message,
-            as: "quotedMsg",
-            include: ["contact"]
-          }
-        ]
-      });
-
-      if (!messageToUpdate) {
-        pendingAcks.set(messageData.messageId, {
-          messageId: messageData.messageId,
-          ack: messageData.ack,
-          companyId: messageData.companyId,
-          timestamp: Date.now()
-        });
-        return;
-      }
-
-      if (messageToUpdate.ack > messageData.ack) {
-        return;
-      }
-
-      await messageToUpdate.update({ ack: messageData.ack });
-
-      const io = getIO();
-      io.of(String(messageData.companyId)).emit(
-        `company-${messageData.companyId}-appMessage`,
-        {
-          action: "update",
-          message: messageToUpdate
+      try {
+        if (!messageData.messageId || messageData.ack === undefined) {
+          return;
         }
-      );
 
-      if (
-        messageData.ack >= 3 &&
-        !messageToUpdate.fromMe &&
-        messageToUpdate.ticket
-      ) {
-        const ticket = messageToUpdate.ticket;
-        if (ticket.unreadMessages > 0) {
-          await ticket.update({ unreadMessages: 0 });
-          await ticket.reload({
-            include: [
-              { model: Queue, as: "queue" },
-              { model: User, as: "user" },
-              { model: Contact, as: "contact", include: ["tags", "extraInfo"] },
-              { model: Whatsapp, as: "whatsapp" },
-              { model: Tag, as: "tags" }
-            ]
+        // Fase 1: Query leve — só busca campos necessários para decidir se precisa atualizar
+        const messageToUpdate = await Message.findOne({
+          where: {
+            wid: messageData.messageId
+          },
+          attributes: ["id", "ack", "fromMe", "ticketId", "companyId", "contactId"]
+        });
+
+        if (!messageToUpdate) {
+          pendingAcks.set(messageData.messageId, {
+            messageId: messageData.messageId,
+            ack: messageData.ack,
+            companyId: messageData.companyId,
+            timestamp: Date.now()
           });
+          return;
+        }
 
+        // ACK já é igual ou maior — nada a fazer
+        if (messageToUpdate.ack >= messageData.ack) {
+          return;
+        }
+
+        // Fase 2: UPDATE direto
+        await messageToUpdate.update({ ack: messageData.ack });
+
+        // Fase 3: Reload com includes para o socket emit (frontend precisa do objeto completo)
+        const fullMessage = await Message.findByPk(messageToUpdate.id, {
+          include: [
+            "contact",
+            {
+              model: Ticket,
+              as: "ticket",
+              include: [
+                {
+                  model: Contact,
+                  attributes: [
+                    "id", "name", "number", "email", "profilePicUrl",
+                    "acceptAudioMessage", "active", "urlPicture", "companyId"
+                  ],
+                  include: ["extraInfo", "tags"]
+                },
+                { model: Queue, attributes: ["id", "name", "color"] },
+                { model: Whatsapp, attributes: ["id", "name", "groupAsTicket"] },
+                { model: User, attributes: ["id", "name"] },
+                { model: Tag, as: "tags", attributes: ["id", "name", "color"] }
+              ]
+            },
+            {
+              model: Message,
+              as: "quotedMsg",
+              include: ["contact"]
+            }
+          ]
+        });
+
+        if (fullMessage) {
+          const io = getIO();
           io.of(String(messageData.companyId)).emit(
-            `company-${messageData.companyId}-ticket`,
+            `company-${messageData.companyId}-appMessage`,
             {
               action: "update",
-              ticket: ticket
+              message: fullMessage
             }
           );
         }
+
+        // Fase 4: Atualizar unreadMessages do ticket se necessário
+        if (
+          messageData.ack >= 3 &&
+          !messageToUpdate.fromMe &&
+          messageToUpdate.ticketId
+        ) {
+          const ticket = await Ticket.findOne({
+            where: { id: messageToUpdate.ticketId },
+            attributes: ["id", "unreadMessages", "companyId"]
+          });
+
+          if (ticket && ticket.unreadMessages > 0) {
+            await ticket.update({ unreadMessages: 0 });
+
+            await ticket.reload({
+              include: [
+                { model: Queue, as: "queue", attributes: ["id", "name", "color"] },
+                { model: User, as: "user", attributes: ["id", "name"] },
+                { model: Contact, as: "contact", attributes: ["id", "name", "number", "profilePicUrl", "companyId"], include: ["tags", "extraInfo"] },
+                { model: Whatsapp, as: "whatsapp", attributes: ["id", "name"] },
+                { model: Tag, as: "tags", attributes: ["id", "name", "color"] }
+              ]
+            });
+
+            const io = getIO();
+            io.of(String(messageData.companyId)).emit(
+              `company-${messageData.companyId}-ticket`,
+              {
+                action: "update",
+                ticket: ticket
+              }
+            );
+          }
+        }
+      } catch (err) {
+        Sentry.captureException(err);
+        logger.error(`Erro ao processar ACK: ${err.message}`);
       }
-    } catch (err) {
-      Sentry.captureException(err);
-      logger.error(`Erro ao processar ACK: ${err.message}`);
     }
-  }
+
+
 
   public async processCampaignMessage(messageData: MessageData): Promise<void> {
     try {
