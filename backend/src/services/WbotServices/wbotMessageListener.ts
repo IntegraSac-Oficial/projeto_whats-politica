@@ -4431,7 +4431,7 @@ export const handleMessage = async (
   const remoteJid = msg?.key?.remoteJid || "";
   const isGroup = remoteJid?.endsWith("@g.us");
   
-  logger.info({ 
+  logger.debug({ 
     messageId,
     remoteJid,
     fromMe: msg?.key?.fromMe,
@@ -5427,7 +5427,7 @@ export const handleMessage = async (
       throw new Error(`verifyContact retornou null/undefined para msgContact.id=${msgContact.id}`);
     }
 
-    logger.info({ 
+    logger.debug({ 
       whatsappId: wbot.id,
       companyId,
       contactId: contact.id,
@@ -5459,7 +5459,7 @@ export const handleMessage = async (
           msg
         );
         
-        logger.info({ 
+        logger.debug({ 
           whatsappId: wbot.id,
           remoteJid: msg.key.remoteJid,
           groupContactId: groupContact?.id
@@ -5547,7 +5547,7 @@ export const handleMessage = async (
       throw new Error('whatsapp é obrigatório para criar ticket');
     }
 
-    logger.info({ 
+    logger.debug({ 
       whatsappId: whatsapp.id,
       companyId,
       contactId: contact.id,
@@ -5560,7 +5560,7 @@ export const handleMessage = async (
 
     const ticket = await mutex.runExclusive(async () => {
       try {
-        logger.info(
+        logger.debug(
           `[WPP][TICKET][create] start contactId=${contact.id} number=${
             contact.number
           } isGroup=${isGroup} groupContactId=${
@@ -5594,7 +5594,7 @@ export const handleMessage = async (
           throw new Error('FindOrCreateTicketService retornou null/undefined');
         }
         
-        logger.info(
+        logger.debug(
           `[WPP][TICKET][create] ✅ SUCESSO ticketId=${result.id} isGroup=${
             result.isGroup
           } queueId=${result.queueId || "-"} userId=${result.userId || "-"} status=${result.status}`
@@ -6621,7 +6621,7 @@ export const handleMessage = async (
       
       const isFirstMessage = messageCount <= 1;
 
-      logger.info({
+      logger.debug({
         ticketId: ticket.id,
         companyId,
         whatsappId: whatsapp.id,
@@ -6643,7 +6643,7 @@ export const handleMessage = async (
       });
 
       if (flowExecuted) {
-        logger.info({
+        logger.debug({
           ticketId: ticket.id,
           companyId,
           whatsappId: whatsapp.id,
@@ -6658,7 +6658,7 @@ export const handleMessage = async (
         await ticket.reload();
         return;
       } else {
-        logger.info({
+        logger.debug({
           ticketId: ticket.id,
           companyId,
           whatsappId: whatsapp.id,
@@ -6675,7 +6675,7 @@ export const handleMessage = async (
     
     // Fallback para chatbot antigo apenas se FlowBuilder não executou e tem queue
     if (!msg.key.fromMe && ticket.queueId && !ticket.user && !ticket.useIntegration && !ticket.integrationId) {
-      logger.info({
+      logger.debug({
         ticketId: ticket.id,
         companyId,
         queueId: ticket.queueId,

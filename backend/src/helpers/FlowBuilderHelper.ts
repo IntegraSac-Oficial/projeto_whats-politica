@@ -30,7 +30,7 @@ export const handleFlowExecution = async ({
   isFirstMessage = false
 }: HandleFlowRequest): Promise<boolean> => {
   try {
-    logger.info({
+    logger.debug({
       ticketId: ticket.id,
       companyId,
       whatsappId,
@@ -53,7 +53,7 @@ export const handleFlowExecution = async ({
     });
     
     if (resumed) {
-      logger.info({
+      logger.debug({
         ticketId: ticket.id,
         companyId
       }, `[handleFlowExecution] Resumed paused flow for ticket ${ticket.id}`);
@@ -62,7 +62,7 @@ export const handleFlowExecution = async ({
 
     // Check if ticket is eligible for flow execution
     if (!shouldExecuteFlow(ticket)) {
-      logger.info({
+      logger.debug({
         ticketId: ticket.id,
         companyId,
         reason: "ticket_not_eligible"
@@ -79,7 +79,7 @@ export const handleFlowExecution = async ({
       const whatsapp = await Whatsapp.findByPk(whatsappId);
       
       if (whatsapp) {
-        logger.info({
+        logger.debug({
           ticketId: ticket.id,
           whatsappId,
           isFirstMessage,
@@ -94,7 +94,7 @@ export const handleFlowExecution = async ({
             // Usuário desmarcou explicitamente o fluxo - NÃO usar fallback
             shouldUseFallback = false;
             flowSelectionReason = "welcome_explicitly_disabled";
-            logger.info({
+            logger.debug({
               ticketId: ticket.id,
               whatsappId,
               reason: flowSelectionReason
@@ -109,7 +109,7 @@ export const handleFlowExecution = async ({
               flowToExecute = welcomeFlow;
               shouldUseFallback = false; // Don't use fallback when we have a configured flow
               flowSelectionReason = "welcome_flow_configured";
-              logger.info({
+              logger.debug({
                 ticketId: ticket.id,
                 whatsappId,
                 flowId: welcomeFlow.id,
@@ -119,7 +119,7 @@ export const handleFlowExecution = async ({
             } else if (welcomeFlow && !welcomeFlow.active) {
               // Flow is configured but inactive - don't execute any flow
               flowSelectionReason = "welcome_flow_inactive";
-              logger.info({
+              logger.debug({
                 ticketId: ticket.id,
                 whatsappId,
                 flowId: welcomeFlow.id,
@@ -144,7 +144,7 @@ export const handleFlowExecution = async ({
             // flowIdWelcome é undefined, 0, ou falsy - nunca foi configurado, pode usar fallback
             shouldUseFallback = true;
             flowSelectionReason = "no_welcome_flow_configured";
-            logger.info({
+            logger.debug({
               ticketId: ticket.id,
               whatsappId,
               reason: flowSelectionReason
@@ -157,7 +157,7 @@ export const handleFlowExecution = async ({
             // Usuário desmarcou explicitamente o fluxo - NÃO usar fallback
             shouldUseFallback = false;
             flowSelectionReason = "returning_flow_explicitly_disabled";
-            logger.info({
+            logger.debug({
               ticketId: ticket.id,
               whatsappId,
               reason: flowSelectionReason
@@ -172,7 +172,7 @@ export const handleFlowExecution = async ({
               flowToExecute = returningFlow;
               shouldUseFallback = false; // Don't use fallback when we have a configured flow
               flowSelectionReason = "returning_flow_configured";
-              logger.info({
+              logger.debug({
                 ticketId: ticket.id,
                 whatsappId,
                 flowId: returningFlow.id,
@@ -182,7 +182,7 @@ export const handleFlowExecution = async ({
             } else if (returningFlow && !returningFlow.active) {
               // Flow is configured but inactive - don't execute any flow
               flowSelectionReason = "returning_flow_inactive";
-              logger.info({
+              logger.debug({
                 ticketId: ticket.id,
                 whatsappId,
                 flowId: returningFlow.id,
@@ -207,7 +207,7 @@ export const handleFlowExecution = async ({
             // flowIdReturning é undefined, 0, ou falsy - nunca foi configurado, pode usar fallback
             shouldUseFallback = true;
             flowSelectionReason = "no_returning_flow_configured";
-            logger.info({
+            logger.debug({
               ticketId: ticket.id,
               whatsappId,
               reason: flowSelectionReason
@@ -225,7 +225,7 @@ export const handleFlowExecution = async ({
 
     // Priority 2: If no connection flow configured, try to get active flow by triggers
     if (!flowToExecute && shouldUseFallback) {
-      logger.info({
+      logger.debug({
         ticketId: ticket.id,
         companyId,
         queueId: ticket.queueId,
@@ -241,7 +241,7 @@ export const handleFlowExecution = async ({
 
       if (flowToExecute) {
         flowSelectionReason = "fallback_trigger_match";
-        logger.info({
+        logger.debug({
           ticketId: ticket.id,
           companyId,
           flowId: flowToExecute.id,
@@ -249,7 +249,7 @@ export const handleFlowExecution = async ({
           reason: flowSelectionReason
         }, `[handleFlowExecution] Found flow ${flowToExecute.id} (${flowToExecute.name}) via GetActiveFlowService`);
       } else {
-        logger.info({
+        logger.debug({
           ticketId: ticket.id,
           companyId,
           reason: "no_flow_found"
@@ -258,7 +258,7 @@ export const handleFlowExecution = async ({
     }
 
     if (!flowToExecute) {
-      logger.info({
+      logger.debug({
         ticketId: ticket.id,
         companyId,
         whatsappId,
@@ -269,7 +269,7 @@ export const handleFlowExecution = async ({
     }
 
     // Execute flow
-    logger.info({
+    logger.debug({
       ticketId: ticket.id,
       companyId,
       flowId: flowToExecute.id,
@@ -286,7 +286,7 @@ export const handleFlowExecution = async ({
       companyId
     });
 
-    logger.info({
+    logger.debug({
       ticketId: ticket.id,
       flowId: flowToExecute.id,
       success: true
@@ -325,10 +325,10 @@ const shouldExecuteFlow = (ticket: Ticket): boolean => {
     queueId: ticket.queueId
   };
   
-  logger.info(ticketData, `[shouldExecuteFlow] Verificando elegibilidade do ticket`);
+  logger.debug(ticketData, `[shouldExecuteFlow] Verificando elegibilidade do ticket`);
   
   if (ticket.status === "closed") {
-    logger.info({
+    logger.debug({
       ...ticketData,
       decision: "blocked",
       reason: "status_closed"
@@ -338,7 +338,7 @@ const shouldExecuteFlow = (ticket: Ticket): boolean => {
 
   // Check if flow was permanently stopped for this ticket
   if (ticket.flowStopped) {
-    logger.info({
+    logger.debug({
       ...ticketData,
       decision: "blocked",
       reason: "flow_stopped"
@@ -348,7 +348,7 @@ const shouldExecuteFlow = (ticket: Ticket): boolean => {
 
   // Execute for pending tickets
   if (ticket.status === "pending") {
-    logger.info({
+    logger.debug({
       ...ticketData,
       decision: "allowed",
       reason: "status_pending"
@@ -358,7 +358,7 @@ const shouldExecuteFlow = (ticket: Ticket): boolean => {
 
   // Para canal website: também executar se ticket está "open" mas sem atendente
   if (ticket.channel === "website" && ticket.status === "open" && !ticket.userId) {
-    logger.info({
+    logger.debug({
       ...ticketData,
       decision: "allowed",
       reason: "website_open_no_user"
@@ -366,7 +366,7 @@ const shouldExecuteFlow = (ticket: Ticket): boolean => {
     return true;
   }
 
-  logger.info({
+  logger.debug({
     ...ticketData,
     decision: "blocked",
     reason: `status_${ticket.status}_not_eligible`
@@ -400,7 +400,7 @@ export const resumeFlowExecution = async ({
         });
 
         if (!pausedExecution) {
-          logger.info({
+          logger.debug({
             ticketId: ticket.id,
             companyId
           }, `[resumeFlowExecution] No paused execution found for ticket ${ticket.id}`);
@@ -412,7 +412,7 @@ export const resumeFlowExecution = async ({
 
         // Verificar se o fluxo foi permanentemente parado para este ticket
         if (ticket.flowStopped) {
-          logger.info({
+          logger.debug({
             ticketId: ticket.id,
             executionId: pausedExecution.id
           }, `[resumeFlowExecution] Flow is permanently stopped for ticket ${ticket.id}. Cancelling resume.`);
@@ -431,7 +431,7 @@ export const resumeFlowExecution = async ({
         // Verificar se o ticket ainda está elegível para execução de fluxo
         // O bot só deve executar quando o ticket está em "pending" (aguardando)
         if (ticket.status !== "pending") {
-          logger.info({
+          logger.debug({
             ticketId: ticket.id,
             ticketStatus: ticket.status,
             executionId: pausedExecution.id
@@ -448,7 +448,7 @@ export const resumeFlowExecution = async ({
           return false;
         }
 
-        logger.info({
+        logger.debug({
           ticketId: ticket.id,
           executionId: pausedExecution.id,
           companyId
@@ -458,7 +458,7 @@ export const resumeFlowExecution = async ({
         const executor = new ExecuteFlowBuilderService();
         await executor.resume(pausedExecution.id, message || "");
 
-        logger.info({
+        logger.debug({
           ticketId: ticket.id,
           executionId: pausedExecution.id,
           success: true
@@ -501,18 +501,18 @@ export const handleNotUnderstoodFlow = async ({
     const whatsapp = await Whatsapp.findByPk(whatsappId);
     
     if (!whatsapp || !whatsapp.flowIdReturning) {
-      logger.info(`No "returning" flow configured for connection ${whatsappId}`);
+      logger.debug(`No "returning" flow configured for connection ${whatsappId}`);
       return false;
     }
 
     const returningFlow = await FlowBuilder.findByPk(whatsapp.flowIdReturning);
     
     if (!returningFlow || !returningFlow.active) {
-      logger.info(`"Returning" flow ${whatsapp.flowIdReturning} not found or inactive`);
+      logger.debug(`"Returning" flow ${whatsapp.flowIdReturning} not found or inactive`);
       return false;
     }
 
-    logger.info(`Executing "returning" flow ${returningFlow.id} (${returningFlow.name}) for ticket ${ticket.id}`);
+    logger.debug(`Executing "returning" flow ${returningFlow.id} (${returningFlow.name}) for ticket ${ticket.id}`);
     
     const executor = new ExecuteFlowBuilderService();
     await executor.execute({
