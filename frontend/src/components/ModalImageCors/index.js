@@ -152,20 +152,24 @@ const ModalImageCors = ({
           responseType: "blob",
         });
 
-        if (isMountedRef.current) {
-          const url = window.URL.createObjectURL(
-            new Blob([data], { type: headers["content-type"] })
-          );
+        if (!isMountedRef.current) return;
 
-          currentBlobUrl = url;
-
-          setBlobUrl(url);
-          setError(false);
+        // Verificar se o blob é válido (não vazio)
+        const blob = new Blob([data], { type: headers["content-type"] || "image/jpeg" });
+        if (blob.size === 0) {
+          throw new Error("Blob vazio recebido");
         }
+
+        const url = window.URL.createObjectURL(blob);
+        currentBlobUrl = url;
+        setBlobUrl(url);
+        setError(false);
       } catch (err) {
-        console.error("Erro ao carregar imagem:", err);
+        console.error("Erro ao carregar imagem via API, tentando URL direta:", err);
         if (isMountedRef.current) {
-          setError(true);
+          // Fallback: usar a URL direta da imagem (funciona se CORS estiver ok)
+          setBlobUrl(imageUrl);
+          setError(false);
         }
       } finally {
         if (isMountedRef.current) {

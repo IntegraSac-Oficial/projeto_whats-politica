@@ -35,9 +35,18 @@ if (process.env.NODE_ENV === "development" || !process.env.NODE_ENV) {
   allowedOrigins.push("http://localhost:8080");
 }
 
+// Servir arquivos estáticos ANTES do compression para evitar corrupção de binários
+// CORS permissivo para /public — imagens/áudios/vídeos precisam ser acessíveis pelo frontend
+app.use("/public", cors(), express.static(uploadConfig.directory, {
+  maxAge: "1d",
+  etag: true,
+  lastModified: true,
+}));
+
 app.use(
   compression({
     filter: (req, res) => {
+      // Arquivos estáticos de /public já foram servidos acima, não chegam aqui
       const contentType = (res.getHeader("Content-Type") || "").toString();
       if (/image|audio|video|application\/octet-stream/.test(contentType)) {
         return false;
@@ -60,8 +69,8 @@ app.use("/api/website", cors({
 
 // CORS restrito para OUTRAS rotas (não /api/website)
 app.use((req, res, next) => {
-  // Pular CORS geral se a rota já foi tratada pelo CORS do website
-  if (req.path.startsWith('/api/website')) {
+  // Pular CORS geral se a rota já foi tratada pelo CORS do website ou /public
+  if (req.path.startsWith('/api/website') || req.path.startsWith('/public')) {
     return next();
   }
   
@@ -92,7 +101,6 @@ app.use((req, res, next) => {
 app.use(cookieParser());
 app.use(express.json());
 app.use(Sentry.Handlers.requestHandler());
-app.use("/public", express.static(uploadConfig.directory));
 
 app.use(routes);
 
