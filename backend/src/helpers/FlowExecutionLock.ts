@@ -32,7 +32,7 @@ export class FlowExecutionLock {
         );
 
         if (result === "OK") {
-          logger.info({
+          logger.debug({
             ticketId,
             lockKey,
             timeoutMs: Date.now() - startTime
@@ -65,7 +65,7 @@ export class FlowExecutionLock {
   static async release(lockKey: string): Promise<void> {
     try {
       await redisClient.del(lockKey);
-      logger.info({
+      logger.debug({
         lockKey
       }, `[FlowExecutionLock] Lock released: ${lockKey}`);
     } catch (error: any) {

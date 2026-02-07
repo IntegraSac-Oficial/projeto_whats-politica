@@ -2896,7 +2896,7 @@ const handleReactionMessage = async (
     const originalMessageId = msg.message.reactionMessage.key.id;
     const reaction = msg.message.reactionMessage.text || "";
 
-    logger.info({
+    logger.debug({
       originalMessageId,
       reaction,
       reactionMessageKey: msg.message.reactionMessage.key,
@@ -2970,7 +2970,7 @@ const handleReactionMessage = async (
       }
 
       if (originalMessage) {
-        logger.info({
+        logger.debug({
           originalMessageId,
           messageId: originalMessage.id,
           reaction,
@@ -3015,7 +3015,7 @@ const handleReactionMessage = async (
           ticket
         });
 
-        logger.info({
+        logger.debug({
           originalMessageId,
           messageId: originalMessage.id,
           reaction

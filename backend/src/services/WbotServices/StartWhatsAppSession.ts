@@ -22,7 +22,7 @@ export const StartWhatsAppSession = async (
 
   try {
     // Log para debug - verificar provider atual
-    logger.info({ 
+    logger.debug({ 
       whatsappId: whatsapp.id, 
       channel: whatsapp.channel, 
       provider: whatsapp.provider 
@@ -37,7 +37,7 @@ export const StartWhatsAppSession = async (
     const useProvider = whatsapp.channel === "whatsapp" && 
                        (normalizedProvider === 'whatsmeow' || normalizedProvider === 'meta' || normalizedProvider === 'metaapi' || normalizedProvider === 'cloudapi');
     
-    logger.info({ 
+    logger.debug({ 
       whatsappId: whatsapp.id, 
       useProvider, 
       channel: whatsapp.channel, 
