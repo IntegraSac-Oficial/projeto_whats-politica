@@ -42,29 +42,18 @@ const TicketBadges = ({ ticket }) => {
 
     const fetchData = async () => {
       try {
-        console.log("[TicketBadges] Buscando dados para ticket:", ticketId);
-        
-        // Buscar oportunidade e pedido em paralelo
         const [oppRes, orderRes] = await Promise.all([
           api.get("/opportunities", { params: { ticketId, status: "all" } }),
           api.get("/orders", { params: { ticketId } })
         ]);
 
-        console.log("[TicketBadges] Resposta API - opp:", oppRes.data, "order:", orderRes.data);
-
-        if (!isCurrent) {
-          console.log("[TicketBadges] Componente desmontado, ignorando");
-          return;
-        }
+        if (!isCurrent) return;
 
         const opp = oppRes.data?.records?.[0] || null;
         const ord = orderRes.data?.records?.[0] || null;
 
-        console.log("[TicketBadges] Dados processados - opp:", opp?.id, opp?.title, "order:", ord?.id, ord?.orderNumber);
-
         setData({ opportunity: opp, order: ord, loading: false });
       } catch (err) {
-        console.error("[TicketBadges] Erro:", err);
         if (isCurrent) {
           setData({ opportunity: null, order: null, loading: false });
         }
@@ -80,19 +69,14 @@ const TicketBadges = ({ ticket }) => {
 
   const { opportunity, order, loading } = data;
 
-  // Durante loading, não mostrar nada
   if (loading) {
     return null;
   }
 
-  console.log("[TicketBadges] Renderizando - opp:", opportunity?.id, "order:", order?.id);
-
-  // Decidir o que mostrar
   const showOpp = opportunity && !opportunity.orderId;
   const showOrder = order && order.status !== "cancelled" && order.status !== "canceled";
 
   if (!showOpp && !showOrder) {
-    console.log("[TicketBadges] Nada para mostrar");
     return null;
   }
 

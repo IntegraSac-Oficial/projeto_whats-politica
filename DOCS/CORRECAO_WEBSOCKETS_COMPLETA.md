@@ -49,7 +49,7 @@ setTimeout(() => {
 
 ### Arquivo: `frontend/src/components/MessagesList/index.js`
 
-#### Problema: Mutação direta do estado no reducer
+#### Problema 1: Mutação direta do estado no reducer
 **Causa**: Reducer mutava o array `state` diretamente, violando princípios do React
 ```javascript
 // ❌ ANTES
@@ -92,8 +92,59 @@ if (action.type === "ADD_MESSAGE") {
 
 **Melhorias adicionais**:
 - `UPDATE_MESSAGE`: Corrigido para não mutar estado
-- `LOAD_MESSAGES`: Otimizado usando `Map` para melhor performance
+- `LOAD_MESSAGES`: Otimizado usando `Map` para melhor performance e deduplicação
 - Adicionado `return state` no final do reducer para casos não tratados
+
+#### Problema 2: Chaves duplicadas no React (Warning infinito)
+**Causa**: Função `processMessagesFlattened()` não verificava IDs duplicados ao processar mensagens, especialmente em álbuns (mediaGroup)
+
+**Sintoma**: 
+```
+Warning: Encountered two children with the same key, `1770414715054`. 
+Keys should be unique so that components maintain their identity across updates.
+```
+
+**Solução**: Adicionar rastreamento de IDs já processados
+```javascript
+// ✅ DEPOIS
+const processMessagesFlattened = () => {
+  const result = [];
+  const seenIds = new Set(); // Rastrear IDs já processados
+  
+  for (let i = 0; i < filteredMessagesList.length; i++) {
+    const message = filteredMessagesList[i];
+    if (message.mediaType === "mediaGroup" && Array.isArray(message.albumItems)) {
+      // ... processar álbum
+      items.forEach((msg) => {
+        // Só adicionar se ID não foi visto antes
+        if (!seenIds.has(msg.id)) {
+          seenIds.add(msg.id);
+          result.push({ type: "single", message: msg, timestamp: ... });
+        }
+      });
+    } else {
+      // Só adicionar se ID não foi visto antes
+      if (!seenIds.has(message.id)) {
+        seenIds.add(message.id);
+        result.push({ type: "single", message, timestamp: ... });
+      }
+    }
+  }
+  return result;
+};
+```
+
+**Por que isso acontecia?**
+1. `messagesList` (do reducer) já tinha deduplicação
+2. Mas `processMessagesFlattened()` era chamado a cada render
+3. Se o estado tivesse mensagens duplicadas (por race conditions), elas eram processadas múltiplas vezes
+4. React detectava múltiplos elementos com a mesma `key={message.id}`
+
+**Impacto da correção**:
+- ✅ Elimina warnings de chaves duplicadas
+- ✅ Garante que cada mensagem é renderizada apenas uma vez
+- ✅ Melhora performance ao evitar processamento duplicado
+- ✅ Funciona mesmo com apenas 1 frontend rodando
 
 ---
 
