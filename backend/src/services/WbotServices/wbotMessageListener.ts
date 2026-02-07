@@ -470,9 +470,20 @@ const getTypeMessage = (msg: proto.IWebMessageInfo): string | null => {
     return null;
   }
 
-  // Verificar tipos de sistema primeiro (não devem ser processados como mensagens normais)
+  // senderKeyDistributionMessage: Em grupos, o Baileys frequentemente envia as chaves
+  // de criptografia junto com a mensagem real no mesmo objeto msg.message.
+  // Se a mensagem contém senderKeyDistributionMessage MAS TAMBÉM tem conteúdo real,
+  // devemos ignorar o senderKeyDistributionMessage e processar o conteúdo real.
+  // Caso contrário (só tem senderKeyDistributionMessage), é mensagem de sistema.
   if (msg.message?.senderKeyDistributionMessage) {
-    return "senderKeyDistributionMessage";
+    const msgKeys = Object.keys(msg.message).filter(
+      k => k !== "senderKeyDistributionMessage" && k !== "messageContextInfo"
+    );
+    if (msgKeys.length === 0) {
+      // Só tem senderKeyDistributionMessage — mensagem de sistema pura
+      return "senderKeyDistributionMessage";
+    }
+    // Tem conteúdo real além do senderKeyDistributionMessage — continuar para detectar o tipo real
   }
   if (msg.message?.pinInChatMessage) {
     return "pinInChatMessage";
@@ -4628,7 +4639,9 @@ export const handleMessage = async (
               where: { number, companyId }
             });
 
-            contactId = contact.id;
+            if (contact) {
+              contactId = contact.id;
+            }
           }
 
           const isGroup = msg.key.remoteJid?.endsWith("@g.us");
