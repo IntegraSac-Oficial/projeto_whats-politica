@@ -26,6 +26,36 @@ export const index = async (req: Request, res: Response): Promise<Response> => {
 
   const settings = await ListSettingsService({ companyId });
 
+  // Se o usuário não é da company 1, buscar também as settings de landing page (que são globais, companyId=1)
+  if (companyId !== 1) {
+    const publicLandingKeys = [
+      // Identidade visual (globais)
+      "appName", "appLogoLight", "appLogoDark", "appLogoFavicon",
+      "primaryColorLight", "primaryColorDark",
+      // Landing page
+      "landingHeroTitle", "landingHeroSubtitle", "landingHeroDescription",
+      "landingCtaText", "landingFeaturesTitle", "landingPlansTitle",
+      "landingPlansSubtitle", "landingHeroImage", "landingFeatureImage1",
+      "landingFeatureImage2", "landingFeatureImage3", "landingShowPlans",
+      "landingShowFeatures", "landingFooterDescription", "landingFooterCopyright",
+      "landingFooterIcon", "landingFooterShow", "landingFooterSocialTwitter",
+      "landingFooterSocialLinkedin", "landingFooterSocialInstagram",
+      "landingFooterSocialFacebook", "landingColorBackground",
+      "landingColorPrimary", "landingColorTextPrimary",
+      "landingColorTextSecondary", "landingColorBorder"
+    ];
+
+    const globalSettings = await ListSettingsService({ companyId: 1 });
+    if (globalSettings) {
+      const existingKeys = new Set(settings?.map(s => s.key) || []);
+      for (const gs of globalSettings) {
+        if (publicLandingKeys.includes(gs.key) && !existingKeys.has(gs.key)) {
+          settings?.push(gs);
+        }
+      }
+    }
+  }
+
   return res.status(200).json(settings);
 };
 
@@ -58,6 +88,14 @@ export const update = async (
 
   // Para configurações públicas de landing page, sempre usar companyId: 1
   const publicLandingKeys = [
+    // Identidade visual (globais)
+    "appName",
+    "appLogoLight",
+    "appLogoDark",
+    "appLogoFavicon",
+    "primaryColorLight",
+    "primaryColorDark",
+    // Landing page
     "landingHeroTitle",
     "landingHeroSubtitle",
     "landingHeroDescription",
@@ -254,7 +292,7 @@ export const storeLandingImage = async (
     const setting = await UpdateSettingService({
       key: settingKey,
       value: filename,
-      companyId
+      companyId: 1  // Landing page settings são globais (companyId: 1)
     });
 
     return res.status(200).json(setting.value);

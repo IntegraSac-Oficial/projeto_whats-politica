@@ -66,5 +66,10 @@ COPY --from=builder /backend/package.json ./package.json
 COPY --from=builder /backend/dist ./dist
 COPY --from=builder /backend/.sequelizerc ./. 
 
+# Symlink de segurança: garante que /backend/dist/backend/public aponte para /backend/public
+# Isso cobre o caso onde __dirname resolve para dist/backend/src/config
+RUN mkdir -p /backend/dist/backend && \
+    ln -sf /backend/public /backend/dist/backend/public
+
 ENTRYPOINT ["dumb-init", "--"]
 CMD ["dockerize", "-wait", "tcp://${DB_HOST}:${DB_PORT}", "-wait", "tcp://${REDIS_HOST}:${REDIS_PORT}", "-wait", "tcp://${RABBITMQ_HOST}:${RABBITMQ_PORT}", "-timeout", "60s"]

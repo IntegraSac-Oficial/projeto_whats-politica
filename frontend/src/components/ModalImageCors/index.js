@@ -16,7 +16,7 @@ import {
   Forward,
   Delete,
 } from "@material-ui/icons";
-import api from "../../services/api";
+import { getBackendUrl } from "../../config";
 import { downloadResource } from "../../utils";
 
 const useStyles = makeStyles((theme) => ({
@@ -148,14 +148,23 @@ const ModalImageCors = ({
 
     const fetchImage = async () => {
       try {
-        const { data, headers } = await api.get(imageUrl, {
-          responseType: "blob",
+        // Usar fetch nativo SEM credentials — arquivos estáticos não precisam de cookies
+        // Isso evita o conflito CORS: wildcard '*' não é permitido com credentials: include
+        const fullUrl = imageUrl.startsWith("http")
+          ? imageUrl
+          : `${getBackendUrl()}${imageUrl}`;
+
+        const response = await fetch(fullUrl, {
+          credentials: "omit",
         });
+
+        if (!response.ok) {
+          throw new Error(`HTTP ${response.status}`);
+        }
 
         if (!isMountedRef.current) return;
 
-        // Verificar se o blob é válido (não vazio)
-        const blob = new Blob([data], { type: headers["content-type"] || "image/jpeg" });
+        const blob = await response.blob();
         if (blob.size === 0) {
           throw new Error("Blob vazio recebido");
         }
@@ -165,9 +174,9 @@ const ModalImageCors = ({
         setBlobUrl(url);
         setError(false);
       } catch (err) {
-        console.error("Erro ao carregar imagem via API, tentando URL direta:", err);
+        console.error("Erro ao carregar imagem:", err);
         if (isMountedRef.current) {
-          // Fallback: usar a URL direta da imagem (funciona se CORS estiver ok)
+          // Fallback: usar a URL direta da imagem
           setBlobUrl(imageUrl);
           setError(false);
         }

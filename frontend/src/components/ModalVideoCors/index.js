@@ -13,7 +13,7 @@ import {
   Videocam,
   FullscreenOutlined,
 } from "@material-ui/icons";
-import api from "../../services/api";
+import { getBackendUrl } from "../../config";
 
 const useStyles = makeStyles((theme) => ({
   dialogRoot: {
@@ -331,17 +331,26 @@ const ModalVideoCors = ({
           return;
         }
 
-        const { data, headers } = await api.get(videoUrl, {
-          responseType: "blob",
+        const fullUrl = videoUrl.startsWith("http")
+          ? videoUrl
+          : `${getBackendUrl()}${videoUrl}`;
+
+        const response = await fetch(fullUrl, {
+          credentials: "omit",
         });
 
-        const contentType = headers["content-type"];
+        if (!response.ok) {
+          throw new Error(`HTTP ${response.status}`);
+        }
+
+        const contentType = response.headers.get("content-type");
         if (!contentType || !contentType.startsWith("video/")) {
           console.warn("O conteúdo pode não ser um vídeo:", contentType);
         }
 
+        const blob = await response.blob();
         const url = window.URL.createObjectURL(
-          new Blob([data], { type: contentType || "video/mp4" })
+          new Blob([blob], { type: contentType || "video/mp4" })
         );
         setBlobUrl(url);
         setFetching(false);

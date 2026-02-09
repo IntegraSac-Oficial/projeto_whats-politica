@@ -2,7 +2,7 @@ import React, { useState, useEffect } from "react";
 import { makeStyles } from "@material-ui/core/styles";
 
 import ModalImage from "react-modal-image";
-import api from "../../services/api";
+import { getBackendUrl } from "../../config";
 
 const useStyles = makeStyles(theme => ({
   messageMedia: {
@@ -23,14 +23,23 @@ const ModalImageContatc = ({ imageUrl }) => {
   useEffect(() => {
     if (!imageUrl) return;
     const fetchImage = async () => {
-      const { data, headers } = await api.get(imageUrl, {
-        responseType: "blob",
-      });
-      const url = window.URL.createObjectURL(
-        new Blob([data], { type: headers["content-type"] })
-      );
-      setBlobUrl(url);
-      setFetching(false);
+      try {
+        const fullUrl = imageUrl.startsWith("http")
+          ? imageUrl
+          : `${getBackendUrl()}${imageUrl}`;
+
+        const response = await fetch(fullUrl, { credentials: "omit" });
+        if (!response.ok) throw new Error(`HTTP ${response.status}`);
+
+        const blob = await response.blob();
+        const url = window.URL.createObjectURL(blob);
+        setBlobUrl(url);
+      } catch (err) {
+        console.error("Erro ao carregar imagem contato:", err);
+        setBlobUrl(imageUrl);
+      } finally {
+        setFetching(false);
+      }
     };
     fetchImage();
   }, [imageUrl]);

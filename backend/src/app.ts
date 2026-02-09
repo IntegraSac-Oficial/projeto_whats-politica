@@ -36,8 +36,22 @@ if (process.env.NODE_ENV === "development" || !process.env.NODE_ENV) {
 }
 
 // Servir arquivos estáticos ANTES do compression para evitar corrupção de binários
-// CORS permissivo para /public — imagens/áudios/vídeos precisam ser acessíveis pelo frontend
-app.use("/public", cors(), express.static(uploadConfig.directory, {
+// CORS com origin explícita para /public — não pode ser wildcard '*' quando credentials: true
+app.use("/public", cors({
+  origin: (origin, callback) => {
+    // Sem origin (acesso direto, Postman, etc) — permitir
+    if (!origin) return callback(null, true);
+    // Origin na lista — permitir
+    if (allowedOrigins.includes(origin)) return callback(null, true);
+    // Dev — qualquer localhost
+    if ((process.env.NODE_ENV === "development" || !process.env.NODE_ENV) && origin.includes("localhost")) {
+      return callback(null, true);
+    }
+    // Permitir qualquer origin para arquivos públicos (mídia)
+    return callback(null, true);
+  },
+  credentials: false,
+}), express.static(uploadConfig.directory, {
   maxAge: "1d",
   etag: true,
   lastModified: true,
@@ -69,8 +83,9 @@ app.use("/api/website", cors({
 
 // CORS restrito para OUTRAS rotas (não /api/website)
 app.use((req, res, next) => {
-  // Pular CORS geral se a rota já foi tratada pelo CORS do website ou /public
-  if (req.path.startsWith('/api/website') || req.path.startsWith('/public')) {
+  // Pular CORS geral se a rota já foi tratada pelo CORS do website ou /public (arquivos estáticos)
+  // IMPORTANTE: usar '/public/' (com barra final) para não capturar /public-settings/ que precisa de CORS
+  if (req.path.startsWith('/api/website') || req.path === '/public' || req.path.startsWith('/public/')) {
     return next();
   }
   

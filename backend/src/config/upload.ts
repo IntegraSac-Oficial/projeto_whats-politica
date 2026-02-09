@@ -5,7 +5,11 @@ import Whatsapp from "../models/Whatsapp";
 import { isEmpty, isNil } from "lodash";
 import logger from "../utils/logger";
 
-const publicFolder = path.resolve(__dirname, "..", "..", "public");
+// Em produção (Docker), usar caminho absoluto /backend/public (volume mount).
+// Em dev, resolver relativo ao __dirname como fallback.
+const publicFolder = process.env.NODE_ENV === "production"
+  ? "/backend/public"
+  : path.resolve(__dirname, "..", "..", "public");
 
 if (!fs.existsSync(publicFolder)) {
   fs.mkdirSync(publicFolder, { recursive: true });
