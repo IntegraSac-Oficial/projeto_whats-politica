@@ -362,7 +362,30 @@ class RabbitMQService {
             if (contact) {
               messageData.contactId = contact.id;
             } else {
-              logger.warn(`Nenhum contato encontrado para o número: ${number}`);
+              // Contato não existe — criar automaticamente via findOrCreate
+              // Não depende de getWbot (que pode lançar ERR_WAPP_NOT_INITIALIZED)
+              logger.info(`📇 Contato não encontrado para ${number}, criando automaticamente...`);
+              try {
+                const pushName = messageData.originalMessage?.pushName || number;
+                const isGroup = messageData.originalMessage.key.remoteJid?.endsWith("@g.us") || false;
+                const [newContact] = await Contact.findOrCreate({
+                  where: {
+                    number,
+                    companyId: messageData.companyId
+                  },
+                  defaults: {
+                    name: pushName,
+                    number,
+                    profilePicUrl: `${process.env.FRONTEND_URL}/nopicture.png`,
+                    isGroup,
+                    companyId: messageData.companyId
+                  }
+                });
+                messageData.contactId = newContact.id;
+                logger.info(`✅ Contato criado automaticamente: ${newContact.id} (${number})`);
+              } catch (createErr) {
+                logger.error(`❌ Erro ao criar contato automaticamente para ${number}: ${createErr.message}`);
+              }
             }
           }
         } catch (err) {
@@ -569,57 +592,25 @@ class RabbitMQService {
           const remoteJid = messageData.originalMessage.key.remoteJid;
           const number = remoteJid.split("@")[0];
 
-          const numberMutex = getNumberMutex(number, messageData.companyId);
+          // IMPORTANTE: NÃO usar numberMutex aqui!
+          // processIncomingMessage (o caller) já adquiriu o numberMutex para este número.
+          // Usar numberMutex.runExclusive aqui causaria DEADLOCK porque o Mutex não é reentrante.
+          // O mutex do caller já garante exclusividade para este número.
 
-          return await numberMutex.runExclusive(async () => {
-            const existingContact = await Contact.findOne({
-              where: {
-                number,
-                companyId: messageData.companyId
-              }
-            });
-
-            if (existingContact) {
-              const existingTicket = await Ticket.findOne({
-                where: {
-                  contactId: existingContact.id,
-                  status: ["open", "pending"],
-                  companyId: messageData.companyId,
-                  whatsappId: messageData.whatsappId
-                },
-                include: [
-                  { model: Contact, as: "contact" },
-                  { model: Whatsapp, as: "whatsapp" }
-                ],
-                order: [["updatedAt", "DESC"]]
-              });
-
-              if (existingTicket) {
-                await this.processMessageWithTicket(
-                  { ...messageData, contactId: existingContact.id },
-                  existingTicket
-                );
-                return;
-              }
+          const existingContact = await Contact.findOne({
+            where: {
+              number,
+              companyId: messageData.companyId
             }
+          });
 
-            const msgContact = {
-              id: remoteJid,
-              name: messageData.originalMessage.pushName || number
-            };
-
-            const contact = await this.verifyContact(
-              msgContact,
-              wbot,
-              messageData.companyId
-            );
-
-            const lastCheckTicket = await Ticket.findOne({
+          if (existingContact) {
+            const existingTicket = await Ticket.findOne({
               where: {
-                contactId: contact.id,
+                contactId: existingContact.id,
                 status: ["open", "pending"],
                 companyId: messageData.companyId,
-                whatsappId: whatsapp.id
+                whatsappId: messageData.whatsappId
               },
               include: [
                 { model: Contact, as: "contact" },
@@ -628,78 +619,111 @@ class RabbitMQService {
               order: [["updatedAt", "DESC"]]
             });
 
-            if (lastCheckTicket) {
+            if (existingTicket) {
               await this.processMessageWithTicket(
-                { ...messageData, contactId: contact.id },
-                lastCheckTicket
+                { ...messageData, contactId: existingContact.id },
+                existingTicket
               );
               return;
             }
+          }
 
-            let newTicket: Ticket;
-            const key = makeTicketKey(
-              messageData.companyId,
-              contact.id,
-              whatsapp.id
+          const msgContact = {
+            id: remoteJid,
+            name: messageData.originalMessage.pushName || number
+          };
+
+          const contact = await this.verifyContact(
+            msgContact,
+            wbot,
+            messageData.companyId
+          );
+
+          const lastCheckTicket = await Ticket.findOne({
+            where: {
+              contactId: contact.id,
+              status: ["open", "pending"],
+              companyId: messageData.companyId,
+              whatsappId: whatsapp.id
+            },
+            include: [
+              { model: Contact, as: "contact" },
+              { model: Whatsapp, as: "whatsapp" }
+            ],
+            order: [["updatedAt", "DESC"]]
+          });
+
+          if (lastCheckTicket) {
+            await this.processMessageWithTicket(
+              { ...messageData, contactId: contact.id },
+              lastCheckTicket
             );
-            if (recentTicketKeys.has(key)) {
+            return;
+          }
+
+          let newTicket: Ticket;
+          const key = makeTicketKey(
+            messageData.companyId,
+            contact.id,
+            whatsapp.id
+          );
+          if (recentTicketKeys.has(key)) {
+            const existing = await Ticket.findOne({
+              where: {
+                contactId: contact.id,
+                companyId: messageData.companyId,
+                whatsappId: whatsapp.id,
+                status: ["open", "pending"]
+              }
+            });
+            if (existing) {
+              await this.processMessageWithTicket(
+                { ...messageData, contactId: contact.id },
+                existing
+              );
+              return;
+            }
+          }
+          try {
+            newTicket = await Ticket.create({
+              contactId: contact.id,
+              status: "pending",
+              companyId: messageData.companyId,
+              whatsappId: whatsapp.id,
+              isGroup
+            });
+            recentTicketKeys.add(key);
+          } catch (e: any) {
+            if (e?.name === "SequelizeUniqueConstraintError") {
               const existing = await Ticket.findOne({
                 where: {
                   contactId: contact.id,
                   companyId: messageData.companyId,
                   whatsappId: whatsapp.id,
-                  status: ["open", "pending"]
+                  status: ["open", "pending", "group", "nps", "lgpd"]
                 }
               });
               if (existing) {
-                await this.processMessageWithTicket(
-                  { ...messageData, contactId: contact.id },
-                  existing
-                );
-                return;
-              }
-            }
-            try {
-              newTicket = await Ticket.create({
-                contactId: contact.id,
-                status: "pending",
-                companyId: messageData.companyId,
-                whatsappId: whatsapp.id,
-                isGroup
-              });
-              recentTicketKeys.add(key);
-            } catch (e: any) {
-              if (e?.name === "SequelizeUniqueConstraintError") {
-                const existing = await Ticket.findOne({
-                  where: {
-                    contactId: contact.id,
-                    companyId: messageData.companyId,
-                    whatsappId: whatsapp.id,
-                    status: ["open", "pending", "group", "nps", "lgpd"]
-                  }
-                });
-                if (existing) {
-                  newTicket = existing;
-                } else {
-                  throw e;
-                }
+                newTicket = existing;
               } else {
                 throw e;
               }
+            } else {
+              throw e;
             }
+          }
 
-            const fullTicket = await Ticket.findByPk(newTicket.id, {
-              include: [
-                { model: Contact, as: "contact" },
-                { model: Whatsapp, as: "whatsapp" }
-              ]
-            });
-
-            await this.processMessageWithTicket(
-              { ...messageData, contactId: contact.id },
-              fullTicket
-            );
+          const fullTicket = await Ticket.findByPk(newTicket.id, {
+            include: [
+              { model: Contact, as: "contact" },
+              { model: Whatsapp, as: "whatsapp" }
+            ]
           });
+
+          await this.processMessageWithTicket(
+            { ...messageData, contactId: contact.id },
+            fullTicket
+          );
         } catch (err) {
           logger.error(
             `Erro ao tentar criar automaticamente contato e ticket: ${err.message}`
