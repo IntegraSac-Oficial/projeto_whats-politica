@@ -6,8 +6,8 @@ WORKDIR /app
 
 COPY package*.json ./
 
-RUN --mount=type=cache,target=/root/.npm \
-  npm install --legacy-peer-deps
+RUN npm install --legacy-peer-deps && \
+  npm rebuild rollup
 
 COPY . .
 
