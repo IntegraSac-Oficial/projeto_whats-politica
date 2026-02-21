@@ -31,6 +31,8 @@ jobs:
           ORG: ${{ github.repository_owner }}
           PACKAGE_BACKEND: entrega-oplanov2%2Fbackend
           PACKAGE_FRONTEND: entrega-oplanov2%2Ffrontend
+          PACKAGE_WHATSMEOW: entrega-oplanov2%2Fwhatsmeow-service
+          PACKAGE_FRONTEND_BERRY: entrega-oplanov2%2Ffrontend-berry
         run: |
           set -euo pipefail
 
@@ -44,7 +46,7 @@ jobs:
               if [ "$count" -eq 0 ]; then break; fi
               echo "$resp" | jq -r '.[] | [.id, ((.metadata.container.tags // []) | join(","))] | @tsv' \
                 | while IFS=$'\t' read -r id tags; do
-                    if echo ",$tags," | grep -qiE ',(latest|develop|ultramessenger|automatus),'; then
+                    if echo ",$tags," | grep -qiE ',(latest|develop|ultramessenger|automatus|v[0-9]+\.[0-9]+\.[0-9]+),'; then
                       echo "Keeping version id=$id tags=[$tags]"
                     else
                       echo "Deleting version id=$id tags=[$tags]"
@@ -60,6 +62,10 @@ jobs:
           prune_package "$PACKAGE_BACKEND"
           echo "Pruning frontend images (ghcr.io/$ORG/entrega-oplanov2/frontend)"
           prune_package "$PACKAGE_FRONTEND"
+          echo "Pruning whatsmeow-service images (ghcr.io/$ORG/entrega-oplanov2/whatsmeow-service)"
+          prune_package "$PACKAGE_WHATSMEOW"
+          echo "Pruning frontend-berry images (ghcr.io/$ORG/entrega-oplanov2/frontend-berry)"
+          prune_package "$PACKAGE_FRONTEND_BERRY"
 
   cleanup-actions-cache:
     name: Cleanup old GitHub Actions caches

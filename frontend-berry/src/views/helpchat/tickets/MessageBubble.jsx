@@ -1,0 +1,681 @@
+import { useState } from 'react';
+import PropTypes from 'prop-types';
+
+// material-ui
+import { useTheme } from '@mui/material/styles';
+import Box from '@mui/material/Box';
+import Stack from '@mui/material/Stack';
+import Typography from '@mui/material/Typography';
+import Paper from '@mui/material/Paper';
+import IconButton from '@mui/material/IconButton';
+import Tooltip from '@mui/material/Tooltip';
+import Menu from '@mui/material/Menu';
+import MenuItem from '@mui/material/MenuItem';
+import ListItemIcon from '@mui/material/ListItemIcon';
+import ListItemText from '@mui/material/ListItemText';
+import Divider from '@mui/material/Divider';
+
+// components
+import ImageViewerModal from './ImageViewerModal';
+import VcardPreview from './VcardPreview';
+
+// assets - Tabler icons
+import {
+  IconArrowBackUp,
+  IconChevronDown,
+  IconTrash,
+  IconEdit,
+  IconShare,
+  IconDownload,
+  IconFileText,
+  IconEye,
+  IconEyeOff
+} from '@tabler/icons-react';
+import DoneIcon from '@mui/icons-material/Done';
+import DoneAllIcon from '@mui/icons-material/DoneAll';
+import AccessTimeIcon from '@mui/icons-material/AccessTime';
+import ErrorOutlineIcon from '@mui/icons-material/ErrorOutline';
+import ImageIcon from '@mui/icons-material/Image';
+import AudiotrackIcon from '@mui/icons-material/Audiotrack';
+import VideocamIcon from '@mui/icons-material/Videocam';
+import InsertDriveFileIcon from '@mui/icons-material/InsertDriveFile';
+import LocationOnIcon from '@mui/icons-material/LocationOn';
+import ContactsIcon from '@mui/icons-material/Contacts';
+import DownloadIcon from '@mui/icons-material/Download';
+import ZoomInIcon from '@mui/icons-material/ZoomIn';
+
+// utils
+import { format } from 'date-fns';
+import { getContrastText } from 'utils/colorUtils';
+
+// services
+import api from 'services/api';
+
+// ==============================|| MESSAGE BUBBLE ||============================== //
+
+const getMessageIcon = (mediaType) => {
+  switch (mediaType) {
+    case 'image':
+      return <ImageIcon fontSize="small" />;
+    case 'audio':
+    case 'ptt':
+      return <AudiotrackIcon fontSize="small" />;
+    case 'video':
+      return <VideocamIcon fontSize="small" />;
+    case 'document':
+      return <InsertDriveFileIcon fontSize="small" />;
+    case 'location':
+      return <LocationOnIcon fontSize="small" />;
+    case 'vcard':
+    case 'multi_vcard':
+      return <ContactsIcon fontSize="small" />;
+    default:
+      return null;
+  }
+};
+
+const getAckIcon = (ack, textColor = '#fff') => {
+  const iconColor = textColor === '#fff' ? 'rgba(255,255,255,0.7)' : 'rgba(0,0,0,0.5)';
+  const readColor = '#53bdeb';
+  
+  switch (ack) {
+    case 0:
+      return <AccessTimeIcon sx={{ fontSize: 14, color: iconColor }} />;
+    case 1:
+      return <DoneIcon sx={{ fontSize: 14, color: iconColor }} />;
+    case 2:
+      return <DoneAllIcon sx={{ fontSize: 14, color: iconColor }} />;
+    case 3:
+    case 4:
+      return <DoneAllIcon sx={{ fontSize: 14, color: readColor }} />;
+    case -1:
+      return <ErrorOutlineIcon sx={{ fontSize: 14, color: 'error.main' }} />;
+    default:
+      return null;
+  }
+};
+
+export default function MessageBubble({ message, onReply, onEdit, onForward, highlightTerm }) {
+  const theme = useTheme();
+  const isFromMe = message.fromMe;
+  const [imageViewerOpen, setImageViewerOpen] = useState(false);
+  const [hover, setHover] = useState(false);
+  const [menuAnchor, setMenuAnchor] = useState(null);
+
+  // Get primary color and calculate contrast text
+  const primaryColor = theme.palette.primary.main;
+  const messageTextColor = isFromMe ? getContrastText(primaryColor) : theme.palette.text.primary;
+
+  // Colors for private messages (yellow tint)
+  const isPrivate = message.isPrivate;
+
+  // Highlight search term in text
+  const renderHighlightedText = (text) => {
+    if (!highlightTerm || !text) return text;
+    const regex = new RegExp(`(${highlightTerm.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')})`, 'gi');
+    const parts = text.split(regex);
+    if (parts.length === 1) return text;
+    return parts.map((part, i) =>
+      regex.test(part) ? (
+        <Box key={i} component="mark" sx={{ bgcolor: 'error.light', color: 'error.contrastText', borderRadius: 0.5, px: 0.25 }}>
+          {part}
+        </Box>
+      ) : part
+    );
+  };
+  const privateBgColor = 'rgba(255, 248, 220, 0.85)';
+  const privateDarkBgColor = 'rgba(63, 62, 54, 0.85)';
+
+  // Check if message is a vCard
+  const isVcard =
+    message.mediaType === 'contactMessage' ||
+    message.mediaType === 'contactsArrayMessage' ||
+    (message.body && message.body.includes('BEGIN:VCARD'));
+
+  const isAudio = message.mediaType === 'audio' || message.mediaType === 'ptt';
+  const isEditable = isFromMe && !message.isDeleted && isWithin15Min(message.createdAt);
+
+  // Check if within 15 minutes
+  function isWithin15Min(date) {
+    if (!date) return false;
+    return (Date.now() - new Date(date).getTime()) <= 15 * 60 * 1000;
+  }
+
+  // Format time
+  const formatTime = (date) => {
+    if (!date) return '';
+    try {
+      return format(new Date(date), 'HH:mm');
+    } catch {
+      return '';
+    }
+  };
+
+  // Handle download
+  const handleDownload = (url, filename) => {
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = filename || 'download';
+    link.target = '_blank';
+    document.body.appendChild(link);
+    link.click();
+    document.body.removeChild(link);
+  };
+
+  // Handle reply
+  const handleReply = () => {
+    onReply?.(message);
+    setMenuAnchor(null);
+  };
+
+  // Handle edit
+  const handleEdit = () => {
+    onEdit?.(message);
+    setMenuAnchor(null);
+  };
+
+  // Handle delete
+  const handleDelete = async () => {
+    try {
+      await api.delete(`/messages/${message.id}`);
+    } catch (err) {
+      console.error('Error deleting message:', err);
+    }
+    setMenuAnchor(null);
+  };
+
+  // Handle forward
+  const handleForward = () => {
+    onForward?.(message);
+    setMenuAnchor(null);
+  };
+
+  // Handle transcribe audio
+  const handleTranscribe = async (privateMode = false) => {
+    try {
+      await api.post('/transcribe/from-me', { messageId: message.id, privateMode });
+    } catch (err) {
+      console.error('Error transcribing audio:', err);
+    }
+    setMenuAnchor(null);
+  };
+
+  // Build menu items (dropdown via chevron button)
+  const getMenuItems = () => {
+    const items = [];
+    items.push({ key: 'reply', icon: <IconArrowBackUp size={16} stroke={1.5} />, label: 'Responder', action: handleReply });
+    items.push({ key: 'forward', icon: <IconShare size={16} stroke={1.5} />, label: 'Encaminhar', action: handleForward });
+    if (isAudio && message.mediaUrl) {
+      items.push({ key: 'transcribe-public', icon: <IconEye size={16} stroke={1.5} />, label: 'Transcrever (público)', action: () => handleTranscribe(false), dividerBefore: true });
+      items.push({ key: 'transcribe-private', icon: <IconEyeOff size={16} stroke={1.5} />, label: 'Transcrever (privado)', action: () => handleTranscribe(true), color: 'warning.main' });
+      items.push({ key: 'download', icon: <IconDownload size={16} stroke={1.5} />, label: 'Baixar áudio', action: () => { handleDownload(message.mediaUrl, 'audio'); setMenuAnchor(null); } });
+    }
+    if (isFromMe && !message.isDeleted) {
+      if (isEditable) {
+        items.push({ key: 'edit', icon: <IconEdit size={16} stroke={1.5} />, label: 'Editar', action: handleEdit, dividerBefore: !isAudio });
+      }
+      items.push({ key: 'delete', icon: <IconTrash size={16} stroke={1.5} />, label: 'Apagar', action: handleDelete, color: 'error.main', dividerBefore: !isEditable && !isAudio });
+    }
+    return items;
+  };
+
+  // Render media content
+  const renderMedia = () => {
+    if (!message.mediaUrl) return null;
+
+    const mediaType = message.mediaType;
+    const hasCaption = message.body && message.body.trim() !== '';
+
+    if (mediaType === 'image') {
+      return (
+        <Box>
+          <Box
+            sx={{
+              position: 'relative',
+              maxWidth: 300,
+              borderRadius: 1.5,
+              overflow: 'hidden',
+              mb: hasCaption ? 1 : 0,
+              cursor: 'pointer',
+              '&:hover .image-overlay': {
+                opacity: 1
+              }
+            }}
+            onClick={() => setImageViewerOpen(true)}
+          >
+            <Box
+              component="img"
+              src={message.mediaUrl}
+              alt="Imagem"
+              sx={{
+                width: '100%',
+                maxHeight: 300,
+                objectFit: 'cover',
+                display: 'block'
+              }}
+            />
+            <Box
+              className="image-overlay"
+              sx={{
+                position: 'absolute',
+                top: 0,
+                left: 0,
+                right: 0,
+                bottom: 0,
+                bgcolor: 'rgba(0,0,0,0.4)',
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'center',
+                opacity: 0,
+                transition: 'opacity 0.2s'
+              }}
+            >
+              <ZoomInIcon sx={{ color: 'white', fontSize: 40 }} />
+            </Box>
+          </Box>
+          {/* Caption/Description below image */}
+          {hasCaption && (
+            <Typography
+              variant="body2"
+              sx={{
+                whiteSpace: 'pre-wrap',
+                wordBreak: 'break-word',
+                lineHeight: 1.5
+              }}
+            >
+              {renderHighlightedText(message.body)}
+            </Typography>
+          )}
+        </Box>
+      );
+    }
+
+    if (mediaType === 'audio' || mediaType === 'ptt') {
+      return (
+        <Box
+          component="audio"
+          controls
+          src={message.mediaUrl}
+          sx={{ display: 'block', minWidth: 220, maxWidth: 280 }}
+        />
+      );
+    }
+
+    if (mediaType === 'video') {
+      return (
+        <Box
+          sx={{
+            position: 'relative',
+            maxWidth: 300,
+            borderRadius: 1.5,
+            overflow: 'hidden',
+            mb: message.body ? 1 : 0
+          }}
+        >
+          <Box
+            component="video"
+            controls
+            src={message.mediaUrl}
+            sx={{
+              width: '100%',
+              maxHeight: 250,
+              display: 'block'
+            }}
+          />
+        </Box>
+      );
+    }
+
+    // Document or other files
+    return (
+      <Stack
+        direction="row"
+        spacing={1.5}
+        sx={{
+          alignItems: 'center',
+          p: 1.5,
+          bgcolor: 'action.hover',
+          borderRadius: 1.5,
+          mb: message.body ? 1 : 0,
+          minWidth: 200
+        }}
+      >
+        <Box
+          sx={{
+            width: 40,
+            height: 40,
+            borderRadius: 1,
+            bgcolor: 'primary.lighter',
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'center',
+            flexShrink: 0
+          }}
+        >
+          {getMessageIcon(mediaType) || <InsertDriveFileIcon sx={{ color: 'primary.main' }} />}
+        </Box>
+        <Stack sx={{ flex: 1, minWidth: 0 }}>
+          <Typography variant="body2" fontWeight={600} noWrap>
+            {message.body || 'Arquivo'}
+          </Typography>
+          <Typography variant="caption" color="textSecondary">
+            Documento
+          </Typography>
+        </Stack>
+        <Tooltip title="Download">
+          <IconButton
+            size="small"
+            onClick={() => handleDownload(message.mediaUrl, message.body)}
+          >
+            <DownloadIcon fontSize="small" />
+          </IconButton>
+        </Tooltip>
+      </Stack>
+    );
+  };
+
+  // Render quoted message
+  const renderQuotedMessage = () => {
+    if (!message.quotedMsg) return null;
+
+    const quotedBorderColor = isFromMe 
+      ? (messageTextColor === '#fff' ? 'rgba(255,255,255,0.5)' : 'rgba(0,0,0,0.3)')
+      : 'primary.main';
+    
+    const quotedBgColor = isFromMe
+      ? (messageTextColor === '#fff' ? 'rgba(255,255,255,0.1)' : 'rgba(0,0,0,0.05)')
+      : 'action.hover';
+
+    const quotedNameColor = isFromMe
+      ? (messageTextColor === '#fff' ? 'rgba(255,255,255,0.9)' : 'rgba(0,0,0,0.9)')
+      : 'primary.main';
+
+    const quotedTextColor = isFromMe
+      ? (messageTextColor === '#fff' ? 'rgba(255,255,255,0.7)' : 'rgba(0,0,0,0.6)')
+      : 'text.secondary';
+
+    return (
+      <Box
+        sx={{
+          borderLeft: 3,
+          borderColor: quotedBorderColor,
+          pl: 1.5,
+          py: 1,
+          mb: 1,
+          bgcolor: quotedBgColor,
+          borderRadius: '0 8px 8px 0'
+        }}
+      >
+        <Typography
+          variant="caption"
+          sx={{
+            color: quotedNameColor,
+            fontWeight: 600,
+            display: 'block',
+            mb: 0.25
+          }}
+        >
+          {message.quotedMsg.fromMe ? 'Você' : message.quotedMsg.contact?.name || 'Contato'}
+        </Typography>
+        {/* Quoted content by type */}
+        {(message.quotedMsg.mediaType === 'audio' || message.quotedMsg.mediaType === 'ptt') && message.quotedMsg.mediaUrl ? (
+          <Box
+            component="audio"
+            controls
+            src={message.quotedMsg.mediaUrl}
+            sx={{
+              display: 'block',
+              width: '100%',
+              height: 36,
+              mt: 0.5,
+              borderRadius: 1,
+              '& *': { color: 'unset !important' }
+            }}
+          />
+        ) : message.quotedMsg.mediaType === 'image' && message.quotedMsg.mediaUrl ? (
+          <Stack direction="row" spacing={1} sx={{ alignItems: 'center', mt: 0.5 }}>
+            <Box
+              component="img"
+              src={message.quotedMsg.mediaUrl}
+              sx={{ width: 48, height: 48, borderRadius: 1, objectFit: 'cover', flexShrink: 0 }}
+            />
+            {message.quotedMsg.body && (
+              <Typography variant="body2" noWrap sx={{ color: quotedTextColor, fontSize: '0.8125rem' }}>
+                {message.quotedMsg.body}
+              </Typography>
+            )}
+          </Stack>
+        ) : message.quotedMsg.mediaType === 'video' && message.quotedMsg.mediaUrl ? (
+          <Typography variant="body2" sx={{ color: quotedTextColor, fontSize: '0.8125rem' }}>
+            🎥 Vídeo
+          </Typography>
+        ) : (message.quotedMsg.mediaType === 'contactMessage' || message.quotedMsg.mediaType === 'contactsArrayMessage') ? (
+          <Typography variant="body2" sx={{ color: quotedTextColor, fontSize: '0.8125rem' }}>
+            👤 Contato
+          </Typography>
+        ) : (
+          <Typography
+            variant="body2"
+            sx={{
+              color: quotedTextColor,
+              fontSize: '0.8125rem',
+              overflow: 'hidden',
+              textOverflow: 'ellipsis',
+              display: '-webkit-box',
+              WebkitLineClamp: 2,
+              WebkitBoxOrient: 'vertical'
+            }}
+          >
+            {message.quotedMsg.body}
+          </Typography>
+        )}
+      </Box>
+    );
+  };
+
+  return (
+    <>
+      <Stack
+        direction="row"
+        sx={{
+          justifyContent: isFromMe ? 'flex-end' : 'flex-start',
+          mb: 0.5
+        }}
+      >
+        {/* Render vCard separately without Paper wrapper */}
+        {isVcard ? (
+          <Box
+            sx={{ maxWidth: '70%', position: 'relative' }}
+            onMouseEnter={() => setHover(true)}
+            onMouseLeave={() => !menuAnchor && setHover(false)}
+          >
+            {/* Hover actions - inside top corner */}
+            {(hover || menuAnchor) && (
+              <Stack
+                direction="row"
+                spacing={0.25}
+                sx={{
+                  position: 'absolute',
+                  top: 2,
+                  ...(isFromMe ? { right: 2 } : { right: 2 }),
+                  zIndex: 2
+                }}
+              >
+                <IconButton size="small" onClick={handleForward} sx={{ p: 0.25, bgcolor: 'rgba(255,255,255,0.9)', backdropFilter: 'blur(4px)', '&:hover': { bgcolor: 'grey.200' } }}>
+                  <IconShare size={13} stroke={1.5} />
+                </IconButton>
+                <IconButton size="small" onClick={(e) => setMenuAnchor(e.currentTarget)} sx={{ p: 0.25, bgcolor: 'rgba(255,255,255,0.9)', backdropFilter: 'blur(4px)', '&:hover': { bgcolor: 'grey.200' } }}>
+                  <IconChevronDown size={13} stroke={1.5} />
+                </IconButton>
+              </Stack>
+            )}
+
+            <VcardPreview message={message} />
+            <Stack
+              direction="row"
+              spacing={0.5}
+              sx={{
+                justifyContent: isFromMe ? 'flex-end' : 'flex-start',
+                alignItems: 'center',
+                mt: 0.5,
+                px: 1
+              }}
+            >
+              <Typography variant="caption" sx={{ fontSize: 10, color: 'text.secondary' }}>
+                {formatTime(message.createdAt)}
+              </Typography>
+              {isFromMe && getAckIcon(message.ack, messageTextColor)}
+            </Stack>
+          </Box>
+        ) : (
+          <Paper
+            elevation={0}
+            onMouseEnter={() => setHover(true)}
+            onMouseLeave={() => !menuAnchor && setHover(false)}
+            sx={{
+              maxWidth: '70%',
+              minWidth: (message.quotedMsg?.mediaType === 'audio' || message.quotedMsg?.mediaType === 'ptt') ? 280 : 80,
+              p: 1.5,
+              position: 'relative',
+              borderRadius: 2,
+              bgcolor: isPrivate ? privateBgColor : (isFromMe ? 'primary.main' : 'background.paper'),
+              color: isPrivate ? '#303030' : messageTextColor,
+              border: isFromMe && !isPrivate ? 'none' : `1px solid ${isPrivate ? 'rgba(200, 180, 100, 0.4)' : theme.palette.divider}`,
+              borderTopRightRadius: isFromMe ? 4 : 16,
+              borderTopLeftRadius: isFromMe ? 16 : 4,
+              boxShadow: '0 1px 2px rgba(0,0,0,0.1)',
+              '& *': {
+                color: `${isPrivate ? '#303030' : messageTextColor} !important`
+              },
+              ...theme.applyStyles('dark', {
+                bgcolor: isPrivate ? privateDarkBgColor : (isFromMe ? 'primary.dark' : 'dark.800'),
+                color: isPrivate ? '#ffffff' : undefined,
+                '& *': isPrivate ? { color: '#ffffff !important' } : undefined,
+                boxShadow: '0 1px 2px rgba(0,0,0,0.3)'
+              })
+            }}
+          >
+            {/* Hover actions - inside top corner of bubble */}
+            {(hover || menuAnchor) && (
+              <Stack
+                direction="row"
+                spacing={0.25}
+                sx={{
+                  position: 'absolute',
+                  top: 4,
+                  ...(isFromMe ? { right: 4 } : { right: 4 }),
+                  zIndex: 2
+                }}
+              >
+                <IconButton
+                  size="small"
+                  onClick={handleForward}
+                  sx={{
+                    p: 0.25,
+                    bgcolor: isFromMe ? 'rgba(255,255,255,0.2)' : 'rgba(0,0,0,0.05)',
+                    '&:hover': { bgcolor: isFromMe ? 'rgba(255,255,255,0.35)' : 'rgba(0,0,0,0.1)' },
+                    '& *': { color: `${messageTextColor} !important` }
+                  }}
+                >
+                  <IconShare size={13} stroke={1.5} />
+                </IconButton>
+                <IconButton
+                  size="small"
+                  onClick={(e) => setMenuAnchor(e.currentTarget)}
+                  sx={{
+                    p: 0.25,
+                    bgcolor: isFromMe ? 'rgba(255,255,255,0.2)' : 'rgba(0,0,0,0.05)',
+                    '&:hover': { bgcolor: isFromMe ? 'rgba(255,255,255,0.35)' : 'rgba(0,0,0,0.1)' },
+                    '& *': { color: `${messageTextColor} !important` }
+                  }}
+                >
+                  <IconChevronDown size={13} stroke={1.5} />
+                </IconButton>
+              </Stack>
+            )}
+
+            {/* Quoted message */}
+            {renderQuotedMessage()}
+
+            {/* Media */}
+            {renderMedia()}
+
+            {/* Message body */}
+            {message.body && !message.mediaUrl && (
+              <Typography
+                variant="body2"
+                sx={{
+                  whiteSpace: 'pre-wrap',
+                  wordBreak: 'break-word',
+                  lineHeight: 1.5
+                }}
+              >
+                {renderHighlightedText(message.body)}
+              </Typography>
+            )}
+
+            {/* Time and status */}
+            <Stack
+              direction="row"
+              spacing={0.5}
+              sx={{
+                justifyContent: 'flex-end',
+                alignItems: 'center',
+                mt: 0.5
+              }}
+            >
+              <Typography
+                variant="caption"
+                sx={{
+                  fontSize: 10,
+                  color: isFromMe 
+                    ? (messageTextColor === '#fff' ? 'rgba(255,255,255,0.7)' : 'rgba(0,0,0,0.5)')
+                    : 'text.secondary'
+                }}
+              >
+                {formatTime(message.createdAt)}
+              </Typography>
+              {isFromMe && getAckIcon(message.ack, messageTextColor)}
+            </Stack>
+          </Paper>
+        )}
+      </Stack>
+
+      {/* Context Menu */}
+      <Menu
+        anchorEl={menuAnchor}
+        open={Boolean(menuAnchor)}
+        onClose={() => { setMenuAnchor(null); setHover(false); }}
+        anchorOrigin={{ vertical: 'bottom', horizontal: isFromMe ? 'left' : 'right' }}
+        transformOrigin={{ vertical: 'top', horizontal: isFromMe ? 'left' : 'right' }}
+        slotProps={{ paper: { sx: { minWidth: 160, boxShadow: 3, borderRadius: 2 } } }}
+      >
+        {getMenuItems().map((item) => [
+          item.dividerBefore && <Divider key={`div-${item.key}`} sx={{ my: 0.5 }} />,
+          <MenuItem key={item.key} onClick={item.action} sx={{ py: 0.75, px: 1.5, borderRadius: 1, mx: 0.5 }}>
+            <ListItemIcon sx={{ minWidth: 28, color: item.color || 'text.secondary' }}>{item.icon}</ListItemIcon>
+            <ListItemText primaryTypographyProps={{ variant: 'body2', fontSize: '0.8125rem', color: item.color || 'text.primary' }}>{item.label}</ListItemText>
+          </MenuItem>
+        ])}
+      </Menu>
+
+      {/* Image Viewer Modal */}
+      {message.mediaType === 'image' && (
+        <ImageViewerModal
+          open={imageViewerOpen}
+          onClose={() => setImageViewerOpen(false)}
+          imageUrl={message.mediaUrl}
+          imageName={message.body || 'Imagem'}
+        />
+      )}
+    </>
+  );
+}
+
+MessageBubble.propTypes = {
+  message: PropTypes.object.isRequired,
+  onReply: PropTypes.func,
+  onEdit: PropTypes.func,
+  onForward: PropTypes.func,
+  highlightTerm: PropTypes.string
+};

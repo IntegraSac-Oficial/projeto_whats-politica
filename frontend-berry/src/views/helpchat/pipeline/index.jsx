@@ -1,0 +1,801 @@
+import { useEffect, useState, useCallback, useMemo } from 'react';
+import PropTypes from 'prop-types';
+
+// third party - drag and drop
+import { DragDropContext, Droppable, Draggable } from '@hello-pangea/dnd';
+
+// MUI imports
+import { useTheme, alpha } from '@mui/material/styles';
+import Box from '@mui/material/Box';
+import Button from '@mui/material/Button';
+import Chip from '@mui/material/Chip';
+import CircularProgress from '@mui/material/CircularProgress';
+import IconButton from '@mui/material/IconButton';
+import Typography from '@mui/material/Typography';
+import Alert from '@mui/material/Alert';
+import Avatar from '@mui/material/Avatar';
+import Stack from '@mui/material/Stack';
+import TextField from '@mui/material/TextField';
+import FormControl from '@mui/material/FormControl';
+import InputLabel from '@mui/material/InputLabel';
+import Select from '@mui/material/Select';
+import MenuItem from '@mui/material/MenuItem';
+import Dialog from '@mui/material/Dialog';
+import DialogTitle from '@mui/material/DialogTitle';
+import DialogContent from '@mui/material/DialogContent';
+import DialogActions from '@mui/material/DialogActions';
+import Divider from '@mui/material/Divider';
+import InputAdornment from '@mui/material/InputAdornment';
+
+// Project imports
+import MainCard from 'ui-component/cards/MainCard';
+import AnimateButton from 'ui-component/extended/AnimateButton';
+import api from 'services/api';
+import useConfig from 'hooks/useConfig';
+
+// Icons
+import RefreshIcon from '@mui/icons-material/Refresh';
+import ViewKanbanIcon from '@mui/icons-material/ViewKanban';
+import AddIcon from '@mui/icons-material/Add';
+import AttachMoneyIcon from '@mui/icons-material/AttachMoney';
+import PhoneIcon from '@mui/icons-material/Phone';
+import BusinessIcon from '@mui/icons-material/Business';
+import CalendarTodayIcon from '@mui/icons-material/CalendarToday';
+import SettingsIcon from '@mui/icons-material/Settings';
+
+// ==============================|| OPPORTUNITY CARD ||============================== //
+
+function OpportunityCard({ opportunity, index, onClick }) {
+  const theme = useTheme();
+  const { state: { borderRadius } } = useConfig();
+  const isDark = theme.palette.mode === 'dark';
+
+  return (
+    <Draggable draggableId={String(opportunity.id)} index={index}>
+      {(provided, snapshot) => (
+        <Box
+          ref={provided.innerRef}
+          {...provided.draggableProps}
+          {...provided.dragHandleProps}
+          onClick={() => onClick(opportunity)}
+          sx={{
+            userSelect: 'none',
+            m: '0 0 8px 0',
+            p: 1.5,
+            border: '1px solid',
+            borderRadius: `${borderRadius}px`,
+            bgcolor: isDark ? 'dark.800' : 'background.paper',
+            borderColor: isDark ? 'dark.light' : alpha(theme.palette.primary.light, 0.5),
+            cursor: 'pointer',
+            transition: 'all 0.2s ease',
+            '&:hover': {
+              borderColor: 'primary.main',
+              boxShadow: theme.shadows[2]
+            },
+            ...(snapshot.isDragging && {
+              bgcolor: isDark
+                ? alpha(theme.palette.primary.dark, 0.3)
+                : alpha(theme.palette.primary.light, 0.1),
+              boxShadow: theme.shadows[4]
+            }),
+            ...provided.draggableProps.style
+          }}
+        >
+          <Stack spacing={1}>
+            {/* Header */}
+            <Stack direction="row" justifyContent="space-between" alignItems="center">
+              <Stack direction="row" spacing={1} alignItems="center">
+                <Avatar sx={{ width: 32, height: 32, bgcolor: theme.palette.primary.main }}>
+                  {opportunity.contact?.name?.charAt(0) || opportunity.title?.charAt(0) || '?'}
+                </Avatar>
+                <Box>
+                  <Typography variant="subtitle2" noWrap sx={{ maxWidth: 140 }}>
+                    {opportunity.title || opportunity.contact?.name || 'Sem título'}
+                  </Typography>
+                  {opportunity.contact?.name && opportunity.title && (
+                    <Typography variant="caption" color="text.secondary">
+                      {opportunity.contact.name}
+                    </Typography>
+                  )}
+                </Box>
+              </Stack>
+            </Stack>
+
+            {/* Value */}
+            {opportunity.value > 0 && (
+              <Chip
+                icon={<AttachMoneyIcon sx={{ fontSize: '0.9rem !important' }} />}
+                label={`R$ ${Number(opportunity.value).toLocaleString('pt-BR', { minimumFractionDigits: 2 })}`}
+                size="small"
+                color="success"
+                sx={{ height: 22, fontSize: '0.75rem', alignSelf: 'flex-start' }}
+              />
+            )}
+
+            {/* Contact info */}
+            {opportunity.contact?.number && (
+              <Stack direction="row" spacing={0.5} alignItems="center">
+                <PhoneIcon sx={{ fontSize: 12, color: 'text.secondary' }} />
+                <Typography variant="caption" color="text.secondary">
+                  {opportunity.contact.number}
+                </Typography>
+              </Stack>
+            )}
+
+            {/* Date */}
+            <Stack direction="row" spacing={0.5} alignItems="center">
+              <CalendarTodayIcon sx={{ fontSize: 12, color: 'text.secondary' }} />
+              <Typography variant="caption" color="text.secondary">
+                {new Date(opportunity.createdAt).toLocaleDateString('pt-BR')}
+              </Typography>
+            </Stack>
+          </Stack>
+        </Box>
+      )}
+    </Draggable>
+  );
+}
+
+OpportunityCard.propTypes = {
+  opportunity: PropTypes.object.isRequired,
+  index: PropTypes.number.isRequired,
+  onClick: PropTypes.func.isRequired
+};
+
+
+// ==============================|| PIPELINE COLUMN ||============================== //
+
+function PipelineColumn({ stage, onCardClick }) {
+  const theme = useTheme();
+  const { state: { borderRadius } } = useConfig();
+  const isDark = theme.palette.mode === 'dark';
+
+  const totalValue = useMemo(() => {
+    return (stage.opportunities || []).reduce((sum, opp) => sum + Number(opp.value || 0), 0);
+  }, [stage.opportunities]);
+
+  return (
+    <Box sx={{ minWidth: 280, maxWidth: 280, height: '100%', display: 'flex', flexDirection: 'column' }}>
+      <Droppable droppableId={String(stage.id)}>
+        {(provided, snapshot) => (
+          <Box
+            ref={provided.innerRef}
+            {...provided.droppableProps}
+            sx={{
+              flex: 1,
+              p: 1.5,
+              borderRadius: `${borderRadius}px`,
+              border: '1px solid',
+              borderColor: snapshot.isDraggingOver 
+                ? theme.palette.primary.main 
+                : alpha(stage.color || theme.palette.grey[400], 0.3),
+              bgcolor: snapshot.isDraggingOver 
+                ? alpha(theme.palette.primary.light, isDark ? 0.05 : 0.1)
+                : isDark 
+                  ? alpha(stage.color || theme.palette.grey[700], 0.08)
+                  : alpha(stage.color || theme.palette.grey[100], 0.1),
+              transition: 'all 0.2s ease',
+              display: 'flex',
+              flexDirection: 'column',
+              minHeight: 400
+            }}
+          >
+            {/* Column Header */}
+            <Stack 
+              direction="row" 
+              justifyContent="space-between" 
+              alignItems="center" 
+              sx={{ mb: 1.5, pb: 1, borderBottom: `2px solid ${stage.color || theme.palette.grey[400]}` }}
+            >
+              <Stack direction="row" spacing={1} alignItems="center">
+                <Box
+                  sx={{
+                    width: 12,
+                    height: 12,
+                    borderRadius: '50%',
+                    bgcolor: stage.color || theme.palette.grey[400]
+                  }}
+                />
+                <Typography variant="subtitle1" fontWeight={600}>
+                  {stage.name}
+                </Typography>
+                <Chip 
+                  label={(stage.opportunities || []).length} 
+                  size="small" 
+                  sx={{ height: 20, minWidth: 24 }}
+                />
+              </Stack>
+            </Stack>
+
+            {/* Total Value */}
+            {totalValue > 0 && (
+              <Chip
+                icon={<AttachMoneyIcon />}
+                label={`R$ ${totalValue.toLocaleString('pt-BR', { minimumFractionDigits: 2 })}`}
+                size="small"
+                color="success"
+                sx={{ mb: 1.5, alignSelf: 'flex-start' }}
+              />
+            )}
+
+            {/* Cards */}
+            <Box sx={{ flex: 1, overflowY: 'auto', overflowX: 'hidden' }}>
+              {(stage.opportunities || []).map((opportunity, index) => (
+                <OpportunityCard
+                  key={opportunity.id}
+                  opportunity={opportunity}
+                  index={index}
+                  onClick={onCardClick}
+                />
+              ))}
+              {provided.placeholder}
+            </Box>
+
+            {/* Empty state */}
+            {(!stage.opportunities || stage.opportunities.length === 0) && (
+              <Box sx={{ textAlign: 'center', py: 4, color: 'text.secondary' }}>
+                <BusinessIcon sx={{ fontSize: 32, opacity: 0.5, mb: 1 }} />
+                <Typography variant="body2">Nenhuma oportunidade</Typography>
+              </Box>
+            )}
+          </Box>
+        )}
+      </Droppable>
+    </Box>
+  );
+}
+
+PipelineColumn.propTypes = {
+  stage: PropTypes.object.isRequired,
+  onCardClick: PropTypes.func.isRequired
+};
+
+// ==============================|| OPPORTUNITY MODAL ||============================== //
+
+const OpportunityModal = ({ open, onClose, opportunity, stages, contacts, onSave, onDelete }) => {
+  const [formData, setFormData] = useState({
+    title: '',
+    value: '',
+    description: '',
+    contactId: '',
+    stageId: ''
+  });
+
+  useEffect(() => {
+    if (opportunity) {
+      setFormData({
+        title: opportunity.title || '',
+        value: opportunity.value || '',
+        description: opportunity.description || '',
+        contactId: opportunity.contactId || '',
+        stageId: opportunity.stageId || ''
+      });
+    } else {
+      setFormData({
+        title: '',
+        value: '',
+        description: '',
+        contactId: '',
+        stageId: stages[0]?.id || ''
+      });
+    }
+  }, [opportunity, open, stages]);
+
+  const handleChange = (field) => (event) => {
+    setFormData(prev => ({ ...prev, [field]: event.target.value }));
+  };
+
+  const handleSubmit = () => {
+    onSave(formData);
+  };
+
+  return (
+    <Dialog open={open} onClose={onClose} maxWidth="sm" fullWidth>
+      <DialogTitle>{opportunity ? 'Editar Oportunidade' : 'Nova Oportunidade'}</DialogTitle>
+      <DialogContent>
+        <Stack spacing={2} sx={{ mt: 1 }}>
+          <TextField
+            label="Título da Oportunidade"
+            value={formData.title}
+            onChange={handleChange('title')}
+            fullWidth
+            required
+          />
+          <TextField
+            label="Valor"
+            value={formData.value}
+            onChange={handleChange('value')}
+            fullWidth
+            type="number"
+            slotProps={{
+              input: { startAdornment: <InputAdornment position="start">R$</InputAdornment> }
+            }}
+          />
+          <FormControl fullWidth required>
+            <InputLabel>Contato</InputLabel>
+            <Select
+              value={formData.contactId}
+              onChange={handleChange('contactId')}
+              label="Contato"
+            >
+              {contacts.map(contact => (
+                <MenuItem key={contact.id} value={contact.id}>{contact.name}</MenuItem>
+              ))}
+            </Select>
+          </FormControl>
+          <FormControl fullWidth required>
+            <InputLabel>Estágio</InputLabel>
+            <Select
+              value={formData.stageId}
+              onChange={handleChange('stageId')}
+              label="Estágio"
+            >
+              {stages.map(stage => (
+                <MenuItem key={stage.id} value={stage.id}>{stage.name}</MenuItem>
+              ))}
+            </Select>
+          </FormControl>
+          <TextField
+            label="Descrição"
+            value={formData.description}
+            onChange={handleChange('description')}
+            fullWidth
+            multiline
+            rows={3}
+          />
+        </Stack>
+      </DialogContent>
+      <DialogActions>
+        {opportunity && (
+          <Button color="error" onClick={() => onDelete(opportunity)} sx={{ mr: 'auto' }}>
+            Excluir
+          </Button>
+        )}
+        <Button onClick={onClose}>Cancelar</Button>
+        <Button onClick={handleSubmit} variant="contained" disabled={!formData.title || !formData.contactId || !formData.stageId}>
+          {opportunity ? 'Salvar' : 'Criar'}
+        </Button>
+      </DialogActions>
+    </Dialog>
+  );
+};
+
+OpportunityModal.propTypes = {
+  open: PropTypes.bool.isRequired,
+  onClose: PropTypes.func.isRequired,
+  opportunity: PropTypes.object,
+  stages: PropTypes.array.isRequired,
+  contacts: PropTypes.array.isRequired,
+  onSave: PropTypes.func.isRequired,
+  onDelete: PropTypes.func.isRequired
+};
+
+
+// ==============================|| PIPELINE SETTINGS MODAL ||============================== //
+
+const PipelineSettingsModal = ({ open, onClose, pipelines, selectedPipeline, onSelectPipeline, onCreatePipeline }) => {
+  const [newPipelineName, setNewPipelineName] = useState('');
+
+  const handleCreate = () => {
+    if (newPipelineName.trim()) {
+      onCreatePipeline(newPipelineName.trim());
+      setNewPipelineName('');
+    }
+  };
+
+  return (
+    <Dialog open={open} onClose={onClose} maxWidth="sm" fullWidth>
+      <DialogTitle>Configurações do Pipeline</DialogTitle>
+      <DialogContent>
+        <Stack spacing={2} sx={{ mt: 1 }}>
+          <FormControl fullWidth>
+            <InputLabel>Pipeline Ativo</InputLabel>
+            <Select
+              value={selectedPipeline?.id || ''}
+              onChange={(e) => onSelectPipeline(e.target.value)}
+              label="Pipeline Ativo"
+            >
+              {pipelines.map(pipeline => (
+                <MenuItem key={pipeline.id} value={pipeline.id}>{pipeline.name}</MenuItem>
+              ))}
+            </Select>
+          </FormControl>
+          <Divider />
+          <Typography variant="subtitle2">Criar Novo Pipeline</Typography>
+          <Stack direction="row" spacing={1}>
+            <TextField
+              label="Nome do Pipeline"
+              value={newPipelineName}
+              onChange={(e) => setNewPipelineName(e.target.value)}
+              fullWidth
+              size="small"
+            />
+            <Button variant="contained" onClick={handleCreate} disabled={!newPipelineName.trim()}>
+              Criar
+            </Button>
+          </Stack>
+        </Stack>
+      </DialogContent>
+      <DialogActions>
+        <Button onClick={onClose}>Fechar</Button>
+      </DialogActions>
+    </Dialog>
+  );
+};
+
+PipelineSettingsModal.propTypes = {
+  open: PropTypes.bool.isRequired,
+  onClose: PropTypes.func.isRequired,
+  pipelines: PropTypes.array.isRequired,
+  selectedPipeline: PropTypes.object,
+  onSelectPipeline: PropTypes.func.isRequired,
+  onCreatePipeline: PropTypes.func.isRequired
+};
+
+// ==============================|| SALES PIPELINE PAGE ||============================== //
+
+export default function SalesPipelinePage() {
+  const theme = useTheme();
+  const { state: { borderRadius } } = useConfig();
+
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState(null);
+  const [pipelines, setPipelines] = useState([]);
+  const [selectedPipeline, setSelectedPipeline] = useState(null);
+  const [stages, setStages] = useState([]);
+  const [contacts, setContacts] = useState([]);
+  const [modalOpen, setModalOpen] = useState(false);
+  const [settingsOpen, setSettingsOpen] = useState(false);
+  const [selectedOpportunity, setSelectedOpportunity] = useState(null);
+
+  // Fetch pipelines
+  const fetchPipelines = useCallback(async () => {
+    try {
+      const { data } = await api.get('/pipelines');
+      // API retorna { records, count }
+      const pipelinesList = Array.isArray(data?.records) ? data.records : (Array.isArray(data) ? data : []);
+      setPipelines(pipelinesList);
+      if (pipelinesList.length > 0 && !selectedPipeline) {
+        setSelectedPipeline(pipelinesList[0]);
+      }
+      return pipelinesList;
+    } catch (err) {
+      console.error('Error fetching pipelines:', err);
+      setPipelines([]);
+      return [];
+    }
+  }, [selectedPipeline]);
+
+  // Fetch stages for selected pipeline
+  const fetchStages = useCallback(async (pipelineId) => {
+    if (!pipelineId) {
+      setLoading(false);
+      return;
+    }
+    setLoading(true);
+    setError(null);
+    try {
+      // API retorna array direto de stages
+      const { data } = await api.get(`/pipelines/${pipelineId}/stages`);
+      const stagesList = Array.isArray(data) ? data : (Array.isArray(data?.records) ? data.records : []);
+      
+      // Fetch opportunities for each stage - API retorna { records, count }
+      let opportunities = [];
+      try {
+        const { data: oppsData } = await api.get('/opportunities', { params: { pipelineId } });
+        opportunities = Array.isArray(oppsData?.records) ? oppsData.records : (Array.isArray(oppsData) ? oppsData : []);
+      } catch (oppErr) {
+        console.error('Error fetching opportunities:', oppErr);
+      }
+      
+      // Organize opportunities by stage
+      const stagesWithOpps = stagesList.map(stage => ({
+        ...stage,
+        opportunities: opportunities.filter(opp => opp.stageId === stage.id)
+      }));
+      
+      setStages(stagesWithOpps);
+    } catch (err) {
+      console.error('Error fetching stages:', err);
+      setError('Erro ao carregar estágios do pipeline');
+      setStages([]);
+    } finally {
+      setLoading(false);
+    }
+  }, []);
+
+  // Fetch contacts for opportunity modal
+  const fetchContacts = useCallback(async () => {
+    try {
+      const { data } = await api.get('/contacts', { params: { searchParam: '', pageNumber: 1 } });
+      const contactsList = Array.isArray(data) ? data : (Array.isArray(data?.contacts) ? data.contacts : []);
+      setContacts(contactsList);
+    } catch (err) {
+      console.error('Error fetching contacts:', err);
+      setContacts([]);
+    }
+  }, []);
+
+  // Initial load
+  useEffect(() => {
+    const loadData = async () => {
+      const pipelinesList = await fetchPipelines();
+      if (pipelinesList.length > 0) {
+        await fetchStages(pipelinesList[0].id);
+      }
+      await fetchContacts();
+    };
+    loadData();
+  }, []);
+
+  // Load stages when pipeline changes
+  useEffect(() => {
+    if (selectedPipeline?.id) {
+      fetchStages(selectedPipeline.id);
+    }
+  }, [selectedPipeline, fetchStages]);
+
+  // Handle drag end
+  const handleDragEnd = async (result) => {
+    const { source, destination, draggableId } = result;
+
+    if (!destination) return;
+    if (source.droppableId === destination.droppableId && source.index === destination.index) return;
+
+    const opportunityId = parseInt(draggableId, 10);
+    const newStageId = parseInt(destination.droppableId, 10);
+
+    // Optimistic update
+    const newStages = stages.map(stage => {
+      const opportunities = [...(stage.opportunities || [])];
+      
+      if (String(stage.id) === source.droppableId) {
+        const idx = opportunities.findIndex(o => o.id === opportunityId);
+        if (idx !== -1) opportunities.splice(idx, 1);
+      }
+      
+      if (String(stage.id) === destination.droppableId) {
+        const movedOpp = stages
+          .flatMap(s => s.opportunities || [])
+          .find(o => o.id === opportunityId);
+        if (movedOpp) {
+          opportunities.splice(destination.index, 0, { ...movedOpp, stageId: newStageId });
+        }
+      }
+      
+      return { ...stage, opportunities };
+    });
+    setStages(newStages);
+
+    // API call
+    try {
+      await api.put(`/opportunities/${opportunityId}/stage`, { stageId: newStageId });
+    } catch (err) {
+      console.error('Error moving opportunity:', err);
+      fetchStages(selectedPipeline.id); // Revert on error
+    }
+  };
+
+  // Handle card click
+  const handleCardClick = (opportunity) => {
+    setSelectedOpportunity(opportunity);
+    setModalOpen(true);
+  };
+
+  // Handle save opportunity
+  const handleSaveOpportunity = async (formData) => {
+    try {
+      const payload = {
+        title: formData.title,
+        value: formData.value ? Number(formData.value) : undefined,
+        description: formData.description,
+        contactId: Number(formData.contactId),
+        stageId: Number(formData.stageId),
+        pipelineId: selectedPipeline.id
+      };
+      
+      if (selectedOpportunity) {
+        await api.put(`/opportunities/${selectedOpportunity.id}`, payload);
+      } else {
+        await api.post('/opportunities', payload);
+      }
+      fetchStages(selectedPipeline.id);
+      setModalOpen(false);
+      setSelectedOpportunity(null);
+    } catch (err) {
+      console.error('Error saving opportunity:', err);
+    }
+  };
+
+  // Handle delete opportunity
+  const handleDeleteOpportunity = async (opportunity) => {
+    if (window.confirm(`Deseja excluir a oportunidade "${opportunity.title}"?`)) {
+      try {
+        await api.delete(`/opportunities/${opportunity.id}`);
+        fetchStages(selectedPipeline.id);
+        setModalOpen(false);
+        setSelectedOpportunity(null);
+      } catch (err) {
+        console.error('Error deleting opportunity:', err);
+      }
+    }
+  };
+
+  // Handle select pipeline
+  const handleSelectPipeline = (pipelineId) => {
+    const pipeline = pipelines.find(p => p.id === pipelineId);
+    if (pipeline) setSelectedPipeline(pipeline);
+  };
+
+  // Handle create pipeline
+  const handleCreatePipeline = async (name) => {
+    try {
+      const { data } = await api.post('/pipelines', { name });
+      await fetchPipelines();
+      setSelectedPipeline(data);
+      setSettingsOpen(false);
+    } catch (err) {
+      console.error('Error creating pipeline:', err);
+    }
+  };
+
+  // Handle refresh
+  const handleRefresh = () => {
+    if (selectedPipeline?.id) {
+      fetchStages(selectedPipeline.id);
+    }
+  };
+
+  // Calculate totals
+  const totalOpportunities = useMemo(() => 
+    stages.reduce((sum, stage) => sum + (stage.opportunities?.length || 0), 0), [stages]);
+  const totalValue = useMemo(() => 
+    stages.reduce((sum, stage) => 
+      sum + (stage.opportunities || []).reduce((s, o) => s + Number(o.value || 0), 0), 0), [stages]);
+
+  if (loading && stages.length === 0) {
+    return (
+      <MainCard title="Pipeline de Vendas">
+        <Box sx={{ display: 'flex', justifyContent: 'center', py: 4 }}>
+          <CircularProgress />
+        </Box>
+      </MainCard>
+    );
+  }
+
+  if (error) {
+    return (
+      <MainCard title="Pipeline de Vendas">
+        <Alert severity="error" sx={{ mb: 2 }}>{error}</Alert>
+        <Box sx={{ textAlign: 'center' }}>
+          <Button variant="outlined" startIcon={<RefreshIcon />} onClick={handleRefresh}>
+            Tentar Novamente
+          </Button>
+        </Box>
+      </MainCard>
+    );
+  }
+
+  return (
+    <MainCard
+      title={
+        <Stack direction="row" spacing={1.5} alignItems="center" sx={{ flexWrap: 'nowrap' }}>
+          <ViewKanbanIcon />
+          <Typography variant="h3" sx={{ whiteSpace: 'nowrap' }}>Pipeline de Vendas</Typography>
+          <Typography variant="body2" color="text.secondary" sx={{ whiteSpace: 'nowrap' }}>
+            {totalOpportunities} oportunidades
+          </Typography>
+          {totalValue > 0 && (
+            <Typography variant="body2" color="success.main" fontWeight={500} sx={{ whiteSpace: 'nowrap' }}>
+              R$ {totalValue.toLocaleString('pt-BR', { minimumFractionDigits: 2 })}
+            </Typography>
+          )}
+        </Stack>
+      }
+      secondary={
+        <Stack direction="row" spacing={1} alignItems="center">
+          <Select
+            value={selectedPipeline?.id || ''}
+            onChange={(e) => handleSelectPipeline(e.target.value)}
+            size="small"
+            displayEmpty
+            sx={{ 
+              minWidth: 150,
+              height: 32,
+              borderRadius: `${borderRadius}px`,
+              '& .MuiSelect-select': { py: 0.5 }
+            }}
+          >
+            {pipelines.map(pipeline => (
+              <MenuItem key={pipeline.id} value={pipeline.id}>{pipeline.name}</MenuItem>
+            ))}
+          </Select>
+          <AnimateButton>
+            <Button 
+              variant="contained" 
+              color="secondary"
+              startIcon={<AddIcon />} 
+              onClick={() => { setSelectedOpportunity(null); setModalOpen(true); }}
+              size="small"
+              sx={{ borderRadius: `${borderRadius}px`, whiteSpace: 'nowrap' }}
+            >
+              Nova Oportunidade
+            </Button>
+          </AnimateButton>
+          <IconButton onClick={handleRefresh} size="small">
+            <RefreshIcon fontSize="small" />
+          </IconButton>
+          <IconButton onClick={() => setSettingsOpen(true)} size="small">
+            <SettingsIcon fontSize="small" />
+          </IconButton>
+        </Stack>
+      }
+    >
+      {/* Pipeline Board */}
+      {stages.length > 0 ? (
+        <Box 
+          sx={{ 
+            display: 'flex', 
+            gap: 2, 
+            overflowX: 'auto', 
+            pb: 2,
+            minHeight: 500,
+            '&::-webkit-scrollbar': { height: 8 },
+            '&::-webkit-scrollbar-thumb': { 
+              bgcolor: alpha(theme.palette.primary.main, 0.3),
+              borderRadius: 4
+            }
+          }}
+        >
+          <DragDropContext onDragEnd={handleDragEnd}>
+            {stages.map((stage) => (
+              <PipelineColumn
+                key={stage.id}
+                stage={stage}
+                onCardClick={handleCardClick}
+              />
+            ))}
+          </DragDropContext>
+        </Box>
+      ) : (
+        <Box sx={{ textAlign: 'center', py: 4 }}>
+          <ViewKanbanIcon sx={{ fontSize: 48, color: 'text.secondary', mb: 2 }} />
+          <Typography color="textSecondary">
+            {pipelines.length === 0 
+              ? 'Nenhum pipeline configurado. Crie um pipeline para começar.'
+              : 'Nenhum estágio configurado neste pipeline.'}
+          </Typography>
+          <Button 
+            variant="contained" 
+            startIcon={<SettingsIcon />} 
+            onClick={() => setSettingsOpen(true)}
+            sx={{ mt: 2 }}
+          >
+            Configurar Pipeline
+          </Button>
+        </Box>
+      )}
+
+      {/* Opportunity Modal */}
+      <OpportunityModal
+        open={modalOpen}
+        onClose={() => { setModalOpen(false); setSelectedOpportunity(null); }}
+        opportunity={selectedOpportunity}
+        stages={stages}
+        contacts={contacts}
+        onSave={handleSaveOpportunity}
+        onDelete={handleDeleteOpportunity}
+      />
+
+      {/* Settings Modal */}
+      <PipelineSettingsModal
+        open={settingsOpen}
+        onClose={() => setSettingsOpen(false)}
+        pipelines={pipelines}
+        selectedPipeline={selectedPipeline}
+        onSelectPipeline={handleSelectPipeline}
+        onCreatePipeline={handleCreatePipeline}
+      />
+    </MainCard>
+  );
+}

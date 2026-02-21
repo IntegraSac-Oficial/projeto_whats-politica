@@ -6,6 +6,8 @@ on:
       - main
       - develop
       - production
+    tags:
+      - 'v*'
     paths:
       - "whatsmeow-service/**"
       - ".github/workflows/deploy-whatsmeow.yml"
@@ -29,6 +31,7 @@ jobs:
           tags: |
             type=raw,value=latest,enable=${{ github.ref_name == 'production' || github.ref_name == 'main' }}
             type=raw,value=develop,enable=${{ github.ref_name == 'develop' }}
+            type=semver,pattern={{version}}
             type=sha,format=short
 
       - name: Login no GitHub Container Registry

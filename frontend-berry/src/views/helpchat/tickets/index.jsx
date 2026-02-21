@@ -1,0 +1,452 @@
+import { useEffect, useState, useCallback, useMemo } from 'react';
+import { useParams, useNavigate } from 'react-router-dom';
+
+// material-ui
+import { useTheme } from '@mui/material/styles';
+import useMediaQuery from '@mui/material/useMediaQuery';
+import Box from '@mui/material/Box';
+import Typography from '@mui/material/Typography';
+import Stack from '@mui/material/Stack';
+
+// project imports
+import MainCard from 'ui-component/cards/MainCard';
+import useAuth from 'hooks/useAuth';
+
+// components
+import TicketDrawer from './TicketDrawer';
+import TicketChat from './TicketChat';
+import TicketInfo from './TicketInfo';
+import TransferTicketModal from './TransferTicketModal';
+import ResolveTicketModal from './ResolveTicketModal';
+import AcceptTicketModal from './AcceptTicketModal';
+
+// assets
+import { IconMessageCircle } from '@tabler/icons-react';
+
+// services
+import api from 'services/api';
+
+// ==============================|| HELPCHAT TICKETS ||============================== //
+
+export default function HelpChatTickets() {
+  const theme = useTheme();
+  const navigate = useNavigate();
+  const { ticketId } = useParams();
+  const { user, socket } = useAuth();
+  const downLG = useMediaQuery(theme.breakpoints.down('lg'));
+  const downMD = useMediaQuery(theme.breakpoints.down('md'));
+
+  // Get user's queue IDs (like original frontend)
+  const userQueueIds = useMemo(() => user?.queues?.map(q => q.id) || [], [user?.queues]);
+
+  // States
+  const [loading, setLoading] = useState(true);
+  const [openDrawer, setOpenDrawer] = useState(true);
+  const [tabValue, setTabValue] = useState('open');
+  const [selectedTicket, setSelectedTicket] = useState(null);
+  const [tickets, setTickets] = useState([]);
+  const [ticketCounts, setTicketCounts] = useState({ open: 0, pending: 0, group: 0 });
+  const [showContactInfo, setShowContactInfo] = useState(false);
+  const [selectedQueueIds, setSelectedQueueIds] = useState([]);
+  const [showAll, setShowAll] = useState(false);
+  const [sortBy, setSortBy] = useState('updatedAt-desc');
+  const [filters, setFilters] = useState({});
+  const [transferModalOpen, setTransferModalOpen] = useState(false);
+  const [resolveModalOpen, setResolveModalOpen] = useState(false);
+  const [acceptModalOpen, setAcceptModalOpen] = useState(false);
+  const [actionTicket, setActionTicket] = useState(null);
+  useEffect(() => {
+    if (userQueueIds.length > 0) {
+      setSelectedQueueIds(userQueueIds);
+    }
+  }, [userQueueIds]);
+
+  // Toggle drawer
+  const handleDrawerToggle = () => {
+    setOpenDrawer((prev) => !prev);
+  };
+
+  // Close drawer on mobile
+  useEffect(() => {
+    setOpenDrawer(!downLG);
+  }, [downLG]);
+
+  // Fetch ticket counts
+  const fetchTicketCounts = useCallback(async () => {
+    try {
+      const { data } = await api.get('/tickets/count', {
+        params: {
+          queueIds: JSON.stringify(selectedQueueIds),
+          showAll: showAll ? 'true' : 'false'
+        }
+      });
+      setTicketCounts({
+        open: parseInt(data.open) || 0,
+        pending: parseInt(data.pending) || 0,
+        group: parseInt(data.group) || 0
+      });
+    } catch (err) {
+      console.error('Error fetching ticket counts:', err);
+    }
+  }, [selectedQueueIds, showAll]);
+
+  // Fetch tickets
+  const fetchTickets = useCallback(async () => {
+    try {
+      setLoading(true);
+      
+      const params = {
+        status: tabValue,
+        showAll: showAll ? 'true' : 'false',
+        withUnreadMessages: 'false',
+        queueIds: JSON.stringify(selectedQueueIds),
+        pageNumber: 1
+      };
+      
+      const { data } = await api.get('/tickets', { params });
+      
+      if (data.tickets && Array.isArray(data.tickets)) {
+        setTickets(data.tickets);
+      } else {
+        setTickets([]);
+      }
+    } catch (err) {
+      console.error('Error fetching tickets:', err);
+      setTickets([]);
+    } finally {
+      setLoading(false);
+    }
+  }, [tabValue, selectedQueueIds, showAll]);
+
+  useEffect(() => {
+    // Only fetch when user is loaded
+    if (user?.id) {
+      fetchTickets();
+      fetchTicketCounts();
+    }
+  }, [fetchTickets, fetchTicketCounts, user?.id]);
+
+  // Handle ticket selection
+  const handleSelectTicket = useCallback((ticket) => {
+    setSelectedTicket(ticket);
+    if (downMD) {
+      setOpenDrawer(false);
+    }
+    navigate(`/helpchat/tickets/${ticket.uuid}`);
+  }, [navigate, downMD]);
+
+  // Fetch selected ticket by ID
+  useEffect(() => {
+    const fetchTicketById = async () => {
+      if (ticketId && ticketId !== 'undefined') {
+        try {
+          const { data } = await api.get(`/tickets/u/${ticketId}`);
+          setSelectedTicket(data);
+        } catch (err) {
+          console.error('Error fetching ticket:', err);
+          navigate('/helpchat/tickets');
+        }
+      }
+    };
+    fetchTicketById();
+  }, [ticketId, navigate]);
+
+  // Socket events
+  useEffect(() => {
+    if (!socket || !user?.companyId) return;
+
+    const handleTicketUpdate = (data) => {
+      if (data.action === 'update') {
+        setTickets(prev => {
+          const index = prev.findIndex(t => t.id === data.ticket.id);
+          if (index >= 0) {
+            const updated = [...prev];
+            updated[index] = { ...updated[index], ...data.ticket };
+            return updated;
+          }
+          return prev;
+        });
+        
+        if (selectedTicket?.id === data.ticket.id) {
+          setSelectedTicket(prev => ({ ...prev, ...data.ticket }));
+        }
+      } else if (data.action === 'create') {
+        fetchTickets();
+      } else if (data.action === 'delete') {
+        setTickets(prev => prev.filter(t => t.id !== data.ticketId));
+        if (selectedTicket?.id === data.ticketId) {
+          setSelectedTicket(null);
+          navigate('/helpchat/tickets');
+        }
+      }
+    };
+
+    socket.on(`company-${user.companyId}-ticket`, handleTicketUpdate);
+
+    return () => {
+      socket.off(`company-${user.companyId}-ticket`, handleTicketUpdate);
+    };
+  }, [socket, user?.companyId, selectedTicket?.id, fetchTickets, navigate]);
+
+  // Handle tab change
+  const handleTabChange = (_, newValue) => {
+    setTabValue(newValue);
+  };
+
+  // Toggle contact info panel
+  const handleToggleContactInfo = () => {
+    setShowContactInfo(prev => !prev);
+  };
+
+  // Handle accept ticket
+  const handleAcceptTicket = async (ticket) => {
+    if (ticket.queueId) {
+      // Já tem fila — aceita direto
+      try {
+        await api.put(`/tickets/${ticket.id}`, {
+          status: 'open',
+          userId: user.id
+        });
+        fetchTickets();
+        fetchTicketCounts();
+      } catch (err) {
+        console.error('Error accepting ticket:', err);
+      }
+    } else {
+      // Sem fila — abre modal para escolher
+      setActionTicket(ticket);
+      setAcceptModalOpen(true);
+    }
+  };
+
+  // Handle transfer ticket
+  const handleTransferTicket = (ticket) => {
+    setActionTicket(ticket);
+    setTransferModalOpen(true);
+  };
+
+  // Handle resolve ticket
+  const handleResolveTicket = async (ticket) => {
+    if (ticket.status === 'pending') {
+      // Ticket aguardando — fecha direto sem mensagem de despedida
+      try {
+        await api.put(`/tickets/${ticket.id}`, {
+          status: 'closed',
+          userId: user?.id || null,
+          sendFarewellMessage: false,
+          amountUsedBotQueues: 0
+        });
+        handleTicketActionDone();
+      } catch (err) {
+        console.error('Error resolving ticket:', err);
+      }
+    } else {
+      // Ticket aberto — abre modal para escolher
+      setActionTicket(ticket);
+      setResolveModalOpen(true);
+    }
+  };
+
+  // After resolve/transfer action completes
+  const handleTicketActionDone = () => {
+    setSelectedTicket(null);
+    setActionTicket(null);
+    navigate('/helpchat/tickets');
+    fetchTickets();
+    fetchTicketCounts();
+  };
+
+  // Toggle show all tickets
+  const handleToggleShowAll = () => {
+    setShowAll(prev => !prev);
+  };
+
+  // Handle sort change
+  const handleSortChange = (newSort) => {
+    setSortBy(newSort);
+  };
+
+  // Handle filters change
+  const handleFiltersChange = (newFilters) => {
+    setFilters(newFilters);
+    // Optionally refetch tickets with new filters
+    // fetchTickets();
+  };
+
+  // Sort tickets locally
+  const sortedTickets = useMemo(() => {
+    if (!tickets.length) return [];
+
+    let filtered = [...tickets];
+
+    // Apply filters
+    if (filters.queueIds?.length > 0) {
+      filtered = filtered.filter(t => filters.queueIds.includes(t.queueId));
+    }
+    if (filters.userIds?.length > 0) {
+      filtered = filtered.filter(t => filters.userIds.includes(t.userId));
+    }
+    if (filters.tagIds?.length > 0) {
+      filtered = filtered.filter(t => 
+        t.tags?.some(tag => filters.tagIds.includes(tag.id))
+      );
+    }
+    if (filters.connectionIds?.length > 0) {
+      filtered = filtered.filter(t => filters.connectionIds.includes(t.whatsappId));
+    }
+    if (filters.channel) {
+      filtered = filtered.filter(t => t.channel === filters.channel);
+    }
+
+    // Sort
+    const [field, order] = sortBy.split('-');
+    filtered.sort((a, b) => {
+      let aValue, bValue;
+
+      switch (field) {
+        case 'updatedAt':
+        case 'createdAt':
+          aValue = new Date(a[field]).getTime();
+          bValue = new Date(b[field]).getTime();
+          break;
+        case 'name':
+          aValue = (a.contact?.name || a.contact?.number || '').toLowerCase();
+          bValue = (b.contact?.name || b.contact?.number || '').toLowerCase();
+          break;
+        case 'unread':
+          aValue = a.unreadMessages || 0;
+          bValue = b.unreadMessages || 0;
+          break;
+        default:
+          return 0;
+      }
+
+      if (order === 'asc') {
+        return aValue > bValue ? 1 : aValue < bValue ? -1 : 0;
+      } else {
+        return aValue < bValue ? 1 : aValue > bValue ? -1 : 0;
+      }
+    });
+
+    return filtered;
+  }, [tickets, sortBy, filters]);
+
+  return (
+    <Box sx={{ 
+      display: 'flex', 
+      overflow: 'hidden', 
+      height: 'calc(100vh - 128px)',
+      gap: 1
+    }}>
+      {/* Ticket List Drawer */}
+      <TicketDrawer
+        open={openDrawer}
+        onClose={handleDrawerToggle}
+        tickets={sortedTickets}
+        loading={loading}
+        selectedTicket={selectedTicket}
+        onSelectTicket={handleSelectTicket}
+        tabValue={tabValue}
+        onTabChange={handleTabChange}
+        ticketCounts={ticketCounts}
+        onRefresh={fetchTickets}
+        onAcceptTicket={handleAcceptTicket}
+        onTransferTicket={handleTransferTicket}
+        onResolveTicket={handleResolveTicket}
+        showAll={showAll}
+        onToggleShowAll={handleToggleShowAll}
+        sortBy={sortBy}
+        onSortChange={handleSortChange}
+        filters={filters}
+        onFiltersChange={handleFiltersChange}
+      />
+
+      {/* Main Chat Area - Simplified without Main component */}
+      <Box sx={{ 
+        display: 'flex',
+        flex: 1, 
+        minWidth: 0, 
+        height: '100%',
+        gap: 1
+      }}>
+        {/* Chat Card */}
+        <Box sx={{ 
+          flex: showContactInfo ? 2 : 1,
+          minWidth: 0,
+          height: '100%'
+        }}>
+          <MainCard
+            content={false}
+            sx={{
+              height: 1,
+              bgcolor: 'grey.50',
+              px: 2,
+              pt: 2,
+              pb: 0.5,
+              display: 'flex',
+              flexDirection: 'column',
+              ...theme.applyStyles('dark', { bgcolor: 'dark.main' })
+            }}
+          >
+            {selectedTicket ? (
+              <TicketChat
+                ticket={selectedTicket}
+                onDrawerToggle={handleDrawerToggle}
+                onToggleContactInfo={handleToggleContactInfo}
+                onTicketAction={handleTicketActionDone}
+              />
+            ) : (
+              <Stack sx={{ height: 1, justifyContent: 'center', alignItems: 'center' }}>
+                <IconMessageCircle size={80} stroke={1} style={{ color: 'var(--mui-palette-grey-400)', marginBottom: 16 }} />
+                <Typography variant="h4" color="textSecondary">
+                  Selecione um atendimento
+                </Typography>
+                <Typography variant="body2" color="textSecondary" sx={{ mt: 1 }}>
+                  Escolha uma conversa na lista ao lado para começar
+                </Typography>
+              </Stack>
+            )}
+          </MainCard>
+        </Box>
+
+        {/* Contact Info Panel */}
+        {showContactInfo && selectedTicket && (
+          <Box sx={{ 
+            flex: 1,
+            minWidth: 0,
+            height: '100%',
+            display: { xs: 'none', md: 'block' }
+          }}>
+            <TicketInfo
+              ticket={selectedTicket}
+              onClose={handleToggleContactInfo}
+            />
+          </Box>
+        )}
+      </Box>
+
+      {/* Modais de ação da lista de tickets */}
+      <TransferTicketModal
+        open={transferModalOpen}
+        onClose={() => { setTransferModalOpen(false); setActionTicket(null); }}
+        ticket={actionTicket}
+        onTransferred={handleTicketActionDone}
+      />
+      <ResolveTicketModal
+        open={resolveModalOpen}
+        onClose={() => { setResolveModalOpen(false); setActionTicket(null); }}
+        ticket={actionTicket}
+        onResolved={handleTicketActionDone}
+      />
+      <AcceptTicketModal
+        open={acceptModalOpen}
+        onClose={() => { setAcceptModalOpen(false); setActionTicket(null); }}
+        ticket={actionTicket}
+        onAccepted={() => {
+          fetchTickets();
+          fetchTicketCounts();
+        }}
+      />
+    </Box>
+  );
+}
