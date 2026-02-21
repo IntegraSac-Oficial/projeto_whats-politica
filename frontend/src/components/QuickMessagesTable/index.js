@@ -45,19 +45,21 @@ function QuickMessagesTable(props) {
                     <TableCell align="left">{message.message}</TableCell>
                     { !readOnly ? (
                         <TableCell align="center">
-                            <IconButton
-                                size="small"
-                                onClick={() => handleEdit(message)}
-                            >
-                                <EditIcon />
-                            </IconButton>
+                            <div style={{ display: 'flex', justifyContent: 'center', alignItems: 'center', gap: 4 }}>
+                                <IconButton
+                                    size="small"
+                                    onClick={() => handleEdit(message)}
+                                >
+                                    <EditIcon />
+                                </IconButton>
 
-                            <IconButton
-                                size="small"
-                                onClick={() => handleDelete(message)}
-                            >
-                                <DeleteOutlineIcon />
-                            </IconButton>
+                                <IconButton
+                                    size="small"
+                                    onClick={() => handleDelete(message)}
+                                >
+                                    <DeleteOutlineIcon />
+                                </IconButton>
+                            </div>
                         </TableCell>
                     ) : null}
                 </TableRow>

@@ -57,6 +57,7 @@ export interface DashboardData {
     id: number;
     name: string;
     online: boolean;
+    profileImage: string | null;
     avgWaitTime: number;
     avgSupportTime: number;
     tickets: number;
@@ -246,6 +247,7 @@ export default async function DashboardDataService(
           u1.id,
           u1."name",
           u1."online",
+          u1."profileImage",
           avg(t."waitTime") "avgWaitTime",
           avg(t."supportTime") "avgSupportTime",
           count(t."id") "tickets",

@@ -481,7 +481,7 @@ const Quickemessages = () => {
               <TableCell align="center">
                 {i18n.t("quickMessages.table.status")}
               </TableCell>
-              <TableCell align="center">
+              <TableCell align="center" style={{ whiteSpace: 'nowrap' }}>
                 {i18n.t("quickMessages.table.actions")}
               </TableCell>
             </TableRow>
@@ -517,22 +517,24 @@ const Quickemessages = () => {
                     )}
                   </TableCell>
                   <TableCell align="center">
-                    <IconButton
-                      size="small"
-                      onClick={() => handleEditQuickemessage(quickemessage)}
-                    >
-                      <EditIcon />
-                    </IconButton>
+                    <div style={{ display: 'flex', justifyContent: 'center', alignItems: 'center', gap: 4 }}>
+                      <IconButton
+                        size="small"
+                        onClick={() => handleEditQuickemessage(quickemessage)}
+                      >
+                        <EditIcon />
+                      </IconButton>
 
-                    <IconButton
-                      size="small"
-                      onClick={(e) => {
-                        setConfirmModalOpen(true);
-                        setDeletingQuickemessage(quickemessage);
-                      }}
-                    >
-                      <DeleteOutlineIcon />
-                    </IconButton>
+                      <IconButton
+                        size="small"
+                        onClick={(e) => {
+                          setConfirmModalOpen(true);
+                          setDeletingQuickemessage(quickemessage);
+                        }}
+                      >
+                        <DeleteOutlineIcon />
+                      </IconButton>
+                    </div>
                   </TableCell>
                 </TableRow>
               ))}
