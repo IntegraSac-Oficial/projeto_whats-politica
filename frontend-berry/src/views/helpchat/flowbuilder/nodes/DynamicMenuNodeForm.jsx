@@ -142,8 +142,8 @@ const DynamicMenuNodeForm = ({ formData, setFormData, variables }) => {
                 placeholder="items"
                 helperText="Nome da variável que contém o array de opções"
                 InputProps={{
-                  startAdornment: <Typography sx={{ mr: 0.5, color: 'text.secondary' }}>{'{{'}}</Typography>,
-                  endAdornment: <Typography sx={{ ml: 0.5, color: 'text.secondary' }}>{'}}'}</Typography>
+                  startAdornment: <Typography sx={{ mr: 0.5, color: 'text.secondary' }}>{'{'+'{'}</Typography>,
+                  endAdornment: <Typography sx={{ ml: 0.5, color: 'text.secondary' }}>{'}'+'}'}</Typography>
                 }}
               />
 
