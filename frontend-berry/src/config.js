@@ -59,7 +59,12 @@ export default config;
 // ==============================|| HELPCHAT CONFIG FUNCTIONS ||============================== //
 
 function getConfig(name, defaultValue = null) {
-  // Check for Vite env variables
+  // 1. Runtime config (env-config.js gerado pelo env.sh no Docker)
+  if (typeof window !== 'undefined' && window.ENV) {
+    const val = window.ENV[name] || window.ENV[`VITE_${name}`];
+    if (val) return val;
+  }
+  // 2. Vite build-time env variables
   if (import.meta.env) {
     return import.meta.env[name] || import.meta.env[`VITE_${name}`] || defaultValue;
   }

@@ -1,5 +1,6 @@
 import PropTypes from 'prop-types';
 import { useState, useEffect, useCallback, useMemo, memo, useRef } from 'react';
+import { getBackendUrl } from 'config';
 
 // material-ui
 import { useTheme } from '@mui/material/styles';
@@ -2321,7 +2322,7 @@ const HelpsTab = () => {
 
 // ==============================|| SETTINGS - WHITELABEL TAB ||============================== //
 
-const BACKEND_URL = 'http://localhost:8080';
+const BACKEND_URL = getBackendUrl();
 
 const PRESET_COLORS = [
   { id: 'blue', value: '#2196f3' },

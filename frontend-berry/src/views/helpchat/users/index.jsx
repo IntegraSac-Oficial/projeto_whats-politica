@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useReducer, useCallback, useRef } from 'react';
+import { getBackendUrl } from 'config';
 
 // material-ui
 import { useTheme } from '@mui/material/styles';
@@ -140,7 +141,7 @@ const UserCard = ({ user, onEdit, onDelete }) => {
 
   const getAvatarUrl = () => {
     if (user.profileImage) {
-      return `${import.meta.env.VITE_BACKEND_URL || 'http://localhost:8080'}/public/company${user.companyId}/user/${user.profileImage}`;
+      return `${getBackendUrl()}/public/company${user.companyId}/user/${user.profileImage}`;
     }
     return null;
   };
@@ -420,7 +421,7 @@ const HelpChatUsers = () => {
   const getModalAvatarUrl = () => {
     if (avatarPreview) return avatarPreview;
     if (selectedUser?.profileImage) {
-      return `${import.meta.env.VITE_BACKEND_URL || 'http://localhost:8080'}/public/company${selectedUser.companyId}/user/${selectedUser.profileImage}`;
+      return `${getBackendUrl()}/public/company${selectedUser.companyId}/user/${selectedUser.profileImage}`;
     }
     return null;
   };
@@ -441,7 +442,7 @@ const HelpChatUsers = () => {
   const getProfileLabel = (profile) => profile === 'admin' ? 'Administrador' : 'Usuário';
 
   const getAvatarUrl = (user) => {
-    if (user.profileImage) return `${import.meta.env.VITE_BACKEND_URL || 'http://localhost:8080'}/public/company${user.companyId}/user/${user.profileImage}`;
+    if (user.profileImage) return `${getBackendUrl()}/public/company${user.companyId}/user/${user.profileImage}`;
     return null;
   };
 
