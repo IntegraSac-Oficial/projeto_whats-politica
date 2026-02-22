@@ -7,6 +7,9 @@ WORKDIR /app
 # Increase Node.js memory for Vite build (large project with 12k+ modules)
 ENV NODE_OPTIONS="--max-old-space-size=4096"
 
+# Vite base path - must be set at build time (not available from .env in Docker)
+ENV VITE_APP_BASE_NAME=/
+
 # Copy only package.json (no lock file - fresh resolve on Alpine)
 COPY package.json ./
 
