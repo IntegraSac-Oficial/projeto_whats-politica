@@ -2,8 +2,6 @@ import { useEffect } from 'react';
 import { getBackendUrl } from 'config';
 import { openApi } from 'services/api';
 
-const BACKEND_URL = getBackendUrl();
-
 // ==============================|| DYNAMIC FAVICON ||============================== //
 
 const DynamicFavicon = () => {
@@ -16,7 +14,7 @@ const DynamicFavicon = () => {
         if (faviconFilename) {
           const faviconUrl = faviconFilename.startsWith('http') 
             ? faviconFilename 
-            : `${BACKEND_URL}/public/${faviconFilename}`;
+            : `${getBackendUrl()}/public/${faviconFilename}`;
           
           // Atualiza o favicon no head
           let link = document.querySelector("link[rel*='icon']");

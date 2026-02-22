@@ -23,6 +23,8 @@ for var in BACKEND_URL FRONTEND_URL ENV_TOKEN NUMBER_SUPPORT FACEBOOK_APP_ID REQ
   value=$(printenv "$var" 2>/dev/null)
   if [ -n "$value" ]; then
     echo "  \"$var\": \"$value\"," >> "$ENV_CONFIG"
+    # Também gera com prefixo VITE_APP_ para compatibilidade
+    echo "  \"VITE_APP_$var\": \"$value\"," >> "$ENV_CONFIG"
   fi
 done
 

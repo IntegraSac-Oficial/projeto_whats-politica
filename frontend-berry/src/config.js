@@ -57,36 +57,33 @@ const config = {
 export default config;
 
 // ==============================|| HELPCHAT CONFIG FUNCTIONS ||============================== //
+// IMPORTANTE: Estas funções NÃO usam import.meta.env para evitar que o Vite
+// faça inlining dos valores no build. Toda config vem de window.ENV (runtime).
+// Padrão idêntico ao frontend clássico.
 
 function getConfig(name, defaultValue = null) {
-  // 1. Runtime config (env-config.js gerado pelo env.sh no Docker)
-  if (typeof window !== 'undefined' && window.ENV) {
-    const val = window.ENV[name] || window.ENV[`VITE_${name}`];
-    if (val) return val;
-  }
-  // 2. Vite build-time env variables
-  if (import.meta.env) {
-    return import.meta.env[name] || import.meta.env[`VITE_${name}`] || defaultValue;
+  if (typeof window !== 'undefined' && window.ENV !== undefined) {
+    return window.ENV[name] || window.ENV[`VITE_${name}`] || defaultValue;
   }
   return defaultValue;
 }
 
 export function getBackendUrl() {
-  return getConfig('VITE_APP_BACKEND_URL') || getConfig('VITE_BACKEND_URL') || 'http://localhost:8080';
+  return getConfig('VITE_APP_BACKEND_URL') || getConfig('VITE_BACKEND_URL') || getConfig('BACKEND_URL') || 'http://localhost:8080';
 }
 
 export function getNumberSupport() {
-  return getConfig('VITE_APP_NUMBER_SUPPORT') || getConfig('VITE_NUMBER_SUPPORT');
+  return getConfig('VITE_APP_NUMBER_SUPPORT') || getConfig('VITE_NUMBER_SUPPORT') || getConfig('NUMBER_SUPPORT');
 }
 
 export function getEnvToken() {
-  return getConfig('VITE_APP_ENV_TOKEN') || getConfig('VITE_ENV_TOKEN');
+  return getConfig('VITE_APP_ENV_TOKEN') || getConfig('VITE_ENV_TOKEN') || getConfig('ENV_TOKEN');
 }
 
 export function getFacebookAppId() {
-  return getConfig('VITE_APP_FACEBOOK_APP_ID') || getConfig('VITE_FACEBOOK_APP_ID');
+  return getConfig('VITE_APP_FACEBOOK_APP_ID') || getConfig('VITE_FACEBOOK_APP_ID') || getConfig('FACEBOOK_APP_ID');
 }
 
 export function getRequireBusinessManagement() {
-  return getConfig('VITE_APP_REQUIRE_BUSINESS_MANAGEMENT') || getConfig('VITE_REQUIRE_BUSINESS_MANAGEMENT');
+  return getConfig('VITE_APP_REQUIRE_BUSINESS_MANAGEMENT') || getConfig('VITE_REQUIRE_BUSINESS_MANAGEMENT') || getConfig('REQUIRE_BUSINESS_MANAGEMENT');
 }
