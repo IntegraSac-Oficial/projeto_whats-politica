@@ -62,9 +62,18 @@ export default config;
 // Padrão idêntico ao frontend clássico.
 
 function getConfig(name, defaultValue = null) {
-  if (typeof window !== 'undefined' && window.ENV !== undefined) {
-    return window.ENV[name] || window.ENV[`VITE_${name}`] || defaultValue;
+  // 1) Tenta window.ENV (runtime - produção via env.sh/Docker)
+  if (typeof window !== 'undefined' && window.ENV) {
+    const val = window.ENV[name] || window.ENV[`VITE_${name}`];
+    if (val !== undefined && val !== null && val !== '') return val;
   }
+  // 2) Fallback para import.meta.env (dev - Vite injeta do .env)
+  try {
+    if (typeof import.meta !== 'undefined' && import.meta.env) {
+      const val = import.meta.env[name] || import.meta.env[`VITE_${name}`];
+      if (val !== undefined && val !== null && val !== '') return val;
+    }
+  } catch (_) { /* import.meta não disponível */ }
   return defaultValue;
 }
 

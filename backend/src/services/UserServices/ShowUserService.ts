@@ -19,6 +19,7 @@ const ShowUserService = async (
       "email",
       "profile",
       "profileImage",
+      "coverImage",
       "super",
       "whatsappId",
       "online",

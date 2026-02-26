@@ -25,6 +25,7 @@ import Ticket from "../../models/Ticket";
 import Message from "../../models/Message";
 import { Mutex } from "async-mutex";
 import { getIO } from "../../libs/socket";
+import { getWbot } from "../../libs/wbot";
 import CreateMessageService from "../MessageServices/CreateMessageService";
 import logger from "../../utils/logger";
 import CreateOrUpdateContactService from "../ContactServices/CreateOrUpdateContactService";
@@ -1807,6 +1808,118 @@ const verifyContact = async (
   return contact;
 };
 
+/**
+ * Baixa mídia de status citado usando o provider correto (Baileys ou WhatsMeow).
+ * Retorna o Buffer da mídia ou null se falhar.
+ */
+const downloadStatusMediaBuffer = async (
+  messageObj: any,
+  whatsappId: number
+): Promise<Buffer | null> => {
+  try {
+    const wbot = getWbot(whatsappId);
+    const providerName = (wbot as any)?.provider;
+    const isWhatsMeowProvider = providerName === "whatsmeow";
+
+    if (isWhatsMeowProvider) {
+      // WhatsMeow: usar downloadMediaFromProvider
+      const downloadFn =
+        (wbot as any)?.downloadMediaFromProvider ||
+        (wbot as any)?.updateMediaMessage;
+      if (typeof downloadFn === "function") {
+        const buffer = await downloadFn({ message: messageObj });
+        if (buffer && Buffer.isBuffer(buffer) && buffer.length > 0) {
+          return buffer;
+        }
+      }
+      // Fallback: tentar via API WhatsMeow HTTP
+      try {
+        const axios = (await import("axios")).default;
+        const { WHATSMEOW_API_URL, WHATSMEOW_API_KEY } = await import("../../config/whatsmeow");
+        const response = await axios.post(
+          `${WHATSMEOW_API_URL}/api/v1/sessions/${whatsappId}/download-media`,
+          { message: messageObj },
+          {
+            headers: { "X-API-Key": WHATSMEOW_API_KEY },
+            timeout: 15000,
+            responseType: "arraybuffer"
+          }
+        );
+        if (response.data) {
+          const buf = Buffer.isBuffer(response.data)
+            ? response.data
+            : Buffer.from(response.data);
+          if (buf.length > 0) return buf;
+        }
+      } catch (apiErr: any) {
+        logger.warn({ error: apiErr?.message }, '⚠️ Falha download via WhatsMeow API HTTP');
+      }
+    } else {
+      // Baileys: usar downloadMediaMessage nativo
+      const buffer = await downloadMediaMessage(
+        // @ts-expect-error Baileys aceita esse formato
+        { message: messageObj },
+        "buffer",
+        {},
+        {
+          logger,
+          reuploadRequest: wbot.updateMediaMessage
+        }
+      );
+      if (buffer && Buffer.isBuffer(buffer) && buffer.length > 0) {
+        return buffer;
+      }
+    }
+  } catch (err: any) {
+    logger.warn({ error: err?.message }, '⚠️ downloadStatusMediaBuffer falhou');
+  }
+  return null;
+};
+
+/**
+ * Extrai o primeiro frame de um vídeo como JPEG usando ffmpeg.
+ * Salva o vídeo temporariamente, extrai frame, retorna base64 do JPEG.
+ */
+const extractVideoFrameAsJpeg = async (
+  videoBuffer: Buffer,
+  companyId: number
+): Promise<string | null> => {
+  const tmpDir = path.resolve(__dirname, "..", "..", "..", "public", `company${companyId}`);
+  if (!fs.existsSync(tmpDir)) {
+    fs.mkdirSync(tmpDir, { recursive: true });
+    fs.chmodSync(tmpDir, 0o777);
+  }
+  const tmpVideo = join(tmpDir, `tmp_vid_${Date.now()}.mp4`);
+  const tmpFrame = join(tmpDir, `tmp_frame_${Date.now()}.jpg`);
+
+  try {
+    await writeFileAsync(tmpVideo, new Uint8Array(videoBuffer), "binary" as any);
+
+    await new Promise<void>((resolve, reject) => {
+      ffmpeg(tmpVideo)
+        .frames(1)
+        .seekInput(0.5)
+        .outputOptions(["-vf", "scale=320:-1"])
+        .output(tmpFrame)
+        .on("end", () => resolve())
+        .on("error", (err: any) => reject(err))
+        .run();
+    });
+
+    if (fs.existsSync(tmpFrame)) {
+      const frameData = fs.readFileSync(tmpFrame);
+      return `data:image/jpeg;base64,${frameData.toString("base64")}`;
+    }
+  } catch (err: any) {
+    logger.warn({ error: err?.message }, '⚠️ Falha ao extrair frame de vídeo via ffmpeg');
+  } finally {
+    // Limpar arquivos temporários
+    try { if (fs.existsSync(tmpVideo)) fs.unlinkSync(tmpVideo); } catch {}
+    try { if (fs.existsSync(tmpFrame)) fs.unlinkSync(tmpFrame); } catch {}
+  }
+  return null;
+};
+
 const verifyQuotedMessage = async (
   msg: proto.IWebMessageInfo,
   ticket?: Ticket,
@@ -1876,13 +1989,42 @@ const verifyQuotedMessage = async (
         if (contextInfo.quotedMessage) {
           const quotedContent = contextInfo.quotedMessage;
           
+          // LOG: ver todas as chaves do quotedMessage para entender o formato
+          logger.info({
+            stanzaId: quoted,
+            quotedMessageKeys: Object.keys(quotedContent),
+            quotedMessageKeysStr: JSON.stringify(Object.keys(quotedContent)),
+          }, '🔍 DIAGNÓSTICO: Chaves do contextInfo.quotedMessage');
+          
           if (quotedContent.conversation) {
             statusBody = quotedContent.conversation;
           } else if (quotedContent.extendedTextMessage?.text) {
             statusBody = quotedContent.extendedTextMessage.text;
           } else if (quotedContent.imageMessage) {
             statusBody = quotedContent.imageMessage.caption || "Status com foto";
-            statusMediaType = "image"; // Usar "image" para compatibilidade com frontend
+            statusMediaType = "image";
+            
+            // LOG DETALHADO: ver exatamente o que chega no imageMessage do status
+            logger.info({
+              stanzaId: quoted,
+              imageMessageKeys: Object.keys(quotedContent.imageMessage),
+              hasJpegThumbnail: !!quotedContent.imageMessage.jpegThumbnail,
+              hasJPEGThumbnail: !!(quotedContent.imageMessage as any).JPEGThumbnail,
+              jpegThumbnailType: quotedContent.imageMessage.jpegThumbnail ? typeof quotedContent.imageMessage.jpegThumbnail : 'undefined',
+              jpegThumbnailLength: quotedContent.imageMessage.jpegThumbnail ? 
+                (Buffer.isBuffer(quotedContent.imageMessage.jpegThumbnail) ? quotedContent.imageMessage.jpegThumbnail.length :
+                 quotedContent.imageMessage.jpegThumbnail instanceof Uint8Array ? quotedContent.imageMessage.jpegThumbnail.length :
+                 typeof quotedContent.imageMessage.jpegThumbnail === 'string' ? quotedContent.imageMessage.jpegThumbnail.length : 'unknown') : 0,
+              hasThumbnailDirectPath: !!quotedContent.imageMessage.thumbnailDirectPath,
+              hasDirectPath: !!quotedContent.imageMessage.directPath,
+              hasURL: !!(quotedContent.imageMessage as any).URL,
+              hasUrl: !!(quotedContent.imageMessage as any).url,
+              hasMediaKey: !!quotedContent.imageMessage.mediaKey,
+              hasFileSha256: !!quotedContent.imageMessage.fileSha256,
+              hasFileEncSha256: !!quotedContent.imageMessage.fileEncSha256,
+              mimetype: quotedContent.imageMessage.mimetype,
+              caption: quotedContent.imageMessage.caption,
+            }, '🔍📸 DIAGNÓSTICO: Campos do imageMessage no status citado');
             
             // Tentar extrair thumbnail da imagem
             // WhatsMeow pode usar JPEGThumbnail (com P maiúsculo) ou jpegThumbnail (com j minúsculo)
@@ -1925,144 +2067,19 @@ const verifyQuotedMessage = async (
               }
             }
             
-            // Se não tem jpegThumbnail, tentar baixar via API do WhatsMeow (descriptografado)
-            // Primeiro, tentar obter whatsappId do ticket
-            let whatsappId: number | null = null;
-            if (ticket?.whatsappId) {
-              whatsappId = ticket.whatsappId;
-            } else if (ticket) {
-              // Se ticket existe mas não tem whatsappId, tentar buscar
+            // Se não tem jpegThumbnail, tentar baixar a imagem completa via provider (Baileys ou WhatsMeow)
+            if (!statusThumbnail && ticket?.whatsappId && quotedContent.imageMessage) {
               try {
-                const ticketWithWhatsapp = await Ticket.findByPk(ticket.id, {
-                  attributes: ['whatsappId']
-                });
-                whatsappId = ticketWithWhatsapp?.whatsappId || null;
-              } catch (err) {
-                logger.warn({ error: err }, '⚠️ Erro ao buscar whatsappId do ticket');
-              }
-            }
-            
-            // Tentar baixar via API do WhatsMeow se tiver whatsappId
-            if (!statusThumbnail && whatsappId && quotedContent.imageMessage) {
-              try {
-                const axios = (await import("axios")).default;
-                const { WHATSMEOW_API_URL, WHATSMEOW_API_KEY } = await import("../../config/whatsmeow");
-                
-                // Criar uma mensagem mock para usar na API de download
-                const mockMessage: any = {
-                  key: { id: quoted, remoteJid: "status@broadcast" },
-                  message: {
-                    imageMessage: quotedContent.imageMessage
-                  }
-                };
-                
-                const response = await axios.post(
-                  `${WHATSMEOW_API_URL}/api/v1/sessions/${whatsappId}/download-media`,
-                  {
-                    message: mockMessage.message
-                  },
-                  {
-                    headers: {
-                      "X-API-Key": WHATSMEOW_API_KEY
-                    },
-                    timeout: 10000
-                  }
+                const buffer = await downloadStatusMediaBuffer(
+                  { imageMessage: quotedContent.imageMessage },
+                  ticket.whatsappId
                 );
-                
-                // A API do WhatsMeow pode retornar { data: "base64..." } ou dados binários
-                let buffer: Buffer;
-                if (response.data && typeof response.data === 'object' && response.data.data) {
-                  // Resposta JSON com campo data em base64
-                  buffer = Buffer.from(response.data.data, 'base64');
-                } else if (response.data && typeof response.data === 'string') {
-                  // Resposta é base64 direto
-                  buffer = Buffer.from(response.data, 'base64');
-                } else if (Buffer.isBuffer(response.data)) {
-                  // Resposta é Buffer direto
-                  buffer = response.data;
-                } else {
-                  // Tentar converter para Buffer
-                  buffer = Buffer.from(response.data);
+                if (buffer) {
+                  statusThumbnail = `data:image/jpeg;base64,${buffer.toString('base64')}`;
+                  logger.info({ stanzaId: quoted, bufferSize: buffer.length }, '📸 Imagem de status baixada via provider');
                 }
-                
-                if (buffer && buffer.length > 0) {
-                  
-                  // Verificar se os primeiros bytes são de uma imagem JPEG (FF D8 FF)
-                  const firstByte = buffer[0];
-                  const secondByte = buffer[1];
-                  const thirdByte = buffer[2];
-                  const isJPEG = firstByte === 0xFF && secondByte === 0xD8 && thirdByte === 0xFF;
-                  
-                  if (isJPEG) {
-                    const base64String = buffer.toString('base64');
-                    statusThumbnail = `data:image/jpeg;base64,${base64String}`;
-                  }
-                }
-              } catch (apiErr: any) {
-                // Ignorar erro silenciosamente
-              }
-            }
-            
-            // Se ainda não tem thumbnail, tentar via thumbnailDirectPath ou directPath (pode estar criptografado)
-            if (!statusThumbnail && (thumbnailDirectPath || directPath)) {
-              try {
-                const pathToUse = thumbnailDirectPath || directPath;
-                const mediaUrl = `https://mmg.whatsapp.net${pathToUse}`;
-                
-                // Tentar baixar o thumbnail
-                const https = require('https');
-                const response = await new Promise<Buffer>((resolve, reject) => {
-                  const req = https.get(mediaUrl, { 
-                    timeout: 5000,
-                    headers: {
-                      'User-Agent': 'WhatsApp/2.21.4.22 A',
-                      'Accept': 'image/*'
-                    }
-                  }, (res: any) => {
-                    if (res.statusCode !== 200) {
-                      reject(new Error(`HTTP ${res.statusCode}`));
-                      return;
-                    }
-                    const chunks: Buffer[] = [];
-                    res.on('data', (chunk: Buffer) => chunks.push(chunk));
-                    res.on('end', () => resolve(Buffer.concat(chunks)));
-                    res.on('error', reject);
-                  });
-                  req.on('error', reject);
-                  req.on('timeout', () => {
-                    req.destroy();
-                    reject(new Error('Timeout'));
-                  });
-                });
-                
-                if (response && response.length > 0) {
-                  // Verificar se os primeiros bytes são de uma imagem JPEG (FF D8 FF)
-                  const firstByte = response[0];
-                  const secondByte = response[1];
-                  const thirdByte = response[2];
-                  const isJPEG = firstByte === 0xFF && secondByte === 0xD8 && thirdByte === 0xFF;
-                  
-                  const base64String = response.toString('base64');
-                  
-                  // Verificar se o base64 está completo (deve ter comprimento múltiplo de 4 após padding)
-                  const paddingNeeded = (4 - (base64String.length % 4)) % 4;
-                  const isComplete = paddingNeeded === 0 || base64String.endsWith('='.repeat(paddingNeeded));
-                  
-                  if (!isComplete) {
-                    // Corrigir padding se necessário
-                    const correctedBase64 = base64String + '='.repeat(paddingNeeded);
-                    statusThumbnail = `data:image/jpeg;base64,${correctedBase64}`;
-                  } else {
-                    statusThumbnail = `data:image/jpeg;base64,${base64String}`;
-                  }
-                  
-                  // Se não for JPEG válido, não usar o thumbnail
-                  if (!isJPEG) {
-                    statusThumbnail = null;
-                  }
-                }
-              } catch (downloadErr: any) {
-                // Ignorar erro silenciosamente
+              } catch (dlErr: any) {
+                logger.warn({ error: dlErr?.message, stanzaId: quoted }, '⚠️ Falha ao baixar imagem de status');
               }
             }
           } else if (quotedContent.videoMessage) {
@@ -2092,86 +2109,219 @@ const verifyQuotedMessage = async (
               }
             }
             
-            // Se não tem jpegThumbnail, tentar baixar via thumbnailDirectPath
-            if (!statusThumbnail && thumbnailDirectPath) {
+            // Se não tem jpegThumbnail, baixar vídeo e extrair frame via ffmpeg
+            if (!statusThumbnail && ticket?.whatsappId && quotedContent.videoMessage) {
               try {
-                const mediaUrl = `https://mmg.whatsapp.net${thumbnailDirectPath}`;
-                const https = require('https');
-                const response = await new Promise<Buffer>((resolve, reject) => {
-                  const req = https.get(mediaUrl, { 
-                    timeout: 5000,
-                    headers: {
-                      'User-Agent': 'WhatsApp/2.21.4.22 A',
-                      'Accept': 'image/*'
+                const buffer = await downloadStatusMediaBuffer(
+                  { videoMessage: quotedContent.videoMessage },
+                  ticket.whatsappId
+                );
+                if (buffer && companyId) {
+                  const frameThumbnail = await extractVideoFrameAsJpeg(buffer, companyId);
+                  if (frameThumbnail) {
+                    statusThumbnail = frameThumbnail;
+                    logger.info({ stanzaId: quoted, bufferSize: buffer.length }, '📸 Frame de vídeo extraído via ffmpeg');
+                  } else {
+                    // ffmpeg falhou — salvar o vídeo inteiro no disco para que o frontend gere thumbnail
+                    try {
+                      const folder = path.resolve(__dirname, "..", "..", "..", "public", `company${companyId}`);
+                      if (!fs.existsSync(folder)) {
+                        fs.mkdirSync(folder, { recursive: true });
+                        fs.chmodSync(folder, 0o777);
+                      }
+                      const videoFilename = `status_vid_${quoted.replace(/[^a-zA-Z0-9]/g, '_')}_${Date.now()}.mp4`;
+                      await writeFileAsync(join(folder, videoFilename), new Uint8Array(buffer), "binary" as any);
+                      // Usar mediaUrl com vídeo real — frontend vai gerar thumbnail
+                      statusMediaUrl = videoFilename;
+                      logger.info({ stanzaId: quoted, videoFilename, bufferSize: buffer.length }, '📸 Vídeo de status salvo no disco (ffmpeg indisponível)');
+                    } catch (saveErr: any) {
+                      logger.warn({ error: saveErr?.message }, '⚠️ Falha ao salvar vídeo de status no disco');
                     }
-                  }, (res: any) => {
-                    if (res.statusCode !== 200) {
-                      reject(new Error(`HTTP ${res.statusCode}`));
-                      return;
-                    }
-                    const chunks: Buffer[] = [];
-                    res.on('data', (chunk: Buffer) => chunks.push(chunk));
-                    res.on('end', () => resolve(Buffer.concat(chunks)));
-                    res.on('error', reject);
-                  });
-                  req.on('error', reject);
-                  req.on('timeout', () => {
-                    req.destroy();
-                    reject(new Error('Timeout'));
-                  });
-                });
-                
-                if (response && response.length > 0) {
-                  statusThumbnail = `data:image/jpeg;base64,${response.toString('base64')}`;
+                  }
                 }
-              } catch (downloadErr: any) {
-                // Ignorar erro silenciosamente
+              } catch (dlErr: any) {
+                logger.warn({ error: dlErr?.message, stanzaId: quoted }, '⚠️ Falha ao baixar/extrair frame de vídeo de status');
               }
             }
           } else if (quotedContent.audioMessage) {
             // Status de áudio
             const audioDuration = quotedContent.audioMessage.seconds || 0;
-            const isPtt = quotedContent.audioMessage.ptt || false; // Push-to-talk (mensagem de voz)
+            const isPtt = quotedContent.audioMessage.ptt || false;
             
             statusBody = isPtt 
               ? `🎤 Áudio de voz (${audioDuration}s)` 
               : `🎵 Áudio (${audioDuration}s)`;
             statusMediaType = "audio";
+          } else {
+            // Tentar extrair de viewOnceMessage / viewOnceMessageV2 / ephemeralMessage
+            // Status do WhatsApp frequentemente vêm encapsulados nesses tipos
+            const innerMessage = 
+              (quotedContent as any).viewOnceMessage?.message ||
+              (quotedContent as any).viewOnceMessageV2?.message ||
+              (quotedContent as any).ephemeralMessage?.message ||
+              null;
+            
+            if (innerMessage) {
+              logger.info({
+                stanzaId: quoted,
+                innerMessageKeys: Object.keys(innerMessage),
+              }, '🔍 DIAGNÓSTICO: Status encapsulado em viewOnce/ephemeral');
+              
+              if (innerMessage.imageMessage) {
+                statusBody = innerMessage.imageMessage.caption || "Status com foto";
+                statusMediaType = "image";
+                const imgThumb = innerMessage.imageMessage.jpegThumbnail || (innerMessage.imageMessage as any).JPEGThumbnail;
+                if (imgThumb) {
+                  try {
+                    if (Buffer.isBuffer(imgThumb)) {
+                      statusThumbnail = `data:image/jpeg;base64,${imgThumb.toString('base64')}`;
+                    } else if (imgThumb instanceof Uint8Array) {
+                      statusThumbnail = `data:image/jpeg;base64,${Buffer.from(imgThumb).toString('base64')}`;
+                    } else if (typeof imgThumb === 'string') {
+                      statusThumbnail = imgThumb.startsWith('data:') ? imgThumb : `data:image/jpeg;base64,${imgThumb}`;
+                    }
+                  } catch (e) {
+                    logger.warn({ error: (e as any)?.message }, '⚠️ Erro ao converter thumbnail de viewOnce');
+                  }
+                }
+                // Fallback: baixar via provider se jpegThumbnail não veio
+                if (!statusThumbnail && ticket?.whatsappId) {
+                  try {
+                    const buffer = await downloadStatusMediaBuffer(
+                      { imageMessage: innerMessage.imageMessage },
+                      ticket.whatsappId
+                    );
+                    if (buffer) {
+                      statusThumbnail = `data:image/jpeg;base64,${buffer.toString('base64')}`;
+                      logger.info({ stanzaId: quoted, bufferSize: buffer.length }, '📸 Thumbnail viewOnce baixado via provider');
+                    }
+                  } catch (dlErr: any) {
+                    logger.warn({ error: (dlErr as any)?.message }, '⚠️ Falha ao baixar viewOnce via provider');
+                  }
+                }
+              } else if (innerMessage.videoMessage) {
+                statusBody = innerMessage.videoMessage.caption || "Status com vídeo";
+                statusMediaType = "video";
+                const vidThumb = innerMessage.videoMessage.jpegThumbnail || (innerMessage.videoMessage as any).JPEGThumbnail;
+                if (vidThumb) {
+                  try {
+                    if (Buffer.isBuffer(vidThumb)) {
+                      statusThumbnail = `data:image/jpeg;base64,${vidThumb.toString('base64')}`;
+                    } else if (vidThumb instanceof Uint8Array) {
+                      statusThumbnail = `data:image/jpeg;base64,${Buffer.from(vidThumb).toString('base64')}`;
+                    } else if (typeof vidThumb === 'string') {
+                      statusThumbnail = vidThumb.startsWith('data:') ? vidThumb : `data:image/jpeg;base64,${vidThumb}`;
+                    }
+                  } catch (e) {
+                    logger.warn({ error: (e as any)?.message }, '⚠️ Erro ao converter thumbnail de vídeo viewOnce');
+                  }
+                }
+                // Fallback: baixar vídeo viewOnce e extrair frame via ffmpeg
+                if (!statusThumbnail && ticket?.whatsappId && companyId) {
+                  try {
+                    const buffer = await downloadStatusMediaBuffer(
+                      { videoMessage: innerMessage.videoMessage },
+                      ticket.whatsappId
+                    );
+                    if (buffer) {
+                      const frameThumbnail = await extractVideoFrameAsJpeg(buffer, companyId);
+                      if (frameThumbnail) {
+                        statusThumbnail = frameThumbnail;
+                        logger.info({ stanzaId: quoted, bufferSize: buffer.length }, '📸 Frame de vídeo viewOnce extraído via ffmpeg');
+                      } else {
+                        // ffmpeg falhou — salvar vídeo viewOnce no disco
+                        try {
+                          const folder = path.resolve(__dirname, "..", "..", "..", "public", `company${companyId}`);
+                          if (!fs.existsSync(folder)) {
+                            fs.mkdirSync(folder, { recursive: true });
+                            fs.chmodSync(folder, 0o777);
+                          }
+                          const videoFilename = `status_vid_${quoted.replace(/[^a-zA-Z0-9]/g, '_')}_${Date.now()}.mp4`;
+                          await writeFileAsync(join(folder, videoFilename), new Uint8Array(buffer), "binary" as any);
+                          statusMediaUrl = videoFilename;
+                          logger.info({ stanzaId: quoted, videoFilename, bufferSize: buffer.length }, '📸 Vídeo viewOnce salvo no disco (ffmpeg indisponível)');
+                        } catch (saveErr: any) {
+                          logger.warn({ error: saveErr?.message }, '⚠️ Falha ao salvar vídeo viewOnce no disco');
+                        }
+                      }
+                    }
+                  } catch (dlErr: any) {
+                    logger.warn({ error: (dlErr as any)?.message }, '⚠️ Falha ao baixar/extrair frame de vídeo viewOnce');
+                  }
+                }
+              }
+            }
           }
         }
         
+        // LOG RESUMO: resultado da extração de thumbnail
+        logger.info({
+          stanzaId: quoted,
+          statusMediaType,
+          statusBody: statusBody?.substring(0, 50),
+          hasThumbnail: !!statusThumbnail,
+          hasMediaUrl: !!statusMediaUrl,
+          thumbnailLength: statusThumbnail ? statusThumbnail.length : 0,
+          thumbnailPrefix: statusThumbnail ? statusThumbnail.substring(0, 30) : 'null',
+          statusMediaUrl: statusMediaUrl || 'null',
+        }, '📸 RESUMO: Resultado da extração de thumbnail do status');
+
         try {
-          // Preparar dataJson com thumbnail (campo TEXT suporta strings longas)
+          // Salvar thumbnail como arquivo no disco (mesmo padrão de verifyMediaMessage)
+          let savedFilename: string | undefined = undefined;
+          if (statusThumbnail) {
+            try {
+              const folder = path.resolve(
+                __dirname, "..", "..", "..", "public", `company${companyId}`
+              );
+              if (!fs.existsSync(folder)) {
+                fs.mkdirSync(folder, { recursive: true });
+                fs.chmodSync(folder, 0o777);
+              }
+              // Extrair base64 puro (remover prefixo data:image/jpeg;base64,)
+              const base64Data = statusThumbnail.replace(/^data:image\/\w+;base64,/, "");
+              savedFilename = `status_thumb_${quoted.replace(/[^a-zA-Z0-9]/g, '_')}_${Date.now()}.jpg`;
+              await writeFileAsync(
+                join(folder, savedFilename),
+                base64Data,
+                "base64"
+              );
+              logger.info({ savedFilename, companyId, stanzaId: quoted }, '📸 Thumbnail de status salvo no disco');
+            } catch (saveErr: any) {
+              logger.warn({ error: saveErr?.message }, '⚠️ Falha ao salvar thumbnail no disco, usando dataJson como fallback');
+              savedFilename = undefined;
+            }
+          }
+
           const dataJsonObj = { 
             key: { id: quoted, remoteJid: "status@broadcast", fromMe: true },
-            statusThumbnail, // Thumbnail em base64 no dataJson
+            statusThumbnail: savedFilename ? undefined : statusThumbnail, // Só guarda base64 se não salvou no disco
             _placeholder: true 
           };
-          
-          const dataJsonString = JSON.stringify(dataJsonObj);
 
           // Se já existe placeholder sem thumbnail, atualizar
-          if (needsUpdateThumbnail && quotedMsg && statusThumbnail) {
+          if (needsUpdateThumbnail && quotedMsg && (savedFilename || statusThumbnail || statusMediaUrl)) {
             await quotedMsg.update({
               mediaType: statusMediaType,
               body: statusBody !== "Status" ? statusBody : quotedMsg.body,
+              mediaUrl: savedFilename || statusMediaUrl || undefined,
               dataJson: JSON.stringify(dataJsonObj)
             });
           } else if (!quotedMsg) {
             // Criar novo placeholder
             const messageData = {
-              wid: quoted, // ID original do status
+              wid: quoted,
               ticketId: ticket.id,
               contactId: undefined,
               body: statusBody,
-              fromMe: true, // Status foi postado por nós
+              fromMe: true,
               mediaType: statusMediaType,
-              mediaUrl: undefined, // Não usar mediaUrl (VARCHAR 255 é muito pequeno)
+              mediaUrl: savedFilename || statusMediaUrl || undefined, // Filename no disco (getter do modelo prepende BACKEND_URL)
               read: true,
               ack: 1,
-              remoteJid: "status@broadcast", // Identificador crucial para o frontend
+              remoteJid: "status@broadcast",
               participant: undefined,
-              dataJson: JSON.stringify(dataJsonObj), // Thumbnail vai no dataJson
+              dataJson: JSON.stringify(dataJsonObj),
               createdAt: new Date().toISOString(),
               ticketImported: null,
               isForwarded: false,

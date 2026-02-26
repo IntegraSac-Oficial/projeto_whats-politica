@@ -1,8 +1,7 @@
 import PropTypes from 'prop-types';
-import { Link } from 'react-router-dom';
 
 // material-ui
-import { styled, useColorScheme, useTheme } from '@mui/material/styles';
+import { useTheme } from '@mui/material/styles';
 import useMediaQuery from '@mui/material/useMediaQuery';
 import IconButton from '@mui/material/IconButton';
 import Grid from '@mui/material/Grid';
@@ -13,159 +12,72 @@ import Box from '@mui/material/Box';
 // third party
 import { Carousel } from 'react-responsive-carousel';
 
-// project imports
-import { ThemeMode } from 'config';
-
 // assets
-import { IconChevronRight, IconChevronLeft, IconLink } from '@tabler/icons-react';
+import { IconChevronRight, IconChevronLeft } from '@tabler/icons-react';
 
-import SliderLight1 from 'assets/images/landing/pre-apps/slider-light-1.png';
-import SliderDark1 from 'assets/images/landing/pre-apps/slider-dark-1.png';
-import SliderLight2 from 'assets/images/landing/pre-apps/slider-light-2.png';
-import SliderDark2 from 'assets/images/landing/pre-apps/slider-dark-2.png';
-import SliderLight3 from 'assets/images/landing/pre-apps/slider-light-3.png';
-import SliderDark3 from 'assets/images/landing/pre-apps/slider-dark-3.png';
-import SliderLight4 from 'assets/images/landing/pre-apps/slider-light-4.png';
-import SliderDark4 from 'assets/images/landing/pre-apps/slider-dark-4.png';
-import SliderLight5 from 'assets/images/landing/pre-apps/slider-light-5.png';
-import SliderDark5 from 'assets/images/landing/pre-apps/slider-dark-5.png';
-import SliderLight6 from 'assets/images/landing/pre-apps/slider-light-6.png';
-import SliderDark6 from 'assets/images/landing/pre-apps/slider-dark-6.png';
-import SliderLight7 from 'assets/images/landing/pre-apps/slider-light-7.png';
-import SliderDark7 from 'assets/images/landing/pre-apps/slider-dark-7.png';
-import SliderLight8 from 'assets/images/landing/pre-apps/slider-light-8.png';
-import SliderDark8 from 'assets/images/landing/pre-apps/slider-dark-8.png';
-import SliderLight9 from 'assets/images/landing/pre-apps/slider-light-9.png';
-import SliderDark9 from 'assets/images/landing/pre-apps/slider-dark-9.png';
-import SliderLight10 from 'assets/images/landing/pre-apps/slider-light-10.png';
-import SliderDark10 from 'assets/images/landing/pre-apps/slider-dark-10.png';
-import SliderLight11 from 'assets/images/landing/pre-apps/slider-light-11.png';
-import SliderDark11 from 'assets/images/landing/pre-apps/slider-dark-11.png';
+// ==============================|| CAROUSEL ARROWS ||============================== //
 
-// styles
-const Images = styled('img')({
-  width: '100%',
-  height: 'auto',
-  marginBottom: 32,
-  backgroundSize: 'cover',
-  objectFit: 'cover'
-});
-
-function SampleNextArrow(props) {
+function SampleNextArrow({ onClickHandler }) {
   const theme = useTheme();
-  const { onClickHandler } = props;
-
   return (
     <IconButton
       onClick={onClickHandler}
       sx={{
-        position: 'absolute',
-        zIndex: 2,
-        top: 'calc(50% - 70px)',
-        cursor: 'pointer',
+        position: 'absolute', zIndex: 2, top: 'calc(50% - 70px)', cursor: 'pointer',
         bgcolor: `${theme.vars.palette.background.paper} !important`,
         width: { xs: '40px !important', xl: '65px !important' },
         height: { xs: '40px !important', xl: '65px !important' },
         boxShadow: '0px 24px 38px rgba(9, 15, 37, 0.07)',
-        '&:after': {
-          content: '""',
-          position: 'absolute',
-          top: 0,
-          left: 0,
-          bottom: 0,
-          right: 0,
-          transform: 'scale(9)'
-        },
-        svg: {
-          height: { md: 20, lg: 40, xl: '40px' },
-          width: { md: 20, lg: 40, xl: '40px' }
-        },
+        '&:after': { content: '""', position: 'absolute', top: 0, left: 0, bottom: 0, right: 0, transform: 'scale(9)' },
+        svg: { height: { md: 20, lg: 40, xl: '40px' }, width: { md: 20, lg: 40, xl: '40px' } },
         right: { xs: '50px', md: '80px', lg: '120px', xl: '220px' }
       }}
-      aria-label="button"
+      aria-label="next"
     >
       <IconChevronRight fontSize={25} color={theme.vars.palette.grey[900]} />
     </IconButton>
   );
 }
 
-function SamplePrevArrow(props) {
+function SamplePrevArrow({ onClickHandler }) {
   const theme = useTheme();
-  const { onClickHandler } = props;
-
   return (
     <IconButton
       onClick={onClickHandler}
       sx={{
-        position: 'absolute',
-        zIndex: 2,
-        top: 'calc(50% - 70px)',
-        cursor: 'pointer',
+        position: 'absolute', zIndex: 2, top: 'calc(50% - 70px)', cursor: 'pointer',
         bgcolor: `${theme.vars.palette.background.paper} !important`,
         width: { xs: '40px !important', xl: '65px !important' },
         height: { xs: '40px !important', xl: '65px !important' },
         boxShadow: '0px 24px 38px rgba(9, 15, 37, 0.07)',
-        '&:after': {
-          content: '""',
-          position: 'absolute',
-          top: 0,
-          left: 0,
-          bottom: 0,
-          right: 0,
-          transform: 'scale(9)'
-        },
-        svg: {
-          height: { md: 20, lg: 40, xl: '40px' },
-          width: { md: 20, lg: 40, xl: '40px' }
-        },
+        '&:after': { content: '""', position: 'absolute', top: 0, left: 0, bottom: 0, right: 0, transform: 'scale(9)' },
+        svg: { height: { md: 20, lg: 40, xl: '40px' }, width: { md: 20, lg: 40, xl: '40px' } },
         left: { xs: '50px', md: '80px', lg: '120px', xl: '220px' }
       }}
-      aria-label="button"
+      aria-label="previous"
     >
       <IconChevronLeft fontSize={25} color={theme.vars.palette.grey[900]} />
     </IconButton>
   );
 }
 
-function Items({ title, caption, image, link }) {
-  return (
-    <>
-      <Images
-        src={image}
-        alt="dashboard"
-        sx={{
-          width: { xs: '100%', xl: 743 },
-          objectFit: 'contain',
-          direction: 'initial'
-        }}
-      />
-      <Stack sx={{ pt: 1, gap: 1 }}>
-        <Stack
-          direction="row"
-          component={Link}
-          to={link}
-          target="_blank"
-          sx={{ alignItems: 'center', justifyContent: 'center', textDecoration: 'none', gap: 1 }}
-        >
-          <Typography variant="h3" sx={{ fontWeight: 500 }}>
-            {title}
-          </Typography>
-          <IconButton size="small" sx={{ color: 'text.primary' }}>
-            <IconLink aria-label="link button" size={18} />
-          </IconButton>
-        </Stack>
-        <Typography variant="subtitle2" sx={{ color: 'text.primary', fontSize: { xs: '1rem', xl: '1.125rem' } }}>
-          {caption}
-        </Typography>
-      </Stack>
-    </>
-  );
-}
+// ==============================|| LANDING - PRE-BUILD DASHBOARD ||============================== //
 
-export default function PreBuildDashBoard() {
+export default function PreBuildDashBoard({ settings = {} }) {
   const theme = useTheme();
-  const { colorScheme } = useColorScheme();
   const downMD = useMediaQuery(theme.breakpoints.down('md'));
+
+  const { appsTitle, appsSubtitle, appsItems } = settings;
+
+  const title = appsTitle || 'Módulos Integrados';
+  const subtitle = appsSubtitle || 'O HelpChats possui módulos completos como Chat, CRM, Kanban, Campanhas, Agendamentos, Catálogo e muito mais.';
+  const items = Array.isArray(appsItems) ? appsItems : [
+    { title: 'Dashboard', image: '' },
+    { title: 'Tickets de Atendimento', image: '' },
+    { title: 'Chat em Tempo Real', image: '' },
+    { title: 'Contatos e CRM', image: '' },
+    { title: 'Pipeline Kanban', image: '' }
+  ];
 
   return (
     <>
@@ -174,12 +86,12 @@ export default function PreBuildDashBoard() {
           <Grid container spacing={1.5}>
             <Grid size={12}>
               <Typography variant="h2" sx={{ fontSize: { xs: '1.5rem', sm: '2.125rem' } }}>
-                Explore Conceptual Apps
+                {title}
               </Typography>
             </Grid>
             <Grid size={12}>
               <Typography variant="h4" sx={{ fontWeight: 400 }} align="center">
-                Berry has conceptual working apps like Chat, Mail, E-commerce, Invoice, Kanban, Calendar, CRM, and many more.
+                {subtitle}
               </Typography>
             </Grid>
           </Grid>
@@ -196,7 +108,7 @@ export default function PreBuildDashBoard() {
               showArrows={true}
               showThumbs={false}
               showIndicators={false}
-              centerMode={downMD ? false : true}
+              centerMode={!downMD}
               centerSlidePercentage={50}
               infiniteLoop={true}
               autoFocus={true}
@@ -211,37 +123,23 @@ export default function PreBuildDashBoard() {
                 hasNext && <SampleNextArrow onClickHandler={onClickHandler} hasNext={hasNext} label={label} />
               }
             >
-              <Items title="Blog Dashboard" image={colorScheme === ThemeMode.DARK ? SliderDark1 : SliderLight1} link="/dashboard/blog" />
-              <Items title="Calendar" image={colorScheme === ThemeMode.DARK ? SliderDark2 : SliderLight2} link="/apps/calendar" />
-              <Items title="Chat App" image={colorScheme === ThemeMode.DARK ? SliderDark3 : SliderLight3} link="/apps/chat" />
-              <Items
-                title="User Contacts"
-                image={colorScheme === ThemeMode.DARK ? SliderDark4 : SliderLight4}
-                link="/apps/contact/c-card"
-              />
-              <Items title="CRM Dashboard" image={colorScheme === ThemeMode.DARK ? SliderDark5 : SliderLight5} link="/dashboard/crm" />
-              <Items
-                title="Customers"
-                image={colorScheme === ThemeMode.DARK ? SliderDark6 : SliderLight6}
-                link="/apps/customer/customer-list"
-              />
-              <Items
-                title="E-commerce"
-                image={colorScheme === ThemeMode.DARK ? SliderDark7 : SliderLight7}
-                link="/apps/e-commerce/products"
-              />
-              <Items
-                title="Invoice Management"
-                image={colorScheme === ThemeMode.DARK ? SliderDark8 : SliderLight8}
-                link="/dashboard/invoice"
-              />
-              <Items title="Kanban" image={colorScheme === ThemeMode.DARK ? SliderDark9 : SliderLight9} link="/apps/kanban/board" />
-              <Items title="Mailbox" image={colorScheme === ThemeMode.DARK ? SliderDark10 : SliderLight10} link="/apps/mail" />
-              <Items
-                title="Social Profile"
-                image={colorScheme === ThemeMode.DARK ? SliderDark11 : SliderLight11}
-                link="/apps/user/social-profile/posts"
-              />
+              {items.map((item, index) => (
+                <Box key={index} sx={{ px: 2 }}>
+                  <Stack sx={{ pt: 1, gap: 1, alignItems: 'center' }}>
+                    <Typography variant="h3" sx={{ fontWeight: 500 }}>
+                      {item.title}
+                    </Typography>
+                    {item.image && (
+                      <Box
+                        component="img"
+                        src={item.image}
+                        alt={item.title}
+                        sx={{ width: '100%', maxHeight: { xs: 200, md: 300, lg: 400 }, objectFit: 'contain', borderRadius: 2 }}
+                      />
+                    )}
+                  </Stack>
+                </Box>
+              ))}
             </Carousel>
           </Box>
         </Grid>
@@ -250,4 +148,6 @@ export default function PreBuildDashBoard() {
   );
 }
 
-Items.propTypes = { title: PropTypes.string, caption: PropTypes.string, image: PropTypes.string, link: PropTypes.string };
+PreBuildDashBoard.propTypes = { settings: PropTypes.object };
+SampleNextArrow.propTypes = { onClickHandler: PropTypes.func };
+SamplePrevArrow.propTypes = { onClickHandler: PropTypes.func };

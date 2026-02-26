@@ -25,7 +25,7 @@ import { ThemeMode } from 'config';
 import Logo from 'ui-component/Logo';
 
 // assets
-import { IconBook, IconCreditCard, IconDashboard, IconHome2 } from '@tabler/icons-react';
+import { IconHome2, IconLogin, IconUserPlus } from '@tabler/icons-react';
 import MenuIcon from '@mui/icons-material/Menu';
 
 function ElevationScroll({ children, window }) {
@@ -68,17 +68,14 @@ export default function AppBar({ ...others }) {
               <Logo />
             </Typography>
             <Stack direction="row" sx={{ gap: { xs: 1.5, md: 2.5 }, display: { xs: 'none', sm: 'flex' } }}>
-              <Button color="inherit" component={Link} href="#">
-                Home
+              <Button color="inherit" component={Link} href="#home">
+                Início
               </Button>
-              <Button color="inherit" component={RouterLink} to="/login" target="_blank">
-                Dashboard
+              <Button color="inherit" component={RouterLink} to="/login">
+                Entrar
               </Button>
-              <Button color="inherit" component={Link} href="https://codedthemes.gitbook.io/berry" target="_blank">
-                Documentation
-              </Button>
-              <Button component={Link} href="https://links.codedthemes.com/hsqll" disableElevation variant="contained" color="secondary">
-                Purchase Now
+              <Button component={RouterLink} to="/register" disableElevation variant="contained" color="secondary">
+                Registrar
               </Button>
             </Stack>
             <Box sx={{ display: { xs: 'block', sm: 'none' } }}>
@@ -89,38 +86,26 @@ export default function AppBar({ ...others }) {
                 {drawerToggle && (
                   <Box sx={{ width: 'auto' }} role="presentation" onClick={drawerToggler(false)} onKeyDown={drawerToggler(false)}>
                     <List>
-                      <Link sx={{ textDecoration: 'none' }} href="#" target="_blank">
+                      <Link sx={{ textDecoration: 'none' }} href="#home">
                         <ListItemButton component="a">
                           <ListItemIcon>
                             <IconHome2 />
                           </ListItemIcon>
-                          <ListItemText primary="Home" />
+                          <ListItemText primary="Início" />
                         </ListItemButton>
                       </Link>
-                      <Link sx={{ textDecoration: 'none' }} href="/login" target="_blank">
-                        <ListItemButton component="a">
-                          <ListItemIcon>
-                            <IconDashboard />
-                          </ListItemIcon>
-                          <ListItemText primary="Dashboard" />
-                        </ListItemButton>
-                      </Link>
-                      <Link sx={{ textDecoration: 'none' }} href="https://codedthemes.gitbook.io/berry" target="_blank">
-                        <ListItemButton component="a">
-                          <ListItemIcon>
-                            <IconBook />
-                          </ListItemIcon>
-                          <ListItemText primary="Documentation" />
-                        </ListItemButton>
-                      </Link>
-                      <Link sx={{ textDecoration: 'none' }} href="https://links.codedthemes.com/hsqll" target="_blank">
-                        <ListItemButton component="a">
-                          <ListItemIcon>
-                            <IconCreditCard />
-                          </ListItemIcon>
-                          <ListItemText primary="Purchase Now" />
-                        </ListItemButton>
-                      </Link>
+                      <ListItemButton component={RouterLink} to="/login">
+                        <ListItemIcon>
+                          <IconLogin />
+                        </ListItemIcon>
+                        <ListItemText primary="Entrar" />
+                      </ListItemButton>
+                      <ListItemButton component={RouterLink} to="/register">
+                        <ListItemIcon>
+                          <IconUserPlus />
+                        </ListItemIcon>
+                        <ListItemText primary="Registrar" />
+                      </ListItemButton>
                     </List>
                   </Box>
                 )}

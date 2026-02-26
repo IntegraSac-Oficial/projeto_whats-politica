@@ -51,7 +51,8 @@ const ListUsersService = async ({
       "online",
       "startWork",
       "endWork",
-      "profileImage"
+      "profileImage",
+      "coverImage"
     ],
     limit,
     offset,

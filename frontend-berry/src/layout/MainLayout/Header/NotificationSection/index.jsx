@@ -325,7 +325,7 @@ function NotificationSection() {
   // Update document title with notification count
   useEffect(() => {
     const numbers = '⓿➊➋➌➍➎➏➐➑➒➓⓫⓬⓭⓮⓯⓰⓱⓲⓳⓴';
-    const appName = theme.appName || '...';
+    const appName = localStorage.getItem('appName') || 'HelpChats';
     if (notifications.length > 0) {
       if (notifications.length < 21) {
         document.title = numbers.substring(notifications.length, notifications.length + 1) + ' - ' + appName;
@@ -335,7 +335,7 @@ function NotificationSection() {
     } else {
       document.title = appName;
     }
-  }, [notifications.length, theme.appName]);
+  }, [notifications.length]);
 
   // Popover handlers
   const handleToggle = useCallback(() => {

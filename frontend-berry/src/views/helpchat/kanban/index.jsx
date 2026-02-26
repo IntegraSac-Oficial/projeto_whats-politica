@@ -72,8 +72,8 @@ function KanbanCard({ ticket, index, onClick }) {
             p: 1.5,
             border: '1px solid',
             borderRadius: `${borderRadius}px`,
-            backgroundColor: theme.palette.background.paper,
-            borderColor: alpha(theme.palette.primary.light, 0.5),
+            bgcolor: 'background.paper',
+            borderColor: 'divider',
             cursor: 'pointer',
             transition: 'all 0.2s ease',
             '&:hover': {
@@ -81,7 +81,7 @@ function KanbanCard({ ticket, index, onClick }) {
               boxShadow: theme.shadows[2]
             },
             ...(snapshot.isDragging && {
-              backgroundColor: alpha(theme.palette.primary.light, 0.1),
+              bgcolor: alpha(theme.palette.primary.light, 0.1),
               boxShadow: theme.shadows[4]
             }),
             ...provided.draggableProps.style
@@ -207,10 +207,10 @@ function KanbanColumn({ lane, onCardClick, onCardMove }) {
               border: '1px solid',
               borderColor: snapshot.isDraggingOver 
                 ? theme.palette.primary.main 
-                : alpha(lane.color || theme.palette.grey[400], 0.3),
+                : 'divider',
               bgcolor: snapshot.isDraggingOver 
                 ? alpha(theme.palette.primary.light, 0.1)
-                : alpha(lane.color || theme.palette.grey[100], 0.1),
+                : 'transparent',
               transition: 'all 0.2s ease',
               display: 'flex',
               flexDirection: 'column',

@@ -16,7 +16,6 @@ import {
   IconCreditCard,
   IconHelp,
   IconBuildingStore,
-  IconPalette,
   IconHome,
   IconReportAnalytics,
   IconDeviceDesktopAnalytics,
@@ -328,14 +327,6 @@ export const helpchatAdmin = {
           type: 'item',
           url: '/helpchat/settings',
           icon: IconSettings,
-          breadcrumbs: false
-        },
-        {
-          id: 'hc-whitelabel',
-          title: 'Whitelabel',
-          type: 'item',
-          url: '/helpchat/whitelabel',
-          icon: IconPalette,
           breadcrumbs: false
         },
         {

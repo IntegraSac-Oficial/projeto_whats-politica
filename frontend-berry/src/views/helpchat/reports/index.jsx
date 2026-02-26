@@ -79,27 +79,29 @@ const statusMap = {
 
 function StatCard({ icon: Icon, label, value, color, subtitle }) {
   const theme = useTheme();
+  const colorMain = theme.palette[color]?.main || theme.palette.primary.main;
   return (
     <Box
       sx={{
-        p: 2.5, borderRadius: 3,
-        bgcolor: alpha(theme.palette[color]?.main || theme.palette.primary.main, 0.06),
+        p: 2.5, borderRadius: 3, height: '100%', minHeight: 100,
+        bgcolor: 'background.paper',
         border: '1px solid',
-        borderColor: alpha(theme.palette[color]?.main || theme.palette.primary.main, 0.12),
-        position: 'relative', overflow: 'hidden'
+        borderColor: 'divider',
+        position: 'relative', overflow: 'hidden',
+        display: 'flex', alignItems: 'center'
       }}
     >
       <Box sx={{
         position: 'absolute', top: -15, right: -15,
         width: 70, height: 70, borderRadius: '50%',
-        bgcolor: alpha(theme.palette[color]?.main || theme.palette.primary.main, 0.06)
+        bgcolor: alpha(colorMain, 0.08)
       }} />
       <Stack direction="row" alignItems="center" spacing={1.5}>
         <Avatar
           sx={{
             width: 44, height: 44,
-            bgcolor: alpha(theme.palette[color]?.main || theme.palette.primary.main, 0.12),
-            color: theme.palette[color]?.main || theme.palette.primary.main
+            bgcolor: alpha(colorMain, 0.15),
+            color: colorMain
           }}
         >
           <Icon size={22} stroke={1.5} />
@@ -539,19 +541,34 @@ export default function ReportsPage() {
 
       {/* Stats + Chart row */}
       {tickets.length > 0 && (
-        <Grid container spacing={gridSpacing} sx={{ mb: 2.5 }}>
-          <Grid size={{ xs: 12, sm: 6, md: 3 }}>
-            <StatCard icon={IconTicket} label="Total de Tickets" value={totalTickets} color="primary" subtitle={`${tickets.length} nesta página`} />
+        <Grid container spacing={gridSpacing} sx={{ mb: 2.5, alignItems: 'stretch' }}>
+          <Grid size={{ xs: 12, sm: 6, md: 3 }} sx={{ display: 'flex' }}>
+            <Box sx={{ width: '100%' }}>
+              <StatCard icon={IconTicket} label="Total de Tickets" value={totalTickets} color="primary" subtitle={`${tickets.length} nesta página`} />
+            </Box>
           </Grid>
-          <Grid size={{ xs: 12, sm: 6, md: 3 }}>
-            <StatCard icon={IconStar} label="NPS Médio" value={stats.avgNps} color="warning" subtitle={`${stats.ratedCount} avaliações`} />
+          <Grid size={{ xs: 12, sm: 6, md: 3 }} sx={{ display: 'flex' }}>
+            <Box sx={{ width: '100%' }}>
+              <StatCard icon={IconStar} label="NPS Médio" value={stats.avgNps} color="warning" subtitle={`${stats.ratedCount} avaliações`} />
+            </Box>
           </Grid>
-          <Grid size={{ xs: 12, sm: 6, md: 3 }}>
-            <StatCard icon={IconClock} label="Período" value={`${dateFrom.split('-').reverse().slice(0, 2).join('/')} - ${dateTo.split('-').reverse().slice(0, 2).join('/')}`} color="info" />
+          <Grid size={{ xs: 12, sm: 6, md: 3 }} sx={{ display: 'flex' }}>
+            <Box sx={{ width: '100%' }}>
+              <StatCard icon={IconClock} label="Período" value={`${dateFrom.split('-').reverse().slice(0, 2).join('/')} - ${dateTo.split('-').reverse().slice(0, 2).join('/')}`} color="info" />
+            </Box>
           </Grid>
-          <Grid size={{ xs: 12, sm: 6, md: 3 }}>
-            {statusChartOptions.series.length > 0 && (
-              <Box sx={{ display: 'flex', justifyContent: 'center' }}>
+          <Grid size={{ xs: 12, sm: 6, md: 3 }} sx={{ display: 'flex' }}>
+            <Box
+              sx={{
+                width: '100%', p: 2.5, borderRadius: 3, minHeight: 100,
+                bgcolor: 'background.paper',
+                border: '1px solid',
+                borderColor: 'divider',
+                display: 'flex', alignItems: 'center', justifyContent: 'center',
+                position: 'relative', overflow: 'hidden'
+              }}
+            >
+              {statusChartOptions.series.length > 0 ? (
                 <Chart
                   options={statusChartOptions.options}
                   series={statusChartOptions.series}
@@ -559,8 +576,10 @@ export default function ReportsPage() {
                   height={140}
                   width={200}
                 />
-              </Box>
-            )}
+              ) : (
+                <Typography variant="body2" color="text.secondary">Sem dados</Typography>
+              )}
+            </Box>
           </Grid>
         </Grid>
       )}

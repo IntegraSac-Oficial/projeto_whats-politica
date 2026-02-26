@@ -25,8 +25,6 @@ const MainContentStyled = styled('main', {
     marginTop: 64,
     marginRight: 20,
     borderRadius: `${borderRadius}px`,
-    borderBottomLeftRadius: 0,
-    borderBottomRightRadius: 0,
 
     // Horizontal mode: no sidebar offset
     ...(isHorizontal && {

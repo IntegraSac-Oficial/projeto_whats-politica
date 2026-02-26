@@ -1,18 +1,17 @@
 import { useEffect, useState } from 'react';
-import { Link, useNavigate, useSearchParams } from 'react-router-dom';
+import { useNavigate } from 'react-router-dom';
 import { useDispatch } from 'store';
 
 // material-ui
 import Button from '@mui/material/Button';
-import Checkbox from '@mui/material/Checkbox';
 import FormControl from '@mui/material/FormControl';
-import FormControlLabel from '@mui/material/FormControlLabel';
 import FormHelperText from '@mui/material/FormHelperText';
-import Grid from '@mui/material/Grid';
 import IconButton from '@mui/material/IconButton';
 import InputAdornment from '@mui/material/InputAdornment';
 import InputLabel from '@mui/material/InputLabel';
+import MenuItem from '@mui/material/MenuItem';
 import OutlinedInput from '@mui/material/OutlinedInput';
+import Select from '@mui/material/Select';
 import Stack from '@mui/material/Stack';
 import Typography from '@mui/material/Typography';
 import Box from '@mui/material/Box';
@@ -24,14 +23,42 @@ import { Formik } from 'formik';
 // project imports
 import AnimateButton from 'ui-component/extended/AnimateButton';
 import CustomFormControl from 'ui-component/extended/Form/CustomFormControl';
-import useAuth from 'hooks/useAuth';
 import useScriptRef from 'hooks/useScriptRef';
 import { strengthColor, strengthIndicator } from 'utils/password-strength';
 import { openSnackbar } from 'store/slices/snackbar';
+import { openApi } from 'services/api';
 
 // assets
 import Visibility from '@mui/icons-material/Visibility';
 import VisibilityOff from '@mui/icons-material/VisibilityOff';
+
+// ===========================|| PHONE UTILS ||=========================== //
+
+const onlyDigits = (value) => (value || '').replace(/\D/g, '');
+
+const stripBrazilDDI = (digits) => {
+  if (digits.length > 11 && digits.startsWith('55')) {
+    return digits.slice(2);
+  }
+  return digits;
+};
+
+const formatPhoneBR = (digits) => {
+  const d = digits.slice(0, 11);
+  if (d.length === 0) return '';
+  if (d.length <= 2) return `(${d}`;
+  if (d.length <= 6) return `(${d.slice(0, 2)}) ${d.slice(2)}`;
+  if (d.length <= 10) return `(${d.slice(0, 2)}) ${d.slice(2, 6)}-${d.slice(6)}`;
+  return `(${d.slice(0, 2)}) ${d.slice(2, 7)}-${d.slice(7)}`;
+};
+
+const normalizePhoneBR = (value) => {
+  let digits = stripBrazilDDI(onlyDigits(value));
+  if (digits.length === 12 && digits.startsWith('55')) digits = digits.slice(2);
+  if (digits.length === 13 && digits.startsWith('55')) digits = digits.slice(2);
+  if (digits.length === 10 || digits.length === 11) return digits;
+  return null;
+};
 
 // ===========================|| JWT - REGISTER ||=========================== //
 
@@ -41,22 +68,13 @@ export default function JWTRegister({ ...others }) {
   const dispatch = useDispatch();
 
   const [showPassword, setShowPassword] = useState(false);
-  const [checked, setChecked] = useState(true);
-
   const [strength, setStrength] = useState(0);
   const [level, setLevel] = useState();
-  const { register } = useAuth();
+  const [plans, setPlans] = useState([]);
+  const [allowSignup, setAllowSignup] = useState(true);
 
-  const handleClickShowPassword = () => {
-    setShowPassword(!showPassword);
-  };
-
-  const handleMouseDownPassword = (event) => {
-    event.preventDefault();
-  };
-
-  const [searchParams] = useSearchParams();
-  const authParam = searchParams.get('auth');
+  const handleClickShowPassword = () => setShowPassword(!showPassword);
+  const handleMouseDownPassword = (event) => event.preventDefault();
 
   const changePassword = (value) => {
     const temp = strengthIndicator(value);
@@ -64,154 +82,173 @@ export default function JWTRegister({ ...others }) {
     setLevel(strengthColor(temp));
   };
 
+  // Fetch plans
   useEffect(() => {
-    changePassword('123456');
+    openApi
+      .get('/plans/list?listPublic=false')
+      .then(({ data }) => setPlans(data || []))
+      .catch(() => setPlans([]));
   }, []);
+
+  // Check if signup is allowed
+  useEffect(() => {
+    openApi
+      .get('/public-settings/userCreation')
+      .then(({ data }) => setAllowSignup(data === 'enabled'))
+      .catch(() => setAllowSignup(false));
+  }, []);
+
+  if (!allowSignup) {
+    return (
+      <Box sx={{ textAlign: 'center', py: 3 }}>
+        <Typography variant="h6" color="error">
+          Cadastro desabilitado
+        </Typography>
+      </Box>
+    );
+  }
 
   return (
     <>
       <Stack sx={{ mb: 2, alignItems: 'center' }}>
-        <Typography variant="subtitle1">Sign up with Email address </Typography>
+        <Typography variant="subtitle1">Preencha os dados para criar sua conta</Typography>
       </Stack>
 
       <Formik
         initialValues={{
+          companyName: '',
+          name: '',
           email: '',
           password: '',
-          firstName: '',
-          lastName: '',
+          phone: '',
+          planId: '',
           submit: null
         }}
         validationSchema={Yup.object().shape({
-          firstName: Yup.string()
-            .trim()
-            .required('First name is required')
-            .min(2, 'First name must be at least 2 characters')
-            .max(50, 'First name must not exceed 50 characters')
-            .matches(/^[A-Za-z\s]+$/, 'First name can only contain letters and spaces'),
-          lastName: Yup.string()
-            .trim()
-            .required('Last name is required')
-            .min(2, 'Last name must be at least 2 characters')
-            .max(50, 'Last name must not exceed 50 characters')
-            .matches(/^[A-Za-z\s]+$/, 'Last name can only contain letters and spaces'),
-          email: Yup.string().email('Must be a valid email').max(255).required('Email is required'),
-          password: Yup.string()
-            .required('Password is required')
-            .test('no-leading-trailing-whitespace', 'Password can not start or end with spaces', (value) => value === value.trim())
-            .max(10, 'Password must be less than 10 characters')
+          companyName: Yup.string().trim().required('Nome da empresa é obrigatório').min(2, 'Mínimo 2 caracteres').max(100, 'Máximo 100 caracteres'),
+          name: Yup.string().trim().required('Nome completo é obrigatório').min(2, 'Mínimo 2 caracteres').max(100, 'Máximo 100 caracteres'),
+          email: Yup.string().email('E-mail inválido').max(255).required('E-mail é obrigatório'),
+          password: Yup.string().required('Senha é obrigatória').max(20, 'Máximo 20 caracteres'),
+          phone: Yup.string().required('Telefone é obrigatório').test('valid-phone', 'Telefone inválido. Use DDD + número (10 ou 11 dígitos)', (value) => {
+            return normalizePhoneBR(value) !== null;
+          }),
+          planId: Yup.string().required('Selecione um plano')
         })}
         onSubmit={async (values, { setErrors, setStatus, setSubmitting }) => {
           try {
-            const trimmedFirstName = values.firstName.trim();
-            const trimmedLastName = values.lastName.trim();
-            const trimmedEmail = values.email.trim();
-            await register?.(trimmedEmail, values.password, trimmedFirstName, trimmedLastName);
+            const normalizedPhone = normalizePhoneBR(values.phone);
+            if (!normalizedPhone) {
+              setErrors({ submit: 'Telefone inválido. Digite DDD + número (10 ou 11 dígitos).' });
+              setSubmitting(false);
+              return;
+            }
+
+            const payload = {
+              companyName: values.companyName.trim(),
+              name: values.name.trim(),
+              email: values.email.trim(),
+              password: values.password,
+              phone: normalizedPhone,
+              planId: values.planId
+            };
+
+            await openApi.post('/auth/signup', payload);
+
             if (scriptedRef.current) {
               setStatus({ success: true });
               setSubmitting(false);
               dispatch(
                 openSnackbar({
                   open: true,
-                  message: 'Your registration has been successfully completed.',
+                  message: 'Conta criada com sucesso! Faça login para continuar.',
                   variant: 'alert',
-                  alert: {
-                    color: 'success'
-                  },
+                  alert: { color: 'success' },
                   close: false
                 })
               );
 
               setTimeout(() => {
-                navigate(authParam ? `/login?auth=${authParam}` : '/login', {
-                  replace: true
-                });
+                navigate('/login', { replace: true });
               }, 1500);
             }
           } catch (err) {
             console.error(err);
             if (scriptedRef.current) {
               setStatus({ success: false });
-              setErrors({ submit: err.message });
+              const errorMsg = err.response?.data?.error || 'Erro ao criar conta. Tente novamente.';
+              setErrors({ submit: errorMsg });
               setSubmitting(false);
             }
           }
         }}
       >
-        {({ errors, handleBlur, handleChange, handleSubmit, isSubmitting, touched, values }) => (
+        {({ errors, handleBlur, handleChange, handleSubmit, isSubmitting, touched, values, setFieldValue }) => (
           <form noValidate onSubmit={handleSubmit} {...others}>
-            <Grid container spacing={{ xs: 0, sm: 2 }}>
-              <Grid size={{ xs: 12, sm: 6 }}>
-                <CustomFormControl fullWidth error={Boolean(touched.firstName && errors.firstName)}>
-                  <InputLabel htmlFor="outlined-adornment-first-register">First Name</InputLabel>
-                  <OutlinedInput
-                    id="outlined-adornment-first-register"
-                    type="text"
-                    name="firstName"
-                    value={values.firstName}
-                    onBlur={handleBlur}
-                    onChange={handleChange}
-                  />
-                  {touched.firstName && errors.firstName && (
-                    <FormHelperText error id="standard-weight-helper-text--register">
-                      {errors.firstName}
-                    </FormHelperText>
-                  )}
-                </CustomFormControl>
-              </Grid>
-              <Grid size={{ xs: 12, sm: 6 }}>
-                <CustomFormControl fullWidth error={Boolean(touched.lastName && errors.lastName)}>
-                  <InputLabel htmlFor="outlined-adornment-last-register">Last Name</InputLabel>
-                  <OutlinedInput
-                    id="outlined-adornment-last-register"
-                    type="text"
-                    name="lastName"
-                    value={values.lastName}
-                    onBlur={handleBlur}
-                    onChange={handleChange}
-                  />
-                  {touched.lastName && errors.lastName && (
-                    <FormHelperText error id="standard-weight-helper-text--register">
-                      {errors.lastName}
-                    </FormHelperText>
-                  )}
-                </CustomFormControl>
-              </Grid>
-            </Grid>
+            <CustomFormControl fullWidth error={Boolean(touched.companyName && errors.companyName)}>
+              <InputLabel htmlFor="outlined-adornment-company-register">Nome da Empresa</InputLabel>
+              <OutlinedInput
+                id="outlined-adornment-company-register"
+                type="text"
+                name="companyName"
+                value={values.companyName}
+                onBlur={handleBlur}
+                onChange={handleChange}
+                placeholder="Ex: Minha Empresa LTDA"
+              />
+              {touched.companyName && errors.companyName && (
+                <FormHelperText error>{errors.companyName}</FormHelperText>
+              )}
+            </CustomFormControl>
+
+            <CustomFormControl fullWidth error={Boolean(touched.name && errors.name)}>
+              <InputLabel htmlFor="outlined-adornment-name-register">Nome Completo</InputLabel>
+              <OutlinedInput
+                id="outlined-adornment-name-register"
+                type="text"
+                name="name"
+                value={values.name}
+                onBlur={handleBlur}
+                onChange={handleChange}
+                placeholder="Seu nome completo"
+              />
+              {touched.name && errors.name && (
+                <FormHelperText error>{errors.name}</FormHelperText>
+              )}
+            </CustomFormControl>
+
             <CustomFormControl fullWidth error={Boolean(touched.email && errors.email)}>
-              <InputLabel htmlFor="outlined-adornment-email-register">Email Address / Username</InputLabel>
+              <InputLabel htmlFor="outlined-adornment-email-register">E-mail</InputLabel>
               <OutlinedInput
                 id="outlined-adornment-email-register"
                 type="email"
-                value={values.email}
                 name="email"
+                value={values.email}
                 onBlur={handleBlur}
                 onChange={handleChange}
+                placeholder="seu@email.com"
               />
               {touched.email && errors.email && (
-                <FormHelperText error id="standard-weight-helper-text--register">
-                  {errors.email}
-                </FormHelperText>
+                <FormHelperText error>{errors.email}</FormHelperText>
               )}
             </CustomFormControl>
 
             <CustomFormControl fullWidth error={Boolean(touched.password && errors.password)}>
-              <InputLabel htmlFor="outlined-adornment-password-register">Password</InputLabel>
+              <InputLabel htmlFor="outlined-adornment-password-register">Senha</InputLabel>
               <OutlinedInput
                 id="outlined-adornment-password-register"
                 type={showPassword ? 'text' : 'password'}
-                value={values.password}
                 name="password"
-                label="Password"
+                value={values.password}
                 onBlur={handleBlur}
                 onChange={(e) => {
                   handleChange(e);
                   changePassword(e.target.value);
                 }}
+                placeholder="Mínimo 6 caracteres"
                 endAdornment={
                   <InputAdornment position="end">
                     <IconButton
-                      aria-label="toggle password visibility"
+                      aria-label="alternar visibilidade da senha"
                       onClick={handleClickShowPassword}
                       onMouseDown={handleMouseDownPassword}
                       edge="end"
@@ -223,9 +260,7 @@ export default function JWTRegister({ ...others }) {
                 }
               />
               {touched.password && errors.password && (
-                <FormHelperText error id="standard-weight-helper-text-password-register">
-                  {errors.password}
-                </FormHelperText>
+                <FormHelperText error>{errors.password}</FormHelperText>
               )}
             </CustomFormControl>
 
@@ -242,17 +277,61 @@ export default function JWTRegister({ ...others }) {
               </FormControl>
             )}
 
-            <FormControlLabel
-              control={<Checkbox checked={checked} onChange={(event) => setChecked(event.target.checked)} name="checked" color="primary" />}
-              label={
-                <Typography variant="subtitle1">
-                  Agree with &nbsp;
-                  <Typography variant="subtitle1" component={Link} to="#">
-                    Terms & Condition.
-                  </Typography>
-                </Typography>
-              }
-            />
+            <CustomFormControl fullWidth error={Boolean(touched.phone && errors.phone)}>
+              <InputLabel htmlFor="outlined-adornment-phone-register">Telefone (WhatsApp)</InputLabel>
+              <OutlinedInput
+                id="outlined-adornment-phone-register"
+                type="tel"
+                name="phone"
+                value={values.phone}
+                onBlur={handleBlur}
+                onChange={(e) => {
+                  let digits = onlyDigits(e.target.value);
+                  digits = stripBrazilDDI(digits);
+                  digits = digits.slice(0, 11);
+                  const formatted = formatPhoneBR(digits);
+                  setFieldValue('phone', formatted);
+                }}
+                placeholder="(11) 99999-9999"
+              />
+              {touched.phone && errors.phone && (
+                <FormHelperText error>{errors.phone}</FormHelperText>
+              )}
+            </CustomFormControl>
+
+            <CustomFormControl fullWidth error={Boolean(touched.planId && errors.planId)}>
+              <InputLabel shrink htmlFor="outlined-adornment-plan-register">Plano</InputLabel>
+              <Select
+                id="outlined-adornment-plan-register"
+                name="planId"
+                value={values.planId}
+                onBlur={handleBlur}
+                onChange={handleChange}
+                displayEmpty
+                sx={{
+                  '& .MuiSelect-select': {
+                    padding: '30.5px 14px 11.5px !important'
+                  }
+                }}
+                renderValue={(selected) => {
+                  if (!selected) {
+                    return <Typography sx={{ color: 'text.disabled' }}>Selecione um plano</Typography>;
+                  }
+                  const plan = plans.find((p) => String(p.id) === String(selected));
+                  return plan ? `${plan.name} - R$ ${parseFloat(plan.value || 0).toFixed(2).replace('.', ',')}` : selected;
+                }}
+              >
+                {plans.map((plan) => (
+                  <MenuItem key={plan.id} value={plan.id}>
+                    {plan.name} - R$ {parseFloat(plan.value || 0).toFixed(2).replace('.', ',')}
+                  </MenuItem>
+                ))}
+              </Select>
+              {touched.planId && errors.planId && (
+                <FormHelperText error>{errors.planId}</FormHelperText>
+              )}
+            </CustomFormControl>
+
             {errors.submit && (
               <Box sx={{ mt: 3 }}>
                 <FormHelperText error>{errors.submit}</FormHelperText>
@@ -262,7 +341,7 @@ export default function JWTRegister({ ...others }) {
             <Box sx={{ mt: 2 }}>
               <AnimateButton>
                 <Button disableElevation disabled={isSubmitting} fullWidth size="large" type="submit" variant="contained" color="secondary">
-                  Sign up
+                  Criar Conta
                 </Button>
               </AnimateButton>
             </Box>

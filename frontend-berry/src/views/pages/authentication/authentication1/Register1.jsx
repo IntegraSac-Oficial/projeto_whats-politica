@@ -22,16 +22,16 @@ import AuthWhiteCard from 'assets/images/auth/auth-signup-white-card.svg';
 // carousel items
 const items = [
   {
-    title: 'Powerful and easy to use multipurpose theme.',
-    description: 'Powerful and easy to use multipurpose theme'
+    title: 'Atendimento Inteligente',
+    description: 'Gerencie todos os seus canais de comunicação em um só lugar'
   },
   {
-    title: 'Power of React with Material UI',
-    description: 'Powerful and easy to use multipurpose theme'
+    title: 'FlowBuilder Avançado',
+    description: 'Crie fluxos de atendimento automatizados com facilidade'
   },
   {
-    title: 'Power of React with Material UI',
-    description: 'Powerful and easy to use multipurpose theme'
+    title: 'Múltiplas Conexões',
+    description: 'WhatsApp, Instagram, Facebook e muito mais'
   }
 ];
 
@@ -54,10 +54,10 @@ export default function Register() {
                   sx={{ justifyContent: { xs: 'center', md: 'flex-start' }, textAlign: { xs: 'center', md: 'inherit' }, pt: { sm: 1 } }}
                 >
                   <Typography gutterBottom variant={downMD ? 'h3' : 'h2'} sx={{ color: 'secondary.main' }}>
-                    Sign up
+                    Cadastre-se
                   </Typography>
                   <Typography gutterBottom variant="h4" sx={{ color: 'text.primary' }}>
-                    Enter details to continue
+                    Preencha seus dados para continuar
                   </Typography>
                 </Stack>
                 <Box sx={{ mb: { xs: 3, sm: 0 } }}>
@@ -71,8 +71,8 @@ export default function Register() {
               </Box>
               <Divider />
               <Stack sx={{ alignItems: 'flex-end' }}>
-                <Typography component={Link} to="/pages/login/login1" variant="subtitle1" sx={{ textDecoration: 'none' }}>
-                  Already have an account?
+                <Typography component={Link} to="/login" variant="subtitle1" sx={{ textDecoration: 'none' }}>
+                  Já tem uma conta? Faça login
                 </Typography>
               </Stack>
             </Stack>

@@ -57,14 +57,16 @@ export default function ContactCard({ contact, onActive, onClick, onEdit, onBloc
     <Card
       sx={{
         p: 2,
-        bgcolor: 'grey.50',
+        bgcolor: 'background.paper',
         border: '1px solid',
-        borderColor: contact.active === false ? 'error.light' : 'grey.100',
+        borderColor: contact.active === false ? 'error.light' : 'divider',
         opacity: contact.active === false ? 0.7 : 1,
-        ...theme.applyStyles('dark', { bgcolor: 'dark.main', border: 'none' })
+        height: '100%',
+        display: 'flex',
+        flexDirection: 'column'
       }}
     >
-      <Grid container spacing={gridSpacing}>
+      <Grid container spacing={gridSpacing} sx={{ flex: 1, display: 'flex', flexDirection: 'column' }}>
         {/* Header */}
         <Grid size={12}>
           <Grid container spacing={gridSpacing}>
@@ -103,11 +105,11 @@ export default function ContactCard({ contact, onActive, onClick, onEdit, onBloc
           </Grid>
         </Grid>
 
-        {/* Name and tags */}
-        <Grid size={12}>
-          <Typography variant="h3">{contact.name}</Typography>
+        {/* Name and tags - fixed height area */}
+        <Grid size={12} sx={{ minHeight: 64 }}>
+          <Typography variant="h3" noWrap>{contact.name}</Typography>
           {contact.tags?.length > 0 && (
-            <Box sx={{ display: 'flex', gap: 0.5, mt: 0.5, flexWrap: 'wrap' }}>
+            <Box sx={{ display: 'flex', gap: 0.5, mt: 0.5, flexWrap: 'wrap', maxHeight: 44, overflow: 'hidden' }}>
               {contact.tags.map(tag => (
                 <Chip key={tag.id} label={tag.name} size="small" sx={{ backgroundColor: tag.color, color: getContrastText(tag.color), fontSize: '0.7rem', height: 20, border: '1px solid', borderColor: 'divider' }} />
               ))}
@@ -135,8 +137,8 @@ export default function ContactCard({ contact, onActive, onClick, onEdit, onBloc
           </Grid>
         </Grid>
 
-        {/* Actions */}
-        <Grid size={12}>
+        {/* Actions - pushed to bottom */}
+        <Grid size={12} sx={{ mt: 'auto' }}>
           <Button variant="outlined" fullWidth startIcon={<IconMessage stroke={1.5} size={18} />} onClick={() => onActive?.()} disabled={contact.active === false}>
             Conversar
           </Button>

@@ -22,6 +22,7 @@ import IconButton from '@mui/material/IconButton';
 import Card from '@mui/material/Card';
 import CardMedia from '@mui/material/CardMedia';
 import Tooltip from '@mui/material/Tooltip';
+import CardContent from '@mui/material/CardContent';
 
 // project imports
 import MainCard from 'ui-component/cards/MainCard';
@@ -36,7 +37,8 @@ import {
   IconPalette, IconPhoto, IconWorld, IconLayoutCards, IconFileText,
   IconColorSwatch, IconCloudUpload, IconTrash, IconCheck, IconRefresh,
   IconBrandTwitter, IconBrandLinkedin, IconBrandInstagram, IconBrandFacebook,
-  IconRotateClockwise
+  IconRotateClockwise, IconCards, IconAdjustments, IconStar, IconApps,
+  IconUsers, IconRocket, IconCode, IconCreditCard, IconPlus
 } from '@tabler/icons-react';
 
 const BACKEND_URL = getBackendUrl();
@@ -184,6 +186,189 @@ const ImageUpload = ({ value, onUpload, onDelete, label, width = 120, height = 1
 };
 ImageUpload.propTypes = { value: PropTypes.string, onUpload: PropTypes.func, onDelete: PropTypes.func, label: PropTypes.string, width: PropTypes.number, height: PropTypes.number, uploading: PropTypes.bool };
 
+// ==============================|| JSON LIST EDITOR ||============================== //
+
+const JsonListEditor = ({ value, onChange, label, fields }) => {
+  let items = [];
+  try {
+    const parsed = JSON.parse(value || '[]');
+    if (Array.isArray(parsed)) items = parsed;
+  } catch { /* keep empty */ }
+
+  const handleItemChange = (index, key, val) => {
+    const updated = [...items];
+    if (fields) {
+      updated[index] = { ...updated[index], [key]: val };
+    } else {
+      updated[index] = val;
+    }
+    onChange(JSON.stringify(updated));
+  };
+
+  const handleAdd = () => {
+    const newItem = fields ? fields.reduce((acc, f) => ({ ...acc, [f.key]: '' }), {}) : '';
+    onChange(JSON.stringify([...items, newItem]));
+  };
+
+  const handleRemove = (index) => {
+    const updated = items.filter((_, i) => i !== index);
+    onChange(JSON.stringify(updated));
+  };
+
+  return (
+    <Stack spacing={2}>
+      <Stack direction="row" spacing={1} sx={{ alignItems: 'center', justifyContent: 'space-between' }}>
+        <Typography variant="subtitle2" color="text.secondary">{label}</Typography>
+        <Button size="small" startIcon={<IconPlus size={16} />} onClick={handleAdd} variant="outlined">
+          Adicionar
+        </Button>
+      </Stack>
+      {items.map((item, index) => (
+        <Card key={index} variant="outlined" sx={{ p: 2 }}>
+          <Stack spacing={1.5}>
+            <Stack direction="row" spacing={1} sx={{ alignItems: 'center', justifyContent: 'space-between' }}>
+              <Typography variant="caption" color="text.secondary">Item {index + 1}</Typography>
+              <IconButton size="small" color="error" onClick={() => handleRemove(index)}>
+                <IconTrash size={16} stroke={1.5} />
+              </IconButton>
+            </Stack>
+            {fields ? (
+              fields.map((field) => (
+                <TextField
+                  key={field.key}
+                  fullWidth
+                  size="small"
+                  label={field.label}
+                  value={item[field.key] || ''}
+                  onChange={(e) => handleItemChange(index, field.key, e.target.value)}
+                  multiline={field.multiline || false}
+                  rows={field.multiline ? 2 : 1}
+                />
+              ))
+            ) : (
+              <TextField
+                fullWidth
+                size="small"
+                label="Texto"
+                value={typeof item === 'string' ? item : ''}
+                onChange={(e) => handleItemChange(index, null, e.target.value)}
+              />
+            )}
+          </Stack>
+        </Card>
+      ))}
+      {items.length === 0 && (
+        <Typography variant="body2" color="text.secondary" sx={{ textAlign: 'center', py: 2 }}>
+          Nenhum item adicionado. Clique em &quot;Adicionar&quot; para começar.
+        </Typography>
+      )}
+    </Stack>
+  );
+};
+JsonListEditor.propTypes = { value: PropTypes.string, onChange: PropTypes.func, label: PropTypes.string, fields: PropTypes.array };
+
+// ==============================|| NESTED JSON LIST EDITOR (for footerColumns) ||============================== //
+
+const FooterColumnsEditor = ({ value, onChange }) => {
+  let columns = [];
+  try {
+    const parsed = JSON.parse(value || '[]');
+    if (Array.isArray(parsed)) columns = parsed;
+  } catch { /* keep empty */ }
+
+  const handleColumnChange = (colIdx, key, val) => {
+    const updated = [...columns];
+    updated[colIdx] = { ...updated[colIdx], [key]: val };
+    onChange(JSON.stringify(updated));
+  };
+
+  const handleAddColumn = () => {
+    onChange(JSON.stringify([...columns, { title: '', links: [] }]));
+  };
+
+  const handleRemoveColumn = (colIdx) => {
+    onChange(JSON.stringify(columns.filter((_, i) => i !== colIdx)));
+  };
+
+  const handleLinkChange = (colIdx, linkIdx, key, val) => {
+    const updated = [...columns];
+    const links = [...(updated[colIdx].links || [])];
+    links[linkIdx] = { ...links[linkIdx], [key]: val };
+    updated[colIdx] = { ...updated[colIdx], links };
+    onChange(JSON.stringify(updated));
+  };
+
+  const handleAddLink = (colIdx) => {
+    const updated = [...columns];
+    updated[colIdx] = { ...updated[colIdx], links: [...(updated[colIdx].links || []), { label: '', url: '' }] };
+    onChange(JSON.stringify(updated));
+  };
+
+  const handleRemoveLink = (colIdx, linkIdx) => {
+    const updated = [...columns];
+    updated[colIdx] = { ...updated[colIdx], links: (updated[colIdx].links || []).filter((_, i) => i !== linkIdx) };
+    onChange(JSON.stringify(updated));
+  };
+
+  return (
+    <Stack spacing={2}>
+      <Stack direction="row" spacing={1} sx={{ alignItems: 'center', justifyContent: 'space-between' }}>
+        <Typography variant="subtitle2" color="text.secondary">Colunas do Footer</Typography>
+        <Button size="small" startIcon={<IconPlus size={16} />} onClick={handleAddColumn} variant="outlined">
+          Adicionar Coluna
+        </Button>
+      </Stack>
+      {columns.map((col, colIdx) => (
+        <Card key={colIdx} variant="outlined" sx={{ p: 2 }}>
+          <Stack spacing={2}>
+            <Stack direction="row" spacing={1} sx={{ alignItems: 'center', justifyContent: 'space-between' }}>
+              <Typography variant="caption" color="text.secondary">Coluna {colIdx + 1}</Typography>
+              <IconButton size="small" color="error" onClick={() => handleRemoveColumn(colIdx)}>
+                <IconTrash size={16} stroke={1.5} />
+              </IconButton>
+            </Stack>
+            <TextField
+              fullWidth size="small" label="Título da Coluna"
+              value={col.title || ''}
+              onChange={(e) => handleColumnChange(colIdx, 'title', e.target.value)}
+            />
+            <Divider />
+            <Stack direction="row" spacing={1} sx={{ alignItems: 'center', justifyContent: 'space-between' }}>
+              <Typography variant="caption" color="text.secondary">Links</Typography>
+              <Button size="small" startIcon={<IconPlus size={14} />} onClick={() => handleAddLink(colIdx)} variant="text">
+                Adicionar Link
+              </Button>
+            </Stack>
+            {(col.links || []).map((link, linkIdx) => (
+              <Stack key={linkIdx} direction="row" spacing={1} sx={{ alignItems: 'center' }}>
+                <TextField
+                  size="small" label="Label" value={link.label || ''}
+                  onChange={(e) => handleLinkChange(colIdx, linkIdx, 'label', e.target.value)}
+                  sx={{ flex: 1 }}
+                />
+                <TextField
+                  size="small" label="URL" value={link.url || ''}
+                  onChange={(e) => handleLinkChange(colIdx, linkIdx, 'url', e.target.value)}
+                  sx={{ flex: 1 }}
+                />
+                <IconButton size="small" color="error" onClick={() => handleRemoveLink(colIdx, linkIdx)}>
+                  <IconTrash size={16} stroke={1.5} />
+                </IconButton>
+              </Stack>
+            ))}
+          </Stack>
+        </Card>
+      ))}
+      {columns.length === 0 && (
+        <Typography variant="body2" color="text.secondary" sx={{ textAlign: 'center', py: 2 }}>
+          Nenhuma coluna adicionada. Clique em &quot;Adicionar Coluna&quot; para começar.
+        </Typography>
+      )}
+    </Stack>
+  );
+};
+FooterColumnsEditor.propTypes = { value: PropTypes.string, onChange: PropTypes.func };
+
 // ==============================|| DEFAULT LANDING COLORS ||============================== //
 
 const DEFAULT_LANDING_COLORS = {
@@ -194,9 +379,114 @@ const DEFAULT_LANDING_COLORS = {
   landingColorBorder: '#1e293b'
 };
 
+// ==============================|| DEFAULTS PER TAB ||============================== //
+
+const DEFAULTS_TAB_IDENTITY = {
+  appName: '',
+  appLogoLight: '',
+  appLogoDark: '',
+  appLogoFavicon: '',
+  primaryColorLight: '',
+  primaryColorDark: ''
+};
+
+const DEFAULTS_TAB_HERO = {
+  landingHeroTitle: 'Bem-vindo ao HelpchatsV2',
+  landingHeroSubtitle: 'Sua solução completa para atendimento ao cliente',
+  landingHeroDescription: 'Gerencie tickets, organize conversas e ofereça suporte excepcional aos seus clientes.',
+  landingCtaText: 'Começar Agora',
+  landingHeroImage: ''
+};
+
+const DEFAULTS_TAB_CARDS = {
+  landingShowCards: 'true',
+  landingCard1Title: 'Atendimentos', landingCard1Count: '10.000+',
+  landingCard2Title: 'Integrações', landingCard2Count: '15+',
+  landingCard3Title: 'Empresas', landingCard3Count: '500+'
+};
+
+const DEFAULTS_TAB_CUSTOMIZE = {
+  landingShowCustomize: 'true',
+  landingCustomizeTitle1: 'Fácil de Configurar e Usar',
+  landingCustomizeDescription1: 'O HelpChats foi projetado para que qualquer equipe consiga configurar e começar a atender em minutos, sem complicação.',
+  landingCustomizeItems1: JSON.stringify(['Painel administrativo intuitivo e organizado.', 'Configuração de filas e setores em poucos cliques.', 'Personalização completa de cores e identidade visual.', 'Múltiplos canais de atendimento integrados.', 'Automações configuráveis sem necessidade de código.']),
+  landingCustomizeTitle2: 'Inteligência Artificial Integrada',
+  landingCustomizeDescription2: 'Automatize respostas, classifique conversas e agilize o atendimento com IA de ponta integrada nativamente.',
+  landingCustomizeItems2: JSON.stringify(['Agentes de IA para respostas automáticas.', 'Classificação inteligente de mensagens.', 'Fluxos de atendimento com IA.', 'Análise de sentimento em tempo real.', 'Sugestões de respostas para atendentes.']),
+  landingCustomizeImage1: '',
+  landingCustomizeImage2: ''
+};
+
+const DEFAULTS_TAB_FEATURES = {
+  landingShowFeatures: 'true',
+  landingFeaturesTitle: 'Recursos Poderosos',
+  landingFeaturesSubtitle: 'Uma plataforma completa para gerenciar o atendimento ao cliente da sua empresa, com recursos avançados e fáceis de usar.',
+  landingFeatureImage1: '', landingFeatureImage2: '', landingFeatureImage3: '',
+  landingFeature1Title: 'Atendimento Multicanal',
+  landingFeature1Caption: 'Gerencie conversas do WhatsApp, Telegram e outros canais em uma única interface unificada e intuitiva.',
+  landingFeature2Title: 'Automação com Fluxos',
+  landingFeature2Caption: 'Crie fluxos de atendimento automatizados com nosso editor visual drag-and-drop, sem precisar programar.',
+  landingFeature3Title: 'Gestão de Equipes',
+  landingFeature3Caption: 'Organize sua equipe em filas, setores e permissões para garantir que cada cliente seja atendido pelo especialista certo.',
+  landingFeature4Title: 'Relatórios e Métricas',
+  landingFeature4Caption: 'Acompanhe o desempenho da sua equipe com dashboards em tempo real, relatórios detalhados e indicadores de performance.',
+  landingFeature4Image: '',
+  landingFeature5Title: 'CRM e Pipeline',
+  landingFeature5Caption: 'Gerencie oportunidades de negócio com pipeline visual estilo Kanban, integrado diretamente às conversas de atendimento.',
+  landingFeature5Image: '',
+  landingFeature6Title: 'Campanhas em Massa',
+  landingFeature6Caption: 'Envie mensagens em massa para listas de contatos segmentadas, com agendamento e acompanhamento de entregas.',
+  landingFeature6Image: ''
+};
+
+const DEFAULTS_TAB_APPS = {
+  landingShowApps: 'true',
+  landingAppsTitle: 'Módulos Integrados',
+  landingAppsSubtitle: 'O HelpChats possui módulos completos como Chat, CRM, Kanban, Campanhas, Agendamentos, Catálogo e muito mais.',
+  landingAppsItems: JSON.stringify([{title:'Dashboard',image:''},{title:'Tickets de Atendimento',image:''},{title:'Chat em Tempo Real',image:''},{title:'Contatos e CRM',image:''},{title:'Pipeline Kanban',image:''},{title:'Campanhas',image:''},{title:'Agendamentos',image:''},{title:'Catálogo de Produtos',image:''},{title:'Relatórios',image:''},{title:'Flow Builder',image:''},{title:'Integrações',image:''}])
+};
+
+const DEFAULTS_TAB_TESTIMONIALS = {
+  landingShowTestimonials: 'true',
+  landingTestimonialsTitle: 'Depoimentos',
+  landingTestimonialsSubtitle: 'Veja o que nossos clientes dizem sobre a experiência com o HelpChats.',
+  landingTestimonialsItems: JSON.stringify([{name:'CARLOS M.',tag:'@Atendimento',content:'O HelpChats transformou nosso atendimento. Conseguimos reduzir o tempo de resposta em 70% e nossos clientes estão muito mais satisfeitos com o suporte.',view:1},{name:'ANA P.',tag:'@Automação',content:'Os fluxos automatizados são incríveis. Configuramos chatbots que resolvem 60% das dúvidas sem precisar de um atendente humano. Recomendo muito!',view:1},{name:'ROBERTO S.',tag:'@Gestão',content:'A visão unificada de todos os canais e os relatórios detalhados nos deram controle total sobre a operação de atendimento. Ferramenta essencial.',view:1}])
+};
+
+const DEFAULTS_TAB_STARTUP = {
+  landingShowStartup: 'true',
+  landingStartupTitle: 'Escolha o HelpChats para',
+  landingStartupItems: JSON.stringify(['Atendimento Inteligente','Automação Completa','Gestão Eficiente','Suporte Multicanal','Escalabilidade','Resultados Reais'])
+};
+
+const DEFAULTS_TAB_FRAMEWORKS = {
+  landingShowFrameworks: 'true',
+  landingFrameworksTitle: 'Integrações disponíveis',
+  landingFrameworksSubtitle: 'Conecte o HelpChats com as ferramentas que sua equipe já utiliza.',
+  landingFrameworksItems: JSON.stringify([{title:'WhatsApp',logo:'',link:'#'},{title:'Telegram',logo:'',link:'#'},{title:'Instagram',logo:'',link:'#'},{title:'Facebook',logo:'',link:'#'},{title:'E-mail',logo:'',link:'#'},{title:'API REST',logo:'',link:'#'},{title:'Webhooks',logo:'',link:'#'},{title:'Zapier',logo:'',link:'#'}])
+};
+
+const DEFAULTS_TAB_PLANS = {
+  landingShowPlans: 'true',
+  landingPlansTitle: 'Escolha seu Plano',
+  landingPlansSubtitle: 'Planos flexíveis para atender sua necessidade'
+};
+
+const DEFAULTS_TAB_FOOTER = {
+  landingFooterShow: 'true',
+  landingFooterDescription: 'A solução definitiva para empresas que buscam excelência no atendimento via WhatsApp utilizando o poder da Inteligência Artificial.',
+  landingFooterCopyright: `© ${new Date().getFullYear()} HelpchatsV2. Todos os direitos reservados.`,
+  landingFooterIcon: '',
+  landingFooterSocialTwitter: '',
+  landingFooterSocialLinkedin: '',
+  landingFooterSocialInstagram: '',
+  landingFooterSocialFacebook: '',
+  landingFooterColumns: JSON.stringify([{title:'Produto',links:[{label:'Recursos',url:'#'},{label:'Preços',url:'#'},{label:'Integrações',url:'#'}]},{title:'Suporte',links:[{label:'Central de Ajuda',url:'#'},{label:'Documentação',url:'#'},{label:'Contato',url:'#'}]},{title:'Legal',links:[{label:'Termos de Uso',url:'#'},{label:'Privacidade',url:'#'},{label:'LGPD',url:'#'}]}])
+};
+
 // ==============================|| WHITELABEL PAGE ||============================== //
 
-export default function WhitelabelPage() {
+export default function WhitelabelPage({ embedded = false }) {
   const theme = useTheme();
   const { user } = useAuth();
   const [tabValue, setTabValue] = useState(0);
@@ -206,25 +496,83 @@ export default function WhitelabelPage() {
   const [snackbar, setSnackbar] = useState({ open: false, message: '', severity: 'success' });
   const saveTimersRef = useRef({});
   const [settings, setSettings] = useState({
+    // Identidade
     appName: '',
     appLogoLight: '',
     appLogoDark: '',
     appLogoFavicon: '',
     primaryColorLight: '',
     primaryColorDark: '',
+    // Hero
     landingHeroTitle: '',
     landingHeroSubtitle: '',
     landingHeroDescription: '',
     landingCtaText: '',
     landingHeroImage: '',
+    // Cards
+    landingShowCards: 'true',
+    landingCard1Title: '',
+    landingCard1Count: '',
+    landingCard2Title: '',
+    landingCard2Count: '',
+    landingCard3Title: '',
+    landingCard3Count: '',
+    // Personalização (Customize)
+    landingShowCustomize: 'true',
+    landingCustomizeTitle1: '',
+    landingCustomizeDescription1: '',
+    landingCustomizeItems1: '',
+    landingCustomizeTitle2: '',
+    landingCustomizeDescription2: '',
+    landingCustomizeItems2: '',
+    landingCustomizeImage1: '',
+    landingCustomizeImage2: '',
+    // Features
     landingShowFeatures: 'true',
     landingFeaturesTitle: '',
+    landingFeaturesSubtitle: '',
     landingFeatureImage1: '',
     landingFeatureImage2: '',
     landingFeatureImage3: '',
+    landingFeature1Title: '',
+    landingFeature1Caption: '',
+    landingFeature2Title: '',
+    landingFeature2Caption: '',
+    landingFeature3Title: '',
+    landingFeature3Caption: '',
+    landingFeature4Title: '',
+    landingFeature4Caption: '',
+    landingFeature4Image: '',
+    landingFeature5Title: '',
+    landingFeature5Caption: '',
+    landingFeature5Image: '',
+    landingFeature6Title: '',
+    landingFeature6Caption: '',
+    landingFeature6Image: '',
+    // Apps (PreBuildDashBoard)
+    landingShowApps: 'true',
+    landingAppsTitle: '',
+    landingAppsSubtitle: '',
+    landingAppsItems: '',
+    // Depoimentos (PeopleSection)
+    landingShowTestimonials: 'true',
+    landingTestimonialsTitle: '',
+    landingTestimonialsSubtitle: '',
+    landingTestimonialsItems: '',
+    // Startup
+    landingShowStartup: 'true',
+    landingStartupTitle: '',
+    landingStartupItems: '',
+    // Frameworks
+    landingShowFrameworks: 'true',
+    landingFrameworksTitle: '',
+    landingFrameworksSubtitle: '',
+    landingFrameworksItems: '',
+    // Planos
     landingShowPlans: 'true',
     landingPlansTitle: '',
     landingPlansSubtitle: '',
+    // Footer
     landingFooterShow: 'true',
     landingFooterDescription: '',
     landingFooterCopyright: '',
@@ -233,6 +581,8 @@ export default function WhitelabelPage() {
     landingFooterSocialLinkedin: '',
     landingFooterSocialInstagram: '',
     landingFooterSocialFacebook: '',
+    landingFooterColumns: '',
+    // Cores
     landingColorBackground: '',
     landingColorPrimary: '',
     landingColorTextPrimary: '',
@@ -250,7 +600,11 @@ export default function WhitelabelPage() {
       const { data } = await api.get('/settings');
       if (Array.isArray(data)) {
         const mapped = {};
-        data.forEach(s => { if (s.key && s.key in settings) mapped[s.key] = s.value || ''; });
+        data.forEach(s => {
+          if (s.key && s.key in settings) {
+            mapped[s.key] = (s.value !== null && s.value !== undefined) ? s.value : '';
+          }
+        });
         setSettings(prev => ({ ...prev, ...mapped }));
       }
     } catch (err) {
@@ -285,7 +639,6 @@ export default function WhitelabelPage() {
     setSettings(prev => ({ ...prev, [key]: value }));
     try {
       await api.put(`/settings/${key}`, { value: String(value ?? '') });
-      // Apply theme colors in real-time
       if (key === 'primaryColorLight') {
         localStorage.setItem('primaryColorLight', value);
         if (document.documentElement) {
@@ -308,13 +661,11 @@ export default function WhitelabelPage() {
   const handleSave = useCallback(async () => {
     setSaving(true);
     try {
-      // Only save settings that have changed - batch save
       const promises = Object.entries(settings).map(([key, value]) =>
         api.put(`/settings/${key}`, { value: String(value ?? '') })
       );
       await Promise.all(promises);
 
-      // Apply theme colors
       if (settings.primaryColorLight) {
         localStorage.setItem('primaryColorLight', settings.primaryColorLight);
       }
@@ -325,7 +676,6 @@ export default function WhitelabelPage() {
         localStorage.setItem('appName', settings.appName);
         document.title = settings.appName;
       }
-      // Update favicon
       if (settings.appLogoFavicon) {
         const faviconUrl = `${BACKEND_URL}/public/${settings.appLogoFavicon}?v=${Date.now()}`;
         const link = document.querySelector("link[rel*='icon']") || document.createElement('link');
@@ -358,6 +708,34 @@ export default function WhitelabelPage() {
     }
   }, [showMessage]);
 
+  const handleRestoreDefaults = useCallback(async (defaults, label) => {
+    try {
+      const promises = Object.entries(defaults).map(([key, value]) =>
+        api.put(`/settings/${key}`, { value: String(value ?? '') })
+      );
+      await Promise.all(promises);
+      setSettings(prev => ({ ...prev, ...defaults }));
+      showMessage(`${label} restaurado com sucesso!`);
+    } catch (err) {
+      console.error('Error restoring defaults:', err);
+      showMessage(`Erro ao restaurar ${label}`, 'error');
+    }
+  }, [showMessage]);
+
+  const RestoreButton = ({ defaults, label }) => (
+    <Tooltip title={`Restaurar padrão: ${label}`}>
+      <Button
+        variant="outlined"
+        size="small"
+        startIcon={<IconRotateClockwise size={16} stroke={1.5} />}
+        onClick={() => handleRestoreDefaults(defaults, label)}
+        sx={{ textTransform: 'none' }}
+      >
+        Restaurar Padrão
+      </Button>
+    </Tooltip>
+  );
+
   const handleUploadLogo = useCallback(async (file, mode) => {
     const key = `appLogo${mode}`;
     setUploading(prev => ({ ...prev, [key]: true }));
@@ -369,7 +747,6 @@ export default function WhitelabelPage() {
       const { data } = await api.post('/settings-whitelabel/logo', formData);
       if (data) {
         setSettings(prev => ({ ...prev, [key]: data }));
-        // Update favicon in real-time
         if (mode === 'Favicon') {
           const faviconUrl = `${BACKEND_URL}/public/${data}?v=${Date.now()}`;
           const link = document.querySelector("link[rel*='icon']") || document.createElement('link');
@@ -389,8 +766,20 @@ export default function WhitelabelPage() {
   }, [showMessage]);
 
   const handleUploadLandingImage = useCallback(async (file, imageType) => {
-    const keyMap = { Hero: 'landingHeroImage', Feature1: 'landingFeatureImage1', Feature2: 'landingFeatureImage2', Feature3: 'landingFeatureImage3' };
+    const keyMap = {
+      Hero: 'landingHeroImage',
+      Feature1: 'landingFeatureImage1',
+      Feature2: 'landingFeatureImage2',
+      Feature3: 'landingFeatureImage3',
+      Feature4: 'landingFeature4Image',
+      Feature5: 'landingFeature5Image',
+      Feature6: 'landingFeature6Image',
+      Customize1: 'landingCustomizeImage1',
+      Customize2: 'landingCustomizeImage2',
+      FooterIcon: 'landingFooterIcon'
+    };
     const key = keyMap[imageType];
+    if (!key) return;
     setUploading(prev => ({ ...prev, [key]: true }));
     try {
       const formData = new FormData();
@@ -441,6 +830,9 @@ export default function WhitelabelPage() {
   }, [showMessage]);
 
   if (loading) {
+    if (embedded) {
+      return <Box sx={{ display: 'flex', justifyContent: 'center', py: 6 }}><CircularProgress /></Box>;
+    }
     return (
       <MainCard title="Whitelabel">
         <Box sx={{ display: 'flex', justifyContent: 'center', py: 6 }}><CircularProgress /></Box>
@@ -448,22 +840,8 @@ export default function WhitelabelPage() {
     );
   }
 
-  return (
-    <MainCard
-      title={
-        <Stack direction="row" spacing={1} sx={{ alignItems: 'center' }}>
-          <IconPalette size={20} stroke={1.5} />
-          <Typography variant="h3">Whitelabel</Typography>
-        </Stack>
-      }
-      secondary={
-        <Tooltip title="Recarregar">
-          <IconButton onClick={fetchSettings}>
-            <IconRefresh size={20} stroke={1.5} />
-          </IconButton>
-        </Tooltip>
-      }
-    >
+  const content = (
+    <>
       <Tabs
         value={tabValue}
         onChange={(e, v) => setTabValue(v)}
@@ -473,7 +851,14 @@ export default function WhitelabelPage() {
       >
         <Tab icon={<IconPhoto size={18} stroke={1.5} />} label="Identidade" iconPosition="start" />
         <Tab icon={<IconWorld size={18} stroke={1.5} />} label="Hero" iconPosition="start" />
-        <Tab icon={<IconLayoutCards size={18} stroke={1.5} />} label="Seções" iconPosition="start" />
+        <Tab icon={<IconCards size={18} stroke={1.5} />} label="Cards" iconPosition="start" />
+        <Tab icon={<IconAdjustments size={18} stroke={1.5} />} label="Personalização" iconPosition="start" />
+        <Tab icon={<IconStar size={18} stroke={1.5} />} label="Features" iconPosition="start" />
+        <Tab icon={<IconApps size={18} stroke={1.5} />} label="Apps" iconPosition="start" />
+        <Tab icon={<IconUsers size={18} stroke={1.5} />} label="Depoimentos" iconPosition="start" />
+        <Tab icon={<IconRocket size={18} stroke={1.5} />} label="Startup" iconPosition="start" />
+        <Tab icon={<IconCode size={18} stroke={1.5} />} label="Frameworks" iconPosition="start" />
+        <Tab icon={<IconCreditCard size={18} stroke={1.5} />} label="Planos" iconPosition="start" />
         <Tab icon={<IconFileText size={18} stroke={1.5} />} label="Footer" iconPosition="start" />
         <Tab icon={<IconColorSwatch size={18} stroke={1.5} />} label="Cores" iconPosition="start" />
       </Tabs>
@@ -481,7 +866,7 @@ export default function WhitelabelPage() {
       {/* Tab 0: Identidade */}
       <TabPanel value={tabValue} index={0}>
         <Stack spacing={3}>
-          <SubCard title="Informações Básicas">
+          <SubCard title="Informações Básicas" secondary={<RestoreButton defaults={DEFAULTS_TAB_IDENTITY} label="Identidade" />}>
             <TextField
               fullWidth
               label="Nome da Aplicação"
@@ -556,7 +941,7 @@ export default function WhitelabelPage() {
 
       {/* Tab 1: Hero */}
       <TabPanel value={tabValue} index={1}>
-        <SubCard title="Seção Hero da Landing Page">
+        <SubCard title="Seção Hero da Landing Page" secondary={<RestoreButton defaults={DEFAULTS_TAB_HERO} label="Hero" />}>
           <Typography variant="body2" color="text.secondary" sx={{ mb: 3 }}>
             Configure o conteúdo principal que aparece no topo da sua landing page.
           </Typography>
@@ -607,105 +992,439 @@ export default function WhitelabelPage() {
         </SubCard>
       </TabPanel>
 
-      {/* Tab 2: Seções */}
+      {/* Tab 2: Cards */}
       <TabPanel value={tabValue} index={2}>
-        <Stack spacing={3}>
-          <SubCard title="Seção de Features">
-            <Stack spacing={3}>
-              <FormControlLabel
-                control={
-                  <Switch
-                    checked={settings.landingShowFeatures === 'true'}
-                    onChange={(e) => handleSaveImmediate('landingShowFeatures', e.target.checked ? 'true' : 'false')}
-                    color="primary"
-                  />
-                }
-                label="Exibir seção de Features na landing page"
-              />
-              {settings.landingShowFeatures === 'true' && (
-                <>
-                  <TextField
-                    fullWidth label="Título da Seção" size="small"
-                    value={settings.landingFeaturesTitle}
-                    onChange={(e) => handleChangeDebounced('landingFeaturesTitle', e.target.value)}
-                    placeholder="Ex: Recursos Incríveis"
-                  />
-                  <Divider />
-                  <Typography variant="subtitle2" color="text.secondary">Imagens das Features</Typography>
-                  <Grid container spacing={3} justifyContent="center">
-                    <Grid size={{ xs: 12, sm: 4 }}>
-                      <ImageUpload
-                        label="Feature 1"
-                        value={settings.landingFeatureImage1}
-                        onUpload={(f) => handleUploadLandingImage(f, 'Feature1')}
-                        onDelete={() => handleDeleteImage('landingFeatureImage1')}
-                        uploading={uploading.landingFeatureImage1}
-                      />
-                    </Grid>
-                    <Grid size={{ xs: 12, sm: 4 }}>
-                      <ImageUpload
-                        label="Feature 2"
-                        value={settings.landingFeatureImage2}
-                        onUpload={(f) => handleUploadLandingImage(f, 'Feature2')}
-                        onDelete={() => handleDeleteImage('landingFeatureImage2')}
-                        uploading={uploading.landingFeatureImage2}
-                      />
-                    </Grid>
-                    <Grid size={{ xs: 12, sm: 4 }}>
-                      <ImageUpload
-                        label="Feature 3"
-                        value={settings.landingFeatureImage3}
-                        onUpload={(f) => handleUploadLandingImage(f, 'Feature3')}
-                        onDelete={() => handleDeleteImage('landingFeatureImage3')}
-                        uploading={uploading.landingFeatureImage3}
-                      />
-                    </Grid>
+        <SubCard title="Seção de Cards (Estatísticas)" secondary={<RestoreButton defaults={DEFAULTS_TAB_CARDS} label="Cards" />}>
+          <Stack spacing={3}>
+            <FormControlLabel
+              control={
+                <Switch
+                  checked={settings.landingShowCards === 'true'}
+                  onChange={(e) => handleSaveImmediate('landingShowCards', e.target.checked ? 'true' : 'false')}
+                  color="primary"
+                />
+              }
+              label="Exibir seção de Cards na landing page"
+            />
+            {settings.landingShowCards === 'true' && (
+              <Grid container spacing={2}>
+                {[1, 2, 3].map((n) => (
+                  <Grid key={n} size={{ xs: 12, md: 4 }}>
+                    <SubCard title={`Card ${n}`}>
+                      <Stack spacing={2}>
+                        <TextField
+                          fullWidth label="Título" size="small"
+                          value={settings[`landingCard${n}Title`]}
+                          onChange={(e) => handleChangeDebounced(`landingCard${n}Title`, e.target.value)}
+                          placeholder="Ex: Componentes"
+                        />
+                        <TextField
+                          fullWidth label="Contagem" size="small"
+                          value={settings[`landingCard${n}Count`]}
+                          onChange={(e) => handleChangeDebounced(`landingCard${n}Count`, e.target.value)}
+                          placeholder="Ex: 150+"
+                        />
+                      </Stack>
+                    </SubCard>
                   </Grid>
-                </>
-              )}
-            </Stack>
-          </SubCard>
+                ))}
+              </Grid>
+            )}
+          </Stack>
+        </SubCard>
+      </TabPanel>
 
-          <SubCard title="Seção de Planos">
-            <Stack spacing={3}>
-              <FormControlLabel
-                control={
-                  <Switch
-                    checked={settings.landingShowPlans === 'true'}
-                    onChange={(e) => handleSaveImmediate('landingShowPlans', e.target.checked ? 'true' : 'false')}
-                    color="primary"
-                  />
-                }
-                label="Exibir seção de Planos na landing page"
-              />
-              {settings.landingShowPlans === 'true' && (
+      {/* Tab 3: Personalização (CustomizeSection) */}
+      <TabPanel value={tabValue} index={3}>
+        <SubCard title="Seção de Personalização" secondary={<RestoreButton defaults={DEFAULTS_TAB_CUSTOMIZE} label="Personalização" />}>
+          <Stack spacing={3}>
+            <FormControlLabel
+              control={
+                <Switch
+                  checked={settings.landingShowCustomize === 'true'}
+                  onChange={(e) => handleSaveImmediate('landingShowCustomize', e.target.checked ? 'true' : 'false')}
+                  color="primary"
+                />
+              }
+              label="Exibir seção de Personalização na landing page"
+            />
+            {settings.landingShowCustomize === 'true' && (
+              <>
+                <Divider />
+                <Typography variant="subtitle1">Bloco 1</Typography>
+                <Grid container spacing={2}>
+                  <Grid size={{ xs: 12, md: 8 }}>
+                    <Stack spacing={2}>
+                      <TextField
+                        fullWidth label="Título (Bloco 1)" size="small"
+                        value={settings.landingCustomizeTitle1}
+                        onChange={(e) => handleChangeDebounced('landingCustomizeTitle1', e.target.value)}
+                        placeholder="Ex: Powerful & Easy to Customize"
+                      />
+                      <TextField
+                        fullWidth label="Descrição (Bloco 1)" size="small" multiline rows={2}
+                        value={settings.landingCustomizeDescription1}
+                        onChange={(e) => handleChangeDebounced('landingCustomizeDescription1', e.target.value)}
+                      />
+                    </Stack>
+                  </Grid>
+                  <Grid size={{ xs: 12, md: 4 }}>
+                    <Box sx={{ display: 'flex', justifyContent: 'center' }}>
+                      <ImageUpload
+                        label="Imagem Bloco 1"
+                        value={settings.landingCustomizeImage1}
+                        onUpload={(f) => handleUploadLandingImage(f, 'Customize1')}
+                        onDelete={() => handleDeleteImage('landingCustomizeImage1')}
+                        uploading={uploading.landingCustomizeImage1}
+                      />
+                    </Box>
+                  </Grid>
+                </Grid>
+                <JsonListEditor
+                  label="Itens do Checklist (Bloco 1)"
+                  value={settings.landingCustomizeItems1}
+                  onChange={(v) => handleChangeDebounced('landingCustomizeItems1', v)}
+                  fields={null}
+                />
+
+                <Divider />
+                <Typography variant="subtitle1">Bloco 2</Typography>
+                <Grid container spacing={2}>
+                  <Grid size={{ xs: 12, md: 8 }}>
+                    <Stack spacing={2}>
+                      <TextField
+                        fullWidth label="Título (Bloco 2)" size="small"
+                        value={settings.landingCustomizeTitle2}
+                        onChange={(e) => handleChangeDebounced('landingCustomizeTitle2', e.target.value)}
+                        placeholder="Ex: Design Figma"
+                      />
+                      <TextField
+                        fullWidth label="Descrição (Bloco 2)" size="small" multiline rows={2}
+                        value={settings.landingCustomizeDescription2}
+                        onChange={(e) => handleChangeDebounced('landingCustomizeDescription2', e.target.value)}
+                      />
+                    </Stack>
+                  </Grid>
+                  <Grid size={{ xs: 12, md: 4 }}>
+                    <Box sx={{ display: 'flex', justifyContent: 'center' }}>
+                      <ImageUpload
+                        label="Imagem Bloco 2"
+                        value={settings.landingCustomizeImage2}
+                        onUpload={(f) => handleUploadLandingImage(f, 'Customize2')}
+                        onDelete={() => handleDeleteImage('landingCustomizeImage2')}
+                        uploading={uploading.landingCustomizeImage2}
+                      />
+                    </Box>
+                  </Grid>
+                </Grid>
+                <JsonListEditor
+                  label="Itens do Checklist (Bloco 2)"
+                  value={settings.landingCustomizeItems2}
+                  onChange={(v) => handleChangeDebounced('landingCustomizeItems2', v)}
+                  fields={null}
+                />
+              </>
+            )}
+          </Stack>
+        </SubCard>
+      </TabPanel>
+
+      {/* Tab 4: Features */}
+      <TabPanel value={tabValue} index={4}>
+        <SubCard title="Seção de Features" secondary={<RestoreButton defaults={DEFAULTS_TAB_FEATURES} label="Features" />}>
+          <Stack spacing={3}>
+            <FormControlLabel
+              control={
+                <Switch
+                  checked={settings.landingShowFeatures === 'true'}
+                  onChange={(e) => handleSaveImmediate('landingShowFeatures', e.target.checked ? 'true' : 'false')}
+                  color="primary"
+                />
+              }
+              label="Exibir seção de Features na landing page"
+            />
+            {settings.landingShowFeatures === 'true' && (
+              <>
+                <TextField
+                  fullWidth label="Título da Seção" size="small"
+                  value={settings.landingFeaturesTitle}
+                  onChange={(e) => handleChangeDebounced('landingFeaturesTitle', e.target.value)}
+                  placeholder="Ex: Recursos Incríveis"
+                />
+                <TextField
+                  fullWidth label="Subtítulo da Seção" size="small"
+                  value={settings.landingFeaturesSubtitle}
+                  onChange={(e) => handleChangeDebounced('landingFeaturesSubtitle', e.target.value)}
+                  placeholder="Ex: Tudo que você precisa para seu projeto"
+                />
+                <Divider />
+                <Typography variant="subtitle2" color="text.secondary">Features (6 cards)</Typography>
+                <Grid container spacing={2}>
+                  {[1, 2, 3, 4, 5, 6].map((n) => {
+                    const imgKey = n <= 3 ? `landingFeatureImage${n}` : `landingFeature${n}Image`;
+                    return (
+                      <Grid key={n} size={{ xs: 12, md: 6 }}>
+                        <SubCard title={`Feature ${n}`}>
+                          <Stack spacing={2}>
+                            <TextField
+                              fullWidth label="Título" size="small"
+                              value={settings[`landingFeature${n}Title`]}
+                              onChange={(e) => handleChangeDebounced(`landingFeature${n}Title`, e.target.value)}
+                            />
+                            <TextField
+                              fullWidth label="Descrição" size="small" multiline rows={2}
+                              value={settings[`landingFeature${n}Caption`]}
+                              onChange={(e) => handleChangeDebounced(`landingFeature${n}Caption`, e.target.value)}
+                            />
+                            <Box sx={{ display: 'flex', justifyContent: 'center' }}>
+                              <ImageUpload
+                                label={`Imagem Feature ${n}`}
+                                value={settings[imgKey]}
+                                onUpload={(f) => handleUploadLandingImage(f, `Feature${n}`)}
+                                onDelete={() => handleDeleteImage(imgKey)}
+                                uploading={uploading[imgKey]}
+                              />
+                            </Box>
+                          </Stack>
+                        </SubCard>
+                      </Grid>
+                    );
+                  })}
+                </Grid>
+              </>
+            )}
+          </Stack>
+        </SubCard>
+      </TabPanel>
+
+      {/* Tab 5: Apps (PreBuildDashBoard) */}
+      <TabPanel value={tabValue} index={5}>
+        <SubCard title="Seção de Apps (Dashboard)" secondary={<RestoreButton defaults={DEFAULTS_TAB_APPS} label="Apps" />}>
+          <Stack spacing={3}>
+            <FormControlLabel
+              control={
+                <Switch
+                  checked={settings.landingShowApps === 'true'}
+                  onChange={(e) => handleSaveImmediate('landingShowApps', e.target.checked ? 'true' : 'false')}
+                  color="primary"
+                />
+              }
+              label="Exibir seção de Apps na landing page"
+            />
+            {settings.landingShowApps === 'true' && (
+              <>
                 <Grid container spacing={2}>
                   <Grid size={{ xs: 12, md: 6 }}>
                     <TextField
-                      fullWidth label="Título da Seção" size="small"
-                      value={settings.landingPlansTitle}
-                      onChange={(e) => handleChangeDebounced('landingPlansTitle', e.target.value)}
-                      placeholder="Ex: Nossos Planos"
+                      fullWidth label="Título" size="small"
+                      value={settings.landingAppsTitle}
+                      onChange={(e) => handleChangeDebounced('landingAppsTitle', e.target.value)}
+                      placeholder="Ex: Explore Starter Apps"
                     />
                   </Grid>
                   <Grid size={{ xs: 12, md: 6 }}>
                     <TextField
                       fullWidth label="Subtítulo" size="small"
-                      value={settings.landingPlansSubtitle}
-                      onChange={(e) => handleChangeDebounced('landingPlansSubtitle', e.target.value)}
-                      placeholder="Ex: Escolha o plano ideal para você"
+                      value={settings.landingAppsSubtitle}
+                      onChange={(e) => handleChangeDebounced('landingAppsSubtitle', e.target.value)}
+                      placeholder="Ex: Aplicações pré-construídas"
                     />
                   </Grid>
                 </Grid>
-              )}
-            </Stack>
-          </SubCard>
-        </Stack>
+                <Divider />
+                <JsonListEditor
+                  label="Itens do Carrossel (título + URL da imagem)"
+                  value={settings.landingAppsItems}
+                  onChange={(v) => handleChangeDebounced('landingAppsItems', v)}
+                  fields={[
+                    { key: 'title', label: 'Título' },
+                    { key: 'image', label: 'URL da Imagem' }
+                  ]}
+                />
+              </>
+            )}
+          </Stack>
+        </SubCard>
       </TabPanel>
 
-      {/* Tab 3: Footer */}
-      <TabPanel value={tabValue} index={3}>
-        <SubCard title="Footer da Landing Page">
+      {/* Tab 6: Depoimentos (PeopleSection) */}
+      <TabPanel value={tabValue} index={6}>
+        <SubCard title="Seção de Depoimentos" secondary={<RestoreButton defaults={DEFAULTS_TAB_TESTIMONIALS} label="Depoimentos" />}>
+          <Stack spacing={3}>
+            <FormControlLabel
+              control={
+                <Switch
+                  checked={settings.landingShowTestimonials === 'true'}
+                  onChange={(e) => handleSaveImmediate('landingShowTestimonials', e.target.checked ? 'true' : 'false')}
+                  color="primary"
+                />
+              }
+              label="Exibir seção de Depoimentos na landing page"
+            />
+            {settings.landingShowTestimonials === 'true' && (
+              <>
+                <Grid container spacing={2}>
+                  <Grid size={{ xs: 12, md: 6 }}>
+                    <TextField
+                      fullWidth label="Título" size="small"
+                      value={settings.landingTestimonialsTitle}
+                      onChange={(e) => handleChangeDebounced('landingTestimonialsTitle', e.target.value)}
+                      placeholder="Ex: O que dizem nossos clientes"
+                    />
+                  </Grid>
+                  <Grid size={{ xs: 12, md: 6 }}>
+                    <TextField
+                      fullWidth label="Subtítulo" size="small"
+                      value={settings.landingTestimonialsSubtitle}
+                      onChange={(e) => handleChangeDebounced('landingTestimonialsSubtitle', e.target.value)}
+                      placeholder="Ex: Depoimentos reais"
+                    />
+                  </Grid>
+                </Grid>
+                <Divider />
+                <JsonListEditor
+                  label="Depoimentos (nome, cargo, avaliação)"
+                  value={settings.landingTestimonialsItems}
+                  onChange={(v) => handleChangeDebounced('landingTestimonialsItems', v)}
+                  fields={[
+                    { key: 'name', label: 'Nome' },
+                    { key: 'role', label: 'Cargo / Empresa' },
+                    { key: 'review', label: 'Depoimento', multiline: true }
+                  ]}
+                />
+              </>
+            )}
+          </Stack>
+        </SubCard>
+      </TabPanel>
+
+      {/* Tab 7: Startup */}
+      <TabPanel value={tabValue} index={7}>
+        <SubCard title="Seção Startup (Texto Rotativo)" secondary={<RestoreButton defaults={DEFAULTS_TAB_STARTUP} label="Startup" />}>
+          <Stack spacing={3}>
+            <FormControlLabel
+              control={
+                <Switch
+                  checked={settings.landingShowStartup === 'true'}
+                  onChange={(e) => handleSaveImmediate('landingShowStartup', e.target.checked ? 'true' : 'false')}
+                  color="primary"
+                />
+              }
+              label="Exibir seção Startup na landing page"
+            />
+            {settings.landingShowStartup === 'true' && (
+              <>
+                <TextField
+                  fullWidth label="Título Estático" size="small"
+                  value={settings.landingStartupTitle}
+                  onChange={(e) => handleChangeDebounced('landingStartupTitle', e.target.value)}
+                  placeholder="Ex: Choose Berry for"
+                />
+                <Divider />
+                <JsonListEditor
+                  label="Textos Rotativos (cada item é um texto que aparece no slider)"
+                  value={settings.landingStartupItems}
+                  onChange={(v) => handleChangeDebounced('landingStartupItems', v)}
+                  fields={null}
+                />
+              </>
+            )}
+          </Stack>
+        </SubCard>
+      </TabPanel>
+
+      {/* Tab 8: Frameworks */}
+      <TabPanel value={tabValue} index={8}>
+        <SubCard title="Seção de Frameworks" secondary={<RestoreButton defaults={DEFAULTS_TAB_FRAMEWORKS} label="Frameworks" />}>
+          <Stack spacing={3}>
+            <FormControlLabel
+              control={
+                <Switch
+                  checked={settings.landingShowFrameworks === 'true'}
+                  onChange={(e) => handleSaveImmediate('landingShowFrameworks', e.target.checked ? 'true' : 'false')}
+                  color="primary"
+                />
+              }
+              label="Exibir seção de Frameworks na landing page"
+            />
+            {settings.landingShowFrameworks === 'true' && (
+              <>
+                <Grid container spacing={2}>
+                  <Grid size={{ xs: 12, md: 6 }}>
+                    <TextField
+                      fullWidth label="Título" size="small"
+                      value={settings.landingFrameworksTitle}
+                      onChange={(e) => handleChangeDebounced('landingFrameworksTitle', e.target.value)}
+                      placeholder="Ex: Technologies we support"
+                    />
+                  </Grid>
+                  <Grid size={{ xs: 12, md: 6 }}>
+                    <TextField
+                      fullWidth label="Subtítulo" size="small"
+                      value={settings.landingFrameworksSubtitle}
+                      onChange={(e) => handleChangeDebounced('landingFrameworksSubtitle', e.target.value)}
+                      placeholder="Ex: Frameworks e tecnologias"
+                    />
+                  </Grid>
+                </Grid>
+                <Divider />
+                <JsonListEditor
+                  label="Frameworks (título, URL do logo, link)"
+                  value={settings.landingFrameworksItems}
+                  onChange={(v) => handleChangeDebounced('landingFrameworksItems', v)}
+                  fields={[
+                    { key: 'title', label: 'Título' },
+                    { key: 'logo', label: 'URL do Logo' },
+                    { key: 'link', label: 'Link' }
+                  ]}
+                />
+              </>
+            )}
+          </Stack>
+        </SubCard>
+      </TabPanel>
+
+      {/* Tab 9: Planos */}
+      <TabPanel value={tabValue} index={9}>
+        <SubCard title="Seção de Planos" secondary={<RestoreButton defaults={DEFAULTS_TAB_PLANS} label="Planos" />}>
+          <Stack spacing={3}>
+            <FormControlLabel
+              control={
+                <Switch
+                  checked={settings.landingShowPlans === 'true'}
+                  onChange={(e) => handleSaveImmediate('landingShowPlans', e.target.checked ? 'true' : 'false')}
+                  color="primary"
+                />
+              }
+              label="Exibir seção de Planos na landing page"
+            />
+            {settings.landingShowPlans === 'true' && (
+              <Grid container spacing={2}>
+                <Grid size={{ xs: 12, md: 6 }}>
+                  <TextField
+                    fullWidth label="Título da Seção" size="small"
+                    value={settings.landingPlansTitle}
+                    onChange={(e) => handleChangeDebounced('landingPlansTitle', e.target.value)}
+                    placeholder="Ex: Nossos Planos"
+                  />
+                </Grid>
+                <Grid size={{ xs: 12, md: 6 }}>
+                  <TextField
+                    fullWidth label="Subtítulo" size="small"
+                    value={settings.landingPlansSubtitle}
+                    onChange={(e) => handleChangeDebounced('landingPlansSubtitle', e.target.value)}
+                    placeholder="Ex: Escolha o plano ideal para você"
+                  />
+                </Grid>
+              </Grid>
+            )}
+          </Stack>
+        </SubCard>
+      </TabPanel>
+
+      {/* Tab 10: Footer */}
+      <TabPanel value={tabValue} index={10}>
+        <SubCard title="Footer da Landing Page" secondary={<RestoreButton defaults={DEFAULTS_TAB_FOOTER} label="Footer" />}>
           <Stack spacing={3}>
             <FormControlLabel
               control={
@@ -792,29 +1511,22 @@ export default function WhitelabelPage() {
                     />
                   </Grid>
                 </Grid>
+                <Divider />
+                <FooterColumnsEditor
+                  value={settings.landingFooterColumns}
+                  onChange={(v) => handleChangeDebounced('landingFooterColumns', v)}
+                />
               </>
             )}
           </Stack>
         </SubCard>
       </TabPanel>
 
-      {/* Tab 4: Cores */}
-      <TabPanel value={tabValue} index={4}>
+      {/* Tab 11: Cores */}
+      <TabPanel value={tabValue} index={11}>
         <SubCard
           title="Cores da Landing Page"
-          secondary={
-            <Tooltip title="Restaurar cores padrão">
-              <Button
-                variant="outlined"
-                size="small"
-                startIcon={<IconRotateClockwise size={16} stroke={1.5} />}
-                onClick={handleRestoreDefaultColors}
-                sx={{ textTransform: 'none' }}
-              >
-                Restaurar Padrão
-              </Button>
-            </Tooltip>
-          }
+          secondary={<RestoreButton defaults={DEFAULT_LANDING_COLORS} label="Cores" />}
         >
           <Typography variant="body2" color="text.secondary" sx={{ mb: 3 }}>
             Personalize as cores da sua landing page. Deixe em branco para usar as cores padrão do tema.
@@ -884,6 +1596,28 @@ export default function WhitelabelPage() {
           {snackbar.message}
         </Alert>
       </Snackbar>
+    </>
+  );
+
+  if (embedded) return content;
+
+  return (
+    <MainCard
+      title={
+        <Stack direction="row" spacing={1} sx={{ alignItems: 'center' }}>
+          <IconPalette size={20} stroke={1.5} />
+          <Typography variant="h3">Whitelabel</Typography>
+        </Stack>
+      }
+      secondary={
+        <Tooltip title="Recarregar">
+          <IconButton onClick={fetchSettings}>
+            <IconRefresh size={20} stroke={1.5} />
+          </IconButton>
+        </Tooltip>
+      }
+    >
+      {content}
     </MainCard>
   );
 }

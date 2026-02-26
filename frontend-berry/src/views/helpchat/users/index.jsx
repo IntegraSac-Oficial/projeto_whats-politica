@@ -61,7 +61,7 @@ import ChatBubbleTwoToneIcon from '@mui/icons-material/ChatBubbleTwoTone';
 import PersonIcon from '@mui/icons-material/Person';
 import AdminPanelSettingsIcon from '@mui/icons-material/AdminPanelSettings';
 import MoreHorizOutlinedIcon from '@mui/icons-material/MoreHorizOutlined';
-import { IconList, IconLayoutGrid, IconMail, IconClock, IconEdit, IconTrash, IconCamera } from '@tabler/icons-react';
+import { IconList, IconLayoutGrid, IconMail, IconClock, IconEdit, IconTrash, IconCamera, IconPhoto } from '@tabler/icons-react';
 
 // ==============================|| HELPERS ||============================== //
 
@@ -133,11 +133,26 @@ const reducer = (state, action) => {
 const UserCard = ({ user, onEdit, onDelete }) => {
   const theme = useTheme();
   const [anchorEl, setAnchorEl] = useState(null);
+  const coverInputRef = useRef(null);
 
   const handleMenuClick = (event) => { event.stopPropagation(); setAnchorEl(event.currentTarget); };
   const handleMenuClose = () => setAnchorEl(null);
   const handleEdit = () => { handleMenuClose(); onEdit && onEdit(user); };
   const handleDelete = () => { handleMenuClose(); onDelete && onDelete(user); };
+
+  const handleCoverChange = async (event) => {
+    const file = event.target.files?.[0];
+    if (!file) return;
+    try {
+      const formData = new FormData();
+      formData.append('typeArch', 'user');
+      formData.append('coverImage', file);
+      await api.post(`/users/${user.id}/cover-upload`, formData);
+    } catch (err) {
+      console.error('Erro ao atualizar capa:', err);
+    }
+    event.target.value = '';
+  };
 
   const getAvatarUrl = () => {
     if (user.profileImage) {
@@ -146,81 +161,159 @@ const UserCard = ({ user, onEdit, onDelete }) => {
     return null;
   };
 
+  const getCoverUrl = () => {
+    if (user.coverImage) {
+      return `${getBackendUrl()}/public/company${user.companyId}/user/${user.coverImage}`;
+    }
+    return null;
+  };
+
   const canDelete = !(user.id === 1 && user.companyId === 1);
+  const isAdmin = user.profile === 'admin';
+  const coverUrl = getCoverUrl();
 
   return (
     <Card
       sx={{
-        p: 2, bgcolor: 'grey.50', border: '1px solid',
-        borderColor: user.online ? 'success.light' : 'grey.100',
-        ...theme.applyStyles('dark', { bgcolor: 'dark.main', border: 'none' }),
+        bgcolor: 'grey.50',
+        ...theme.applyStyles('dark', { bgcolor: 'background.default' }),
+        border: '1px solid',
+        borderColor: 'divider',
+        textAlign: 'center',
+        overflow: 'visible',
+        position: 'relative',
+        height: '100%',
+        display: 'flex',
+        flexDirection: 'column',
         '&:hover': { borderColor: 'primary.main' }
       }}
     >
-      <Grid container spacing={gridSpacing}>
-        <Grid size={12}>
-          <Grid container spacing={gridSpacing}>
-            <Grid size="grow">
-              <Box sx={{ position: 'relative', display: 'inline-block' }}>
-                <Avatar alt={user.name} src={getAvatarUrl()} sx={{ width: 72, height: 72 }}>
-                  {user.name?.[0]?.toUpperCase()}
-                </Avatar>
-                <Box sx={{ position: 'absolute', bottom: 4, right: 4, width: 16, height: 16, borderRadius: '50%', bgcolor: user.online ? 'success.main' : 'grey.400', border: '2px solid', borderColor: 'background.paper' }} />
-              </Box>
-            </Grid>
-            <Grid>
-              <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.5 }}>
-                <Chip label={user.profile === 'admin' ? 'Admin' : 'Usuário'} size="small" color={user.profile === 'admin' ? 'primary' : 'default'} icon={user.profile === 'admin' ? <AdminPanelSettingsIcon /> : <PersonIcon />} />
-                <IconButton size="small" onClick={handleMenuClick}>
-                  <MoreHorizOutlinedIcon fontSize="small" sx={{ color: 'grey.500' }} />
-                </IconButton>
-              </Box>
-              <Menu anchorEl={anchorEl} open={Boolean(anchorEl)} onClose={handleMenuClose} anchorOrigin={{ vertical: 'bottom', horizontal: 'right' }} transformOrigin={{ vertical: 'top', horizontal: 'right' }}>
-                <MenuItem onClick={handleEdit}><IconEdit size={18} style={{ marginRight: 8 }} />Editar</MenuItem>
-                {canDelete && <MenuItem onClick={handleDelete} sx={{ color: 'error.main' }}><IconTrash size={18} style={{ marginRight: 8 }} />Excluir</MenuItem>}
-              </Menu>
-            </Grid>
-          </Grid>
-        </Grid>
-        <Grid size={12}>
-          <Stack direction="row" alignItems="center" spacing={1}>
-            <Typography variant="h4">{user.name}</Typography>
-            {user.online ? <Chip label="Online" size="small" color="success" sx={{ height: 20 }} /> : <Chip label="Offline" size="small" sx={{ height: 20 }} />}
-          </Stack>
-        </Grid>
-        <Grid size={12}>
-          <Stack direction="row" alignItems="center" spacing={1}>
-            <IconMail size={16} color="#9e9e9e" />
-            <Typography variant="body2" color="textSecondary" noWrap>{user.email}</Typography>
-          </Stack>
-        </Grid>
-        <Grid size={12}>
-          <Stack direction="row" alignItems="center" spacing={1}>
-            <IconClock size={16} color="#9e9e9e" />
-            <Typography variant="body2" color="textSecondary">{user.startWork} - {user.endWork}</Typography>
-          </Stack>
-        </Grid>
-        {user.queues && user.queues.length > 0 && (
+      {/* Banner */}
+      <Box
+        sx={{
+          height: 125,
+          borderRadius: '11px 11px 0 0',
+          position: 'relative',
+          overflow: 'hidden',
+          ...(coverUrl
+            ? { backgroundImage: `url(${coverUrl})`, backgroundSize: 'contain', backgroundPosition: 'center', backgroundRepeat: 'no-repeat', backgroundColor: 'rgba(0,0,0,0.3)' }
+            : {
+                background: isAdmin
+                  ? `linear-gradient(135deg, ${theme.vars.palette.primary.dark} 0%, ${theme.vars.palette.primary.main} 50%, ${theme.vars.palette.primary.light} 100%)`
+                  : `linear-gradient(135deg, ${theme.vars.palette.grey[600]} 0%, ${theme.vars.palette.grey[400]} 50%, ${theme.vars.palette.grey[300]} 100%)`,
+                ...theme.applyStyles('dark', {
+                  background: isAdmin
+                    ? `linear-gradient(135deg, ${theme.vars.palette.primary.dark} 0%, ${theme.vars.palette.primary.main} 100%)`
+                    : `linear-gradient(135deg, ${theme.vars.palette.dark.dark} 0%, ${theme.vars.palette.dark.main} 100%)`
+                })
+              }
+          )
+        }}
+      >
+        {/* Cover change button */}
+        <IconButton
+          size="small"
+          onClick={() => coverInputRef.current?.click()}
+          sx={{ position: 'absolute', bottom: 6, left: 6, color: 'rgba(255,255,255,0.8)', bgcolor: 'rgba(0,0,0,0.25)', '&:hover': { color: '#fff', bgcolor: 'rgba(0,0,0,0.45)' } }}
+        >
+          <IconPhoto size={16} />
+        </IconButton>
+        <input ref={coverInputRef} type="file" accept="image/*" hidden onChange={handleCoverChange} />
+      </Box>
+
+      {/* Menu button - absolute top right */}
+      <IconButton
+        size="small"
+        onClick={handleMenuClick}
+        sx={{ position: 'absolute', top: 8, right: 8, color: 'rgba(255,255,255,0.8)', '&:hover': { color: '#fff', bgcolor: 'rgba(255,255,255,0.15)' } }}
+      >
+        <MoreHorizOutlinedIcon fontSize="small" />
+      </IconButton>
+      <Menu anchorEl={anchorEl} open={Boolean(anchorEl)} onClose={handleMenuClose} anchorOrigin={{ vertical: 'bottom', horizontal: 'right' }} transformOrigin={{ vertical: 'top', horizontal: 'right' }}>
+        <MenuItem onClick={handleEdit}><IconEdit size={18} style={{ marginRight: 8 }} />Editar</MenuItem>
+        {canDelete && <MenuItem onClick={handleDelete} sx={{ color: 'error.main' }}><IconTrash size={18} style={{ marginRight: 8 }} />Excluir</MenuItem>}
+      </Menu>
+
+      {/* Card Content */}
+      <CardContent sx={{ p: 2, pb: '16px !important', flexGrow: 1, display: 'flex', flexDirection: 'column' }}>
+        <Grid container spacing={gridSpacing} sx={{ flexGrow: 1, alignContent: 'flex-start' }}>
+          {/* Avatar overlapping banner */}
           <Grid size={12}>
-            <Box sx={{ display: 'flex', gap: 0.5, flexWrap: 'wrap' }}>
-              {user.queues.slice(0, 3).map((queue) => (
-                <Chip key={queue.id} label={queue.name} size="small" sx={{ backgroundColor: queue.color || '#1976d2', color: '#fff', fontSize: '0.7rem', height: 20 }} />
-              ))}
-              {user.queues.length > 3 && <Chip label={`+${user.queues.length - 3}`} size="small" sx={{ fontSize: '0.7rem', height: 20 }} />}
+            <Box sx={{ position: 'relative', display: 'inline-block', mt: '-55px' }}>
+              <Avatar alt={user.name} src={getAvatarUrl()} sx={{ width: 72, height: 72, border: '3px solid', borderColor: 'background.paper', margin: '0 auto' }}>
+                {user.name?.[0]?.toUpperCase()}
+              </Avatar>
+              <Box
+                sx={{
+                  position: 'absolute', bottom: 2, right: 2,
+                  width: 14, height: 14, borderRadius: '50%',
+                  bgcolor: user.online ? 'success.main' : 'grey.400',
+                  border: '2px solid', borderColor: 'background.paper'
+                }}
+              />
             </Box>
           </Grid>
-        )}
-        <Grid size={12}>
-          <Grid container spacing={1}>
-            <Grid size={6}>
-              <Button variant="outlined" fullWidth startIcon={<IconEdit size={18} />} onClick={() => onEdit && onEdit(user)}>Editar</Button>
+
+          {/* Name */}
+          <Grid size={12}>
+            <Typography variant="h4">{user.name}</Typography>
+          </Grid>
+
+          {/* Email */}
+          <Grid size={12}>
+            <Stack direction="row" justifyContent="center" alignItems="center" spacing={0.5}>
+              <IconMail size={14} color="#9e9e9e" />
+              <Typography variant="body2" color="textSecondary" noWrap>{user.email}</Typography>
+            </Stack>
+          </Grid>
+
+          {/* Profile chip + status */}
+          <Grid size={12}>
+            <Stack direction="row" justifyContent="center" spacing={1}>
+              <Chip
+                label={isAdmin ? 'Admin' : 'Usuário'}
+                size="small"
+                color={isAdmin ? 'primary' : 'default'}
+                icon={isAdmin ? <AdminPanelSettingsIcon /> : <PersonIcon />}
+              />
+              {user.online
+                ? <Chip label="Online" size="small" color="success" sx={{ height: 24 }} />
+                : <Chip label="Offline" size="small" sx={{ height: 24 }} />
+              }
+            </Stack>
+          </Grid>
+
+          {/* Work hours */}
+          <Grid size={12}>
+            <Stack direction="row" justifyContent="center" alignItems="center" spacing={0.5}>
+              <IconClock size={14} color="#9e9e9e" />
+              <Typography variant="caption" color="textSecondary">{user.startWork} - {user.endWork}</Typography>
+            </Stack>
+          </Grid>
+
+          {/* Queue chips */}
+          {user.queues && user.queues.length > 0 && (
+            <Grid size={12}>
+              <Box sx={{ display: 'flex', gap: 0.5, flexWrap: 'wrap', justifyContent: 'center' }}>
+                {user.queues.slice(0, 3).map((queue) => (
+                  <Chip key={queue.id} label={queue.name} size="small" sx={{ backgroundColor: queue.color || '#1976d2', color: '#fff', fontSize: '0.7rem', height: 20 }} />
+                ))}
+                {user.queues.length > 3 && <Chip label={`+${user.queues.length - 3}`} size="small" sx={{ fontSize: '0.7rem', height: 20 }} />}
+              </Box>
             </Grid>
-            <Grid size={6}>
-              <Button variant="outlined" color="secondary" fullWidth startIcon={<ChatBubbleTwoToneIcon />}>Mensagem</Button>
-            </Grid>
+          )}
+        </Grid>
+
+        {/* Action buttons - always at bottom */}
+        <Grid container spacing={1} sx={{ mt: 'auto', pt: 2 }}>
+          <Grid size={6}>
+            <Button variant="outlined" fullWidth size="small" startIcon={<IconEdit size={16} />} onClick={() => onEdit && onEdit(user)}>Editar</Button>
+          </Grid>
+          <Grid size={6}>
+            <Button variant="outlined" color="secondary" fullWidth size="small" startIcon={<ChatBubbleTwoToneIcon sx={{ fontSize: '16px' }} />}>Mensagem</Button>
           </Grid>
         </Grid>
-      </Grid>
+      </CardContent>
     </Card>
   );
 };
@@ -486,7 +579,7 @@ const HelpChatUsers = () => {
               {stableSort(filteredUsers, getComparator(order, orderBy))
                 .slice(page * rowsPerPage, page * rowsPerPage + rowsPerPage)
                 .map((user) => (
-                  <Grid key={user.id} size={{ xs: 12, sm: 6, md: 4, lg: 3 }}>
+                  <Grid key={user.id} size={{ xs: 12, sm: 6, md: 4, lg: 3 }} sx={{ display: 'flex' }}>
                     <UserCard user={user} onEdit={handleOpenUserModal} onDelete={(u) => { setDeletingUser(u); setDeleteModalOpen(true); }} />
                   </Grid>
                 ))}

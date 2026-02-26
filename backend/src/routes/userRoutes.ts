@@ -34,6 +34,19 @@ userRoutes.delete(
   UserController.deleteMedia
 );
 
+userRoutes.post(
+  "/users/:userId/cover-upload",
+  isAuth,
+  upload.array("coverImage"),
+  UserController.coverUpload
+);
+
+userRoutes.delete(
+  "/users/:userId/cover-upload",
+  isAuth,
+  UserController.deleteCover
+);
+
 userRoutes.put(
   "/users/toggleChangeWidht/:userId",
   isAuth,

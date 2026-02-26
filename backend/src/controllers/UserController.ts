@@ -424,6 +424,78 @@ export const deleteMedia = async (
   }
 };
 
+export const coverUpload = async (
+  req: Request,
+  res: Response
+): Promise<Response> => {
+  const { userId } = req.params;
+  const { companyId } = req.user;
+  const files = req.files as Express.Multer.File[];
+  const file = head(files);
+
+  try {
+    let user = await User.findByPk(userId);
+    user.coverImage = file.filename.replace("/", "-");
+
+    await user.save();
+
+    user = await ShowUserService(userId, companyId);
+
+    const io = getIO();
+    io.of(String(companyId)).emit(`company-${companyId}-user`, {
+      action: "update",
+      user
+    });
+
+    return res.status(200).json({ user, message: "Capa atualizada" });
+  } catch (err: any) {
+    throw new AppError(err.message);
+  }
+};
+
+export const deleteCover = async (
+  req: Request,
+  res: Response
+): Promise<Response> => {
+  try {
+    const { userId } = req.params;
+    const { companyId } = req.user;
+
+    const user = await User.findByPk(userId);
+    if (!user) {
+      throw new AppError("ERR_USER_NOT_FOUND", 404);
+    }
+
+    if (!user.coverImage) {
+      return res.status(400).json({ error: "User has no cover image" });
+    }
+
+    const imagePath = path.join(
+      uploadConfig.directory,
+      `company${user.companyId}`,
+      "user",
+      user.coverImage
+    );
+
+    if (fs.existsSync(imagePath)) {
+      fs.unlinkSync(imagePath);
+    }
+
+    user.coverImage = null;
+    await user.save();
+
+    const io = getIO();
+    io.of(String(companyId)).emit(`company-${companyId}-user`, {
+      action: "update",
+      user
+    });
+
+    return res.status(200).json({ message: "Capa removida" });
+  } catch (err: any) {
+    throw new AppError(err.message);
+  }
+};
+
 export const toggleChangeWidht = async (
   req: Request,
   res: Response

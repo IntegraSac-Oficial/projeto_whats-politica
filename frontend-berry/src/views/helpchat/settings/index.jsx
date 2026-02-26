@@ -1,6 +1,5 @@
 import PropTypes from 'prop-types';
 import { useState, useEffect, useCallback, useMemo, memo, useRef } from 'react';
-import { getBackendUrl } from 'config';
 
 // material-ui
 import { useTheme } from '@mui/material/styles';
@@ -50,6 +49,7 @@ import SubCard from 'ui-component/cards/SubCard';
 import AnimateButton from 'ui-component/extended/AnimateButton';
 import api from 'services/api';
 import useAuth from 'hooks/useAuth';
+import WhitelabelPage from '../whitelabel';
 
 // assets
 import SettingsTwoToneIcon from '@mui/icons-material/SettingsTwoTone';
@@ -62,10 +62,6 @@ import EditTwoToneIcon from '@mui/icons-material/EditTwoTone';
 import DeleteTwoToneIcon from '@mui/icons-material/DeleteTwoTone';
 import SearchIcon from '@mui/icons-material/Search';
 import AddIcon from '@mui/icons-material/AddTwoTone';
-import CheckIcon from '@mui/icons-material/Check';
-import WebTwoToneIcon from '@mui/icons-material/WebTwoTone';
-import ViewCarouselTwoToneIcon from '@mui/icons-material/ViewCarouselTwoTone';
-import ArticleTwoToneIcon from '@mui/icons-material/ArticleTwoTone';
 import ExpandMoreIcon from '@mui/icons-material/ExpandMore';
 import FormatBoldIcon from '@mui/icons-material/FormatBold';
 import FormatItalicIcon from '@mui/icons-material/FormatItalic';
@@ -2320,322 +2316,14 @@ const HelpsTab = () => {
 };
 
 
-// ==============================|| SETTINGS - WHITELABEL TAB ||============================== //
+// ==============================|| SETTINGS - WHITELABEL TAB (REDIRECT) ||============================== //
 
-const BACKEND_URL = getBackendUrl();
+const WhitelabelTab = () => <WhitelabelPage embedded />;
 
-const PRESET_COLORS = [
-  { id: 'blue', value: '#2196f3' },
-  { id: 'purple', value: '#673ab7' },
-  { id: 'green', value: '#4caf50' },
-  { id: 'orange', value: '#ff9800' },
-  { id: 'red', value: '#f44336' },
-  { id: 'teal', value: '#009688' },
-  { id: 'indigo', value: '#3f51b5' },
-  { id: 'pink', value: '#e91e63' },
-];
 
-const WhitelabelTab = () => {
-  const theme = useTheme();
-  const [wlTab, setWlTab] = useState(0);
-  const [wlLoading, setWlLoading] = useState(true);
-  const [wlSaving, setWlSaving] = useState(false);
-  const [uploading, setUploading] = useState({});
-  const [wlSnackbar, setWlSnackbar] = useState({ open: false, message: '', severity: 'success' });
-  const [wlSettings, setWlSettings] = useState({
-    appName: '', appLogoLight: '', appLogoDark: '', appLogoFavicon: '',
-    primaryColorLight: '', primaryColorDark: '',
-    landingHeroTitle: '', landingHeroSubtitle: '', landingHeroDescription: '', landingCtaText: '', landingHeroImage: '',
-    landingShowFeatures: 'true', landingFeaturesTitle: '', landingFeatureImage1: '', landingFeatureImage2: '', landingFeatureImage3: '',
-    landingShowPlans: 'true', landingPlansTitle: '', landingPlansSubtitle: '',
-    landingFooterShow: 'true', landingFooterDescription: '', landingFooterCopyright: '', landingFooterIcon: '',
-    landingFooterSocialTwitter: '', landingFooterSocialLinkedin: '', landingFooterSocialInstagram: '', landingFooterSocialFacebook: '',
-    landingColorBackground: '', landingColorPrimary: '', landingColorTextPrimary: '', landingColorTextSecondary: '', landingColorBorder: ''
-  });
 
-  const showWlMessage = useCallback((message, severity = 'success') => setWlSnackbar({ open: true, message, severity }), []);
 
-  const fetchWlSettings = useCallback(async () => {
-    setWlLoading(true);
-    try {
-      const { data } = await api.get('/settings');
-      if (Array.isArray(data)) {
-        const mapped = {};
-        data.forEach(s => { if (s.key && s.key in wlSettings) mapped[s.key] = s.value || ''; });
-        setWlSettings(prev => ({ ...prev, ...mapped }));
-      }
-    } catch (err) {
-      console.error('Error fetching whitelabel settings:', err);
-    } finally {
-      setWlLoading(false);
-    }
-  }, []);
 
-  useEffect(() => { fetchWlSettings(); }, [fetchWlSettings]);
-
-  const handleWlChange = useCallback((key, value) => setWlSettings(prev => ({ ...prev, [key]: value })), []);
-
-  const handleWlSave = useCallback(async () => {
-    setWlSaving(true);
-    try {
-      for (const [key, value] of Object.entries(wlSettings)) {
-        await api.put(`/settings/${key}`, { value: String(value ?? '') });
-      }
-      showWlMessage('Configurações salvas com sucesso!');
-    } catch (err) {
-      console.error('Error saving whitelabel settings:', err);
-      showWlMessage('Erro ao salvar configurações', 'error');
-    } finally {
-      setWlSaving(false);
-    }
-  }, [wlSettings, showWlMessage]);
-
-  const handleUploadLogo = useCallback(async (file, mode) => {
-    const key = `appLogo${mode}`;
-    setUploading(prev => ({ ...prev, [key]: true }));
-    try {
-      const formData = new FormData();
-      formData.append('file', file);
-      formData.append('mode', mode);
-      const { data } = await api.post('/settings-whitelabel/logo', formData);
-      if (data) {
-        setWlSettings(prev => ({ ...prev, [key]: data }));
-        showWlMessage('Logo enviado!');
-      }
-    } catch (err) {
-      showWlMessage('Erro ao enviar logo', 'error');
-    } finally {
-      setUploading(prev => ({ ...prev, [key]: false }));
-    }
-  }, [showWlMessage]);
-
-  const handleUploadLandingImage = useCallback(async (file, imageType) => {
-    const keyMap = { Hero: 'landingHeroImage', Feature1: 'landingFeatureImage1', Feature2: 'landingFeatureImage2', Feature3: 'landingFeatureImage3' };
-    const key = keyMap[imageType];
-    setUploading(prev => ({ ...prev, [key]: true }));
-    try {
-      const formData = new FormData();
-      formData.append('file', file);
-      formData.append('imageType', imageType);
-      const { data } = await api.post('/settings-whitelabel/landing-image', formData);
-      if (data) {
-        setWlSettings(prev => ({ ...prev, [key]: data }));
-        showWlMessage('Imagem enviada!');
-      }
-    } catch (err) {
-      showWlMessage('Erro ao enviar imagem', 'error');
-    } finally {
-      setUploading(prev => ({ ...prev, [key]: false }));
-    }
-  }, [showWlMessage]);
-
-  const handleDeleteImage = useCallback(async (key) => {
-    setWlSettings(prev => ({ ...prev, [key]: '' }));
-    try { await api.put(`/settings/${key}`, { value: '' }); } catch (err) { console.error(err); }
-  }, []);
-
-  // Image Upload Component
-  const WlImageUpload = ({ value, onUpload, onDelete, label, width = 100, height = 100, isUploading }) => {
-    const inputRef = useRef(null);
-    // O arquivo pode estar na raiz do public ou em company{id}/
-    // Tenta primeiro na raiz, se não funcionar o browser vai mostrar erro
-    const imageUrl = value ? (value.startsWith('http') ? value : `${BACKEND_URL}/public/${value}`) : null;
-    return (
-      <Stack spacing={0.5} sx={{ alignItems: 'center' }}>
-        <Typography variant="caption" color="text.secondary">{label}</Typography>
-        <Box
-          sx={{ width, height, border: '2px dashed', borderColor: 'divider', borderRadius: 1, display: 'flex', alignItems: 'center', justifyContent: 'center', cursor: 'pointer', bgcolor: 'action.hover', position: 'relative', overflow: 'hidden', '&:hover .overlay': { opacity: 1 } }}
-          onClick={() => !isUploading && inputRef.current?.click()}
-        >
-          {isUploading ? <CircularProgress size={24} /> : imageUrl ? (
-            <>
-              <Box 
-                component="img" 
-                src={imageUrl} 
-                alt={label} 
-                sx={{ width: '100%', height: '100%', objectFit: 'contain' }}
-                onError={(e) => {
-                  // Se falhar, tenta com company1/
-                  const target = e.target;
-                  if (!target.src.includes('company')) {
-                    target.src = `${BACKEND_URL}/public/company1/${value}`;
-                  }
-                }}
-              />
-              <Box className="overlay" sx={{ position: 'absolute', inset: 0, bgcolor: 'rgba(0,0,0,0.5)', display: 'flex', alignItems: 'center', justifyContent: 'center', opacity: 0, transition: 'opacity 0.2s' }}>
-                <ImageIcon sx={{ color: 'white' }} />
-              </Box>
-            </>
-          ) : <ImageIcon sx={{ color: 'text.disabled' }} />}
-          <input ref={inputRef} type="file" accept="image/*" onChange={(e) => e.target.files?.[0] && onUpload(e.target.files[0])} style={{ display: 'none' }} />
-        </Box>
-        {value && !isUploading && <IconButton size="small" color="error" onClick={onDelete}><DeleteTwoToneIcon fontSize="small" /></IconButton>}
-      </Stack>
-    );
-  };
-
-  // Color Picker Component
-  const WlColorPicker = ({ value, onChange, label }) => {
-    const isPreset = PRESET_COLORS.some(c => c.value === value);
-    return (
-      <Stack spacing={0.5}>
-        <Typography variant="caption" color="text.secondary">{label}</Typography>
-        <Stack direction="row" spacing={0.5} sx={{ flexWrap: 'wrap' }}>
-          {PRESET_COLORS.map((color) => (
-            <Box
-              key={color.id}
-              sx={{ width: 28, height: 28, bgcolor: color.value, borderRadius: '50%', cursor: 'pointer', border: value === color.value ? '2px solid' : '2px solid transparent', borderColor: value === color.value ? 'primary.main' : 'transparent', display: 'flex', alignItems: 'center', justifyContent: 'center', '&:hover': { transform: 'scale(1.1)' } }}
-              onClick={() => onChange(color.value)}
-            >
-              {value === color.value && <CheckIcon sx={{ fontSize: 14, color: 'white' }} />}
-            </Box>
-          ))}
-          <Box sx={{ position: 'relative', width: 28, height: 28, borderRadius: '50%', bgcolor: !isPreset && value ? value : 'grey.400', overflow: 'hidden', cursor: 'pointer' }}>
-            <input type="color" value={value || '#2196f3'} onChange={(e) => onChange(e.target.value)} style={{ position: 'absolute', width: '100%', height: '100%', opacity: 0, cursor: 'pointer' }} />
-          </Box>
-          {value && <IconButton size="small" onClick={() => onChange('')}><DeleteTwoToneIcon fontSize="small" /></IconButton>}
-        </Stack>
-      </Stack>
-    );
-  };
-
-  if (wlLoading) return <Box sx={{ display: 'flex', justifyContent: 'center', py: 4 }}><CircularProgress /></Box>;
-
-  return (
-    <Stack spacing={2}>
-      <Tabs value={wlTab} onChange={(e, v) => setWlTab(v)} variant="scrollable" scrollButtons="auto" sx={{ borderBottom: 1, borderColor: 'divider' }}>
-        <Tab label="Identidade" icon={<ImageIcon />} iconPosition="start" sx={{ minHeight: 48 }} />
-        <Tab label="Hero" icon={<WebTwoToneIcon />} iconPosition="start" sx={{ minHeight: 48 }} />
-        <Tab label="Seções" icon={<ViewCarouselTwoToneIcon />} iconPosition="start" sx={{ minHeight: 48 }} />
-        <Tab label="Footer" icon={<ArticleTwoToneIcon />} iconPosition="start" sx={{ minHeight: 48 }} />
-        <Tab label="Cores" icon={<PaletteTwoToneIcon />} iconPosition="start" sx={{ minHeight: 48 }} />
-      </Tabs>
-
-      {/* Tab 0: Identidade */}
-      {wlTab === 0 && (
-        <Stack spacing={2}>
-          <SubCard title="Informações Básicas">
-            <TextField fullWidth label="Nome da Aplicação" value={wlSettings.appName} onChange={(e) => handleWlChange('appName', e.target.value)} size="small" helperText="Nome exibido no título e cabeçalho" />
-          </SubCard>
-          <SubCard title="Logos">
-            <Grid container spacing={2} justifyContent="center">
-              <Grid item><WlImageUpload label="Logo Claro" value={wlSettings.appLogoLight} onUpload={(f) => handleUploadLogo(f, 'Light')} onDelete={() => handleDeleteImage('appLogoLight')} isUploading={uploading.appLogoLight} /></Grid>
-              <Grid item><WlImageUpload label="Logo Escuro" value={wlSettings.appLogoDark} onUpload={(f) => handleUploadLogo(f, 'Dark')} onDelete={() => handleDeleteImage('appLogoDark')} isUploading={uploading.appLogoDark} /></Grid>
-              <Grid item><WlImageUpload label="Favicon" value={wlSettings.appLogoFavicon} onUpload={(f) => handleUploadLogo(f, 'Favicon')} onDelete={() => handleDeleteImage('appLogoFavicon')} width={64} height={64} isUploading={uploading.appLogoFavicon} /></Grid>
-            </Grid>
-          </SubCard>
-          <SubCard title="Cores do Tema">
-            <Grid container spacing={3}>
-              <Grid item xs={12} sm={6}><WlColorPicker label="Cor Primária (Modo Claro)" value={wlSettings.primaryColorLight} onChange={(v) => handleWlChange('primaryColorLight', v)} /></Grid>
-              <Grid item xs={12} sm={6}><WlColorPicker label="Cor Primária (Modo Escuro)" value={wlSettings.primaryColorDark} onChange={(v) => handleWlChange('primaryColorDark', v)} /></Grid>
-            </Grid>
-          </SubCard>
-        </Stack>
-      )}
-
-      {/* Tab 1: Hero */}
-      {wlTab === 1 && (
-        <SubCard title="Seção Hero da Landing Page">
-          <Grid container spacing={2}>
-            <Grid item xs={12} md={7}>
-              <Stack spacing={2}>
-                <TextField fullWidth label="Título Principal" value={wlSettings.landingHeroTitle} onChange={(e) => handleWlChange('landingHeroTitle', e.target.value)} size="small" />
-                <TextField fullWidth label="Subtítulo" value={wlSettings.landingHeroSubtitle} onChange={(e) => handleWlChange('landingHeroSubtitle', e.target.value)} size="small" />
-                <TextField fullWidth label="Descrição" value={wlSettings.landingHeroDescription} onChange={(e) => handleWlChange('landingHeroDescription', e.target.value)} size="small" multiline rows={2} />
-                <TextField fullWidth label="Texto do Botão CTA" value={wlSettings.landingCtaText} onChange={(e) => handleWlChange('landingCtaText', e.target.value)} size="small" />
-              </Stack>
-            </Grid>
-            <Grid item xs={12} md={5} sx={{ display: 'flex', justifyContent: 'center' }}>
-              <WlImageUpload label="Imagem do Hero" value={wlSettings.landingHeroImage} onUpload={(f) => handleUploadLandingImage(f, 'Hero')} onDelete={() => handleDeleteImage('landingHeroImage')} width={200} height={120} isUploading={uploading.landingHeroImage} />
-            </Grid>
-          </Grid>
-        </SubCard>
-      )}
-
-      {/* Tab 2: Seções */}
-      {wlTab === 2 && (
-        <Stack spacing={2}>
-          <SubCard title="Seção de Features">
-            <Stack spacing={2}>
-              <FormControlLabel control={<Switch checked={wlSettings.landingShowFeatures === 'true'} onChange={(e) => handleWlChange('landingShowFeatures', e.target.checked ? 'true' : 'false')} />} label="Exibir seção de Features" />
-              {wlSettings.landingShowFeatures === 'true' && (
-                <>
-                  <TextField fullWidth label="Título da Seção" value={wlSettings.landingFeaturesTitle} onChange={(e) => handleWlChange('landingFeaturesTitle', e.target.value)} size="small" />
-                  <Grid container spacing={2} justifyContent="center">
-                    <Grid item><WlImageUpload label="Feature 1" value={wlSettings.landingFeatureImage1} onUpload={(f) => handleUploadLandingImage(f, 'Feature1')} onDelete={() => handleDeleteImage('landingFeatureImage1')} isUploading={uploading.landingFeatureImage1} /></Grid>
-                    <Grid item><WlImageUpload label="Feature 2" value={wlSettings.landingFeatureImage2} onUpload={(f) => handleUploadLandingImage(f, 'Feature2')} onDelete={() => handleDeleteImage('landingFeatureImage2')} isUploading={uploading.landingFeatureImage2} /></Grid>
-                    <Grid item><WlImageUpload label="Feature 3" value={wlSettings.landingFeatureImage3} onUpload={(f) => handleUploadLandingImage(f, 'Feature3')} onDelete={() => handleDeleteImage('landingFeatureImage3')} isUploading={uploading.landingFeatureImage3} /></Grid>
-                  </Grid>
-                </>
-              )}
-            </Stack>
-          </SubCard>
-          <SubCard title="Seção de Planos">
-            <Stack spacing={2}>
-              <FormControlLabel control={<Switch checked={wlSettings.landingShowPlans === 'true'} onChange={(e) => handleWlChange('landingShowPlans', e.target.checked ? 'true' : 'false')} />} label="Exibir seção de Planos" />
-              {wlSettings.landingShowPlans === 'true' && (
-                <Grid container spacing={2}>
-                  <Grid item xs={12} md={6}><TextField fullWidth label="Título da Seção" value={wlSettings.landingPlansTitle} onChange={(e) => handleWlChange('landingPlansTitle', e.target.value)} size="small" /></Grid>
-                  <Grid item xs={12} md={6}><TextField fullWidth label="Subtítulo" value={wlSettings.landingPlansSubtitle} onChange={(e) => handleWlChange('landingPlansSubtitle', e.target.value)} size="small" /></Grid>
-                </Grid>
-              )}
-            </Stack>
-          </SubCard>
-        </Stack>
-      )}
-
-      {/* Tab 3: Footer */}
-      {wlTab === 3 && (
-        <SubCard title="Footer da Landing Page">
-          <Stack spacing={2}>
-            <FormControlLabel control={<Switch checked={wlSettings.landingFooterShow === 'true'} onChange={(e) => handleWlChange('landingFooterShow', e.target.checked ? 'true' : 'false')} />} label="Exibir Footer" />
-            {wlSettings.landingFooterShow === 'true' && (
-              <>
-                <TextField fullWidth label="Descrição do Footer" value={wlSettings.landingFooterDescription} onChange={(e) => handleWlChange('landingFooterDescription', e.target.value)} size="small" multiline rows={2} />
-                <TextField fullWidth label="Copyright" value={wlSettings.landingFooterCopyright} onChange={(e) => handleWlChange('landingFooterCopyright', e.target.value)} size="small" />
-                <Divider />
-                <Typography variant="subtitle2">Redes Sociais</Typography>
-                <Grid container spacing={2}>
-                  <Grid item xs={12} sm={6}><TextField fullWidth label="Twitter/X" value={wlSettings.landingFooterSocialTwitter} onChange={(e) => handleWlChange('landingFooterSocialTwitter', e.target.value)} size="small" /></Grid>
-                  <Grid item xs={12} sm={6}><TextField fullWidth label="LinkedIn" value={wlSettings.landingFooterSocialLinkedin} onChange={(e) => handleWlChange('landingFooterSocialLinkedin', e.target.value)} size="small" /></Grid>
-                  <Grid item xs={12} sm={6}><TextField fullWidth label="Instagram" value={wlSettings.landingFooterSocialInstagram} onChange={(e) => handleWlChange('landingFooterSocialInstagram', e.target.value)} size="small" /></Grid>
-                  <Grid item xs={12} sm={6}><TextField fullWidth label="Facebook" value={wlSettings.landingFooterSocialFacebook} onChange={(e) => handleWlChange('landingFooterSocialFacebook', e.target.value)} size="small" /></Grid>
-                </Grid>
-              </>
-            )}
-          </Stack>
-        </SubCard>
-      )}
-
-      {/* Tab 4: Cores */}
-      {wlTab === 4 && (
-        <SubCard title="Cores da Landing Page">
-          <Typography variant="body2" color="text.secondary" sx={{ mb: 2 }}>Personalize as cores da landing page. Deixe em branco para usar as cores padrão.</Typography>
-          <Grid container spacing={3}>
-            <Grid item xs={12} sm={6} md={4}><WlColorPicker label="Cor de Fundo" value={wlSettings.landingColorBackground} onChange={(v) => handleWlChange('landingColorBackground', v)} /></Grid>
-            <Grid item xs={12} sm={6} md={4}><WlColorPicker label="Cor Primária" value={wlSettings.landingColorPrimary} onChange={(v) => handleWlChange('landingColorPrimary', v)} /></Grid>
-            <Grid item xs={12} sm={6} md={4}><WlColorPicker label="Texto Primário" value={wlSettings.landingColorTextPrimary} onChange={(v) => handleWlChange('landingColorTextPrimary', v)} /></Grid>
-            <Grid item xs={12} sm={6} md={4}><WlColorPicker label="Texto Secundário" value={wlSettings.landingColorTextSecondary} onChange={(v) => handleWlChange('landingColorTextSecondary', v)} /></Grid>
-            <Grid item xs={12} sm={6} md={4}><WlColorPicker label="Cor das Bordas" value={wlSettings.landingColorBorder} onChange={(v) => handleWlChange('landingColorBorder', v)} /></Grid>
-          </Grid>
-        </SubCard>
-      )}
-
-      <Divider />
-      <CardActions sx={{ justifyContent: 'flex-end', p: 0 }}>
-        <AnimateButton>
-          <Button variant="contained" onClick={handleWlSave} disabled={wlSaving}>
-            {wlSaving ? <CircularProgress size={20} color="inherit" /> : 'Salvar Configurações'}
-          </Button>
-        </AnimateButton>
-      </CardActions>
-
-      <Snackbar open={wlSnackbar.open} autoHideDuration={3000} onClose={() => setWlSnackbar(prev => ({ ...prev, open: false }))} anchorOrigin={{ vertical: 'bottom', horizontal: 'right' }}>
-        <Alert severity={wlSnackbar.severity} onClose={() => setWlSnackbar(prev => ({ ...prev, open: false }))}>{wlSnackbar.message}</Alert>
-      </Snackbar>
-    </Stack>
-  );
-};
 
 // ==============================|| HELPCHAT SETTINGS ||============================== //
 
@@ -2648,6 +2336,7 @@ export default function HelpChatSettings() {
   const [saving, setSaving] = useState(false);
   const [testingTTS, setTestingTTS] = useState(false);
   const [settings, setSettings] = useState({});
+
   const [snackbar, setSnackbar] = useState({ open: false, message: '', severity: 'success' });
 
   const isSuper = user?.super === true;

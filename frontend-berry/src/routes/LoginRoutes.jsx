@@ -8,7 +8,7 @@ import Loadable from 'ui-component/Loadable';
 
 // login routing - usando Login1 como padrão (estilo HelpChats)
 const AuthLogin = Loadable(lazy(() => import('views/pages/authentication/authentication1/Login1')));
-const AuthRegister = Loadable(lazy(() => import('views/pages/authentication/Register')));
+const AuthRegister = Loadable(lazy(() => import('views/pages/authentication/authentication1/Register1')));
 const AuthForgotPassword = Loadable(lazy(() => import('views/pages/authentication/ForgotPassword')));
 const AuthResetPassword = Loadable(lazy(() => import('views/pages/authentication/ResetPassword')));
 const AuthCheckMail = Loadable(lazy(() => import('views/pages/authentication/CheckMail')));
@@ -32,6 +32,10 @@ const LoginRoutes = {
     },
     {
       path: '/register',
+      element: <AuthRegister />
+    },
+    {
+      path: '/signup',
       element: <AuthRegister />
     },
     {

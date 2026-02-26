@@ -445,15 +445,23 @@ const QuotedMessage = ({ message }) => {
                 className={classes.thumbnailImage}
               />
             ) : (message.quotedMsg.mediaType === "video" || message.quotedMsg.mediaType === "videoMessage") ? (
-              <ModalVideoCors
-                videoUrl={message.quotedMsg.mediaUrl}
-                thumbnail={true}
-                style={{
-                  width: "100%",
-                  height: "100%",
-                  objectFit: "cover",
-                }}
-              />
+              // Status de vídeo com thumbnail JPEG salvo no disco — renderizar como imagem
+              isStatusReply && message.quotedMsg.mediaUrl && message.quotedMsg.mediaUrl.match(/\.(jpg|jpeg|png)(\?.*)?$/i) ? (
+                <ModalImageCors
+                  imageUrl={message.quotedMsg.mediaUrl}
+                  className={classes.thumbnailImage}
+                />
+              ) : (
+                <ModalVideoCors
+                  videoUrl={message.quotedMsg.mediaUrl}
+                  thumbnail={true}
+                  style={{
+                    width: "100%",
+                    height: "100%",
+                    objectFit: "cover",
+                  }}
+                />
+              )
             ) : null}
           </div>
         </div>
@@ -511,6 +519,13 @@ const QuotedMessage = ({ message }) => {
                   className={classes.imageContent}
                 />
               ) : (message.quotedMsg.mediaType === "video" || message.quotedMsg.mediaType === "videoMessage") ? (
+                // Status de vídeo com thumbnail JPEG salvo no disco — renderizar como imagem
+                isStatusReply && message.quotedMsg.mediaUrl && message.quotedMsg.mediaUrl.match(/\.(jpg|jpeg|png)(\?.*)?$/i) ? (
+                  <ModalImageCors
+                    imageUrl={message.quotedMsg.mediaUrl}
+                    className={classes.imageContent}
+                  />
+                ) : (
                 <ModalVideoCors
                   videoUrl={message.quotedMsg.mediaUrl}
                   thumbnail={true}
@@ -520,6 +535,7 @@ const QuotedMessage = ({ message }) => {
                     objectFit: "cover",
                   }}
                 />
+                )
               ) : null}
             </div>
           )}

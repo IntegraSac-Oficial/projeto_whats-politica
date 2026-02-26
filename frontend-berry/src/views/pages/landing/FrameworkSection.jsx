@@ -1,3 +1,5 @@
+import PropTypes from 'prop-types';
+
 // material-ui
 import { useTheme } from '@mui/material/styles';
 import Badge from '@mui/material/Badge';
@@ -77,10 +79,16 @@ export const frameworks = [
 
 // =============================|| LANDING - FRAMWORK SECTION ||============================= //
 
-export default function FrameworkSection() {
+export default function FrameworkSection({ settings = {} }) {
   const theme = useTheme();
 
-  const settings = {
+  const { frameworksTitle, frameworksSubtitle, frameworksItems } = settings;
+
+  const title = frameworksTitle || 'Integrações disponíveis';
+  const subtitle = frameworksSubtitle || 'Conecte o HelpChats com as ferramentas que sua equipe já utiliza.';
+  const items = Array.isArray(frameworksItems) ? frameworksItems : frameworks;
+
+  const sliderSettings = {
     dots: true,
     className: 'center',
     infinite: true,
@@ -130,13 +138,10 @@ export default function FrameworkSection() {
       <Container sx={{ mb: 6 }}>
         <Stack sx={{ alignItems: 'center', gap: 0.25 }}>
           <Typography variant="h2" align="center" sx={{ fontSize: { xs: '1.5rem', sm: '2.125rem' } }}>
-            Berry is now available in multiple frameworks*
+            {title}
           </Typography>
           <Typography variant="body2" align="center" sx={{ pt: 1 }}>
-            Each framework is sold separately on different platforms. Click to{' '}
-            <Link href="https://codedthemes.gitbook.io/berry/berry-eco-system" target="_blank" underline="hover">
-              learn more.
-            </Link>
+            {subtitle}
           </Typography>
         </Stack>
       </Container>
@@ -162,8 +167,8 @@ export default function FrameworkSection() {
           }
         }}
       >
-        <Slider {...settings}>
-          {frameworks.map((item, index) => {
+        <Slider {...sliderSettings}>
+          {items.map((item, index) => {
             const subCardContent = (
               <SubCard
                 content={false}
@@ -243,3 +248,5 @@ export default function FrameworkSection() {
     </>
   );
 }
+
+FrameworkSection.propTypes = { settings: PropTypes.object };

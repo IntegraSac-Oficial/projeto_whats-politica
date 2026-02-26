@@ -74,28 +74,33 @@ const getMessageIcon = (mediaType) => {
   }
 };
 
-const getAckIcon = (ack, textColor = '#fff') => {
+const getAckIcon = (ack, textColor = '#fff', mediaType = '') => {
   const iconColor = textColor === '#fff' ? 'rgba(255,255,255,0.7)' : 'rgba(0,0,0,0.5)';
   const readColor = '#53bdeb';
+  const playedColor = '#4caf50';
   
   switch (ack) {
     case 0:
-      return <AccessTimeIcon sx={{ fontSize: 14, color: iconColor }} />;
+      return <AccessTimeIcon className="ack-icon" htmlColor={iconColor} sx={{ fontSize: 14 }} />;
     case 1:
-      return <DoneIcon sx={{ fontSize: 14, color: iconColor }} />;
+      return <DoneIcon className="ack-icon" htmlColor={iconColor} sx={{ fontSize: 14 }} />;
     case 2:
-      return <DoneAllIcon sx={{ fontSize: 14, color: iconColor }} />;
+      return <DoneAllIcon className="ack-icon" htmlColor={iconColor} sx={{ fontSize: 14 }} />;
     case 3:
+      // Entregue - cinza normal, mas verde se for áudio (ouvido)
+      return <DoneAllIcon className="ack-icon" htmlColor={mediaType === 'audio' || mediaType === 'ptt' ? playedColor : iconColor} sx={{ fontSize: 14 }} />;
     case 4:
-      return <DoneAllIcon sx={{ fontSize: 14, color: readColor }} />;
+    case 5:
+      // Visualizado - azul
+      return <DoneAllIcon className="ack-icon" htmlColor={readColor} sx={{ fontSize: 14 }} />;
     case -1:
-      return <ErrorOutlineIcon sx={{ fontSize: 14, color: 'error.main' }} />;
+      return <ErrorOutlineIcon className="ack-icon" htmlColor="#f44336" sx={{ fontSize: 14 }} />;
     default:
       return null;
   }
 };
 
-export default function MessageBubble({ message, onReply, onEdit, onForward, highlightTerm }) {
+export default function MessageBubble({ message, isGroup, onReply, onEdit, onForward, highlightTerm }) {
   const theme = useTheme();
   const isFromMe = message.fromMe;
   const [imageViewerOpen, setImageViewerOpen] = useState(false);
@@ -394,6 +399,16 @@ export default function MessageBubble({ message, onReply, onEdit, onForward, hig
       ? (messageTextColor === '#fff' ? 'rgba(255,255,255,0.7)' : 'rgba(0,0,0,0.6)')
       : 'text.secondary';
 
+    // Fallback: para status replies antigos, o thumbnail pode estar no dataJson
+    const quotedMediaUrl = message.quotedMsg.mediaUrl || (() => {
+      try {
+        const dj = typeof message.quotedMsg.dataJson === 'string'
+          ? JSON.parse(message.quotedMsg.dataJson)
+          : message.quotedMsg.dataJson;
+        return dj?.statusThumbnail || null;
+      } catch { return null; }
+    })();
+
     return (
       <Box
         sx={{
@@ -432,11 +447,11 @@ export default function MessageBubble({ message, onReply, onEdit, onForward, hig
               '& *': { color: 'unset !important' }
             }}
           />
-        ) : message.quotedMsg.mediaType === 'image' && message.quotedMsg.mediaUrl ? (
+        ) : message.quotedMsg.mediaType === 'image' && quotedMediaUrl ? (
           <Stack direction="row" spacing={1} sx={{ alignItems: 'center', mt: 0.5 }}>
             <Box
               component="img"
-              src={message.quotedMsg.mediaUrl}
+              src={quotedMediaUrl}
               sx={{ width: 48, height: 48, borderRadius: 1, objectFit: 'cover', flexShrink: 0 }}
             />
             {message.quotedMsg.body && (
@@ -445,7 +460,30 @@ export default function MessageBubble({ message, onReply, onEdit, onForward, hig
               </Typography>
             )}
           </Stack>
-        ) : message.quotedMsg.mediaType === 'video' && message.quotedMsg.mediaUrl ? (
+        ) : message.quotedMsg.mediaType === 'video' && quotedMediaUrl ? (
+          <Stack direction="row" spacing={1} sx={{ alignItems: 'center', mt: 0.5 }}>
+            {/* Se é JPEG/PNG (thumbnail extraído), renderizar como imagem. Se é .mp4, usar video com poster */}
+            {quotedMediaUrl.match(/\.(jpg|jpeg|png)(\?.*)?$/i) || quotedMediaUrl.startsWith('data:image') ? (
+              <Box
+                component="img"
+                src={quotedMediaUrl}
+                sx={{ width: 48, height: 48, borderRadius: 1, objectFit: 'cover', flexShrink: 0 }}
+              />
+            ) : (
+              <Box
+                component="video"
+                src={quotedMediaUrl}
+                muted
+                preload="metadata"
+                sx={{ width: 48, height: 48, borderRadius: 1, objectFit: 'cover', flexShrink: 0 }}
+                onLoadedData={(e) => { e.target.currentTime = 0.5; }}
+              />
+            )}
+            <Typography variant="body2" sx={{ color: quotedTextColor, fontSize: '0.8125rem' }}>
+              🎥 {message.quotedMsg.body || 'Vídeo'}
+            </Typography>
+          </Stack>
+        ) : message.quotedMsg.mediaType === 'video' ? (
           <Typography variant="body2" sx={{ color: quotedTextColor, fontSize: '0.8125rem' }}>
             🎥 Vídeo
           </Typography>
@@ -524,7 +562,7 @@ export default function MessageBubble({ message, onReply, onEdit, onForward, hig
               <Typography variant="caption" sx={{ fontSize: 10, color: 'text.secondary' }}>
                 {formatTime(message.createdAt)}
               </Typography>
-              {isFromMe && getAckIcon(message.ack, messageTextColor)}
+              {isFromMe && getAckIcon(message.ack, messageTextColor, message.mediaType)}
             </Stack>
           </Box>
         ) : (
@@ -535,7 +573,8 @@ export default function MessageBubble({ message, onReply, onEdit, onForward, hig
             sx={{
               maxWidth: '70%',
               minWidth: (message.quotedMsg?.mediaType === 'audio' || message.quotedMsg?.mediaType === 'ptt') ? 280 : 80,
-              p: 1.5,
+              px: 1.25,
+              py: 0.75,
               position: 'relative',
               borderRadius: 2,
               bgcolor: isPrivate ? privateBgColor : (isFromMe ? 'primary.main' : 'background.paper'),
@@ -544,13 +583,13 @@ export default function MessageBubble({ message, onReply, onEdit, onForward, hig
               borderTopRightRadius: isFromMe ? 4 : 16,
               borderTopLeftRadius: isFromMe ? 16 : 4,
               boxShadow: '0 1px 2px rgba(0,0,0,0.1)',
-              '& *': {
+              '& *:not(.sender-name):not(.ack-icon):not(.ack-icon *)': {
                 color: `${isPrivate ? '#303030' : messageTextColor} !important`
               },
               ...theme.applyStyles('dark', {
                 bgcolor: isPrivate ? privateDarkBgColor : (isFromMe ? 'primary.dark' : 'dark.800'),
-                color: isPrivate ? '#ffffff' : undefined,
-                '& *': isPrivate ? { color: '#ffffff !important' } : undefined,
+                color: isPrivate ? '#ffffff' : (isFromMe ? undefined : '#e0e0e0'),
+                '& *:not(.sender-name):not(.ack-icon):not(.ack-icon *)': isPrivate ? { color: '#ffffff !important' } : (isFromMe ? undefined : { color: '#e0e0e0 !important' }),
                 boxShadow: '0 1px 2px rgba(0,0,0,0.3)'
               })
             }}
@@ -594,6 +633,23 @@ export default function MessageBubble({ message, onReply, onEdit, onForward, hig
               </Stack>
             )}
 
+            {/* Sender name for group messages */}
+            {isGroup && !isFromMe && message.contact?.name && (
+              <Typography
+                variant="caption"
+                className="sender-name"
+                sx={{
+                  fontWeight: 700,
+                  color: `${theme.palette.secondary.main} !important`,
+                  display: 'block',
+                  mb: 0.5,
+                  fontSize: '0.8rem'
+                }}
+              >
+                {message.contact.name}
+              </Typography>
+            )}
+
             {/* Quoted message */}
             {renderQuotedMessage()}
 
@@ -635,7 +691,7 @@ export default function MessageBubble({ message, onReply, onEdit, onForward, hig
               >
                 {formatTime(message.createdAt)}
               </Typography>
-              {isFromMe && getAckIcon(message.ack, messageTextColor)}
+              {isFromMe && getAckIcon(message.ack, messageTextColor, message.mediaType)}
             </Stack>
           </Paper>
         )}
@@ -674,6 +730,7 @@ export default function MessageBubble({ message, onReply, onEdit, onForward, hig
 
 MessageBubble.propTypes = {
   message: PropTypes.object.isRequired,
+  isGroup: PropTypes.bool,
   onReply: PropTypes.func,
   onEdit: PropTypes.func,
   onForward: PropTypes.func,

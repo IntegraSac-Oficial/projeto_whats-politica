@@ -56,6 +56,10 @@ class User extends Model<User> {
   @Column
   profileImage: string;
 
+  @Default(null)
+  @Column
+  coverImage: string;
+
   @ForeignKey(() => Whatsapp)
   @Column
   whatsappId: number;

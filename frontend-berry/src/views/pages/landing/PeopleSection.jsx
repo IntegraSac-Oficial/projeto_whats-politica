@@ -1,35 +1,28 @@
+import PropTypes from 'prop-types';
+
 // material-ui
 import { Masonry } from '@mui/lab';
-import Button from '@mui/material/Button';
 import Container from '@mui/material/Container';
 import Grid from '@mui/material/Grid';
-import Link from '@mui/material/Link';
 import Stack from '@mui/material/Stack';
 import Typography from '@mui/material/Typography';
-import Box from '@mui/material/Box';
 
 // project imports
-import { cards } from './CardData';
+import { cards as defaultCards } from './CardData';
 import PeopleCard from './PeopleCard';
 
-// =============================|| LANDING - FEATURE PAGE ||============================= //
+// =============================|| LANDING - PEOPLE / TESTIMONIALS ||============================= //
 
-export default function PeopleSection() {
-  let cardResult = <></>;
-  if (cards && cards.length > 0) {
-    cardResult = cards.map((card, index) => (
-      <Grid key={index}>
-        <PeopleCard
-          id={card.id}
-          image={card.image ? card.image : ''}
-          name={card.name}
-          tag={card.tag}
-          content={card.content}
-          view={card.view}
-        />
-      </Grid>
-    ));
-  }
+export default function PeopleSection({ settings = {} }) {
+  const { testimonialsTitle, testimonialsSubtitle, testimonialsItems } = settings;
+
+  const title = testimonialsTitle || 'Depoimentos';
+  const subtitle = testimonialsSubtitle || 'Veja o que nossos clientes dizem sobre a experiência com o HelpChats.';
+  
+  // Use settings items if available, otherwise fall back to Berry default CardData
+  const items = Array.isArray(testimonialsItems) && testimonialsItems.length > 0
+    ? testimonialsItems
+    : defaultCards;
 
   return (
     <Container>
@@ -37,26 +30,34 @@ export default function PeopleSection() {
         <Grid sx={{ textAlign: 'center' }} size={12}>
           <Stack sx={{ alignItems: 'center', gap: 1.25 }}>
             <Typography variant="h2" sx={{ fontSize: { xs: '1.5rem', sm: '2.125rem' } }}>
-              Testaments
+              {title}
             </Typography>
             <Typography variant="h4" sx={{ fontWeight: 400 }} align="center">
-              Real users, real experiences – see what our customers say about Berry!
+              {subtitle}
             </Typography>
           </Stack>
         </Grid>
         <Grid size={12}>
           <Stack sx={{ alignItems: 'center', gap: 2 }}>
             <Masonry columns={{ xs: 1, sm: 2, md: 3, xl: 4 }} spacing={2}>
-              {cardResult}
+              {items.map((card, index) => (
+                <Grid key={card.id || index}>
+                  <PeopleCard
+                    id={card.id || index}
+                    image={card.image || ''}
+                    name={card.name}
+                    tag={card.tag}
+                    content={card.content}
+                    view={card.view || 1}
+                  />
+                </Grid>
+              ))}
             </Masonry>
-            <Box>
-              <Button variant="outlined" component={Link} href="https://links.codedthemes.com/hsqll" target="_blank">
-                Read more
-              </Button>
-            </Box>
           </Stack>
         </Grid>
       </Grid>
     </Container>
   );
 }
+
+PeopleSection.propTypes = { settings: PropTypes.object };

@@ -421,7 +421,7 @@ export default function ContactsPage() {
                 <Grid size={12}>
                   <Grid container direction="row" spacing={gridSpacing}>
                     {sortedContacts.map((contact) => (
-                      <Grid key={contact.id} size={{ xs: 12, md: showDetails || showEdit ? 12 : 6, lg: showDetails || showEdit ? 6 : 4, xl: showDetails || showEdit ? 6 : 4 }}>
+                      <Grid key={contact.id} sx={{ display: 'flex' }} size={{ xs: 12, md: showDetails || showEdit ? 12 : 6, lg: showDetails || showEdit ? 6 : 4, xl: showDetails || showEdit ? 6 : 4 }}>
                         <ContactCard
                           contact={contact}
                           onActive={() => handleStartConversation(contact)}

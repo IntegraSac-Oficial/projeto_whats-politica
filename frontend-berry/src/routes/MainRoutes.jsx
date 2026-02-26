@@ -1,4 +1,5 @@
 import { lazy } from 'react';
+import { Navigate } from 'react-router-dom';
 
 // project imports
 import MainLayout from 'layout/MainLayout';
@@ -205,7 +206,6 @@ const HelpChatFiles = Loadable(lazy(() => import('views/helpchat/files')));
 const HelpChatPrompts = Loadable(lazy(() => import('views/helpchat/prompts')));
 const HelpChatIntegrations = Loadable(lazy(() => import('views/helpchat/integrations')));
 const HelpChatSettings = Loadable(lazy(() => import('views/helpchat/settings')));
-const HelpChatWhitelabel = Loadable(lazy(() => import('views/helpchat/whitelabel')));
 const HelpChatSubscription = Loadable(lazy(() => import('views/helpchat/subscription')));
 const HelpChatReports = Loadable(lazy(() => import('views/helpchat/reports')));
 const HelpChatHelp = Loadable(lazy(() => import('views/helpchat/help')));
@@ -866,7 +866,7 @@ const MainRoutes = {
     },
     {
       path: '/helpchat/whitelabel',
-      element: <HelpChatWhitelabel />
+      element: <Navigate to="/helpchat/settings" replace />
     },
     {
       path: '/helpchat/subscription',

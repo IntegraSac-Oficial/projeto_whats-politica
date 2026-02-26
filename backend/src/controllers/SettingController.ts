@@ -32,17 +32,54 @@ export const index = async (req: Request, res: Response): Promise<Response> => {
       // Identidade visual (globais)
       "appName", "appLogoLight", "appLogoDark", "appLogoFavicon",
       "primaryColorLight", "primaryColorDark",
-      // Landing page
+      // Hero
       "landingHeroTitle", "landingHeroSubtitle", "landingHeroDescription",
-      "landingCtaText", "landingFeaturesTitle", "landingPlansTitle",
-      "landingPlansSubtitle", "landingHeroImage", "landingFeatureImage1",
-      "landingFeatureImage2", "landingFeatureImage3", "landingShowPlans",
-      "landingShowFeatures", "landingFooterDescription", "landingFooterCopyright",
-      "landingFooterIcon", "landingFooterShow", "landingFooterSocialTwitter",
-      "landingFooterSocialLinkedin", "landingFooterSocialInstagram",
-      "landingFooterSocialFacebook", "landingColorBackground",
-      "landingColorPrimary", "landingColorTextPrimary",
-      "landingColorTextSecondary", "landingColorBorder"
+      "landingCtaText", "landingHeroImage",
+      // Features (existentes)
+      "landingFeaturesTitle", "landingShowFeatures",
+      "landingFeatureImage1", "landingFeatureImage2", "landingFeatureImage3",
+      // Plans (existentes)
+      "landingPlansTitle", "landingPlansSubtitle", "landingShowPlans",
+      // Footer (existentes)
+      "landingFooterDescription", "landingFooterCopyright",
+      "landingFooterIcon", "landingFooterShow",
+      "landingFooterSocialTwitter", "landingFooterSocialLinkedin",
+      "landingFooterSocialInstagram", "landingFooterSocialFacebook",
+      // Cores (existentes)
+      "landingColorBackground", "landingColorPrimary",
+      "landingColorTextPrimary", "landingColorTextSecondary", "landingColorBorder",
+      // CardSection
+      "landingShowCards",
+      "landingCard1Title", "landingCard1Count",
+      "landingCard2Title", "landingCard2Count",
+      "landingCard3Title", "landingCard3Count",
+      // CustomizeSection
+      "landingShowCustomize",
+      "landingCustomizeTitle1", "landingCustomizeDescription1", "landingCustomizeItems1",
+      "landingCustomizeTitle2", "landingCustomizeDescription2", "landingCustomizeItems2",
+      "landingCustomizeImage1", "landingCustomizeImage2",
+      // FeatureSection expanded
+      "landingFeaturesSubtitle",
+      "landingFeature1Title", "landingFeature1Caption",
+      "landingFeature2Title", "landingFeature2Caption",
+      "landingFeature3Title", "landingFeature3Caption",
+      "landingFeature4Title", "landingFeature4Caption", "landingFeature4Image",
+      "landingFeature5Title", "landingFeature5Caption", "landingFeature5Image",
+      "landingFeature6Title", "landingFeature6Caption", "landingFeature6Image",
+      // PreBuildDashBoard
+      "landingShowApps",
+      "landingAppsTitle", "landingAppsSubtitle", "landingAppsItems",
+      // PeopleSection
+      "landingShowTestimonials",
+      "landingTestimonialsTitle", "landingTestimonialsSubtitle", "landingTestimonialsItems",
+      // StartupProjectSection
+      "landingShowStartup",
+      "landingStartupTitle", "landingStartupItems",
+      // FrameworkSection
+      "landingShowFrameworks",
+      "landingFrameworksTitle", "landingFrameworksSubtitle", "landingFrameworksItems",
+      // FooterSection (columns)
+      "landingFooterColumns"
     ];
 
     const globalSettings = await ListSettingsService({ companyId: 1 });
@@ -89,35 +126,56 @@ export const update = async (
   // Para configurações públicas de landing page, sempre usar companyId: 1
   const publicLandingKeys = [
     // Identidade visual (globais)
-    "appName",
-    "appLogoLight",
-    "appLogoDark",
-    "appLogoFavicon",
-    "primaryColorLight",
-    "primaryColorDark",
-    // Landing page
-    "landingHeroTitle",
-    "landingHeroSubtitle",
-    "landingHeroDescription",
-    "landingCtaText",
-    "landingFeaturesTitle",
-    "landingPlansTitle",
-    "landingPlansSubtitle",
-    "landingHeroImage",
-    "landingFeatureImage1",
-    "landingFeatureImage2",
-    "landingFeatureImage3",
-    "landingShowPlans",
-    "landingShowFeatures",
-    "landingFooterDescription",
-    "landingFooterCopyright",
-    "landingFooterIcon",
-    "landingFooterShow",
-    "landingColorBackground",
-    "landingColorPrimary",
-    "landingColorTextPrimary",
-    "landingColorTextSecondary",
-    "landingColorBorder"
+    "appName", "appLogoLight", "appLogoDark", "appLogoFavicon",
+    "primaryColorLight", "primaryColorDark",
+    // Hero
+    "landingHeroTitle", "landingHeroSubtitle", "landingHeroDescription",
+    "landingCtaText", "landingHeroImage",
+    // Features (existentes)
+    "landingFeaturesTitle", "landingShowFeatures",
+    "landingFeatureImage1", "landingFeatureImage2", "landingFeatureImage3",
+    // Plans (existentes)
+    "landingPlansTitle", "landingPlansSubtitle", "landingShowPlans",
+    // Footer (existentes)
+    "landingFooterDescription", "landingFooterCopyright",
+    "landingFooterIcon", "landingFooterShow",
+    "landingFooterSocialTwitter", "landingFooterSocialLinkedin",
+    "landingFooterSocialInstagram", "landingFooterSocialFacebook",
+    // Cores (existentes)
+    "landingColorBackground", "landingColorPrimary",
+    "landingColorTextPrimary", "landingColorTextSecondary", "landingColorBorder",
+    // CardSection
+    "landingShowCards",
+    "landingCard1Title", "landingCard1Count",
+    "landingCard2Title", "landingCard2Count",
+    "landingCard3Title", "landingCard3Count",
+    // CustomizeSection
+    "landingShowCustomize",
+    "landingCustomizeTitle1", "landingCustomizeDescription1", "landingCustomizeItems1",
+    "landingCustomizeTitle2", "landingCustomizeDescription2", "landingCustomizeItems2",
+    "landingCustomizeImage1", "landingCustomizeImage2",
+    // FeatureSection expanded
+    "landingFeaturesSubtitle",
+    "landingFeature1Title", "landingFeature1Caption",
+    "landingFeature2Title", "landingFeature2Caption",
+    "landingFeature3Title", "landingFeature3Caption",
+    "landingFeature4Title", "landingFeature4Caption", "landingFeature4Image",
+    "landingFeature5Title", "landingFeature5Caption", "landingFeature5Image",
+    "landingFeature6Title", "landingFeature6Caption", "landingFeature6Image",
+    // PreBuildDashBoard
+    "landingShowApps",
+    "landingAppsTitle", "landingAppsSubtitle", "landingAppsItems",
+    // PeopleSection
+    "landingShowTestimonials",
+    "landingTestimonialsTitle", "landingTestimonialsSubtitle", "landingTestimonialsItems",
+    // StartupProjectSection
+    "landingShowStartup",
+    "landingStartupTitle", "landingStartupItems",
+    // FrameworkSection
+    "landingShowFrameworks",
+    "landingFrameworksTitle", "landingFrameworksSubtitle", "landingFrameworksItems",
+    // FooterSection (columns)
+    "landingFooterColumns"
   ];
 
   const targetCompanyId = publicLandingKeys.includes(key) ? 1 : companyId;
@@ -247,28 +305,27 @@ export const storeLandingImage = async (
   const file = req.file as Express.Multer.File;
   const { imageType }: LandingImageRequest = req.body;
   const { companyId } = req.user;
-  const validTypes = ["Hero", "Feature1", "Feature2", "Feature3"];
+  const validTypes = ["Hero", "Feature1", "Feature2", "Feature3", "Feature4", "Feature5", "Feature6", "Customize1", "Customize2", "FooterIcon"];
 
   if (validTypes.indexOf(imageType) === -1) {
     return res.status(406).json({ error: "Invalid image type" });
   }
 
   if (file && file.mimetype.startsWith("image/")) {
-    let settingKey = "";
-    switch (imageType) {
-      case "Hero":
-        settingKey = "landingHeroImage";
-        break;
-      case "Feature1":
-        settingKey = "landingFeatureImage1";
-        break;
-      case "Feature2":
-        settingKey = "landingFeatureImage2";
-        break;
-      case "Feature3":
-        settingKey = "landingFeatureImage3";
-        break;
-    }
+    const keyMap: Record<string, string> = {
+      Hero: "landingHeroImage",
+      Feature1: "landingFeatureImage1",
+      Feature2: "landingFeatureImage2",
+      Feature3: "landingFeatureImage3",
+      Feature4: "landingFeature4Image",
+      Feature5: "landingFeature5Image",
+      Feature6: "landingFeature6Image",
+      Customize1: "landingCustomizeImage1",
+      Customize2: "landingCustomizeImage2",
+      FooterIcon: "landingFooterIcon",
+    };
+
+    const settingKey = keyMap[imageType];
 
     // Garantir que o filename não tenha extensão dupla
     let filename = file.filename;

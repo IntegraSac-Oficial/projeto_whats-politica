@@ -1,6 +1,6 @@
 {
   "name": "frontend",
-  "version": "v0.0.7",
+  "version": "2.0.1",
   "private": true,
   "scripts": {
     "start": "node server.js",

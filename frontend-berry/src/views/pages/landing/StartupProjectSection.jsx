@@ -1,3 +1,5 @@
+import PropTypes from 'prop-types';
+
 // material-ui
 import CardMedia from '@mui/material/CardMedia';
 import Container from '@mui/material/Container';
@@ -13,8 +15,20 @@ import BackgroundImag from 'assets/images/landing/bg-heand.png';
 
 // =============================|| LANDING - STARTUP PROJECT ||============================= //
 
-export default function RtlInfoSection() {
-  const settings = {
+export default function StartupProjectSection({ settings = {} }) {
+  const { startupTitle, startupItems } = settings;
+
+  const title = startupTitle || 'Escolha o HelpChats para';
+  const items = Array.isArray(startupItems) ? startupItems : [
+    'Atendimento Inteligente',
+    'Automação Completa',
+    'Gestão Eficiente',
+    'Suporte Multicanal',
+    'Escalabilidade',
+    'Resultados Reais'
+  ];
+
+  const sliderSettings = {
     className: 'center',
     dots: false,
     arrows: false,
@@ -47,12 +61,10 @@ export default function RtlInfoSection() {
               alignItems: 'center',
               justifyContent: 'flex-start',
               gap: 2,
-
               '& .slick-slide.slick-current': {
                 opacity: 1,
                 '.MuiTypography-root': { color: 'primary.main' }
               },
-
               '& .slick-slider': {
                 textAlign: 'left',
                 '.MuiTypography-root': {
@@ -72,28 +84,15 @@ export default function RtlInfoSection() {
                   mt: { xs: 2, sm: 3.75, md: 5.5, xl: 7 }
                 }}
               >
-                Choose Berry for
+                {title}
               </Typography>
             </Box>
-            <Slider {...settings}>
-              <Typography variant="h2" sx={{ color: 'text.hint' }}>
-                Easy Customizability
-              </Typography>
-              <Typography variant="h2" sx={{ color: 'text.hint' }}>
-                Highly Responsive
-              </Typography>
-              <Typography variant="h2" sx={{ color: 'text.hint' }}>
-                Design Consistency
-              </Typography>
-              <Typography variant="h2" sx={{ color: 'text.hint' }}>
-                Effective Support
-              </Typography>
-              <Typography variant="h2" sx={{ color: 'text.hint' }}>
-                Standardization
-              </Typography>
-              <Typography variant="h2" sx={{ color: 'text.hint' }}>
-                Compatibility
-              </Typography>
+            <Slider {...sliderSettings}>
+              {items.map((item, index) => (
+                <Typography key={index} variant="h2" sx={{ color: 'text.hint' }}>
+                  {item}
+                </Typography>
+              ))}
             </Slider>
           </Stack>
         </Box>
@@ -101,7 +100,7 @@ export default function RtlInfoSection() {
       <CardMedia
         component="img"
         image={BackgroundImag}
-        alt="Berry"
+        alt="Background"
         sx={{
           position: 'absolute',
           bottom: { sm: -40, md: -80 },
@@ -114,3 +113,5 @@ export default function RtlInfoSection() {
     </Box>
   );
 }
+
+StartupProjectSection.propTypes = { settings: PropTypes.object };

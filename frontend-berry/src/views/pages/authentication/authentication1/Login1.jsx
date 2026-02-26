@@ -67,7 +67,7 @@ export default function Login() {
               <HelpChatAuthLogin />
               <Divider />
               <Stack sx={{ alignItems: 'flex-end' }}>
-                <Typography component={Link} to="/pages/register/register1" variant="subtitle1" sx={{ textDecoration: 'none' }}>
+                <Typography component={Link} to="/register" variant="subtitle1" sx={{ textDecoration: 'none' }}>
                   Não tem uma conta?
                 </Typography>
               </Stack>

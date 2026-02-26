@@ -11,6 +11,7 @@ import Stack from '@mui/material/Stack';
 // project imports
 import MainCard from 'ui-component/cards/MainCard';
 import useAuth from 'hooks/useAuth';
+import useConfig from 'hooks/useConfig';
 
 // components
 import TicketDrawer from './TicketDrawer';
@@ -33,6 +34,7 @@ export default function HelpChatTickets() {
   const navigate = useNavigate();
   const { ticketId } = useParams();
   const { user, socket } = useAuth();
+  const { state: { borderRadius } } = useConfig();
   const downLG = useMediaQuery(theme.breakpoints.down('lg'));
   const downMD = useMediaQuery(theme.breakpoints.down('md'));
 
@@ -380,6 +382,8 @@ export default function HelpChatTickets() {
             sx={{
               height: 1,
               bgcolor: 'grey.50',
+              borderRadius: `${borderRadius}px`,
+              overflow: 'hidden',
               px: 2,
               pt: 2,
               pb: 0.5,

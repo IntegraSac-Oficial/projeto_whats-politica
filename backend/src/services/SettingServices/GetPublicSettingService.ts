@@ -12,20 +12,51 @@ const publicSettingsKeys = [
   "appLogoDark",
   "appLogoFavicon",
   "appName",
-  // Landing Page Settings
+  // Landing Page Settings - Hero
   "landingHeroTitle",
   "landingHeroSubtitle",
   "landingHeroDescription",
   "landingCtaText",
-  "landingFeaturesTitle",
-  "landingPlansTitle",
-  "landingPlansSubtitle",
   "landingHeroImage",
+  // Features
+  "landingFeaturesTitle",
+  "landingFeaturesSubtitle",
+  "landingShowFeatures",
   "landingFeatureImage1",
   "landingFeatureImage2",
   "landingFeatureImage3",
+  "landingFeature1Title", "landingFeature1Caption",
+  "landingFeature2Title", "landingFeature2Caption",
+  "landingFeature3Title", "landingFeature3Caption",
+  "landingFeature4Title", "landingFeature4Caption", "landingFeature4Image",
+  "landingFeature5Title", "landingFeature5Caption", "landingFeature5Image",
+  "landingFeature6Title", "landingFeature6Caption", "landingFeature6Image",
+  // Plans
+  "landingPlansTitle",
+  "landingPlansSubtitle",
   "landingShowPlans",
-  "landingShowFeatures",
+  // Cards
+  "landingShowCards",
+  "landingCard1Title", "landingCard1Count",
+  "landingCard2Title", "landingCard2Count",
+  "landingCard3Title", "landingCard3Count",
+  // Customize
+  "landingShowCustomize",
+  "landingCustomizeTitle1", "landingCustomizeDescription1", "landingCustomizeItems1",
+  "landingCustomizeTitle2", "landingCustomizeDescription2", "landingCustomizeItems2",
+  "landingCustomizeImage1", "landingCustomizeImage2",
+  // Apps (PreBuildDashBoard)
+  "landingShowApps",
+  "landingAppsTitle", "landingAppsSubtitle", "landingAppsItems",
+  // Testimonials (PeopleSection)
+  "landingShowTestimonials",
+  "landingTestimonialsTitle", "landingTestimonialsSubtitle", "landingTestimonialsItems",
+  // Startup
+  "landingShowStartup",
+  "landingStartupTitle", "landingStartupItems",
+  // Frameworks
+  "landingShowFrameworks",
+  "landingFrameworksTitle", "landingFrameworksSubtitle", "landingFrameworksItems",
   // Footer Settings
   "landingFooterDescription",
   "landingFooterCopyright",
@@ -35,6 +66,7 @@ const publicSettingsKeys = [
   "landingFooterSocialInstagram",
   "landingFooterSocialFacebook",
   "landingFooterShow",
+  "landingFooterColumns",
   // Landing Page Colors
   "landingColorBackground",
   "landingColorPrimary",

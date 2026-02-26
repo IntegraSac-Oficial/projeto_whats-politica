@@ -3,7 +3,7 @@ import moment from 'moment';
 import 'moment/locale/pt-br';
 
 // material-ui
-import { useTheme } from '@mui/material/styles';
+import { useTheme, alpha } from '@mui/material/styles';
 import Grid from '@mui/material/Grid';
 import Stack from '@mui/material/Stack';
 import Typography from '@mui/material/Typography';
@@ -759,122 +759,76 @@ const HelpChatDashboard = () => {
           </MainCard>
         </Grid>
 
-        {/* ===== METRIC CARDS (3 main) ===== */}
+        {/* ===== METRIC CARDS (3 main + 6 secondary) ===== */}
         {visibleSections.metrics && (
-          <>
-            <Grid size={{ lg: 4, md: 6, sm: 6, xs: 12 }}>
-              {loading ? <SkeletonEarningCard /> : (
-                <MainCard border={false} content={false} sx={{
-                  bgcolor: 'primary.dark', color: '#fff', overflow: 'hidden', position: 'relative',
-                  '&>div': { position: 'relative', zIndex: 5 },
-                  '&:after': { content: '""', position: 'absolute', width: 210, height: 210, background: theme.palette.primary[800], borderRadius: '50%', top: -85, right: -95 },
-                  '&:before': { content: '""', position: 'absolute', width: 210, height: 210, background: theme.palette.primary[800], borderRadius: '50%', top: -125, right: -15, opacity: 0.5 }
-                }}>
-                  <Box sx={{ p: 2.25 }}>
-                    <Avatar variant="rounded" sx={{ ...theme.typography.largeAvatar, borderRadius: 2, bgcolor: 'primary.800', color: 'common.white', mt: 1 }}>
-                      <IconHeadset size={24} stroke={1.5} />
-                    </Avatar>
-                    <Grid sx={{ mb: 0.75 }}>
-                      <Grid container sx={{ alignItems: 'center' }}>
-                        <Grid size={6}>
-                          <Typography sx={{ fontSize: '2.125rem', fontWeight: 500, mr: 1, mt: 1.75, mb: 0.75 }}>{totalTickets}</Typography>
-                          <Typography sx={{ fontSize: '1rem', fontWeight: 500, color: 'primary.200' }}>Total Tickets</Typography>
-                        </Grid>
-                        <Grid size={6}>
-                          <Chart options={{ chart: { sparkline: { enabled: true } }, dataLabels: { enabled: false }, colors: ['#fff'], stroke: { curve: 'smooth', width: 3 }, yaxis: { min: 0, labels: { show: false } }, tooltip: { fixed: { enabled: false }, x: { show: false }, y: { title: { formatter: () => 'Tickets' } }, marker: { show: false } } }}
-                            series={[{ data: extendedMetrics?.ticketsByDay?.slice(-8).map(d => d.count) || [0] }]} type="line" height={90} />
-                        </Grid>
-                      </Grid>
-                    </Grid>
-                  </Box>
-                </MainCard>
-              )}
-            </Grid>
-
-            <Grid size={{ lg: 4, md: 6, sm: 6, xs: 12 }}>
-              {loading ? <SkeletonEarningCard /> : (
-                <MainCard border={false} content={false} sx={{
-                  bgcolor: 'primary.dark', color: '#fff', overflow: 'hidden', position: 'relative',
-                  '&>div': { position: 'relative', zIndex: 5 },
-                  '&:after': { content: '""', position: 'absolute', width: 210, height: 210, background: theme.palette.primary[800], borderRadius: '50%', top: -85, right: -95 },
-                  '&:before': { content: '""', position: 'absolute', width: 210, height: 210, background: theme.palette.primary[800], borderRadius: '50%', top: -125, right: -15, opacity: 0.5 }
-                }}>
-                  <Box sx={{ p: 2.25 }}>
-                    <Avatar variant="rounded" sx={{ ...theme.typography.largeAvatar, borderRadius: 2, bgcolor: 'primary.800', color: 'common.white', mt: 1 }}>
-                      <IconClock size={24} stroke={1.5} />
-                    </Avatar>
-                    <Grid sx={{ mb: 0.75 }}>
-                      <Grid container sx={{ alignItems: 'center' }}>
-                        <Grid size={6}>
-                          <Typography sx={{ fontSize: '2.125rem', fontWeight: 500, mr: 1, mt: 1.75, mb: 0.75 }}>{formatTime(counters?.avgSupportTime)}</Typography>
-                          <Typography sx={{ fontSize: '1rem', fontWeight: 500, color: 'primary.200' }}>TM Atendimento</Typography>
-                        </Grid>
-                        <Grid size={6}>
-                          <Chart options={{ chart: { sparkline: { enabled: true } }, dataLabels: { enabled: false }, colors: ['#fff'], stroke: { curve: 'smooth', width: 3 }, yaxis: { min: 0, labels: { show: false } }, tooltip: { fixed: { enabled: false } } }}
-                            series={[{ data: [35, 44, 9, 54, 45, 66, 41, 69] }]} type="line" height={90} />
-                        </Grid>
-                      </Grid>
-                    </Grid>
-                  </Box>
-                </MainCard>
-              )}
-            </Grid>
-
-            <Grid size={{ lg: 4, md: 6, sm: 6, xs: 12 }}>
-              {loading ? <SkeletonEarningCard /> : (
-                <MainCard border={false} content={false} sx={{
-                  bgcolor: 'primary.dark', color: '#fff', overflow: 'hidden', position: 'relative',
-                  '&>div': { position: 'relative', zIndex: 5 },
-                  '&:after': { content: '""', position: 'absolute', width: 210, height: 210, background: theme.palette.primary[800], borderRadius: '50%', top: -85, right: -95 },
-                  '&:before': { content: '""', position: 'absolute', width: 210, height: 210, background: theme.palette.primary[800], borderRadius: '50%', top: -125, right: -15, opacity: 0.5 }
-                }}>
-                  <Box sx={{ p: 2.25 }}>
-                    <Avatar variant="rounded" sx={{ ...theme.typography.largeAvatar, borderRadius: 2, bgcolor: 'primary.800', color: 'common.white', mt: 1 }}>
-                      <IconHourglass size={24} stroke={1.5} />
-                    </Avatar>
-                    <Grid sx={{ mb: 0.75 }}>
-                      <Grid container sx={{ alignItems: 'center' }}>
-                        <Grid size={6}>
-                          <Typography sx={{ fontSize: '2.125rem', fontWeight: 500, mr: 1, mt: 1.75, mb: 0.75 }}>{formatTime(counters?.avgWaitTime)}</Typography>
-                          <Typography sx={{ fontSize: '1rem', fontWeight: 500, color: 'primary.200' }}>TM Espera</Typography>
-                        </Grid>
-                        <Grid size={6}>
-                          <Chart options={{ chart: { sparkline: { enabled: true } }, dataLabels: { enabled: false }, colors: ['#fff'], stroke: { curve: 'smooth', width: 3 }, yaxis: { min: 0, labels: { show: false } }, tooltip: { fixed: { enabled: false } } }}
-                            series={[{ data: [45, 66, 41, 89, 25, 44, 9, 54] }]} type="line" height={90} />
-                        </Grid>
-                      </Grid>
-                    </Grid>
-                  </Box>
-                </MainCard>
-              )}
-            </Grid>
-
-            {/* Secondary metric cards */}
-            {[
-              { icon: <IconMessageReply size={20} stroke={1.5} />, value: formatTime(extendedMetrics?.firstResponseTime), label: '1ª Resposta' },
-              { icon: <IconTrendingUp size={20} stroke={1.5} />, value: `${counters?.activeTickets || 0}`, label: 'Ativos' },
-              { icon: <IconArrowBackUp size={20} stroke={1.5} />, value: `${counters?.passiveTickets || 0}`, label: 'Passivos' },
-              { icon: <IconUserPlus size={20} stroke={1.5} />, value: `${counters?.leads || 0}`, label: 'Novos Contatos' },
-              { icon: <IconUsers size={20} stroke={1.5} />, value: `${onlineUsers}/${attendants.length}`, label: 'Atendentes' },
-              { icon: <IconStar size={20} stroke={1.5} />, value: `${Number(resolutionRate || 0).toFixed(0)}%`, label: 'Resolução' }
-            ].map((card, i) => (
-              <Grid key={i} size={{ lg: 2, md: 4, sm: 6, xs: 6 }}>
-                {loading ? <SkeletonEarningCard /> : (
-                  <Card sx={{ bgcolor: 'secondary.dark', position: 'relative', color: '#fff', overflow: 'hidden' }}>
-                    <CardContent>
-                      <Box sx={{ position: 'absolute', left: -17, bottom: -27, color: '#fff', transform: 'rotate(25deg)', '& > svg': { width: 100, height: 100, opacity: 0.35 } }}>
-                        {card.icon}
+          <Grid size={12}>
+            {loading ? <SkeletonEarningCard /> : (
+              <Grid container spacing={gridSpacing} sx={{ alignItems: 'stretch' }}>
+                {/* 3 main cards */}
+                {[
+                  { icon: IconHeadset, value: totalTickets, label: 'Total Tickets', color: 'primary', sparkData: extendedMetrics?.ticketsByDay?.slice(-8).map(d => d.count) || [0] },
+                  { icon: IconClock, value: formatTime(counters?.avgSupportTime), label: 'TM Atendimento', color: 'info', sparkData: [35, 44, 9, 54, 45, 66, 41, 69] },
+                  { icon: IconHourglass, value: formatTime(counters?.avgWaitTime), label: 'TM Espera', color: 'warning', sparkData: [45, 66, 41, 89, 25, 44, 9, 54] }
+                ].map((card, i) => {
+                  const colorMain = theme.palette[card.color]?.main || theme.palette.primary.main;
+                  return (
+                    <Grid key={i} size={{ lg: 4, md: 6, sm: 6, xs: 12 }} sx={{ display: 'flex' }}>
+                      <Box sx={{
+                        p: 2.5, borderRadius: 3, height: '100%', minHeight: 100, width: '100%',
+                        bgcolor: 'background.paper', border: '1px solid', borderColor: 'divider',
+                        position: 'relative', overflow: 'hidden', display: 'flex', alignItems: 'center'
+                      }}>
+                        <Box sx={{ position: 'absolute', top: -15, right: -15, width: 70, height: 70, borderRadius: '50%', bgcolor: alpha(colorMain, 0.08) }} />
+                        <Stack direction="row" alignItems="center" spacing={2} sx={{ flex: 1, zIndex: 1 }}>
+                          <Avatar sx={{ width: 48, height: 48, bgcolor: alpha(colorMain, 0.15), color: colorMain }}>
+                            <card.icon size={24} stroke={1.5} />
+                          </Avatar>
+                          <Box sx={{ flex: 1 }}>
+                            <Typography sx={{ fontSize: '1.75rem', fontWeight: 700, lineHeight: 1.2 }}>{card.value}</Typography>
+                            <Typography sx={{ fontSize: '0.8rem', color: 'text.secondary', fontWeight: 500 }}>{card.label}</Typography>
+                          </Box>
+                          <Box sx={{ width: 80, height: 50 }}>
+                            <Chart options={{ chart: { sparkline: { enabled: true } }, dataLabels: { enabled: false }, colors: [colorMain], stroke: { curve: 'smooth', width: 2 }, yaxis: { min: 0, labels: { show: false } }, tooltip: { fixed: { enabled: false }, x: { show: false }, marker: { show: false } } }}
+                              series={[{ data: card.sparkData }]} type="line" height={50} />
+                          </Box>
+                        </Stack>
                       </Box>
-                      <Stack sx={{ gap: 1 }}>
-                        <Typography variant="h3" align="center" sx={{ color: 'inherit' }}>{card.value}</Typography>
-                        <Typography variant="body1" align="center" sx={{ color: 'inherit' }}>{card.label}</Typography>
-                      </Stack>
-                    </CardContent>
-                  </Card>
-                )}
+                    </Grid>
+                  );
+                })}
+
+                {/* 6 secondary cards */}
+                {[
+                  { Icon: IconMessageReply, value: formatTime(extendedMetrics?.firstResponseTime), label: '1ª Resposta', color: 'secondary' },
+                  { Icon: IconTrendingUp, value: `${counters?.activeTickets || 0}`, label: 'Ativos', color: 'success' },
+                  { Icon: IconArrowBackUp, value: `${counters?.passiveTickets || 0}`, label: 'Passivos', color: 'warning' },
+                  { Icon: IconUserPlus, value: `${counters?.leads || 0}`, label: 'Novos Contatos', color: 'info' },
+                  { Icon: IconUsers, value: `${onlineUsers}/${attendants.length}`, label: 'Atendentes', color: 'primary' },
+                  { Icon: IconStar, value: `${Number(resolutionRate || 0).toFixed(0)}%`, label: 'Resolução', color: 'error' }
+                ].map((card, i) => {
+                  const colorMain = theme.palette[card.color]?.main || theme.palette.primary.main;
+                  return (
+                    <Grid key={i} size={{ lg: 2, md: 4, sm: 6, xs: 6 }} sx={{ display: 'flex' }}>
+                      <Box sx={{
+                        p: 2, borderRadius: 3, height: '100%', minHeight: 90, width: '100%',
+                        bgcolor: 'background.paper', border: '1px solid', borderColor: 'divider',
+                        position: 'relative', overflow: 'hidden', display: 'flex', alignItems: 'center', justifyContent: 'center'
+                      }}>
+                        <Box sx={{ position: 'absolute', top: -10, right: -10, width: 55, height: 55, borderRadius: '50%', bgcolor: alpha(colorMain, 0.08) }} />
+                        <Stack alignItems="center" spacing={0.5} sx={{ zIndex: 1 }}>
+                          <Avatar sx={{ width: 36, height: 36, bgcolor: alpha(colorMain, 0.15), color: colorMain, mb: 0.5 }}>
+                            <card.Icon size={18} stroke={1.5} />
+                          </Avatar>
+                          <Typography sx={{ fontSize: '1.25rem', fontWeight: 700, lineHeight: 1.2 }}>{card.value}</Typography>
+                          <Typography sx={{ fontSize: '0.7rem', color: 'text.secondary', fontWeight: 500 }}>{card.label}</Typography>
+                        </Stack>
+                      </Box>
+                    </Grid>
+                  );
+                })}
               </Grid>
-            ))}
-          </>
+            )}
+          </Grid>
         )}
 
         {/* ===== SEÇÃO 2: Visão Geral e Avaliações (3 colunas: Tickets | Tempo | NPS) ===== */}
