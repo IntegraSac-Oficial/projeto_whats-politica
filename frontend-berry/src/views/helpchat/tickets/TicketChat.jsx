@@ -28,6 +28,7 @@ import Avatar from 'ui-component/extended/Avatar';
 import SimpleBar from 'ui-component/third-party/SimpleBar';
 import MainCard from 'ui-component/cards/MainCard';
 import useAuth from 'hooks/useAuth';
+import useTextCorrector from 'hooks/useTextCorrector';
 
 // utils
 import { resolveContactAvatar } from 'utils/avatar';
@@ -47,6 +48,8 @@ import CameraModal from './CameraModal';
 import ProductSelectorModal from './ProductSelectorModal';
 import CreateOrderModal from './CreateOrderModal';
 import ForwardMessageModal from './ForwardMessageModal';
+import ScheduleMessageModal from './ScheduleMessageModal';
+import DispatchFlowModal from './DispatchFlowModal';
 
 // assets
 import { 
@@ -73,7 +76,15 @@ import {
   IconX,
   IconSearch,
   IconChevronUp,
-  IconChevronDown
+  IconChevronDown,
+  IconMicrophone,
+  IconPlayerStop,
+  IconSignature,
+  IconLock,
+  IconLockOpen,
+  IconCalendarTime,
+  IconGitBranch,
+  IconWriting
 } from '@tabler/icons-react';
 
 // services
@@ -131,6 +142,25 @@ export default function TicketChat({ ticket, onDrawerToggle, onToggleContactInfo
   const [replyingMessage, setReplyingMessage] = useState(null);
   const [editingMessage, setEditingMessage] = useState(null);
   const [forwardingMessage, setForwardingMessage] = useState(null);
+
+  // Audio recording states
+  const [recording, setRecording] = useState(false);
+  const [recordingTime, setRecordingTime] = useState(0);
+  const recorderRef = useRef(null);
+  const recordedAudioRef = useRef(null);
+  const mediaStreamRef = useRef(null);
+  const recordingTimerRef = useRef(null);
+
+  // Signature & private message states
+  const [signMessage, setSignMessage] = useState(true);
+  const [privateMessage, setPrivateMessage] = useState(false);
+  const [signMessageEnabled, setSignMessageEnabled] = useState(false);
+  const [scheduleModalOpen, setScheduleModalOpen] = useState(false);
+  const [dispatchFlowModalOpen, setDispatchFlowModalOpen] = useState(false);
+
+  // Text corrector
+  const { correct: correctText, isLoading: isCorrectingText } = useTextCorrector();
+  const [textCorrectorEnabled, setTextCorrectorEnabled] = useState(false);
 
   // Chat search states
   const [chatSearchOpen, setChatSearchOpen] = useState(false);
@@ -253,6 +283,22 @@ export default function TicketChat({ ticket, onDrawerToggle, onToggleContactInfo
     fetchTags();
   }, []);
 
+  // Fetch company settings for signMessage
+  useEffect(() => {
+    const fetchCompanySettings = async () => {
+      try {
+        const { data } = await api.get(`/companySettings/${user?.companyId}`);
+        if (data) {
+          setSignMessageEnabled(data.sendSignMessage === 'enabled');
+          setTextCorrectorEnabled(data.useTextCorrector === 'enabled');
+        }
+      } catch (err) {
+        console.error('Error fetching company settings:', err);
+      }
+    };
+    if (user?.companyId) fetchCompanySettings();
+  }, [user?.companyId]);
+
   // Update contact tags when contact changes
   useEffect(() => {
     setContactTags(contact?.tags || []);
@@ -299,9 +345,17 @@ export default function TicketChat({ ticket, onDrawerToggle, onToggleContactInfo
 
     try {
       setSending(true);
+      const sendMessage = message.trim();
+      const userName = privateMessage
+        ? `${user.name} - Mensagem Privada`
+        : user.name;
+
       const payload = {
-        body: message,
-        fromMe: true
+        body: (signMessage && signMessageEnabled) || privateMessage
+          ? `*${userName}:*\n${sendMessage}`
+          : sendMessage,
+        fromMe: true,
+        isPrivate: privateMessage ? "true" : "false"
       };
       if (replyingMessage) {
         payload.quotedMsg = replyingMessage;
@@ -314,6 +368,7 @@ export default function TicketChat({ ticket, onDrawerToggle, onToggleContactInfo
       setMessage('');
       setReplyingMessage(null);
       setEditingMessage(null);
+      setPrivateMessage(false);
       inputRef.current?.focus();
     } catch (err) {
       console.error('Error sending message:', err);
@@ -339,6 +394,19 @@ export default function TicketChat({ ticket, onDrawerToggle, onToggleContactInfo
         return;
       }
       setShowQuickReplies(false);
+    }
+  };
+
+  // Text corrector
+  const handleCorrectText = async () => {
+    if (!message.trim() || isCorrectingText) return;
+    try {
+      const result = await correctText(message);
+      if (result && result.text) {
+        setMessage(result.text);
+      }
+    } catch (err) {
+      console.error('Error correcting text:', err);
     }
   };
 
@@ -484,6 +552,109 @@ export default function TicketChat({ ticket, onDrawerToggle, onToggleContactInfo
   const handleRemoveFile = (index) => {
     setSelectedFiles(prev => prev.filter((_, i) => i !== index));
   };
+
+  // Audio recording functions
+  const cleanupAudioResources = useCallback(() => {
+    if (mediaStreamRef.current) {
+      mediaStreamRef.current.getTracks().forEach(track => track.stop());
+      mediaStreamRef.current = null;
+    }
+    recorderRef.current = null;
+    recordedAudioRef.current = null;
+    if (recordingTimerRef.current) {
+      clearInterval(recordingTimerRef.current);
+      recordingTimerRef.current = null;
+    }
+  }, []);
+
+  const handleStartRecording = async () => {
+    try {
+      cleanupAudioResources();
+      const stream = await navigator.mediaDevices.getUserMedia({
+        audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true }
+      });
+      mediaStreamRef.current = stream;
+
+      const options = { mimeType: 'audio/webm' };
+      if (typeof MediaRecorder.isTypeSupported === 'function' && !MediaRecorder.isTypeSupported(options.mimeType)) {
+        options.mimeType = 'audio/ogg; codecs=opus';
+        if (!MediaRecorder.isTypeSupported(options.mimeType)) options.mimeType = '';
+      }
+
+      const chunks = [];
+      const recorder = new MediaRecorder(stream, options);
+      recorder.ondataavailable = (e) => { if (e.data?.size > 0) chunks.push(e.data); };
+      recorder.onstop = () => {
+        if (chunks.length > 0) recordedAudioRef.current = new Blob(chunks, { type: options.mimeType || 'audio/webm' });
+      };
+
+      recorderRef.current = recorder;
+      recorder.start(1000);
+      setRecording(true);
+      setRecordingTime(0);
+      recordingTimerRef.current = setInterval(() => setRecordingTime(prev => prev + 1), 1000);
+    } catch (err) {
+      console.error('Error accessing microphone:', err);
+    }
+  };
+
+  const handleCancelRecording = () => {
+    setRecording(false);
+    setRecordingTime(0);
+    if (recorderRef.current?.state !== 'inactive') recorderRef.current?.stop();
+    cleanupAudioResources();
+  };
+
+  const handleSendRecording = async () => {
+    if (!recorderRef.current) return;
+    setSending(true);
+    setRecording(false);
+    setRecordingTime(0);
+    if (recorderRef.current.state !== 'inactive') recorderRef.current.stop();
+
+    // Stop media stream
+    if (mediaStreamRef.current) {
+      mediaStreamRef.current.getTracks().forEach(track => track.stop());
+      mediaStreamRef.current = null;
+    }
+    if (recordingTimerRef.current) { clearInterval(recordingTimerRef.current); recordingTimerRef.current = null; }
+
+    // Wait for onstop to fire
+    await new Promise(r => setTimeout(r, 500));
+
+    const blob = recordedAudioRef.current;
+    if (!blob || blob.size < 10000) {
+      setSending(false);
+      return;
+    }
+
+    try {
+      const formData = new FormData();
+      const filename = `${Date.now()}.mp3`;
+      formData.append('medias', blob, filename);
+      formData.append('body', filename);
+      formData.append('fromMe', 'true');
+      await api.post(`/messages/${ticket.id}`, formData);
+    } catch (err) {
+      console.error('Error sending audio:', err);
+    } finally {
+      setSending(false);
+      recorderRef.current = null;
+      recordedAudioRef.current = null;
+    }
+  };
+
+  // Format recording time
+  const formatRecordingTime = (seconds) => {
+    const m = Math.floor(seconds / 60);
+    const s = seconds % 60;
+    return `${m}:${s.toString().padStart(2, '0')}`;
+  };
+
+  // Cleanup on unmount
+  useEffect(() => {
+    return () => cleanupAudioResources();
+  }, [cleanupAudioResources]);
 
   // Ticket actions
   const handleReturnTicket = async () => {
@@ -848,69 +1019,151 @@ export default function TicketChat({ ticket, onDrawerToggle, onToggleContactInfo
             onSelect={handleQuickReplySelect}
             searchTerm={message.startsWith('/') ? message.slice(1) : ''}
           />
-          <Stack
-            direction="row"
-            spacing={1}
-            sx={{
-              alignItems: 'flex-end',
-              bgcolor: 'background.paper',
-              borderRadius: 3,
-              p: 0.75,
-              boxShadow: '0 1px 6px rgba(0,0,0,0.06)',
-              border: '1px solid',
-              borderColor: 'divider',
-              transition: 'border-color 0.2s',
-              '&:focus-within': { borderColor: 'primary.light' }
-            }}
-          >
-            {/* Action icons */}
-            <Stack direction="row" sx={{ alignItems: 'center', gap: 0.25, mb: 0.25 }}>
-              <IconButton size="small" onClick={handleAttachOpen} sx={{ color: 'text.secondary', '&:hover': { color: 'text.primary', bgcolor: 'action.hover' } }}>
-                <IconPaperclip size={20} stroke={1.5} />
-              </IconButton>
-              <IconButton size="small" onClick={handleEmojiOpen} sx={{ color: 'text.secondary', '&:hover': { color: 'text.primary', bgcolor: 'action.hover' } }}>
-                <IconMoodSmile size={20} stroke={1.5} />
-              </IconButton>
-            </Stack>
-
-            {/* Input */}
-            <OutlinedInput
-              fullWidth
-              inputRef={inputRef}
-              value={message}
-              onChange={handleMessageChange}
-              onKeyDown={handleKeyDown}
-              placeholder="Digite uma mensagem... (/ para respostas rápidas)"
-              disabled={ticket?.status === 'closed'}
-              multiline
-              maxRows={4}
+          {recording ? (
+            /* Audio recording UI */
+            <Stack
+              direction="row"
+              spacing={1}
               sx={{
-                '& .MuiOutlinedInput-notchedOutline': { border: 'none' },
-                '& .MuiOutlinedInput-input': { py: 0.75, px: 0.5, fontSize: '0.875rem' },
-                '&.Mui-focused .MuiOutlinedInput-notchedOutline': { border: 'none' }
-              }}
-            />
-
-            {/* Send */}
-            <IconButton
-              onClick={handleSendMessage}
-              disabled={!message.trim() || sending}
-              sx={{
-                width: 36,
-                height: 36,
-                mb: 0.25,
-                flexShrink: 0,
-                bgcolor: 'primary.main',
-                color: 'primary.contrastText',
-                borderRadius: 2,
-                transition: 'background-color 0.2s',
-                '&:hover': { bgcolor: 'primary.dark' },
-                '&.Mui-disabled': { bgcolor: 'grey.200', color: 'grey.400' }
+                alignItems: 'center',
+                bgcolor: 'background.paper',
+                borderRadius: 3,
+                p: 0.75,
+                boxShadow: '0 1px 6px rgba(0,0,0,0.06)',
+                border: '1px solid',
+                borderColor: 'error.light'
               }}
             >
-              {sending ? <CircularProgress size={16} sx={{ color: 'inherit' }} /> : <IconSend size={18} stroke={2} />}
-            </IconButton>
-          </Stack>
+              <Box sx={{ width: 8, height: 8, borderRadius: '50%', bgcolor: 'error.main', animation: 'pulse 1.5s infinite', '@keyframes pulse': { '0%': { opacity: 1 }, '50%': { opacity: 0.3 }, '100%': { opacity: 1 } } }} />
+              <Typography variant="body2" sx={{ fontFamily: 'monospace', fontSize: '0.875rem', color: 'error.main', fontWeight: 600, minWidth: 40 }}>
+                {formatRecordingTime(recordingTime)}
+              </Typography>
+              <Box sx={{ flex: 1 }} />
+              <Tooltip title="Cancelar">
+                <IconButton size="small" onClick={handleCancelRecording} sx={{ color: 'error.main' }}>
+                  <IconX size={20} stroke={1.5} />
+                </IconButton>
+              </Tooltip>
+              <IconButton
+                onClick={handleSendRecording}
+                disabled={sending}
+                sx={{
+                  width: 36, height: 36, flexShrink: 0,
+                  bgcolor: 'primary.main', color: 'primary.contrastText', borderRadius: 2,
+                  '&:hover': { bgcolor: 'primary.dark' },
+                  '&.Mui-disabled': { bgcolor: 'grey.200', color: 'grey.400' }
+                }}
+              >
+                {sending ? <CircularProgress size={16} sx={{ color: 'inherit' }} /> : <IconSend size={18} stroke={2} />}
+              </IconButton>
+            </Stack>
+          ) : (
+            <Stack
+              direction="row"
+              spacing={1}
+              sx={{
+                alignItems: 'flex-end',
+                bgcolor: privateMessage ? 'rgba(255, 193, 7, 0.32)' : 'background.paper',
+                borderRadius: 3,
+                p: 0.75,
+                boxShadow: '0 1px 6px rgba(0,0,0,0.06)',
+                border: '1px solid',
+                borderColor: privateMessage ? 'warning.main' : 'divider',
+                transition: 'border-color 0.2s, background-color 0.2s',
+                '&:focus-within': { borderColor: privateMessage ? 'warning.dark' : 'primary.light' }
+              }}
+            >
+              {/* Action icons */}
+              <Stack direction="row" sx={{ alignItems: 'center', gap: 0.25, mb: 0.25 }}>
+                <IconButton size="small" onClick={handleAttachOpen} sx={{ color: 'text.secondary', '&:hover': { color: 'text.primary', bgcolor: 'action.hover' } }}>
+                  <IconPaperclip size={20} stroke={1.5} />
+                </IconButton>
+                <IconButton size="small" onClick={handleEmojiOpen} sx={{ color: 'text.secondary', '&:hover': { color: 'text.primary', bgcolor: 'action.hover' } }}>
+                  <IconMoodSmile size={20} stroke={1.5} />
+                </IconButton>
+                <Tooltip title={privateMessage ? 'Mensagem pública' : 'Mensagem privada (interna)'}>
+                  <IconButton size="small" onClick={() => setPrivateMessage(prev => !prev)} sx={{ color: privateMessage ? 'warning.main' : 'text.secondary', '&:hover': { color: privateMessage ? 'warning.dark' : 'text.primary', bgcolor: 'action.hover' } }}>
+                    {privateMessage ? <IconLock size={20} stroke={1.5} /> : <IconLockOpen size={20} stroke={1.5} />}
+                  </IconButton>
+                </Tooltip>
+                {signMessageEnabled && (
+                  <Tooltip title={signMessage ? 'Assinatura ativada' : 'Assinatura desativada'}>
+                    <IconButton size="small" onClick={() => setSignMessage(prev => !prev)} sx={{ color: signMessage ? 'primary.main' : 'text.secondary', '&:hover': { bgcolor: 'action.hover' } }}>
+                      <IconSignature size={20} stroke={1.5} />
+                    </IconButton>
+                  </Tooltip>
+                )}
+                <Tooltip title="Agendar mensagem">
+                  <IconButton size="small" onClick={() => setScheduleModalOpen(true)} disabled={!ticket?.contact?.id} sx={{ color: 'text.secondary', '&:hover': { color: 'text.primary', bgcolor: 'action.hover' } }}>
+                    <IconCalendarTime size={20} stroke={1.5} />
+                  </IconButton>
+                </Tooltip>
+                <Tooltip title="Disparar fluxo">
+                  <IconButton size="small" onClick={() => setDispatchFlowModalOpen(true)} sx={{ color: 'text.secondary', '&:hover': { color: 'text.primary', bgcolor: 'action.hover' } }}>
+                    <IconGitBranch size={20} stroke={1.5} />
+                  </IconButton>
+                </Tooltip>
+                {message.trim() && textCorrectorEnabled && (
+                  <Tooltip title="Corrigir texto">
+                    <IconButton size="small" onClick={handleCorrectText} disabled={isCorrectingText} sx={{ color: 'text.secondary', '&:hover': { color: 'text.primary', bgcolor: 'action.hover' } }}>
+                      {isCorrectingText ? <CircularProgress size={16} /> : <IconWriting size={20} stroke={1.5} />}
+                    </IconButton>
+                  </Tooltip>
+                )}
+              </Stack>
+
+              {/* Input */}
+              <OutlinedInput
+                fullWidth
+                inputRef={inputRef}
+                value={message}
+                onChange={handleMessageChange}
+                onKeyDown={handleKeyDown}
+                placeholder={privateMessage ? 'Mensagem privada (não será enviada ao cliente)...' : 'Digite uma mensagem... (/ para respostas rápidas)'}
+                disabled={ticket?.status === 'closed'}
+                multiline
+                maxRows={4}
+                sx={{
+                  '& .MuiOutlinedInput-notchedOutline': { border: 'none' },
+                  '& .MuiOutlinedInput-input': { py: 0.75, px: 0.5, fontSize: '0.875rem' },
+                  '&.Mui-focused .MuiOutlinedInput-notchedOutline': { border: 'none' }
+                }}
+              />
+
+              {/* Send or Mic */}
+              {message.trim() ? (
+                <IconButton
+                  onClick={handleSendMessage}
+                  disabled={sending}
+                  sx={{
+                    width: 36, height: 36, mb: 0.25, flexShrink: 0,
+                    bgcolor: 'primary.main', color: 'primary.contrastText', borderRadius: 2,
+                    transition: 'background-color 0.2s',
+                    '&:hover': { bgcolor: 'primary.dark' },
+                    '&.Mui-disabled': { bgcolor: 'grey.200', color: 'grey.400' }
+                  }}
+                >
+                  {sending ? <CircularProgress size={16} sx={{ color: 'inherit' }} /> : <IconSend size={18} stroke={2} />}
+                </IconButton>
+              ) : (
+                <Tooltip title="Gravar áudio">
+                  <IconButton
+                    onClick={handleStartRecording}
+                    disabled={sending || ticket?.status === 'closed'}
+                    sx={{
+                      width: 36, height: 36, mb: 0.25, flexShrink: 0,
+                      bgcolor: 'primary.main', color: 'primary.contrastText', borderRadius: 2,
+                      transition: 'background-color 0.2s',
+                      '&:hover': { bgcolor: 'primary.dark' },
+                      '&.Mui-disabled': { bgcolor: 'grey.200', color: 'grey.400' }
+                    }}
+                  >
+                    <IconMicrophone size={18} stroke={2} />
+                  </IconButton>
+                </Tooltip>
+              )}
+            </Stack>
+          )}
         </Box>
         </>
         )}
@@ -1168,6 +1421,22 @@ export default function TicketChat({ ticket, onDrawerToggle, onToggleContactInfo
         onClose={() => setForwardingMessage(null)}
         messages={forwardingMessage ? [forwardingMessage] : []}
       />
+      {scheduleModalOpen && (
+        <ScheduleMessageModal
+          open={scheduleModalOpen}
+          onClose={() => setScheduleModalOpen(false)}
+          ticket={ticket}
+          message={message}
+          contactId={ticket?.contact?.id}
+        />
+      )}
+      {dispatchFlowModalOpen && (
+        <DispatchFlowModal
+          open={dispatchFlowModalOpen}
+          onClose={() => setDispatchFlowModalOpen(false)}
+          ticket={ticket}
+        />
+      )}
     </Grid>
   );
 }
