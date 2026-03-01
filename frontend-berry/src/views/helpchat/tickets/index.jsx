@@ -153,42 +153,93 @@ export default function HelpChatTickets() {
     fetchTicketById();
   }, [ticketId, navigate]);
 
+  // Helper: check if a ticket matches the current tab filter
+  const shouldTicketBeInCurrentTab = useCallback((ticket) => {
+    if (!ticket) return false;
+    const status = ticket.status;
+    if (tabValue === 'open') return status === 'open';
+    if (tabValue === 'pending') return status === 'pending';
+    if (tabValue === 'group') return status === 'group';
+    return false;
+  }, [tabValue]);
+
   // Socket events
   useEffect(() => {
     if (!socket || !user?.companyId) return;
 
     const handleTicketUpdate = (data) => {
-      if (data.action === 'update') {
+      if (data.action === 'update' && data.ticket) {
         setTickets(prev => {
           const index = prev.findIndex(t => t.id === data.ticket.id);
           if (index >= 0) {
-            const updated = [...prev];
-            updated[index] = { ...updated[index], ...data.ticket };
-            return updated;
+            // Ticket exists in list — update it, or remove if status no longer matches tab
+            if (shouldTicketBeInCurrentTab(data.ticket)) {
+              const updated = [...prev];
+              updated[index] = { ...updated[index], ...data.ticket };
+              return updated;
+            }
+            // Status changed and no longer belongs in this tab — remove
+            return prev.filter(t => t.id !== data.ticket.id);
+          }
+          // Ticket NOT in list — add if it matches current tab (new ticket arriving)
+          if (shouldTicketBeInCurrentTab(data.ticket)) {
+            return [data.ticket, ...prev];
           }
           return prev;
         });
-        
+
+        // Update selected ticket if it's the one being updated
         if (selectedTicket?.id === data.ticket.id) {
           setSelectedTicket(prev => ({ ...prev, ...data.ticket }));
         }
-      } else if (data.action === 'create') {
-        fetchTickets();
+
+        // Refresh counts whenever any ticket update arrives
+        fetchTicketCounts();
       } else if (data.action === 'delete') {
         setTickets(prev => prev.filter(t => t.id !== data.ticketId));
         if (selectedTicket?.id === data.ticketId) {
           setSelectedTicket(null);
           navigate('/helpchat/tickets');
         }
+        fetchTicketCounts();
       }
     };
 
+    // Handle new messages — this is the main event when a WhatsApp message arrives
+    const handleAppMessage = (data) => {
+      if (data.action !== 'create' || !data.ticket) return;
+
+      setTickets(prev => {
+        const index = prev.findIndex(t => t.id === data.ticket.id);
+        if (index >= 0) {
+          // Ticket already in list — update with latest data (unreadMessages, lastMessage, etc.)
+          const updated = [...prev];
+          updated[index] = { ...updated[index], ...data.ticket };
+          return updated;
+        }
+        // New ticket not in list — add if it matches current tab
+        if (shouldTicketBeInCurrentTab(data.ticket)) {
+          return [data.ticket, ...prev];
+        }
+        return prev;
+      });
+
+      // Update selected ticket if viewing it
+      if (selectedTicket?.id === data.ticket.id) {
+        setSelectedTicket(prev => ({ ...prev, ...data.ticket }));
+      }
+
+      fetchTicketCounts();
+    };
+
     socket.on(`company-${user.companyId}-ticket`, handleTicketUpdate);
+    socket.on(`company-${user.companyId}-appMessage`, handleAppMessage);
 
     return () => {
       socket.off(`company-${user.companyId}-ticket`, handleTicketUpdate);
+      socket.off(`company-${user.companyId}-appMessage`, handleAppMessage);
     };
-  }, [socket, user?.companyId, selectedTicket?.id, fetchTickets, navigate]);
+  }, [socket, user?.companyId, selectedTicket?.id, fetchTicketCounts, shouldTicketBeInCurrentTab, navigate]);
 
   // Handle tab change
   const handleTabChange = (_, newValue) => {

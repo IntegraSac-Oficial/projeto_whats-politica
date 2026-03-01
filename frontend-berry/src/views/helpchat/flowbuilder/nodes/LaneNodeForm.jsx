@@ -22,6 +22,13 @@ const LaneNodeForm = ({ formData, setFormData }) => {
   const [lanes, setLanes] = useState([]);
   const [loadingLanes, setLoadingLanes] = useState(true);
 
+  // Backward compat: if laneId exists but method doesn't, add method: 'move'
+  useEffect(() => {
+    if (formData.laneId && !formData.method) {
+      setFormData((prev) => ({ ...prev, method: 'move' }));
+    }
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
+
   // Load lanes from API
   useEffect(() => {
     const fetchLanes = async () => {
@@ -51,13 +58,15 @@ const LaneNodeForm = ({ formData, setFormData }) => {
       setFormData({ 
         ...formData, 
         laneId: 'default',
-        lane: null
+        lane: null,
+        method: 'move'
       });
     } else {
       setFormData({ 
         ...formData, 
         laneId: newValue?.id || null,
-        lane: newValue
+        lane: newValue,
+        method: 'move'
       });
     }
   };

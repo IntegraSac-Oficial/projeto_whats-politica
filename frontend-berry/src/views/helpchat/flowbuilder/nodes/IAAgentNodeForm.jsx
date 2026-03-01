@@ -39,7 +39,7 @@ import SubCard from 'ui-component/cards/SubCard';
 import api from 'services/api';
 
 // constants
-import { AI_PROVIDERS, AI_MODELS, AUDIO_PROVIDERS, AUDIO_MODELS, SYSTEM_VARIABLES } from './constants';
+import { AI_PROVIDERS, AI_MODELS, AUDIO_PROVIDERS, AUDIO_MODELS, SYSTEM_VARIABLES, DEFAULT_AGENT_SYSTEM_PROMPT, DEFAULT_AGENT_AUTONOMOUS_SYSTEM_PROMPT, DEFAULT_SELF_EVALUATION_PROMPT } from './constants';
 
 // ==============================|| IA AGENT NODE FORM ||============================== //
 
@@ -170,7 +170,7 @@ const IAAgentNodeForm = ({ formData, setFormData, variables }) => {
       const response = await api.post('/flowbuilder/test-ia-agent', {
         model: formData.provider,
         modelName: formData.modelName,
-        systemPrompt: formData.systemPrompt || 'Você é um assistente útil e prestativo.',
+        systemPrompt: formData.systemPrompt || (formData.autonomousConfig?.enabled ? DEFAULT_AGENT_AUTONOMOUS_SYSTEM_PROMPT : DEFAULT_AGENT_SYSTEM_PROMPT),
         userPromptTemplate: formData.userPromptTemplate || '{{message}}',
         testMessage: testPrompt,
         temperature: formData.temperature || 0.7,
@@ -525,7 +525,14 @@ const IAAgentNodeForm = ({ formData, setFormData, variables }) => {
                 control={
                   <Switch
                     checked={formData.autonomousConfig?.enabled || false}
-                    onChange={(e) => updateAutonomousConfig('enabled', e.target.checked)}
+                    onChange={(e) => {
+                      const enabling = e.target.checked;
+                      updateAutonomousConfig('enabled', enabling);
+                      // Se está ativando o modo autônomo e o system prompt está vazio, preencher com o default autônomo
+                      if (enabling && !formData.systemPrompt) {
+                        setFormData(prev => ({ ...prev, autonomousConfig: { ...prev.autonomousConfig, enabled: true }, systemPrompt: DEFAULT_AGENT_AUTONOMOUS_SYSTEM_PROMPT }));
+                      }
+                    }}
                   />
                 }
                 label="Ativar Modo Autônomo"
@@ -544,8 +551,8 @@ const IAAgentNodeForm = ({ formData, setFormData, variables }) => {
                     label="Prompt de Auto-avaliação (opcional)"
                     value={formData.autonomousConfig?.selfEvaluationPrompt || ''}
                     onChange={(e) => updateAutonomousConfig('selfEvaluationPrompt', e.target.value)}
-                    placeholder="Deixe vazio para usar avaliação automática"
-                    helperText="Instruções adicionais para o agente avaliar se pode responder"
+                    placeholder={DEFAULT_SELF_EVALUATION_PROMPT}
+                    helperText="Instruções para o agente avaliar se pode responder ou se deve acionar o fallback"
                   />
 
                   <Stack direction="row" spacing={2}>
@@ -664,8 +671,11 @@ const IAAgentNodeForm = ({ formData, setFormData, variables }) => {
             label="System Prompt"
             value={formData.systemPrompt || ''}
             onChange={(e) => setFormData({ ...formData, systemPrompt: e.target.value })}
-            placeholder="Você é um assistente útil e prestativo..."
-            helperText="Instruções gerais para o comportamento da IA"
+            placeholder={formData.autonomousConfig?.enabled ? DEFAULT_AGENT_AUTONOMOUS_SYSTEM_PROMPT : DEFAULT_AGENT_SYSTEM_PROMPT}
+            helperText={formData.autonomousConfig?.enabled 
+              ? "Instruções para o agente autônomo. Inclua diretrizes de quando acionar o fallback." 
+              : "Instruções gerais para o comportamento da IA"
+            }
           />
 
           <TextField

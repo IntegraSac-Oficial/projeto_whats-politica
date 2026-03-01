@@ -24,6 +24,16 @@ const TagNodeForm = ({ formData, setFormData }) => {
   const [tags, setTags] = useState([]);
   const [loadingTags, setLoadingTags] = useState(true);
 
+  // Backward compat: migrate 'action' to 'method' on init
+  useEffect(() => {
+    if (formData.action && !formData.method) {
+      setFormData(prev => ({
+        ...prev,
+        method: prev.method || prev.action || 'add'
+      }));
+    }
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
+
   // Load tags from API
   useEffect(() => {
     const fetchTags = async () => {
@@ -48,8 +58,8 @@ const TagNodeForm = ({ formData, setFormData }) => {
   }, [formData.tagIds, tags]);
 
   const handleTagsChange = (event, newValue) => {
-    setFormData({ 
-      ...formData, 
+    setFormData({
+      ...formData,
       tagIds: newValue.map(tag => tag.id),
       tags: newValue // Store full tag objects for reference
     });
@@ -63,13 +73,13 @@ const TagNodeForm = ({ formData, setFormData }) => {
         value={formData.label || ''}
         onChange={(e) => setFormData({ ...formData, label: e.target.value })}
       />
-      
+
       <FormControl fullWidth>
         <InputLabel>Ação</InputLabel>
         <Select
-          value={formData.action || 'add'}
+          value={formData.method || 'add'}
           label="Ação"
-          onChange={(e) => setFormData({ ...formData, action: e.target.value })}
+          onChange={(e) => setFormData({ ...formData, method: e.target.value })}
         >
           <MenuItem value="add">Adicionar Tag</MenuItem>
           <MenuItem value="remove">Remover Tag</MenuItem>
@@ -155,13 +165,13 @@ const TagNodeForm = ({ formData, setFormData }) => {
       />
 
       <Typography variant="caption" color="text.secondary">
-        {formData.action === 'add' 
+        {formData.method === 'add'
           ? 'As tags selecionadas serão adicionadas ao contato quando este nó for executado.'
           : 'As tags selecionadas serão removidas do contato quando este nó for executado.'
         }
       </Typography>
     </Stack>
   );
-};
+}
 
 export default TagNodeForm;

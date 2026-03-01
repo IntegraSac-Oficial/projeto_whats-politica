@@ -1,5 +1,6 @@
 import { useEffect, useState, useCallback, useReducer, useRef } from 'react';
 import PropTypes from 'prop-types';
+import { useSearchParams } from 'react-router-dom';
 import { format } from 'date-fns';
 import { ptBR } from 'date-fns/locale';
 
@@ -21,19 +22,7 @@ import IconButton from '@mui/material/IconButton';
 import Typography from '@mui/material/Typography';
 import Alert from '@mui/material/Alert';
 import Tooltip from '@mui/material/Tooltip';
-import Dialog from '@mui/material/Dialog';
-import DialogActions from '@mui/material/DialogActions';
-import DialogContent from '@mui/material/DialogContent';
-import DialogTitle from '@mui/material/DialogTitle';
 import Grid from '@mui/material/Grid';
-import TextField from '@mui/material/TextField';
-import FormControl from '@mui/material/FormControl';
-import InputLabel from '@mui/material/InputLabel';
-import Select from '@mui/material/Select';
-import MenuItem from '@mui/material/MenuItem';
-import FormControlLabel from '@mui/material/FormControlLabel';
-import Switch from '@mui/material/Switch';
-import Autocomplete from '@mui/material/Autocomplete';
 import Stack from '@mui/material/Stack';
 import useMediaQuery from '@mui/material/useMediaQuery';
 
@@ -43,12 +32,11 @@ import SubCard from 'ui-component/cards/SubCard';
 import api from 'services/api';
 import useAuth from 'hooks/useAuth';
 import ConfirmationModal from '../connections/ConfirmationModal';
+import ScheduleMessageModal from '../tickets/ScheduleMessageModal';
 
 // Icons
 import AddCircleOutlineOutlinedIcon from '@mui/icons-material/AddCircleOutlineOutlined';
-import CloseIcon from '@mui/icons-material/Close';
 import CalendarMonthIcon from '@mui/icons-material/CalendarMonth';
-import ScheduleSendIcon from '@mui/icons-material/ScheduleSend';
 import WhatsAppIcon from '@mui/icons-material/WhatsApp';
 import RefreshIcon from '@mui/icons-material/Refresh';
 import { IconChevronLeft, IconChevronRight, IconLayoutGrid, IconTemplate, IconLayoutList, IconListNumbers } from '@tabler/icons-react';
@@ -167,189 +155,6 @@ CalendarToolbar.propTypes = {
   onChangeView: PropTypes.func,
 };
 
-// ScheduleModal inline
-function ScheduleModal({ open, schedule, contacts, whatsapps, queues, onClose, onSave }) {
-  const [formData, setFormData] = useState({
-    body: '', contactId: '', sendAt: '', whatsappId: '', queueId: '',
-    openTicket: 'disabled', statusTicket: 'closed', assinar: false
-  });
-  const [saving, setSaving] = useState(false);
-  const [errors, setErrors] = useState({});
-
-  useEffect(() => {
-    if (open) {
-      const now = new Date();
-      now.setHours(now.getHours() + 1);
-      const defaultSendAt = now.toISOString().slice(0, 16);
-      
-      if (schedule) {
-        const sendAtDate = schedule.sendAt ? new Date(schedule.sendAt).toISOString().slice(0, 16) : defaultSendAt;
-        setFormData({
-          body: schedule.body || '',
-          contactId: schedule.contactId || '',
-          sendAt: sendAtDate,
-          whatsappId: schedule.whatsappId || '',
-          queueId: schedule.queueId || '',
-          openTicket: schedule.openTicket || 'disabled',
-          statusTicket: schedule.statusTicket || 'closed',
-          assinar: schedule.assinar || false
-        });
-      } else {
-        setFormData({
-          body: '', contactId: '', sendAt: defaultSendAt,
-          whatsappId: whatsapps.length === 1 ? whatsapps[0].id : '',
-          queueId: '', openTicket: 'disabled', statusTicket: 'closed', assinar: false
-        });
-      }
-      setErrors({});
-    }
-  }, [open, schedule, whatsapps]);
-
-  const handleChange = (e) => {
-    const { name, value, checked, type } = e.target;
-    setFormData((prev) => ({ ...prev, [name]: type === 'checkbox' ? checked : value }));
-    if (errors[name]) setErrors((prev) => ({ ...prev, [name]: null }));
-  };
-
-  const validate = () => {
-    const newErrors = {};
-    if (!formData.body.trim()) newErrors.body = 'Mensagem obrigatória';
-    if (!formData.contactId) newErrors.contactId = 'Contato obrigatório';
-    if (!formData.sendAt) newErrors.sendAt = 'Data/hora obrigatória';
-    setErrors(newErrors);
-    return Object.keys(newErrors).length === 0;
-  };
-
-  const handleSubmit = async () => {
-    if (!validate()) return;
-    setSaving(true);
-    try {
-      await onSave({ ...formData, id: schedule?.id });
-    } catch (err) {
-      console.error('Error saving schedule:', err);
-    } finally {
-      setSaving(false);
-    }
-  };
-
-  const selectedContact = contacts.find(c => c.id === formData.contactId) || null;
-
-  return (
-    <Dialog open={open} onClose={onClose} maxWidth="md" fullWidth>
-      <DialogTitle>
-        <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
-          <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
-            <CalendarMonthIcon color="primary" />
-            <Typography variant="h4">{schedule ? 'Editar Agendamento' : 'Novo Agendamento'}</Typography>
-          </Box>
-          <IconButton onClick={onClose} size="small"><CloseIcon /></IconButton>
-        </Box>
-      </DialogTitle>
-      <DialogContent dividers>
-        <Grid container spacing={2}>
-          <Grid size={{ xs: 12, md: 6 }}>
-            <Autocomplete
-              fullWidth size="small" options={contacts}
-              getOptionLabel={(option) => option.name || ''}
-              value={selectedContact}
-              onChange={(e, newValue) => {
-                setFormData(prev => ({ ...prev, contactId: newValue?.id || '' }));
-                if (errors.contactId) setErrors(prev => ({ ...prev, contactId: null }));
-              }}
-              renderInput={(params) => (
-                <TextField {...params} label="Contato" error={!!errors.contactId} helperText={errors.contactId} required />
-              )}
-              renderOption={(props, option) => (
-                <li {...props} key={option.id}>
-                  <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
-                    <WhatsAppIcon sx={{ color: '#25d366', fontSize: 18 }} />
-                    {option.name}
-                  </Box>
-                </li>
-              )}
-            />
-          </Grid>
-          <Grid size={{ xs: 12, md: 6 }}>
-            <TextField
-              fullWidth size="small" label="Data e Hora do Envio" name="sendAt" type="datetime-local"
-              value={formData.sendAt} onChange={handleChange}
-              error={!!errors.sendAt} helperText={errors.sendAt} required
-              slotProps={{ inputLabel: { shrink: true } }}
-            />
-          </Grid>
-          <Grid size={{ xs: 12, md: 6 }}>
-            <FormControl fullWidth size="small">
-              <InputLabel>Conexão WhatsApp</InputLabel>
-              <Select name="whatsappId" value={formData.whatsappId} onChange={handleChange} label="Conexão WhatsApp">
-                <MenuItem value="">Selecione...</MenuItem>
-                {whatsapps.map((w) => (<MenuItem key={w.id} value={w.id}>{w.name}</MenuItem>))}
-              </Select>
-            </FormControl>
-          </Grid>
-          <Grid size={{ xs: 12, md: 6 }}>
-            <FormControl fullWidth size="small">
-              <InputLabel>Fila</InputLabel>
-              <Select name="queueId" value={formData.queueId} onChange={handleChange} label="Fila">
-                <MenuItem value="">Nenhuma</MenuItem>
-                {queues.map((q) => (<MenuItem key={q.id} value={q.id}>{q.name}</MenuItem>))}
-              </Select>
-            </FormControl>
-          </Grid>
-          <Grid size={{ xs: 12, md: 6 }}>
-            <FormControl fullWidth size="small">
-              <InputLabel>Abrir Ticket</InputLabel>
-              <Select name="openTicket" value={formData.openTicket} onChange={handleChange} label="Abrir Ticket">
-                <MenuItem value="disabled">Desabilitado</MenuItem>
-                <MenuItem value="enabled">Habilitado</MenuItem>
-              </Select>
-            </FormControl>
-          </Grid>
-          <Grid size={{ xs: 12, md: 6 }}>
-            <FormControl fullWidth size="small">
-              <InputLabel>Status do Ticket</InputLabel>
-              <Select name="statusTicket" value={formData.statusTicket} onChange={handleChange} label="Status do Ticket">
-                <MenuItem value="closed">Fechado</MenuItem>
-                <MenuItem value="open">Aberto</MenuItem>
-                <MenuItem value="pending">Pendente</MenuItem>
-              </Select>
-            </FormControl>
-          </Grid>
-          <Grid size={{ xs: 12 }}>
-            <FormControlLabel
-              control={<Switch name="assinar" checked={formData.assinar} onChange={handleChange} />}
-              label="Assinar mensagem com nome do usuário"
-            />
-          </Grid>
-          <Grid size={{ xs: 12 }}>
-            <TextField
-              fullWidth label="Mensagem" name="body" value={formData.body} onChange={handleChange}
-              error={!!errors.body} helperText={errors.body || 'Use variáveis: {{name}}, {{firstName}}, {{phoneNumber}}'}
-              required multiline rows={5} placeholder="Digite a mensagem que será enviada..."
-            />
-          </Grid>
-        </Grid>
-      </DialogContent>
-      <DialogActions sx={{ px: 3, py: 2 }}>
-        <Button onClick={onClose} color="inherit">Cancelar</Button>
-        <Button variant="contained" onClick={handleSubmit} disabled={saving} 
-          startIcon={saving ? <CircularProgress size={16} /> : <ScheduleSendIcon />}>
-          {schedule ? 'Salvar' : 'Agendar'}
-        </Button>
-      </DialogActions>
-    </Dialog>
-  );
-}
-
-ScheduleModal.propTypes = {
-  open: PropTypes.bool.isRequired,
-  schedule: PropTypes.object,
-  contacts: PropTypes.array.isRequired,
-  whatsapps: PropTypes.array.isRequired,
-  queues: PropTypes.array.isRequired,
-  onClose: PropTypes.func.isRequired,
-  onSave: PropTypes.func.isRequired,
-};
-
 // Reducer
 const reducer = (state, action) => {
   switch (action.type) {
@@ -371,6 +176,7 @@ export default function SchedulesPage() {
   const calendarRef = useRef(null);
   const matchSm = useMediaQuery((theme) => theme.breakpoints.down('md'));
   const { user, socket } = useAuth();
+  const [searchParams, setSearchParams] = useSearchParams();
   
   const [schedules, dispatch] = useReducer(reducer, []);
   const [loading, setLoading] = useState(true);
@@ -378,9 +184,6 @@ export default function SchedulesPage() {
   const [modalOpen, setModalOpen] = useState(false);
   const [confirmModalOpen, setConfirmModalOpen] = useState(false);
   const [selectedSchedule, setSelectedSchedule] = useState(null);
-  const [contacts, setContacts] = useState([]);
-  const [whatsapps, setWhatsapps] = useState([]);
-  const [queues, setQueues] = useState([]);
   
   const [date, setDate] = useState(new Date());
   const [view, setView] = useState(matchSm ? 'listWeek' : 'dayGridMonth');
@@ -400,33 +203,23 @@ export default function SchedulesPage() {
     }
   }, []);
 
-  const fetchContacts = useCallback(async () => {
-    try {
-      const { data } = await api.get('/contacts/list');
-      setContacts(data || []);
-    } catch (err) { console.error('Error fetching contacts:', err); }
-  }, []);
-
-  const fetchWhatsapps = useCallback(async () => {
-    try {
-      const { data } = await api.get('/whatsapp/filter', { params: { session: 0, channel: 'whatsapp' } });
-      setWhatsapps(data || []);
-    } catch (err) { console.error('Error fetching whatsapps:', err); }
-  }, []);
-
-  const fetchQueues = useCallback(async () => {
-    try {
-      const { data } = await api.get('/queue');
-      setQueues(data || []);
-    } catch (err) { console.error('Error fetching queues:', err); }
-  }, []);
-
   useEffect(() => {
     fetchSchedules();
-    fetchContacts();
-    fetchWhatsapps();
-    fetchQueues();
-  }, [fetchSchedules, fetchContacts, fetchWhatsapps, fetchQueues]);
+  }, [fetchSchedules]);
+
+  // Auto-open modal when coming from ticket chat with contactId
+  useEffect(() => {
+    if (searchParams.get('openModal') === 'true') {
+      const contactId = searchParams.get('contactId');
+      if (contactId) {
+        setSelectedSchedule({ contactId: Number(contactId) });
+      } else {
+        setSelectedSchedule(null);
+      }
+      setModalOpen(true);
+      setSearchParams({}, { replace: true });
+    }
+  }, [searchParams, setSearchParams]);
 
   // Socket events
   useEffect(() => {
@@ -495,15 +288,19 @@ export default function SchedulesPage() {
       const payload = {
         body: data.body, contactId: data.contactId, sendAt: data.sendAt,
         whatsappId: data.whatsappId || null, queueId: data.queueId || null,
-        openTicket: data.openTicket, statusTicket: data.statusTicket, assinar: data.assinar
+        openTicket: data.openTicket, statusTicket: data.statusTicket, assinar: data.assinar,
+        ticketUserId: data.ticketUserId || null, userId: data.userId,
+        intervalo: data.intervalo, valorIntervalo: data.valorIntervalo,
+        enviarQuantasVezes: data.enviarQuantasVezes, tipoDias: data.tipoDias
       };
+      let result;
       if (data.id) {
-        await api.put(`/schedules/${data.id}`, payload);
+        result = await api.put(`/schedules/${data.id}`, payload);
       } else {
-        await api.post('/schedules', payload);
+        result = await api.post('/schedules', payload);
       }
       fetchSchedules();
-      handleCloseModal();
+      return result?.data || { id: data.id };
     } catch (err) {
       console.error('Error saving schedule:', err);
       throw err;
@@ -633,12 +430,9 @@ export default function SchedulesPage() {
         </SubCard>
       </CalendarStyled>
 
-      <ScheduleModal 
+      <ScheduleMessageModal 
         open={modalOpen} 
         schedule={selectedSchedule} 
-        contacts={contacts}
-        whatsapps={whatsapps}
-        queues={queues}
         onClose={handleCloseModal} 
         onSave={handleSaveSchedule} 
       />

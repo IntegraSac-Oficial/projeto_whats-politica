@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useState, memo } from 'react';
 import PropTypes from 'prop-types';
 
 // material-ui
@@ -100,7 +100,7 @@ const getAckIcon = (ack, textColor = '#fff', mediaType = '') => {
   }
 };
 
-export default function MessageBubble({ message, isGroup, onReply, onEdit, onForward, highlightTerm }) {
+function MessageBubble({ message, isGroup, onReply, onEdit, onForward, highlightTerm }) {
   const theme = useTheme();
   const isFromMe = message.fromMe;
   const [imageViewerOpen, setImageViewerOpen] = useState(false);
@@ -114,20 +114,42 @@ export default function MessageBubble({ message, isGroup, onReply, onEdit, onFor
   // Colors for private messages (yellow tint)
   const isPrivate = message.isPrivate;
 
+  // Parse WhatsApp formatting: *bold*, _italic_, ~strikethrough~
+  const formatWhatsAppText = (text) => {
+    if (!text) return text;
+    // Remove left-to-right mark
+    const cleaned = text.replace(/\u200e/g, '');
+    const parts = [];
+    let lastIndex = 0;
+    const regex = /(\*([^*\n]+)\*)|(_([^_\n]+)_)|(~([^~\n]+)~)/g;
+    let match;
+    while ((match = regex.exec(cleaned)) !== null) {
+      if (match.index > lastIndex) parts.push(cleaned.slice(lastIndex, match.index));
+      if (match[2]) parts.push(<strong key={match.index}>{match[2]}</strong>);
+      else if (match[4]) parts.push(<em key={match.index}>{match[4]}</em>);
+      else if (match[6]) parts.push(<s key={match.index}>{match[6]}</s>);
+      lastIndex = match.index + match[0].length;
+    }
+    if (lastIndex < cleaned.length) parts.push(cleaned.slice(lastIndex));
+    return parts.length > 0 ? parts : cleaned;
+  };
+
   // Highlight search term in text
   const renderHighlightedText = (text) => {
-    if (!highlightTerm || !text) return text;
-    const regex = new RegExp(`(${highlightTerm.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')})`, 'gi');
-    const parts = text.split(regex);
-    if (parts.length === 1) return text;
-    return parts.map((part, i) =>
-      regex.test(part) ? (
-        <Box key={i} component="mark" sx={{ bgcolor: 'error.light', color: 'error.contrastText', borderRadius: 0.5, px: 0.25 }}>
-          {part}
-        </Box>
-      ) : part
-    );
-  };
+      if (!text) return text;
+      if (!highlightTerm) return formatWhatsAppText(text);
+      const cleaned = text.replace(/\u200e/g, '');
+      const regex = new RegExp(`(${highlightTerm.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')})`, 'gi');
+      const parts = cleaned.split(regex);
+      if (parts.length === 1) return formatWhatsAppText(text);
+      return parts.map((part, i) =>
+        regex.test(part) ? (
+          <Box key={i} component="mark" sx={{ bgcolor: 'error.light', color: 'error.contrastText', borderRadius: 0.5, px: 0.25 }}>
+            {part}
+          </Box>
+        ) : <span key={i}>{formatWhatsAppText(part)}</span>
+      );
+    };
   const privateBgColor = 'rgba(255, 248, 220, 0.85)';
   const privateDarkBgColor = 'rgba(63, 62, 54, 0.85)';
 
@@ -736,3 +758,5 @@ MessageBubble.propTypes = {
   onForward: PropTypes.func,
   highlightTerm: PropTypes.string
 };
+
+export default memo(MessageBubble);

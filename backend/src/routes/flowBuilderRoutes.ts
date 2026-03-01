@@ -50,6 +50,18 @@ flowBuilderRoutes.post("/flowbuilder/test-ia-agent", isAuth, FlowBuilderControll
 // Test Classifier
 flowBuilderRoutes.post("/flowbuilder/test/classifier", isAuth, FlowBuilderController.testClassifier);
 
+// Fix flow nodes - corrige nodes com type "custom" no banco
+flowBuilderRoutes.post("/flowbuilder/:flowId/fix-nodes", isAuth, FlowBuilderController.fixFlowNodes);
+
+// Upload media content for flow nodes
+import multer from "multer";
+import uploadConfig from "../config/upload";
+const upload = multer({
+  ...uploadConfig,
+  limits: { fileSize: 50 * 1024 * 1024 } // 50MB max
+});
+flowBuilderRoutes.post("/flowbuilder/content", isAuth, upload.array("medias"), FlowBuilderController.uploadContent);
+
 // Execute flowbuilder
 flowBuilderRoutes.post("/flowbuilder/:id/execute", isAuth, FlowBuilderController.execute);
 

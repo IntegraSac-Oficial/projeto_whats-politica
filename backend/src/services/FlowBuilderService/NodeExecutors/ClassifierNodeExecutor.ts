@@ -25,7 +25,8 @@ export class ClassifierNodeExecutor {
   ): Promise<ClassifierExecutorResult> {
     try {
       const { 
-        model, 
+        model: rawModel, 
+        provider,
         modelName, 
         systemPrompt, 
         userPromptTemplate,
@@ -40,6 +41,9 @@ export class ClassifierNodeExecutor {
         apiKey,
         outputs
       } = node.data;
+
+      // Fallback: Berry frontend saves 'provider', old format uses 'model'
+      const model = rawModel || provider;
 
       // Validate required fields
       if (!model) {
@@ -183,7 +187,7 @@ Use este contexto para fazer uma classificação mais precisa da mensagem atual 
       // 4. Configurar API baseado no modelo
       switch (model) {
         case 'openai':
-          apiKeyToUse = openaiApiKey || process.env.OPENAI_API_KEY;
+          apiKeyToUse = openaiApiKey || apiKey || process.env.OPENAI_API_KEY;
           apiEndpoint = 'https://api.openai.com/v1/chat/completions';
           if (!apiKeyToUse) {
             throw new Error('OpenAI API Key não fornecida ou configurada');
@@ -199,7 +203,7 @@ Use este contexto para fazer uma classificação mais precisa da mensagem atual 
           break;
 
         case 'gemini':
-          apiKeyToUse = geminiApiKey || process.env.GEMINI_API_KEY;
+          apiKeyToUse = geminiApiKey || apiKey || process.env.GEMINI_API_KEY;
           if (!apiKeyToUse) {
             throw new Error('Gemini API Key não fornecida ou configurada');
           }
@@ -225,7 +229,7 @@ Use este contexto para fazer uma classificação mais precisa da mensagem atual 
           break;
 
         case 'groq':
-          apiKeyToUse = groqApiKey || process.env.GROQ_API_KEY;
+          apiKeyToUse = groqApiKey || apiKey || process.env.GROQ_API_KEY;
           apiEndpoint = 'https://api.groq.com/openai/v1/chat/completions';
           if (!apiKeyToUse) {
             throw new Error('Groq API Key não fornecida ou configurada');
@@ -241,7 +245,7 @@ Use este contexto para fazer uma classificação mais precisa da mensagem atual 
           break;
 
         case 'anthropic':
-          apiKeyToUse = anthropicApiKey || process.env.ANTHROPIC_API_KEY;
+          apiKeyToUse = anthropicApiKey || apiKey || process.env.ANTHROPIC_API_KEY;
           apiEndpoint = 'https://api.anthropic.com/v1/messages';
           if (!apiKeyToUse) {
             throw new Error('Anthropic API Key não fornecida ou configurada');

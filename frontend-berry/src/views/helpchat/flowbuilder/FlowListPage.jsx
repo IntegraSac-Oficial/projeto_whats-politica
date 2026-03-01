@@ -72,7 +72,7 @@ export default function FlowListPage() {
 
   const stats = useMemo(() => {
     const total = flows.length;
-    const active = flows.filter(f => f.isActive).length;
+    const active = flows.filter(f => f.active).length;
     const inactive = total - active;
     return { total, active, inactive };
   }, [flows]);
@@ -105,8 +105,8 @@ export default function FlowListPage() {
 
   const handleToggleActive = async (flow) => {
     try {
-      await api.put(`/flowbuilder/${flow.id}`, { ...flow, isActive: !flow.isActive });
-      setFlows(prev => prev.map(f => f.id === flow.id ? { ...f, isActive: !f.isActive } : f));
+      await api.put(`/flowbuilder/${flow.id}`, { name: flow.name, active: !flow.active });
+      setFlows(prev => prev.map(f => f.id === flow.id ? { ...f, active: !f.active } : f));
     } catch (err) {
       console.error(err);
     }
@@ -206,8 +206,8 @@ export default function FlowListPage() {
                         sx={{
                           width: 36,
                           height: 36,
-                          bgcolor: flow.isActive ? 'primary.light' : 'grey.100',
-                          color: flow.isActive ? 'primary.dark' : 'grey.500'
+                          bgcolor: flow.active ? 'primary.light' : 'grey.100',
+                          color: flow.active ? 'primary.dark' : 'grey.500'
                         }}
                       >
                         <IconSitemap size={20} stroke={1.5} />
@@ -218,14 +218,14 @@ export default function FlowListPage() {
                   <TableCell align="center">
                     <Chip
                       size="small"
-                      label={flow.isActive ? 'Ativo' : 'Inativo'}
-                      color={flow.isActive ? 'success' : 'default'}
+                      label={flow.active ? 'Ativo' : 'Inativo'}
+                      color={flow.active ? 'success' : 'default'}
                     />
                   </TableCell>
                   <TableCell align="center" onClick={(e) => e.stopPropagation()}>
                     <Switch
                       size="small"
-                      checked={!!flow.isActive}
+                      checked={!!flow.active}
                       onChange={() => handleToggleActive(flow)}
                       color="success"
                     />

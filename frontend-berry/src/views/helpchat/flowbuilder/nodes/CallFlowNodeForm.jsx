@@ -40,16 +40,24 @@ const CallFlowNodeForm = ({ formData, setFormData }) => {
     fetchFlows();
   }, []);
 
+  // Backward compat: if flowId is a string, convert to number
+  useEffect(() => {
+    if (formData.flowId && typeof formData.flowId === 'string') {
+      setFormData(prev => ({ ...prev, flowId: Number(prev.flowId) }));
+    }
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
+
   // Get selected flow object
   const selectedFlow = useMemo(() => {
     if (!formData.flowId) return null;
-    return flows.find(f => f.id === formData.flowId || f.id === parseInt(formData.flowId)) || null;
+    const numericId = typeof formData.flowId === 'string' ? Number(formData.flowId) : formData.flowId;
+    return flows.find(f => f.id === numericId) || null;
   }, [formData.flowId, flows]);
 
   const handleFlowChange = (event, newValue) => {
     setFormData({ 
       ...formData, 
-      flowId: newValue?.id || null,
+      flowId: newValue?.id ? Number(newValue.id) : null,
       flowName: newValue?.name || '',
       flow: newValue
     });

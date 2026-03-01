@@ -140,12 +140,14 @@ export const getMessageOptions = async (
   body: string = " "
 ): Promise<any> => {
   const mimeType = mime.lookup(pathMedia);
+  
+  if (!mimeType) {
+    throw new Error("Invalid mimetype");
+  }
+  
   const typeMessage = mimeType.split("/")[0];
 
   try {
-    if (!mimeType) {
-      throw new Error("Invalid mimetype");
-    }
     let options: AnyMessageContent;
 
     if (typeMessage === "video") {

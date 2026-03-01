@@ -1,5 +1,8 @@
 import { useState } from 'react';
 
+// project imports
+import api from 'services/api';
+
 // material-ui
 import { useTheme } from '@mui/material/styles';
 import Box from '@mui/material/Box';
@@ -63,14 +66,10 @@ const MessageNodeForm = ({ formData, setFormData, variables }) => {
   const [variableMenuAnchor, setVariableMenuAnchor] = useState(null);
   const [currentTextElementId, setCurrentTextElementId] = useState(null);
   const [uploadingElements, setUploadingElements] = useState({});
-
-  // Debug log
-  console.log('MessageNodeForm v2.0 - Com preview de mídia carregado!');
+  const [uploadProgress, setUploadProgress] = useState({});
 
   // Initialize elements
   const elements = formData.elements || [];
-  
-  console.log('formData.elements:', formData.elements);
 
   // Add new element
   const handleAddElement = (type) => {
@@ -132,8 +131,6 @@ const MessageNodeForm = ({ formData, setFormData, variables }) => {
     const element = elements.find(el => el.id === elementId);
     if (!element) return;
 
-    console.log('Upload iniciado:', file.name, file.type, file.size);
-
     // Validate file type
     const validTypes = {
       image: ['image/jpeg', 'image/png', 'image/gif', 'image/webp'],
@@ -148,43 +145,102 @@ const MessageNodeForm = ({ formData, setFormData, variables }) => {
     }
 
     // Validate file size (max 16MB)
-    const maxSize = 16 * 1024 * 1024; // 16MB
+    const maxSize = 16 * 1024 * 1024;
     if (file.size > maxSize) {
       alert('Arquivo muito grande. Tamanho máximo: 16MB');
       return;
     }
 
-    setUploadingElements(prev => ({ ...prev, [elementId]: true }));
+    // Criar preview local imediatamente (instantâneo)
+    const previewUrl = URL.createObjectURL(file);
 
-    try {
-      // Create a local URL for preview
-      const localUrl = URL.createObjectURL(file);
-      
-      console.log('URL criada:', localUrl);
-      console.log('Salvando no elemento:', elementId);
-      
-      // Store file info - the actual upload will happen when the flow is executed
-      // IMPORTANTE: Atualizar todos os campos de uma vez!
+    // Para arquivos pequenos (< 3MB): usar base64 (instantâneo, como frontend antigo)
+    // Para arquivos grandes (>= 3MB): upload multipart em background
+    const THRESHOLD = 3 * 1024 * 1024; // 3MB
+
+    if (file.size < THRESHOLD) {
+      // Base64 local — instantâneo, sem HTTP request
+      const reader = new FileReader();
+      reader.onload = (e) => {
+        const newElements = elements.map(el =>
+          el.id === elementId ? {
+            ...el,
+            mediaUrl: previewUrl,
+            mediaName: file.name,
+            mediaType: file.type,
+            mediaSize: file.size,
+            value: e.target.result, // base64 data URI
+            original: e.target.result,
+            fileName: file.name
+          } : el
+        );
+        setFormData({ ...formData, elements: newElements });
+      };
+      reader.readAsDataURL(file);
+    } else {
+      // Upload multipart para arquivos grandes (evita PayloadTooLargeError no save do flow)
+      setUploadingElements(prev => ({ ...prev, [elementId]: true }));
+      setUploadProgress(prev => ({ ...prev, [elementId]: 0 }));
+
+      // Mostrar preview imediatamente enquanto faz upload em background
       const newElements = elements.map(el =>
         el.id === elementId ? {
           ...el,
-          mediaUrl: localUrl,
+          mediaUrl: previewUrl,
           mediaName: file.name,
-          mediaFile: file,
           mediaType: file.type,
           mediaSize: file.size
         } : el
       );
-      
       setFormData({ ...formData, elements: newElements });
-      
-      console.log('Arquivo salvo com sucesso!');
-      console.log('Elemento atualizado:', newElements.find(el => el.id === elementId));
-    } catch (error) {
-      console.error('File processing error:', error);
-      alert('Erro ao processar arquivo');
-    } finally {
-      setUploadingElements(prev => ({ ...prev, [elementId]: false }));
+
+      try {
+        const uploadData = new FormData();
+        uploadData.append('medias', file, file.name);
+
+        const res = await api.post('/flowbuilder/content', uploadData, {
+          maxContentLength: Infinity,
+          maxBodyLength: Infinity,
+          timeout: 120000,
+          onUploadProgress: (progressEvent) => {
+            const percent = Math.round((progressEvent.loaded * 100) / (progressEvent.total || file.size));
+            setUploadProgress(prev => ({ ...prev, [elementId]: percent }));
+          }
+        });
+
+        const uploadedFileNames = res.data;
+        const savedFileName = Array.isArray(uploadedFileNames) ? uploadedFileNames[0] : uploadedFileNames;
+
+        // Atualizar com o filename do servidor
+        const updatedElements = elements.map(el =>
+          el.id === elementId ? {
+            ...el,
+            mediaUrl: previewUrl,
+            mediaName: file.name,
+            mediaType: file.type,
+            mediaSize: file.size,
+            value: savedFileName,
+            original: savedFileName,
+            fileName: file.name
+          } : el
+        );
+        setFormData(prev => ({ ...prev, elements: updatedElements }));
+      } catch (error) {
+        console.error('File upload error:', error);
+        if (error?.response?.status === 413) {
+          alert('Arquivo muito grande para upload. Tente um arquivo menor.');
+        } else {
+          alert('Erro ao enviar arquivo. Tente novamente.');
+        }
+        // Remover preview em caso de erro
+        const revertElements = elements.map(el =>
+          el.id === elementId ? { ...el, mediaUrl: '', mediaName: '', mediaSize: '' } : el
+        );
+        setFormData({ ...formData, elements: revertElements });
+      } finally {
+        setUploadingElements(prev => ({ ...prev, [elementId]: false }));
+        setUploadProgress(prev => ({ ...prev, [elementId]: 0 }));
+      }
     }
   };
 
@@ -220,6 +276,7 @@ const MessageNodeForm = ({ formData, setFormData, variables }) => {
     const ElementIcon = ELEMENT_TYPES.find(t => t.value === element.type)?.icon || IconMessage;
     const elementColor = ELEMENT_TYPES.find(t => t.value === element.type)?.color || '#666';
     const isUploading = uploadingElements[element.id] || false;
+    const progress = uploadProgress[element.id] || 0;
 
     return (
       <SubCard key={element.id} sx={{ mb: 2 }}>
@@ -325,7 +382,7 @@ const MessageNodeForm = ({ formData, setFormData, variables }) => {
                   onClick={() => document.getElementById(`file-input-${element.id}`)?.click()}
                   disabled={isUploading}
                 >
-                  {isUploading ? 'Processando...' : `Selecionar ${ELEMENT_TYPES.find(t => t.value === element.type)?.label}`}
+                  {isUploading ? `Enviando... ${progress}%` : `Selecionar ${ELEMENT_TYPES.find(t => t.value === element.type)?.label}`}
                 </Button>
               ) : (
                 <Stack spacing={1}>
@@ -442,7 +499,7 @@ const MessageNodeForm = ({ formData, setFormData, variables }) => {
                 </Stack>
               )}
 
-              {isUploading && <LinearProgress sx={{ mt: 1 }} />}
+              {isUploading && <LinearProgress variant="determinate" value={progress} sx={{ mt: 1 }} />}
             </Box>
           )}
 
@@ -608,9 +665,6 @@ const MessageNodeForm = ({ formData, setFormData, variables }) => {
                 {sortedElements.map((element, index) => {
                   const ElementIcon = ELEMENT_TYPES.find(t => t.value === element.type)?.icon || IconMessage;
                   const elementColor = ELEMENT_TYPES.find(t => t.value === element.type)?.color || '#666';
-
-                  // Debug log
-                  console.log('Preview element:', element.type, 'mediaUrl:', element.mediaUrl, 'mediaName:', element.mediaName);
 
                   return (
                     <Box

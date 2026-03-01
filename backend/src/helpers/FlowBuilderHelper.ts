@@ -277,6 +277,8 @@ export const handleFlowExecution = async ({
       reason: flowSelectionReason
     }, `[handleFlowExecution] Executing flow ${flowToExecute.id} (${flowToExecute.name}) for ticket ${ticket.id}`);
     
+    console.log(`\n🟡🟡🟡 [handleFlowExecution] Executando flow ${flowToExecute.id} (${flowToExecute.name}) para ticket ${ticket.id}. Razão: ${flowSelectionReason}`);
+    
     const executor = new ExecuteFlowBuilderService();
     await executor.execute({
       flowId: flowToExecute.id,
@@ -295,6 +297,7 @@ export const handleFlowExecution = async ({
     return true;
 
   } catch (error: any) {
+    console.log(`\n🔴🔴🔴 [handleFlowExecution] ERRO ao executar flow para ticket ${ticket.id}:`, error?.message || String(error));
     logger.error({
       ticketId: ticket.id,
       companyId,

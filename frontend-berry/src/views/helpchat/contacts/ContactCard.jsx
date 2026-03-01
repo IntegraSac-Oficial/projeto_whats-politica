@@ -2,7 +2,6 @@ import PropTypes from 'prop-types';
 import { useState } from 'react';
 
 // material-ui
-import { useTheme } from '@mui/material/styles';
 import Avatar from '@mui/material/Avatar';
 import Box from '@mui/material/Box';
 import Button from '@mui/material/Button';
@@ -12,6 +11,7 @@ import Grid from '@mui/material/Grid';
 import IconButton from '@mui/material/IconButton';
 import Menu from '@mui/material/Menu';
 import MenuItem from '@mui/material/MenuItem';
+import Stack from '@mui/material/Stack';
 import Typography from '@mui/material/Typography';
 
 // project imports
@@ -46,8 +46,8 @@ const formatPhoneNumber = (number) => {
   return number;
 };
 
+
 export default function ContactCard({ contact, onActive, onClick, onEdit, onBlock, onDelete }) {
-  const theme = useTheme();
   const [anchorEl, setAnchorEl] = useState(null);
 
   const handleMenuClick = (e) => { e.stopPropagation(); setAnchorEl(e.currentTarget); };
@@ -61,70 +61,64 @@ export default function ContactCard({ contact, onActive, onClick, onEdit, onBloc
         border: '1px solid',
         borderColor: contact.active === false ? 'error.light' : 'divider',
         opacity: contact.active === false ? 0.7 : 1,
-        height: '100%',
+        width: '100%',
+        height: 320,
         display: 'flex',
         flexDirection: 'column'
       }}
     >
-      <Grid container spacing={gridSpacing} sx={{ flex: 1, display: 'flex', flexDirection: 'column' }}>
-        {/* Header */}
-        <Grid size={12}>
-          <Grid container spacing={gridSpacing}>
-            <Grid onClick={() => onClick?.()} sx={{ cursor: 'pointer' }} size="grow">
-              <Box sx={{ position: 'relative', display: 'inline-block' }}>
-                <Avatar alt={contact.name} src={resolveContactAvatar(contact)} sx={{ width: 72, height: 72 }}>
-                  {contact.name?.[0]?.toUpperCase()}
-                </Avatar>
-                <Avatar sx={{ position: 'absolute', bottom: 0, right: 0, width: 24, height: 24, bgcolor: 'background.paper', border: '2px solid', borderColor: 'background.paper' }}>
-                  {getChannelIcon(contact.channel)}
-                </Avatar>
-              </Box>
-            </Grid>
-            <Grid>
-              <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.5 }}>
-                {contact.active === false && <Chip label="Bloqueado" size="small" color="error" />}
-                <IconButton size="small" onClick={handleMenuClick}>
-                  <IconDots stroke={1.5} size={18} />
-                </IconButton>
-              </Box>
-              <Menu anchorEl={anchorEl} open={Boolean(anchorEl)} onClose={handleMenuClose} anchorOrigin={{ vertical: 'bottom', horizontal: 'right' }} transformOrigin={{ vertical: 'top', horizontal: 'right' }}>
-                <MenuItem onClick={() => { handleMenuClose(); onEdit?.(); }}>
-                  <IconEdit stroke={1.5} size={18} style={{ marginRight: 8 }} /> Editar
-                </MenuItem>
-                <MenuItem onClick={() => { handleMenuClose(); onBlock?.(); }}>
-                  {contact.active === false
-                    ? <><IconCircleCheck stroke={1.5} size={18} style={{ marginRight: 8 }} /> Desbloquear</>
-                    : <><IconBan stroke={1.5} size={18} style={{ marginRight: 8 }} /> Bloquear</>
-                  }
-                </MenuItem>
-                <MenuItem onClick={() => { handleMenuClose(); onDelete?.(); }} sx={{ color: 'error.main' }}>
-                  <IconTrash stroke={1.5} size={18} style={{ marginRight: 8 }} /> Excluir
-                </MenuItem>
-              </Menu>
-            </Grid>
-          </Grid>
-        </Grid>
+      <Stack spacing={1.5} sx={{ height: '100%' }}>
+        {/* Header - Avatar + Menu */}
+        <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start' }}>
+          <Box onClick={() => onClick?.()} sx={{ cursor: 'pointer', position: 'relative', display: 'inline-block' }}>
+            <Avatar alt={contact.name} src={resolveContactAvatar(contact)} sx={{ width: 72, height: 72 }}>
+              {contact.name?.[0]?.toUpperCase()}
+            </Avatar>
+            <Avatar sx={{ position: 'absolute', bottom: 0, right: 0, width: 24, height: 24, bgcolor: 'background.paper', border: '2px solid', borderColor: 'background.paper' }}>
+              {getChannelIcon(contact.channel)}
+            </Avatar>
+          </Box>
+          <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.5 }}>
+            {contact.active === false && <Chip label="Bloqueado" size="small" color="error" />}
+            <IconButton size="small" onClick={handleMenuClick}>
+              <IconDots stroke={1.5} size={18} />
+            </IconButton>
+          </Box>
+          <Menu anchorEl={anchorEl} open={Boolean(anchorEl)} onClose={handleMenuClose} anchorOrigin={{ vertical: 'bottom', horizontal: 'right' }} transformOrigin={{ vertical: 'top', horizontal: 'right' }}>
+            <MenuItem onClick={() => { handleMenuClose(); onEdit?.(); }}>
+              <IconEdit stroke={1.5} size={18} style={{ marginRight: 8 }} /> Editar
+            </MenuItem>
+            <MenuItem onClick={() => { handleMenuClose(); onBlock?.(); }}>
+              {contact.active === false
+                ? <><IconCircleCheck stroke={1.5} size={18} style={{ marginRight: 8 }} /> Desbloquear</>
+                : <><IconBan stroke={1.5} size={18} style={{ marginRight: 8 }} /> Bloquear</>
+              }
+            </MenuItem>
+            <MenuItem onClick={() => { handleMenuClose(); onDelete?.(); }} sx={{ color: 'error.main' }}>
+              <IconTrash stroke={1.5} size={18} style={{ marginRight: 8 }} /> Excluir
+            </MenuItem>
+          </Menu>
+        </Box>
 
-        {/* Name and tags - fixed height area */}
-        <Grid size={12} sx={{ minHeight: 64 }}>
+
+        {/* Name and tags - fixed height */}
+        <Box sx={{ height: 58, overflow: 'hidden' }}>
           <Typography variant="h3" noWrap>{contact.name}</Typography>
-          {contact.tags?.length > 0 && (
-            <Box sx={{ display: 'flex', gap: 0.5, mt: 0.5, flexWrap: 'wrap', maxHeight: 44, overflow: 'hidden' }}>
-              {contact.tags.map(tag => (
-                <Chip key={tag.id} label={tag.name} size="small" sx={{ backgroundColor: tag.color, color: getContrastText(tag.color), fontSize: '0.7rem', height: 20, border: '1px solid', borderColor: 'divider' }} />
-              ))}
-            </Box>
-          )}
-        </Grid>
+          <Box sx={{ display: 'flex', gap: 0.5, mt: 0.5, flexWrap: 'wrap', maxHeight: 28, overflow: 'hidden' }}>
+            {contact.tags?.length > 0 && contact.tags.map(tag => (
+              <Chip key={tag.id} label={tag.name} size="small" sx={{ backgroundColor: tag.color, color: getContrastText(tag.color), fontSize: '0.7rem', height: 20, border: '1px solid', borderColor: 'divider' }} />
+            ))}
+          </Box>
+        </Box>
 
-        {/* Phone */}
-        <Grid size={12}>
+        {/* Phone - fixed height */}
+        <Box sx={{ height: 38, overflow: 'hidden' }}>
           <Typography variant="caption" color="textSecondary">Telefone</Typography>
-          <Typography variant="h6">{formatPhoneNumber(contact.number)}</Typography>
-        </Grid>
+          <Typography variant="h6" noWrap>{formatPhoneNumber(contact.number)}</Typography>
+        </Box>
 
-        {/* Email and Connection */}
-        <Grid size={12}>
+        {/* Email and Connection - fixed height */}
+        <Box sx={{ height: 38, overflow: 'hidden' }}>
           <Grid container spacing={gridSpacing}>
             <Grid size={6}>
               <Typography variant="caption" color="textSecondary">Email</Typography>
@@ -135,15 +129,15 @@ export default function ContactCard({ contact, onActive, onClick, onEdit, onBloc
               <Typography variant="h6" noWrap>{contact.whatsapp?.name || '-'}</Typography>
             </Grid>
           </Grid>
-        </Grid>
+        </Box>
 
         {/* Actions - pushed to bottom */}
-        <Grid size={12} sx={{ mt: 'auto' }}>
+        <Box sx={{ mt: 'auto' }}>
           <Button variant="outlined" fullWidth startIcon={<IconMessage stroke={1.5} size={18} />} onClick={() => onActive?.()} disabled={contact.active === false}>
             Conversar
           </Button>
-        </Grid>
-      </Grid>
+        </Box>
+      </Stack>
     </Card>
   );
 }

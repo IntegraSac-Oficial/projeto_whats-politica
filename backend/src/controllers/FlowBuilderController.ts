@@ -106,6 +106,9 @@ export const saveFlow = async (req: Request, res: Response): Promise<Response> =
   const { flowBuilderId, nodes, connections, variables } = req.body;
   const { companyId } = req.user;
 
+  // Debug: Log node types being saved
+  logger.info(`[SAVE FLOW] Saving flow ${flowBuilderId}. Node types: ${JSON.stringify((nodes || []).map((n: any) => ({ id: n.id, type: n.type, nodeType: n.data?.nodeType })))}`);
+
   // Guard: não enviar variables vazias para evitar apagar dados no DB
   const variablesPayload = variables && Object.keys(variables).length > 0 ? variables : undefined;
 
@@ -151,6 +154,96 @@ export const remove = async (req: Request, res: Response): Promise<Response> => 
   });
 
   return res.status(200).json({ message: "FlowBuilder deleted successfully" });
+};
+
+// Upload media content for flow builder nodes
+export const uploadContent = async (req: Request, res: Response): Promise<Response> => {
+  try {
+    const medias = req.files as Express.Multer.File[];
+
+    if (!medias || medias.length === 0) {
+      return res.status(400).json({ message: "No files uploaded" });
+    }
+
+    const fileNames = medias.map(m => m.filename);
+    logger.info(`[FLOW UPLOAD] Uploaded ${fileNames.length} files: ${fileNames.join(', ')} (sizes: ${medias.map(m => `${(m.size / 1024 / 1024).toFixed(2)}MB`).join(', ')})`);
+
+    return res.status(200).json(fileNames);
+  } catch (error: any) {
+    logger.error(`[FLOW UPLOAD] Error: ${error.message}`);
+    return res.status(500).json({ message: error.message || "Upload failed" });
+  }
+};
+
+// Fix flow nodes - corrige nodes com type "custom" no banco de dados
+export const fixFlowNodes = async (req: Request, res: Response): Promise<Response> => {
+  const { companyId } = req.user;
+  const { flowId } = req.params;
+
+  const flowBuilder = await ShowFlowBuilderService({
+    id: flowId,
+    companyId
+  });
+
+  const flow = flowBuilder.flow as any;
+  if (!flow?.nodes || !Array.isArray(flow.nodes)) {
+    return res.status(400).json({ message: "Flow has no nodes" });
+  }
+
+  const fixes: any[] = [];
+  const fixedNodes = flow.nodes.map((node: any) => {
+    let fixedType = node.type;
+    
+    // Se type é "custom", tentar restaurar o tipo real
+    if (node.type === "custom") {
+      if (node.data?.nodeType && node.data.nodeType !== "custom") {
+        fixedType = node.data.nodeType;
+        fixes.push({ id: node.id, from: "custom", to: fixedType, via: "data.nodeType" });
+      } else {
+        // Inferir pelo ID
+        const idPrefix = (node.id || "").split("-")[0].toLowerCase();
+        const knownTypes: Record<string, string> = {
+          start: "start", singleblock: "singleBlock", menu: "menu", dynamicmenu: "dynamicMenu",
+          if: "if", input: "input", setvariable: "setVariable", interval: "interval",
+          end: "end", sql: "sql", http: "http", agendamento: "agendamento", grupo: "grupo",
+          carteira: "carteira", iaagent: "iaAgent", classifier: "classifier",
+          messagebuffer: "messageBuffer", tag: "tag", lane: "lane", ticket: "ticket",
+          randomizer: "randomizer", flow: "flow", callflow: "flow"
+        };
+        if (knownTypes[idPrefix]) {
+          fixedType = knownTypes[idPrefix];
+          fixes.push({ id: node.id, from: "custom", to: fixedType, via: "id-prefix" });
+        } else {
+          // Inferir pelo label
+          const label = (node.data?.label || "").toLowerCase();
+          if (label.includes("início") || label.includes("inicio")) {
+            fixedType = "start";
+            fixes.push({ id: node.id, from: "custom", to: fixedType, via: "label" });
+          } else if (label.includes("fim")) {
+            fixedType = "end";
+            fixes.push({ id: node.id, from: "custom", to: fixedType, via: "label" });
+          }
+        }
+      }
+    }
+    
+    // Normalizar tipos incompatíveis
+    if (fixedType === "message") { fixedType = "singleBlock"; fixes.push({ id: node.id, from: "message", to: "singleBlock" }); }
+    if (fixedType === "wallet") { fixedType = "carteira"; fixes.push({ id: node.id, from: "wallet", to: "carteira" }); }
+    if (fixedType === "callFlow") { fixedType = "flow"; fixes.push({ id: node.id, from: "callFlow", to: "flow" }); }
+    
+    return { ...node, type: fixedType, data: { ...node.data, nodeType: fixedType } };
+  });
+
+  if (fixes.length > 0) {
+    await flowBuilder.update({ flow: { ...flow, nodes: fixedNodes } });
+  }
+
+  return res.status(200).json({ 
+    message: fixes.length > 0 ? `Fixed ${fixes.length} nodes` : "No fixes needed",
+    fixes,
+    nodes: fixedNodes.map((n: any) => ({ id: n.id, type: n.type, nodeType: n.data?.nodeType, label: n.data?.label }))
+  });
 };
 
 // Duplicate a flowbuilder
@@ -436,7 +529,7 @@ export const testIAAgent = async (req: Request, res: Response): Promise<Response
       data: {
         model: model || "openai",
         modelName: modelName || "gpt-4o",
-        systemPrompt: systemPrompt || "Você é um assistente útil.",
+        systemPrompt: systemPrompt || "Você é um assistente virtual de atendimento ao cliente. Responda de forma clara, educada e objetiva em português brasileiro. Se não souber a resposta, diga honestamente e sugira falar com um atendente humano.",
         userPromptTemplate: userPromptTemplate || "{{message}}",
         temperature: temperature || 0.7,
         maxTokens: maxTokens || 2000,
@@ -570,13 +663,14 @@ export const testClassifier = async (req: Request, res: Response): Promise<Respo
       data: {
         model: model || "openai",
         modelName: modelName || "gpt-4o",
-        systemPrompt: systemPrompt || "Você é um classificador de mensagens.",
+        systemPrompt: systemPrompt || "Você é um classificador inteligente de mensagens de atendimento ao cliente. Analise a mensagem recebida e determine a categoria mais adequada. Responda APENAS com o valor exato da categoria, sem pontuação, aspas ou texto adicional.",
         userPromptTemplate: userPromptTemplate || "{{message}}",
         temperature: temperature || 0.7,
         maxTokens: maxTokens || 100,
         outputs: outputs || [
-          { id: "1", label: "Categoria 1", value: "cat1" },
-          { id: "2", label: "Categoria 2", value: "cat2" }
+          { id: "1", label: "Vendas", value: "vendas" },
+          { id: "2", label: "Suporte", value: "suporte" },
+          { id: "3", label: "Outros", value: "outros" }
         ],
         openaiApiKey: model === "openai" ? (openaiApiKey || apiKey) : "",
         anthropicApiKey: model === "anthropic" ? (anthropicApiKey || apiKey) : "",

@@ -5,12 +5,10 @@ import Typography from '@mui/material/Typography';
 import { getBackendUrl } from 'config';
 import { openApi } from 'services/api';
 
-const BACKEND_URL = getBackendUrl();
-
 const buildImageUrl = (filename) => {
   if (!filename) return null;
   if (filename.startsWith('http')) return filename;
-  return `${BACKEND_URL}/public/${filename}`;
+  return `${getBackendUrl()}/public/${filename}`;
 };
 
 // Default Berry SVG Logo

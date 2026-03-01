@@ -1,4 +1,4 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useMemo, memo, useCallback } from 'react';
 import PropTypes from 'prop-types';
 
 // material-ui
@@ -23,7 +23,7 @@ import api from 'services/api';
 
 // ==============================|| QUICK REPLIES POPOVER ||============================== //
 
-export default function QuickRepliesPopover({ open, onSelect, searchTerm }) {
+function QuickRepliesPopover({ open, onSelect, searchTerm }) {
   const [quickMessages, setQuickMessages] = useState([]);
   const [loading, setLoading] = useState(false);
   const [filter, setFilter] = useState('');
@@ -49,15 +49,17 @@ export default function QuickRepliesPopover({ open, onSelect, searchTerm }) {
     fetchQuickMessages();
   }, [open]);
 
-  // Filter messages
-  const filteredMessages = quickMessages.filter(msg => {
+  const handleFilterChange = useCallback((e) => setFilter(e.target.value), []);
+
+  // Memoized filtered messages
+  const filteredMessages = useMemo(() => {
     const search = (filter || searchTerm || '').toLowerCase();
-    if (!search) return true;
-    return (
+    if (!search) return quickMessages;
+    return quickMessages.filter(msg =>
       msg.shortcode?.toLowerCase().includes(search) ||
       msg.message?.toLowerCase().includes(search)
     );
-  });
+  }, [quickMessages, filter, searchTerm]);
 
   if (!open) return null;
 
@@ -94,7 +96,7 @@ export default function QuickRepliesPopover({ open, onSelect, searchTerm }) {
             fullWidth
             placeholder="Buscar..."
             value={filter}
-            onChange={(e) => setFilter(e.target.value)}
+            onChange={handleFilterChange}
             InputProps={{
               startAdornment: (
                 <InputAdornment position="start">
@@ -167,3 +169,5 @@ QuickRepliesPopover.propTypes = {
   onSelect: PropTypes.func,
   searchTerm: PropTypes.string
 };
+
+export default memo(QuickRepliesPopover);

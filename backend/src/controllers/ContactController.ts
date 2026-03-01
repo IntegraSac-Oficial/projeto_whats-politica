@@ -558,16 +558,28 @@ export const getContactTags = async (
   res: Response
 ): Promise<Response> => {
   const { contactId } = req.params;
+  const { companyId } = req.user;
 
-  const contactTags = await FindContactTags({ contactId });
+  try {
+    const contact = await Contact.findOne({
+      where: { id: contactId, companyId },
+      include: [
+        {
+          model: Tag,
+          as: "tags",
+          through: { attributes: [] },
+          where: { kanban: 0 },
+          required: false
+        }
+      ]
+    });
 
-  let tags = false;
-
-  if (contactTags.length > 0) {
-    tags = true;
+    const tags = contact?.tags || [];
+    return res.status(200).json({ tags });
+  } catch (error) {
+    // Fallback: return empty array
+    return res.status(200).json({ tags: [] });
   }
-
-  return res.status(200).json({ tags: tags });
 };
 
 export const toggleDisableBot = async (

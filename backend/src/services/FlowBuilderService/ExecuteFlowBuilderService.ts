@@ -167,7 +167,56 @@ startSessionCleanup();
  * Converte "callFlow" para "flow" (padrão TypeScript)
  */
 function normalizeNodeTypes(nodes: any[]): any[] {
+  // Log raw nodes para debug - usando console.log para garantir que aparece
+  console.log(`\n🔵🔵🔵 [NORMALIZE] Raw nodes (${nodes.length}):`, JSON.stringify(nodes.map(n => ({ id: n.id, type: n.type, nodeType: n.data?.nodeType, label: n.data?.label }))));
+  logger.info(`[NORMALIZE] Raw nodes (${nodes.length}): ${JSON.stringify(nodes.map(n => ({ id: n.id, type: n.type, nodeType: n.data?.nodeType, label: n.data?.label })))}`);
+  
   return nodes.map((node: any) => {
+    // Se o node foi salvo com type "custom" pelo frontend-berry,
+    // restaurar o tipo real a partir de data.nodeType
+    if (node.type === "custom" && node.data?.nodeType) {
+      logger.info(`[NORMALIZE] Restaurando tipo real do node ${node.id}: "custom" -> "${node.data.nodeType}"`);
+      node = {
+        ...node,
+        type: node.data.nodeType
+      };
+    }
+    
+    // Fallback: se type ainda é "custom" e não tem data.nodeType,
+    // tentar inferir o tipo pelo ID do node (ex: "start-1" -> "start")
+    if (node.type === "custom" && !node.data?.nodeType) {
+      const idPrefix = (node.id || "").split("-")[0].toLowerCase();
+      const knownTypes = ["start", "singleBlock", "menu", "dynamicMenu", "if", "input", "setVariable", 
+        "interval", "end", "sql", "http", "agendamento", "grupo", "carteira", "iaAgent", "classifier", 
+        "messageBuffer", "tag", "lane", "ticket", "randomizer", "flow", "callFlow"];
+      const inferredType = knownTypes.find(t => t.toLowerCase() === idPrefix);
+      if (inferredType) {
+        logger.info(`[NORMALIZE] Inferindo tipo do node ${node.id} pelo ID: "custom" -> "${inferredType}"`);
+        node = { ...node, type: inferredType };
+      } else {
+        // Tentar inferir pelo label
+        const label = (node.data?.label || "").toLowerCase();
+        if (label.includes("início") || label.includes("inicio") || label === "start") {
+          logger.info(`[NORMALIZE] Inferindo tipo do node ${node.id} pelo label "${node.data?.label}": "custom" -> "start"`);
+          node = { ...node, type: "start" };
+        } else if (label.includes("fim") || label === "end") {
+          logger.info(`[NORMALIZE] Inferindo tipo do node ${node.id} pelo label "${node.data?.label}": "custom" -> "end"`);
+          node = { ...node, type: "end" };
+        } else {
+          logger.warn(`[NORMALIZE] Node ${node.id} tem type "custom" sem nodeType e não foi possível inferir o tipo. Label: "${node.data?.label}"`);
+        }
+      }
+    }
+    
+    // Normalizar tipos incompatíveis do frontend-berry
+    if (node.type === "message") {
+      logger.info(`[NORMALIZE] Normalizando node ${node.id}: "message" -> "singleBlock"`);
+      node = { ...node, type: "singleBlock" };
+    }
+    if (node.type === "wallet") {
+      logger.info(`[NORMALIZE] Normalizando node ${node.id}: "wallet" -> "carteira"`);
+      node = { ...node, type: "carteira" };
+    }
     if (node.type === "callFlow") {
       logger.info(`[CALL FLOW] Normalizando node ${node.id}: "callFlow" -> "flow"`);
       return {
@@ -321,8 +370,13 @@ class ExecuteFlowBuilderService {
       // Get start node
       const startNode = this.getStartNode();
       if (!startNode) {
+        console.log(`\n🔴🔴🔴 START NODE NOT FOUND! Flow ${flowId} has ${this.nodes.length} nodes.`);
+        console.log(`🔴🔴🔴 All nodes:`, JSON.stringify(this.nodes.map(n => ({ id: n.id, type: n.type, nodeType: (n as any).data?.nodeType, label: (n as any).data?.label }))));
+        logger.error(`🔴🔴🔴 START NODE NOT FOUND! Flow ${flowId} has ${this.nodes.length} nodes. All nodes: ${JSON.stringify(this.nodes.map(n => ({ id: n.id, type: n.type, nodeType: (n as any).data?.nodeType, label: (n as any).data?.label })))}`);
         throw new AppError("Start node not found in flow", 400);
       }
+      console.log(`\n🟢🟢🟢 Start node found: id=${startNode.id}, type=${startNode.type}`);
+      logger.info(`🟢 Start node found: id=${startNode.id}, type=${startNode.type}`);
 
       // Verificar se há um loop autônomo ativo
       const autonomousLoopActive = this.context.variables._autonomousLoopActive === true;
@@ -403,11 +457,18 @@ class ExecuteFlowBuilderService {
     const flow = this.flowBuilder.flow as any;
     const rawNodes = flow?.nodes || [];
     
+    console.log(`\n🔵🔵🔵 [loadFlow] Flow ${flowId} loaded from DB. flow object keys:`, Object.keys(flow || {}));
+    console.log(`🔵🔵🔵 [loadFlow] rawNodes count: ${rawNodes.length}`);
+    if (rawNodes.length === 0) {
+      console.log(`🔴🔴🔴 [loadFlow] FLOW ${flowId} HAS ZERO NODES! flow value:`, JSON.stringify(flow));
+    }
+    
     // Normalizar tipos de nodes para garantir compatibilidade
     this.nodes = normalizeNodeTypes(rawNodes);
     this.connections = flow?.connections || [];
     
-    logger.info(`Flow ${flowId} loaded with ${this.nodes.length} nodes`);
+    // Debug: Log todos os tipos de nodes após normalização
+    logger.info(`Flow ${flowId} loaded with ${this.nodes.length} nodes. Types after normalization: ${JSON.stringify(this.nodes.map(n => ({ id: n.id, type: n.type })))}`);
     
     // Debug: Log callFlow/flow nodes
     const callFlowNodes = this.nodes.filter(n => n.type === 'flow');
@@ -551,8 +612,8 @@ class ExecuteFlowBuilderService {
       errors.push("Flow não possui nodes");
     }
 
-    // Check if flow has a start node
-    const startNode = this.nodes.find(node => node.type === "start");
+    // Check if flow has a start node (usar mesma lógica de fallback do getStartNode)
+    const startNode = this.getStartNode();
     if (!startNode) {
       errors.push("Flow não possui um node de início (start)");
     }
@@ -629,7 +690,36 @@ class ExecuteFlowBuilderService {
    * Get start node from flow
    */
   private getStartNode(): TNodes | null {
-    return this.nodes.find(node => node.type === "start") || null;
+    // Busca primária: type === "start"
+    let startNode: any = this.nodes.find(node => node.type === "start");
+    if (startNode) return startNode;
+    
+    // Fallback 1: buscar por data.nodeType === "start" (caso normalização falhou)
+    startNode = this.nodes.find(node => (node as any).data?.nodeType === "start");
+    if (startNode) {
+      logger.warn(`[getStartNode] Start node encontrado via data.nodeType fallback (id: ${startNode.id}, type: ${startNode.type})`);
+      return { ...startNode, type: "start" } as any;
+    }
+    
+    // Fallback 2: buscar por ID que começa com "start"
+    startNode = this.nodes.find(node => (node.id || "").toLowerCase().startsWith("start"));
+    if (startNode) {
+      logger.warn(`[getStartNode] Start node encontrado via ID fallback (id: ${startNode.id}, type: ${startNode.type})`);
+      return { ...startNode, type: "start" } as any;
+    }
+    
+    // Fallback 3: buscar por label que indica início
+    startNode = this.nodes.find(node => {
+      const label = ((node as any).data?.label || "").toLowerCase();
+      return label.includes("início") || label.includes("inicio") || label === "start";
+    });
+    if (startNode) {
+      logger.warn(`[getStartNode] Start node encontrado via label fallback (id: ${startNode.id}, label: ${(startNode as any).data?.label})`);
+      return { ...startNode, type: "start" } as any;
+    }
+    
+    logger.error(`[getStartNode] Nenhum start node encontrado. Nodes disponíveis: ${JSON.stringify(this.nodes.map(n => ({ id: n.id, type: n.type, nodeType: (n as any).data?.nodeType, label: (n as any).data?.label })))}`);
+    return null;
   }
 
   /**
@@ -887,28 +977,49 @@ class ExecuteFlowBuilderService {
     logger.info(`Executing singleBlock node: ${node.id}`);
     logger.info(`Node data:`, JSON.stringify(node.data, null, 2));
     
-    const seq = node.data.seq || [];
+    // Suporte para dois formatos:
+    // 1. Frontend antigo: { seq: ["message1", ...], elements: { message1: { type, content }, ... } }
+    // 2. Frontend-berry: { elements: [{ id, type, order, content }, ...] }
     
-    // Execute elements in sequence using index to detect next element
-    for (let i = 0; i < seq.length; i++) {
-      const elementId = seq[i];
-      logger.info(`Processing element: ${elementId} (index ${i})`);
-      
-      // Access element by key (elements is an object, not array)
-      const element = node.data.elements[elementId];
-      
-      if (!element) {
-        logger.warn(`Element ${elementId} not found in elements`);
-        continue;
+    let elementsToProcess: Array<{ type: string; content?: string; value?: string; seconds?: string; [key: string]: any }> = [];
+    
+    if (node.data.seq && node.data.seq.length > 0 && !Array.isArray(node.data.elements)) {
+      // Formato antigo: seq + elements como objeto
+      const seq = node.data.seq;
+      for (let i = 0; i < seq.length; i++) {
+        const elementId = seq[i];
+        const element = (node.data.elements as any)[elementId];
+        if (element) {
+          elementsToProcess.push(element);
+        } else {
+          logger.warn(`Element ${elementId} not found in elements`);
+        }
       }
-
-      logger.info(`Element data:`, JSON.stringify(element, null, 2));
+    } else if (Array.isArray(node.data.elements)) {
+      // Formato frontend-berry: elements como array
+      elementsToProcess = [...(node.data.elements as any[])].sort((a, b) => (a.order || 0) - (b.order || 0));
+      // Mapear tipos: frontend-berry usa "text" em vez de "message"
+      elementsToProcess = elementsToProcess.map(el => ({
+        ...el,
+        type: el.type === 'text' ? 'message' : el.type
+      }));
+    } else {
+      logger.warn(`singleBlock node ${node.id} has no valid elements`);
+      await this.continueToNextNode(node.id);
+      return;
+    }
+    
+    logger.info(`Processing ${elementsToProcess.length} elements`);
+    
+    // Execute elements in sequence
+    for (let i = 0; i < elementsToProcess.length; i++) {
+      const element = elementsToProcess[i];
+      logger.info(`Processing element index ${i}:`, JSON.stringify(element, null, 2));
 
       // Check if previous element was an interval that activated presence update
       // If so, stop presence update before processing this element
       if (i > 0) {
-        const previousElementId = seq[i - 1];
-        const previousElement = previousElementId ? node.data.elements[previousElementId] : null;
+        const previousElement = elementsToProcess[i - 1];
         if (previousElement?.type === "interval" && this.context.ticket.channel === "whatsapp") {
           await this.stopPresenceUpdate();
         }
@@ -920,12 +1031,11 @@ class ExecuteFlowBuilderService {
         logger.info(`Sending message: ${message}`);
         await this.sendMessage(message);
       } else if (element.type === "interval") {
-        const seconds = parseInt(element.seconds || element.value || "0", 10);
+        const seconds = parseInt(element.seconds || element.duration || element.value || "0", 10);
         logger.info(`Waiting ${seconds} seconds`);
         
         // Detect next element to determine appropriate presence update
-        const nextElementId = seq[i + 1];
-        const nextElement = nextElementId ? node.data.elements[nextElementId] : null;
+        const nextElement = elementsToProcess[i + 1] || null;
         
         if (this.isTestMode && seconds > 0) {
           // Em modo de teste, adicionar ação informativa sobre o delay no singleBlock
@@ -958,11 +1068,22 @@ class ExecuteFlowBuilderService {
       } else if (element.type === "img" || element.type === "image" || element.type === "audio" || element.type === "video" || element.type === "file") {
         logger.info(`Sending media: ${element.type}`);
         
+        // Normalizar campos do frontend-berry para o formato esperado pelo sendMediaMessage
+        // Frontend-berry usa: mediaUrl (base64), mediaName, mediaType
+        // Backend espera: original/value/fileUrl, fileName
+        const normalizedElement = {
+          ...element,
+          original: element.original || element.mediaUrl || element.value || element.fileUrl,
+          value: element.value || element.mediaName || element.fileName || "media",
+          fileName: element.fileName || element.mediaName || element.value || "media",
+          number: element.number || element.id || "unknown"
+        };
+        
         // Verificar canal para decidir como enviar mídia
         if (this.context.ticket.channel === "website") {
-          await this.sendWebsiteMediaMessage(element);
+          await this.sendWebsiteMediaMessage(normalizedElement);
         } else {
-          await this.sendMediaMessage(element);
+          await this.sendMediaMessage(normalizedElement);
         }
       }
     }
@@ -2880,8 +3001,8 @@ class ExecuteFlowBuilderService {
       const { v4: uuidv4 } = await import("uuid");
       const CreateMessageService = (await import("../MessageServices/CreateMessageService")).default;
       
-      const mediaData = element.original || element.value || element.fileUrl;
-      const fileName = element.fileName || element.value || "media";
+      const mediaData = element.original || element.mediaUrl || element.value || element.fileUrl;
+      const fileName = element.fileName || element.mediaName || element.value || "media";
       
       if (!mediaData) {
         logger.warn(`Media data not found for element ${element.number}`);
@@ -2907,8 +3028,8 @@ class ExecuteFlowBuilderService {
 
       let savedFileName = fileName;
       
-      // Se for base64, salvar arquivo
-      if (mediaData.startsWith('data:')) {
+      // Se for base64, salvar arquivo. Se for apenas filename, resolver caminho.
+      if (typeof mediaData === 'string' && mediaData.startsWith('data:')) {
         const [mimeInfo, base64Data] = mediaData.split(',');
         mimeType = mimeInfo.match(/data:([^;]+)/)?.[1] || mimeType;
         const buffer = Buffer.from(base64Data, 'base64');
@@ -2972,20 +3093,20 @@ class ExecuteFlowBuilderService {
       const path = await import("path");
       const os = await import("os");
       
-      const mediaData = element.original || element.value || element.fileUrl;
-      const fileName = element.fileName || element.value || "media";
+      const mediaData = element.original || element.mediaUrl || element.value || element.fileUrl;
+      const fileName = element.fileName || element.mediaName || element.value || "media";
       
       if (!mediaData) {
         logger.warn(`Media data not found for element ${element.number}`);
         return;
       }
 
-      logger.info(`Sending ${element.type} with fileName: ${fileName}`);
+      logger.info(`Sending ${element.type} with fileName: ${fileName}, mediaData type: ${typeof mediaData}, starts with: ${typeof mediaData === 'string' ? mediaData.substring(0, 30) : 'NOT_STRING'}`);
 
       let options: any = {};
       
       // Check if mediaData is base64 (starts with data:)
-      if (mediaData.startsWith('data:')) {
+      if (typeof mediaData === 'string' && mediaData.startsWith('data:')) {
         // Extract base64 data and mime type
         const [mimeInfo, base64Data] = mediaData.split(',');
         const mimeType = mimeInfo.match(/data:([^;]+)/)?.[1] || 'application/octet-stream';
@@ -3020,11 +3141,28 @@ class ExecuteFlowBuilderService {
           };
         }
       } else {
-        // Assume it's a file path
+        // mediaData pode ser um caminho absoluto ou apenas um filename (upload via /flowbuilder/content)
         const { getMessageOptions } = await import("../WbotServices/SendWhatsAppMedia");
+        
+        let resolvedPath = mediaData;
+        
+        // Se não é caminho absoluto e não contém separador de diretório, é apenas um filename
+        // Resolver para o caminho completo: public/company{companyId}/filename
+        if (!path.isAbsolute(mediaData) && !mediaData.includes('/') && !mediaData.includes('\\')) {
+          const publicFolder = path.resolve(__dirname, "..", "..", "..", "public");
+          resolvedPath = path.join(publicFolder, `company${this.context.companyId}`, mediaData);
+          logger.info(`Resolved filename "${mediaData}" to full path: ${resolvedPath}`);
+          
+          // Verificar se o arquivo existe
+          if (!fs.existsSync(resolvedPath)) {
+            logger.error(`File not found at resolved path: ${resolvedPath}`);
+            return;
+          }
+        }
+        
         options = await getMessageOptions(
           fileName,
-          mediaData,
+          resolvedPath,
           String(this.context.companyId),
           ""
         );
@@ -3723,7 +3861,8 @@ class ExecuteFlowBuilderService {
   private async executeIAAgentNode(node: IIAAgentNode): Promise<void> {
     try {
       // Get node configuration for test display
-      const { model = '', modelName = '', enableMemory = false, systemPrompt = '' } = node.data || {};
+      const { model: rawModel = '', provider: rawProvider = '', modelName = '', enableMemory = false, systemPrompt = '' } = node.data || {};
+      const model = rawModel || rawProvider;
       const agentName = (node.data as any)?.label || 'Agente IA';
       const isAutonomous = node.data.autonomousConfig?.enabled === true;
       
@@ -4186,7 +4325,8 @@ class ExecuteFlowBuilderService {
    */
   private async executeClassifierNode(node: IClassifierNode): Promise<void> {
     try {
-      const { model, modelName, systemPrompt } = node.data;
+      const { model: rawModel, provider: rawProvider, modelName, systemPrompt } = node.data;
+      const model = (rawModel || rawProvider) as string;
       const classifierName = (node.data as any)?.label || 'Classificador';
       
       logger.info(`Executing Classifier node ${node.id} (${model}/${modelName})`);
@@ -4369,7 +4509,8 @@ class ExecuteFlowBuilderService {
    * Execute TAG node
    */
   private async executeTagNode(node: ITagNode): Promise<void> {
-    const { tagIds, method } = node.data;
+    const { tagIds, method: rawMethod } = node.data;
+    const method = rawMethod || (node.data as any).action || 'add'; // Fallback: nodes antigos usavam 'action' em vez de 'method'
     
     logger.info(`[DEBUG] Executing TAG node - Method: ${method}, TagIds: ${JSON.stringify(tagIds)}`);
     logger.info(`[DEBUG] Contact ID: ${this.context.contact?.id}, Contact: ${JSON.stringify(this.context.contact)}`);
@@ -4512,7 +4653,8 @@ class ExecuteFlowBuilderService {
    * Execute LANE node (Kanban Lane via TicketTag)
    */
   private async executeLaneNode(node: ILaneNode): Promise<void> {
-    const { laneId, method } = node.data;
+    const { laneId, method: rawMethod } = node.data;
+    const method = rawMethod || 'move'; // Fallback: nodes salvos antes do fix não tinham method
     
     logger.info(`[DEBUG] Executing LANE node - Method: ${method}, LaneId: ${laneId}, LaneId Type: ${typeof laneId}`);
     logger.info(`[DEBUG] Current ticket ID: ${this.context.ticket.id}, Current queueId: ${this.context.ticket.queueId}`);

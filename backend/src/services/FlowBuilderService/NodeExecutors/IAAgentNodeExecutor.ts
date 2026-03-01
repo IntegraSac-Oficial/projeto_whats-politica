@@ -135,7 +135,8 @@ export class IAAgentNodeExecutor {
   ): Promise<IAAgentExecutorResult> {
     try {
       const { 
-        model, 
+        model: rawModel, 
+        provider,
         modelName, 
         systemPrompt, 
         userPromptTemplate,
@@ -145,11 +146,15 @@ export class IAAgentNodeExecutor {
         anthropicApiKey,
         geminiApiKey,
         groqApiKey,
+        apiKey: singleApiKey,
         customEndpoint,
         enableMemory,
         memoryTurnLimit,
         memoryContextWindow
       } = node.data;
+
+      // Fallback: Berry frontend saves 'provider', old format uses 'model'
+      const model = rawModel || provider;
 
       // Validate required fields
       if (!model) {
@@ -302,12 +307,13 @@ export class IAAgentNodeExecutor {
       let response: string;
 
       // Get API key (from node config or environment)
+      // Berry frontend saves a single 'apiKey' field; old format uses per-provider keys
       const apiKey = this.getApiKeyForModel(model, {
         openaiApiKey,
         anthropicApiKey,
         geminiApiKey,
         groqApiKey
-      }) || this.getEnvApiKey(model) || "";
+      }) || singleApiKey || this.getEnvApiKey(model) || "";
       
       // Validate API key for models that require it
       if (!apiKey && model !== "ollama" && model !== "custom") {
@@ -560,7 +566,8 @@ export class IAAgentNodeExecutor {
     
     const config = node.data.autonomousConfig!;
     const { 
-      model, 
+      model: rawModel, 
+      provider,
       modelName, 
       systemPrompt, 
       userPromptTemplate,
@@ -570,11 +577,15 @@ export class IAAgentNodeExecutor {
       anthropicApiKey,
       geminiApiKey,
       groqApiKey,
+      apiKey: singleApiKey,
       customEndpoint,
       enableMemory,
       memoryTurnLimit,
       memoryContextWindow
     } = node.data;
+
+    // Fallback: Berry frontend saves 'provider', old format uses 'model'
+    const model = rawModel || provider;
     
     logger.info(`[AUTONOMOUS] ========== INICIANDO MODO AUTÔNOMO ==========`);
     logger.info(`[AUTONOMOUS] Node: ${node.id}`);
@@ -742,12 +753,13 @@ Use o contexto acima para dar uma resposta fluida e conectada com a conversa ant
     }
     
     // 7. Obter API key
+    // Berry frontend saves a single 'apiKey' field; old format uses per-provider keys
     const apiKey = this.getApiKeyForModel(model, {
       openaiApiKey,
       anthropicApiKey,
       geminiApiKey,
       groqApiKey
-    }) || this.getEnvApiKey(model) || "";
+    }) || singleApiKey || this.getEnvApiKey(model) || "";
     
     if (!apiKey && model !== "ollama" && model !== "custom") {
       throw new Error(`API key for ${model} is required`);

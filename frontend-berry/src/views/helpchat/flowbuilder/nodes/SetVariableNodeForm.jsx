@@ -32,6 +32,13 @@ import { SYSTEM_VARIABLES } from './constants';
 const SetVariableNodeForm = ({ formData, setFormData, variables, setVariables }) => {
   const theme = useTheme();
   const valueInputRef = useRef(null);
+
+  // Backward compat: migrate variableValue → value on first render
+  if (formData.variableValue !== undefined && formData.value === undefined) {
+    const migrated = { ...formData, value: formData.value || formData.variableValue || '' };
+    delete migrated.variableValue;
+    setFormData(migrated);
+  }
   
   // States
   const [variableMenuAnchor, setVariableMenuAnchor] = useState(null);
@@ -103,13 +110,13 @@ const SetVariableNodeForm = ({ formData, setFormData, variables, setVariables })
   // Insert variable into value field
   const handleInsertVariable = (varName) => {
     const input = valueInputRef.current;
-    const currentValue = formData.variableValue || '';
+    const currentValue = formData.value || '';
     
     if (input) {
       const start = input.selectionStart || currentValue.length;
       const end = input.selectionEnd || currentValue.length;
       const newValue = currentValue.substring(0, start) + `{{${varName}}}` + currentValue.substring(end);
-      setFormData({ ...formData, variableValue: newValue });
+      setFormData({ ...formData, value: newValue });
       
       // Set cursor position after inserted variable
       setTimeout(() => {
@@ -118,7 +125,7 @@ const SetVariableNodeForm = ({ formData, setFormData, variables, setVariables })
         input.focus();
       }, 0);
     } else {
-      setFormData({ ...formData, variableValue: currentValue + `{{${varName}}}` });
+      setFormData({ ...formData, value: currentValue + `{{${varName}}}` });
     }
     
     setVariableMenuAnchor(null);
@@ -232,8 +239,8 @@ const SetVariableNodeForm = ({ formData, setFormData, variables, setVariables })
         multiline
         rows={3}
         label="Valor"
-        value={formData.variableValue || ''}
-        onChange={(e) => setFormData({ ...formData, variableValue: e.target.value })}
+        value={formData.value || ''}
+        onChange={(e) => setFormData({ ...formData, value: e.target.value })}
         placeholder="Digite o valor ou insira variáveis"
         inputRef={valueInputRef}
         helperText="Use o botão ao lado para inserir variáveis"
@@ -380,7 +387,7 @@ const SetVariableNodeForm = ({ formData, setFormData, variables, setVariables })
                 whiteSpace: 'nowrap'
               }}
             >
-              {formData.variableValue || '(vazio)'}
+              {formData.value || '(vazio)'}
             </Typography>
           </Stack>
         </Box>

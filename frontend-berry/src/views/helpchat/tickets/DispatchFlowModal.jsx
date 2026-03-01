@@ -36,7 +36,7 @@ export default function DispatchFlowModal({ open, onClose, ticket }) {
       try {
         const { data } = await api.get('/flowbuilder');
         const flowsList = data.flows || [];
-        if (isMounted.current) setFlows(flowsList.filter(f => f.active === true));
+        if (isMounted.current) setFlows(flowsList.filter(f => f.active));
       } catch (err) {
         console.error('Error loading flows:', err);
       } finally {

@@ -69,8 +69,21 @@ app.use(
     }
   })
 );
-app.use(bodyParser.json({ limit: "5mb" }));
-app.use(bodyParser.urlencoded({ limit: "5mb", extended: true }));
+// Body parsers - pular para multipart/form-data (multer cuida desses)
+app.use((req: Request, res: Response, next: NextFunction) => {
+  const contentType = req.headers['content-type'] || '';
+  if (contentType.includes('multipart/form-data')) {
+    return next();
+  }
+  bodyParser.json({ limit: "50mb" })(req, res, next);
+});
+app.use((req: Request, res: Response, next: NextFunction) => {
+  const contentType = req.headers['content-type'] || '';
+  if (contentType.includes('multipart/form-data')) {
+    return next();
+  }
+  bodyParser.urlencoded({ limit: "50mb", extended: true })(req, res, next);
+});
 
 // CORS específico para rotas do website - permite qualquer origem
 // Essas rotas são protegidas por API Key, então é seguro
@@ -114,7 +127,13 @@ app.use((req, res, next) => {
 });
 
 app.use(cookieParser());
-app.use(express.json());
+app.use((req: Request, res: Response, next: NextFunction) => {
+  const contentType = req.headers['content-type'] || '';
+  if (contentType.includes('multipart/form-data')) {
+    return next();
+  }
+  express.json({ limit: "50mb" })(req, res, next);
+});
 app.use(Sentry.Handlers.requestHandler());
 
 app.use(routes);

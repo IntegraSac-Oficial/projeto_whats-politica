@@ -3,6 +3,15 @@ import react from '@vitejs/plugin-react';
 import jsconfigPaths from 'vite-jsconfig-paths';
 
 export default defineConfig(({ mode }) => {
+  const testConfig = {
+    test: {
+      globals: true,
+      environment: 'jsdom',
+      setupFiles: './src/setupTests.js',
+      css: false
+    }
+  };
+
   const PORT = 3001;
   // Base path is always '/' - runtime env is handled by env-config.js
   const API_URL = '/';
@@ -55,6 +64,7 @@ export default defineConfig(({ mode }) => {
     },
     base: API_URL,
     plugins: [react(), jsconfigPaths()],
+    ...testConfig,
     optimizeDeps: {
       include: [
         '@mui/material/Tooltip',

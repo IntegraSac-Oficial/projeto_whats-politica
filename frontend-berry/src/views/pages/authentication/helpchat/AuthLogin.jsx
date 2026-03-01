@@ -99,6 +99,7 @@ export default function HelpChatAuthLogin({ ...others }) {
               onBlur={handleBlur}
               onChange={handleChange}
               placeholder="seu@email.com"
+              autoComplete="email"
             />
             {touched.email && errors.email && (
               <FormHelperText error id="standard-weight-helper-text-email-login">
@@ -116,6 +117,7 @@ export default function HelpChatAuthLogin({ ...others }) {
               name="password"
               onBlur={handleBlur}
               onChange={handleChange}
+              autoComplete="current-password"
               endAdornment={
                 <InputAdornment position="end">
                   <IconButton

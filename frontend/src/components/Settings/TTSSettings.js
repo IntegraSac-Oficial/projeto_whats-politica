@@ -1,4 +1,4 @@
-﻿import React, { useState, useEffect } from "react";
+import React, { useState, useEffect } from "react";
 import {
   Paper,
   Typography,
@@ -308,7 +308,7 @@ const TTSSettings = ({ companyId }) => {
                         { value: 1.5, label: "Rapido" }
                       ]}
                       valueLabelDisplay="auto"
-                      valueLabelFormat={(value) => `x`}
+                      valueLabelFormat={(value) => `${value.toFixed(2)}x`}
                     />
                     <Typography variant="caption" color="textSecondary">
                       Ajusta a velocidade da fala.
@@ -331,7 +331,7 @@ const TTSSettings = ({ companyId }) => {
                         { value: 1.0, label: "Expressivo" }
                       ]}
                       valueLabelDisplay="auto"
-                      valueLabelFormat={(value) => `%`}
+                      valueLabelFormat={(value) => `${(value * 100).toFixed(0)}%`}
                     />
                     <Typography variant="caption" color="textSecondary">
                       Controla a variacao na entonacao.
@@ -354,7 +354,7 @@ const TTSSettings = ({ companyId }) => {
                         { value: 2, label: "2s" }
                       ]}
                       valueLabelDisplay="auto"
-                      valueLabelFormat={(value) => `s`}
+                      valueLabelFormat={(value) => `${value.toFixed(1)}s`}
                     />
                     <Typography variant="caption" color="textSecondary">
                       Adiciona pausa entre frases.

@@ -418,6 +418,7 @@ export interface ITTSConfig {
 export interface IIAAgentNodeData {
   name?: string; // Nome do agente (opcional)
   model: TIAModel;
+  provider?: TIAModel; // Berry frontend saves provider instead of model
   modelName: string;
   enableMemory: boolean;
   memoryType?: 'ticket' | 'contact'; // Tipo de memória: 'ticket' = por conversa, 'contact' = por cliente
@@ -490,6 +491,7 @@ export interface IIAAgentNode extends IBaseNode {
 // CLASSIFIER NODE
 export interface IClassifierNodeData {
   model: TIAModel;
+  provider?: TIAModel; // Berry frontend saves provider instead of model
   modelName: string;
   systemPrompt: string;
   userPromptTemplate?: string;

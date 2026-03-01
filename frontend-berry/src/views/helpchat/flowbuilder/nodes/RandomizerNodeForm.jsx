@@ -20,15 +20,37 @@ import { IconArrowsShuffle, IconTrash, IconPlus, IconDice, IconAlertTriangle } f
 const RandomizerNodeForm = ({ formData, setFormData }) => {
   const theme = useTheme();
 
-  // Initialize outputs if empty
+  // Initialize outputs if empty, with backward compat from percentages
   useEffect(() => {
     if (!formData.outputs || formData.outputs.length === 0) {
-      setFormData({
-        ...formData,
-        outputs: [
+      // Backward compat: reconstruct outputs from percentages if available
+      if (formData.percentages && formData.percentages.length > 0) {
+        const reconstructed = formData.percentages.map((weight, idx) => ({
+          id: (idx + 1).toString(),
+          label: `Saída ${String.fromCharCode(65 + idx)}`,
+          weight
+        }));
+        setFormData({
+          ...formData,
+          outputs: reconstructed,
+          percentages: formData.percentages
+        });
+      } else {
+        const defaultOutputs = [
           { id: '1', label: 'Saída A', weight: 50 },
           { id: '2', label: 'Saída B', weight: 50 }
-        ]
+        ];
+        setFormData({
+          ...formData,
+          outputs: defaultOutputs,
+          percentages: [50, 50]
+        });
+      }
+    } else if (!formData.percentages) {
+      // Outputs exist but percentages missing — sync percentages
+      setFormData({
+        ...formData,
+        percentages: formData.outputs.map(o => o.weight)
       });
     }
   }, []);
@@ -53,17 +75,19 @@ const RandomizerNodeForm = ({ formData, setFormData }) => {
     const newId = Date.now().toString();
     const currentOutputs = formData.outputs || [];
     const newLabel = `Saída ${String.fromCharCode(65 + currentOutputs.length)}`; // A, B, C, D...
+    const newOutputs = [...currentOutputs, { id: newId, label: newLabel, weight: 0 }];
     
     setFormData({
       ...formData,
-      outputs: [...currentOutputs, { id: newId, label: newLabel, weight: 0 }]
+      outputs: newOutputs,
+      percentages: newOutputs.map(o => o.weight)
     });
   };
 
   // Remove output
   const handleRemoveOutput = (id) => {
     const newOutputs = (formData.outputs || []).filter(o => o.id !== id);
-    setFormData({ ...formData, outputs: newOutputs });
+    setFormData({ ...formData, outputs: newOutputs, percentages: newOutputs.map(o => o.weight) });
   };
 
   // Update output
@@ -71,7 +95,7 @@ const RandomizerNodeForm = ({ formData, setFormData }) => {
     const newOutputs = (formData.outputs || []).map(o =>
       o.id === id ? { ...o, [field]: value } : o
     );
-    setFormData({ ...formData, outputs: newOutputs });
+    setFormData({ ...formData, outputs: newOutputs, percentages: newOutputs.map(o => o.weight) });
   };
 
   // Update weight directly (no auto-adjustment)
@@ -90,7 +114,7 @@ const RandomizerNodeForm = ({ formData, setFormData }) => {
       ...o,
       weight: idx === 0 ? equalWeight + remainder : equalWeight // First one gets remainder
     }));
-    setFormData({ ...formData, outputs: adjustedOutputs });
+    setFormData({ ...formData, outputs: adjustedOutputs, percentages: adjustedOutputs.map(o => o.weight) });
   };
 
   // Get color for output based on index

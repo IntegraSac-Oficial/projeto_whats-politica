@@ -1,5 +1,6 @@
 import { useState, useEffect } from 'react';
 import PropTypes from 'prop-types';
+import { useNavigate } from 'react-router-dom';
 
 // material-ui
 import Dialog from '@mui/material/Dialog';
@@ -32,6 +33,8 @@ import CloseIcon from '@mui/icons-material/Close';
 
 // services
 import api from 'services/api';
+import useAuth from 'hooks/useAuth';
+import ExistingTicketModal from './ExistingTicketModal';
 
 // ==============================|| NEW TICKET MODAL ||============================== //
 
@@ -47,6 +50,12 @@ export default function NewTicketModal({ open, onClose, onCreated, initialContac
   const [selectedQueue, setSelectedQueue] = useState('');
   const [selectedWhatsapp, setSelectedWhatsapp] = useState('');
   const [contactSearch, setContactSearch] = useState('');
+  const { user } = useAuth();
+  const navigate = useNavigate();
+
+  // Existing ticket conflict state
+  const [existingTicket, setExistingTicket] = useState(null);
+  const [showExistingModal, setShowExistingModal] = useState(false);
 
   // Pre-select contact when initialContact is provided
   useEffect(() => {
@@ -110,16 +119,47 @@ export default function NewTicketModal({ open, onClose, onCreated, initialContac
         queueId: selectedQueue,
         whatsappId: selectedWhatsapp || undefined,
         status: 'open',
-        userId: null
+        userId: user?.id
       });
 
       onCreated?.(data);
       handleClose();
     } catch (err) {
-      console.error('Error creating ticket:', err);
+      if (err.response?.status === 409) {
+        try {
+          const ticket = JSON.parse(err.response.data.error);
+          // If ticket belongs to current user, go directly
+          if (ticket.userId === user?.id) {
+            handleClose();
+            navigate(`/helpchat/tickets/${ticket.uuid}`);
+            return;
+          }
+          setExistingTicket(ticket);
+          setShowExistingModal(true);
+        } catch (parseErr) {
+          console.error('Error parsing ticket conflict:', parseErr);
+        }
+      } else {
+        console.error('Error creating ticket:', err);
+      }
     } finally {
       setLoading(false);
     }
+  };
+
+  const canAccessExistingTicket = () => {
+    if (!existingTicket || !user) return false;
+    if (user.profile === 'admin' || user.super) return true;
+    if (user.allTicket === 'enabled') return true;
+    if (existingTicket.queueId && user.queues?.length > 0) {
+      return user.queues.some(q => q.id === existingTicket.queueId);
+    }
+    return false;
+  };
+
+  const handleGoToExistingTicket = (ticket) => {
+    handleClose();
+    if (ticket.uuid) navigate(`/helpchat/tickets/${ticket.uuid}`);
   };
 
   const handleClose = () => {
@@ -128,12 +168,15 @@ export default function NewTicketModal({ open, onClose, onCreated, initialContac
     setSelectedWhatsapp('');
     setContactSearch('');
     setContacts([]);
+    setExistingTicket(null);
+    setShowExistingModal(false);
     onClose();
   };
 
   const canCreate = selectedContact && selectedQueue;
 
   return (
+    <>
     <Dialog 
       open={open} 
       onClose={handleClose} 
@@ -377,6 +420,14 @@ export default function NewTicketModal({ open, onClose, onCreated, initialContac
         </Button>
       </DialogActions>
     </Dialog>
+      <ExistingTicketModal
+        open={showExistingModal}
+        onClose={() => setShowExistingModal(false)}
+        ticket={existingTicket}
+        canAccess={canAccessExistingTicket()}
+        onGoToTicket={handleGoToExistingTicket}
+      />
+    </>
   );
 }
 

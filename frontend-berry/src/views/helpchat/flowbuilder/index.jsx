@@ -141,6 +141,7 @@ import DynamicMenuNodeForm from './nodes/DynamicMenuNodeForm';
 import EndNodeForm from './nodes/EndNodeForm';
 import AgendamentoApiNodeForm from './nodes/AgendamentoApiNodeForm';
 import GrupoNodeForm from './nodes/GrupoNodeForm';
+import SqlNodeForm from './nodes/SqlNodeForm';
 
 // constants
 import { SYSTEM_VARIABLES, AI_PROVIDERS, AI_MODELS, AUDIO_PROVIDERS, AUDIO_MODELS, IF_OPERATORS, DEFAULT_CLASSIFIER_PROMPT } from './nodes/constants';
@@ -189,7 +190,7 @@ const NODE_CATEGORIES = [
     nodes: [
       { type: 'start', label: 'Início', icon: IconPlayerPlay, color: '#4CAF50' },
       { type: 'end', label: 'Fim', icon: IconPlayerStop, color: '#f44336' },
-      { type: 'message', label: 'Mensagem', icon: IconMessage, color: '#2196F3' },
+      { type: 'singleBlock', label: 'Mensagem', icon: IconMessage, color: '#2196F3' },
       { type: 'menu', label: 'Menu', icon: IconMenu2, color: '#9C27B0' },
       { type: 'dynamicMenu', label: 'Menu Dinâmico', icon: IconBrandHipchat, color: '#673AB7' }
     ]
@@ -249,7 +250,7 @@ const NODE_CATEGORIES = [
       { type: 'iaAgent', label: 'Agente IA', icon: IconRobot, color: '#EC4899' },
       { type: 'classifier', label: 'Classificador', icon: IconCategory, color: '#8B5CF6' },
       { type: 'schedule', label: 'Agendamento', icon: IconCalendar, color: '#F59E0B' },
-      { type: 'wallet', label: 'Carteira', icon: IconWallet, color: '#10B981' }
+      { type: 'carteira', label: 'Carteira', icon: IconWallet, color: '#10B981' }
     ]
   }
 ];
@@ -275,7 +276,7 @@ const CustomNode = ({ data, selected }) => {
   
   // Get tags for tag node
   const nodeTags = data.tags || [];
-  const tagAction = data.action || 'add';
+  const tagAction = data.method || data.action || 'add';
   
   // Get ticket info (Departamento)
   const ticketQueue = data.queue;
@@ -550,7 +551,7 @@ const CustomNode = ({ data, selected }) => {
           {data.nodeType === 'setVariable' && data.variableName && (
             <Box sx={{ mt: 1 }}>
               <Chip
-                label={`{{${data.variableName}}} = ${(data.variableValue || '').substring(0, 15)}${(data.variableValue || '').length > 15 ? '...' : ''}`}
+                label={`{{${data.variableName}}} = ${((data.value || data.variableValue || '')).substring(0, 15)}${((data.value || data.variableValue || '')).length > 15 ? '...' : ''}`}
                 size="small"
                 icon={<IconVariable size={12} />}
                 sx={{
@@ -759,20 +760,23 @@ const CustomNode = ({ data, selected }) => {
               )}
               {/* Output labels */}
               <Stack direction="row" spacing={0.5} sx={{ mt: 0.5 }}>
+                {(data.conditions || [{ id: 'default' }]).map((cond, idx) => (
+                  <Chip
+                    key={cond.id || idx}
+                    label={`Cond ${idx + 1}`}
+                    size="small"
+                    sx={{
+                      height: 14,
+                      fontSize: '0.5rem',
+                      fontWeight: 600,
+                      bgcolor: 'rgba(34, 197, 94, 0.2)',
+                      color: '#22C55E',
+                      '& .MuiChip-label': { px: 0.5 }
+                    }}
+                  />
+                ))}
                 <Chip
-                  label="Sim"
-                  size="small"
-                  sx={{
-                    height: 14,
-                    fontSize: '0.5rem',
-                    fontWeight: 600,
-                    bgcolor: 'rgba(34, 197, 94, 0.2)',
-                    color: '#22C55E',
-                    '& .MuiChip-label': { px: 0.5 }
-                  }}
-                />
-                <Chip
-                  label="Não"
+                  label="Senão"
                   size="small"
                   sx={{
                     height: 14,
@@ -837,7 +841,7 @@ const CustomNode = ({ data, selected }) => {
           )}
 
           {/* Wallet Node Preview */}
-          {data.nodeType === 'wallet' && (
+          {data.nodeType === 'carteira' && (
             <Box sx={{ mt: 1 }}>
               <Stack direction="row" spacing={0.5} alignItems="center" sx={{ mb: 0.5 }}>
                 <Chip
@@ -1168,7 +1172,7 @@ const CustomNode = ({ data, selected }) => {
           )}
 
           {/* Message Node Preview */}
-          {data.nodeType === 'message' && (
+          {data.nodeType === 'singleBlock' && (
             <Box sx={{ mt: 1 }}>
               {/* Elements count and types */}
               {data.elements && data.elements.length > 0 && (
@@ -1290,79 +1294,83 @@ const CustomNode = ({ data, selected }) => {
           )}
 
           {/* Menu Node Preview */}
-          {data.nodeType === 'menu' && (
-            <Box sx={{ mt: 1 }}>
-              {/* Options count */}
-              <Stack direction="row" spacing={0.5} alignItems="center" sx={{ mb: 0.5 }}>
-                <Chip
-                  label={`${(data.options || []).length} opções`}
-                  size="small"
-                  icon={<IconList size={10} />}
-                  sx={{
-                    height: 18,
-                    fontSize: '0.55rem',
-                    fontWeight: 600,
-                    bgcolor: '#00BCD4',
-                    color: '#fff',
-                    '& .MuiChip-icon': { color: '#fff', fontSize: 10 },
-                    '& .MuiChip-label': { px: 0.5 }
-                  }}
-                />
-                <Chip
-                  label={data.identifierType === 'emojis' ? 'Emojis' : 'Números'}
-                  size="small"
-                  sx={{
-                    height: 18,
-                    fontSize: '0.55rem',
-                    fontWeight: 500,
-                    bgcolor: theme.palette.grey[600],
-                    color: '#fff',
-                    '& .MuiChip-label': { px: 0.5 }
-                  }}
-                />
-              </Stack>
-              {/* Options preview */}
-              {data.options && data.options.length > 0 && (
-                <Box sx={{ display: 'flex', flexWrap: 'wrap', gap: 0.25 }}>
-                  {data.options.slice(0, 4).map((option, idx) => {
-                    const identifier = data.identifierType === 'emojis' 
-                      ? ['1️⃣', '2️⃣', '3️⃣', '4️⃣', '5️⃣', '6️⃣', '7️⃣', '8️⃣', '9️⃣', '🔟'][idx] || `${idx + 1}️⃣`
-                      : `${idx + 1}`;
-                    return (
+          {data.nodeType === 'menu' && (() => {
+            const menuOpts = data.arrayOption || data.options || [];
+            return (
+              <Box sx={{ mt: 1 }}>
+                {/* Options count */}
+                <Stack direction="row" spacing={0.5} alignItems="center" sx={{ mb: 0.5 }}>
+                  <Chip
+                    label={`${menuOpts.length} opções`}
+                    size="small"
+                    icon={<IconList size={10} />}
+                    sx={{
+                      height: 18,
+                      fontSize: '0.55rem',
+                      fontWeight: 600,
+                      bgcolor: '#00BCD4',
+                      color: '#fff',
+                      '& .MuiChip-icon': { color: '#fff', fontSize: 10 },
+                      '& .MuiChip-label': { px: 0.5 }
+                    }}
+                  />
+                  <Chip
+                    label={data.identifierType === 'emojis' ? 'Emojis' : 'Números'}
+                    size="small"
+                    sx={{
+                      height: 18,
+                      fontSize: '0.55rem',
+                      fontWeight: 500,
+                      bgcolor: theme.palette.grey[600],
+                      color: '#fff',
+                      '& .MuiChip-label': { px: 0.5 }
+                    }}
+                  />
+                </Stack>
+                {/* Options preview */}
+                {menuOpts.length > 0 && (
+                  <Box sx={{ display: 'flex', flexWrap: 'wrap', gap: 0.25 }}>
+                    {menuOpts.slice(0, 4).map((option, idx) => {
+                      const identifier = option.identifier || (data.identifierType === 'emojis' 
+                        ? ['1️⃣', '2️⃣', '3️⃣', '4️⃣', '5️⃣', '6️⃣', '7️⃣', '8️⃣', '9️⃣', '🔟'][idx] || `${idx + 1}️⃣`
+                        : `${idx + 1}`);
+                      const optText = option.value || option.text || '';
+                      return (
+                        <Chip
+                          key={option.number || option.id || idx}
+                          label={`${identifier} ${optText.substring(0, 8)}${optText.length > 8 ? '...' : ''}`}
+                          size="small"
+                          sx={{
+                            height: 16,
+                            fontSize: '0.5rem',
+                            fontWeight: 500,
+                            bgcolor: 'rgba(0, 188, 212, 0.15)',
+                            color: '#00BCD4',
+                            border: '1px solid rgba(0, 188, 212, 0.4)',
+                            '& .MuiChip-label': { px: 0.5 }
+                          }}
+                        />
+                      );
+                    })}
+                    {menuOpts.length > 4 && (
                       <Chip
-                        key={option.id || idx}
-                        label={`${identifier} ${(option.text || '').substring(0, 8)}${(option.text || '').length > 8 ? '...' : ''}`}
+                        label={`+${menuOpts.length - 4}`}
                         size="small"
                         sx={{
                           height: 16,
                           fontSize: '0.5rem',
                           fontWeight: 500,
-                          bgcolor: 'rgba(0, 188, 212, 0.15)',
-                          color: '#00BCD4',
-                          border: '1px solid rgba(0, 188, 212, 0.4)',
+                          bgcolor: 'rgba(156, 163, 175, 0.2)',
+                          color: '#9CA3AF',
                           '& .MuiChip-label': { px: 0.5 }
                         }}
                       />
-                    );
-                  })}
-                  {data.options.length > 4 && (
-                    <Chip
-                      label={`+${data.options.length - 4}`}
-                      size="small"
-                      sx={{
-                        height: 16,
-                        fontSize: '0.5rem',
-                        fontWeight: 500,
-                        bgcolor: 'rgba(156, 163, 175, 0.2)',
-                        color: '#9CA3AF',
-                        '& .MuiChip-label': { px: 0.5 }
-                      }}
-                    />
-                  )}
-                </Box>
-              )}
-            </Box>
-          )}
+                    )}
+                  </Box>
+                )}
+              </Box>
+            );
+          })()}
 
           {/* Dynamic Menu Node Preview */}
           {data.nodeType === 'dynamicMenu' && (
@@ -1432,9 +1440,14 @@ const CustomNode = ({ data, selected }) => {
           {data.nodeType === 'end' && (
             <Box sx={{ mt: 1 }}>
               <Stack spacing={0.5}>
-                {data.closeTicket && (
+                {(data.action || (data.closeTicket ? 'close_ticket' : 'stop_flow')) && (
                   <Chip
-                    label="Finalizar conversa"
+                    label={
+                      (data.action || (data.closeTicket ? 'close_ticket' : 'stop_flow')) === 'close_ticket' ? 'Finalizar conversa' :
+                      (data.action || '') === 'stop_flow' ? 'Parar fluxo' :
+                      (data.action || '') === 'stop_flow_and_close' ? 'Parar fluxo e finalizar' :
+                      'Finalizar conversa'
+                    }
                     size="small"
                     icon={<IconCircleCheck size={10} />}
                     sx={{
@@ -1447,22 +1460,6 @@ const CustomNode = ({ data, selected }) => {
                         color: '#22C55E',
                         fontSize: 10 
                       },
-                      '& .MuiChip-label': { px: 0.5 }
-                    }}
-                  />
-                )}
-                {data.preventRestart && (
-                  <Chip
-                    label="Não reiniciar"
-                    size="small"
-                    icon={<IconCircleX size={10} />}
-                    sx={{
-                      height: 16,
-                      fontSize: '0.5rem',
-                      fontWeight: 500,
-                      bgcolor: 'rgba(239, 68, 68, 0.15)',
-                      color: '#EF4444',
-                      '& .MuiChip-icon': { color: '#EF4444', fontSize: 10 },
                       '& .MuiChip-label': { px: 0.5 }
                     }}
                   />
@@ -1491,113 +1488,136 @@ const CustomNode = ({ data, selected }) => {
       
       {/* Output Handles */}
       {!isEndNode && data.nodeType === 'if' ? (
-        // Two handles for if node - Yes/No
-        <>
-          <Box
-            sx={{
-              position: 'absolute',
-              bottom: 0,
-              left: '33%',
-              transform: 'translate(-50%, 50%)',
-              display: 'flex',
-              flexDirection: 'column',
-              alignItems: 'center',
-              zIndex: 5,
-              '&:hover .handle-label': {
-                opacity: 1,
-                transform: 'translateY(0)'
-              }
-            }}
-          >
-            <Handle
-              type="source"
-              position={Position.Bottom}
-              id="yes"
-              style={{
-                position: 'relative',
-                background: '#22C55E',
-                width: 12,
-                height: 12,
-                border: `2px solid ${theme.palette.background.paper}`,
-                cursor: 'pointer'
-              }}
-            />
+        // Dynamic handles for if node - one per condition + "Senão"
+        (() => {
+          const conditions = data.conditions || [];
+          // Total handles = conditions + 1 (senão)
+          const totalHandles = Math.max(conditions.length, 1) + 1;
+          const handles = [];
+          
+          // One handle per condition
+          for (let i = 0; i < Math.max(conditions.length, 1); i++) {
+            const spacing = 100 / (totalHandles + 1);
+            const leftPosition = `${spacing * (i + 1)}%`;
+            handles.push(
+              <Box
+                key={`output-${i}`}
+                sx={{
+                  position: 'absolute',
+                  bottom: 0,
+                  left: leftPosition,
+                  transform: 'translate(-50%, 50%)',
+                  display: 'flex',
+                  flexDirection: 'column',
+                  alignItems: 'center',
+                  zIndex: 5,
+                  '&:hover .handle-label': {
+                    opacity: 1,
+                    transform: 'translateY(0)'
+                  }
+                }}
+              >
+                <Handle
+                  type="source"
+                  position={Position.Bottom}
+                  id={`output-${i}`}
+                  style={{
+                    position: 'relative',
+                    background: '#22C55E',
+                    width: 12,
+                    height: 12,
+                    border: `2px solid ${theme.palette.background.paper}`,
+                    cursor: 'pointer'
+                  }}
+                />
+                <Box
+                  className="handle-label"
+                  sx={{
+                    position: 'absolute',
+                    top: '100%',
+                    mt: 0.5,
+                    px: 1,
+                    py: 0.25,
+                    bgcolor: 'rgba(34, 197, 94, 0.9)',
+                    borderRadius: 1,
+                    opacity: 0,
+                    transform: 'translateY(-4px)',
+                    transition: 'all 0.2s ease',
+                    pointerEvents: 'none',
+                    whiteSpace: 'nowrap',
+                    zIndex: 100
+                  }}
+                >
+                  <Typography variant="caption" sx={{ fontSize: '0.65rem', fontWeight: 600, color: '#fff' }}>
+                    {`Condição ${i + 1}`}
+                  </Typography>
+                </Box>
+              </Box>
+            );
+          }
+          
+          // "Senão" handle (last one)
+          const senaoIndex = Math.max(conditions.length, 1);
+          const senaoSpacing = 100 / (totalHandles + 1);
+          const senaoLeft = `${senaoSpacing * (senaoIndex + 1)}%`;
+          handles.push(
             <Box
-              className="handle-label"
+              key={`output-${senaoIndex}`}
               sx={{
                 position: 'absolute',
-                top: '100%',
-                mt: 0.5,
-                px: 1,
-                py: 0.25,
-                bgcolor: 'rgba(34, 197, 94, 0.9)',
-                borderRadius: 1,
-                opacity: 0,
-                transform: 'translateY(-4px)',
-                transition: 'all 0.2s ease',
-                pointerEvents: 'none',
-                whiteSpace: 'nowrap',
-                zIndex: 100
+                bottom: 0,
+                left: senaoLeft,
+                transform: 'translate(-50%, 50%)',
+                display: 'flex',
+                flexDirection: 'column',
+                alignItems: 'center',
+                zIndex: 5,
+                '&:hover .handle-label': {
+                  opacity: 1,
+                  transform: 'translateY(0)'
+                }
               }}
             >
-              <Typography variant="caption" sx={{ fontSize: '0.65rem', fontWeight: 600, color: '#fff' }}>
-                Sim
-              </Typography>
+              <Handle
+                type="source"
+                position={Position.Bottom}
+                id={`output-${senaoIndex}`}
+                style={{
+                  position: 'relative',
+                  background: '#EF4444',
+                  width: 12,
+                  height: 12,
+                  border: `2px solid ${theme.palette.background.paper}`,
+                  cursor: 'pointer'
+                }}
+              />
+              <Box
+                className="handle-label"
+                sx={{
+                  position: 'absolute',
+                  top: '100%',
+                  mt: 0.5,
+                  px: 1,
+                  py: 0.25,
+                  bgcolor: 'rgba(239, 68, 68, 0.9)',
+                  borderRadius: 1,
+                  opacity: 0,
+                  transform: 'translateY(-4px)',
+                  transition: 'all 0.2s ease',
+                  pointerEvents: 'none',
+                  whiteSpace: 'nowrap',
+                  zIndex: 100
+                }}
+              >
+                <Typography variant="caption" sx={{ fontSize: '0.65rem', fontWeight: 600, color: '#fff' }}>
+                  Senão
+                </Typography>
+              </Box>
             </Box>
-          </Box>
-          <Box
-            sx={{
-              position: 'absolute',
-              bottom: 0,
-              left: '67%',
-              transform: 'translate(-50%, 50%)',
-              display: 'flex',
-              flexDirection: 'column',
-              alignItems: 'center',
-              zIndex: 5,
-              '&:hover .handle-label': {
-                opacity: 1,
-                transform: 'translateY(0)'
-              }
-            }}
-          >
-            <Handle
-              type="source"
-              position={Position.Bottom}
-              id="no"
-              style={{
-                position: 'relative',
-                background: '#EF4444',
-                width: 12,
-                height: 12,
-                border: `2px solid ${theme.palette.background.paper}`,
-                cursor: 'pointer'
-              }}
-            />
-            <Box
-              className="handle-label"
-              sx={{
-                position: 'absolute',
-                top: '100%',
-                mt: 0.5,
-                px: 1,
-                py: 0.25,
-                bgcolor: 'rgba(239, 68, 68, 0.9)',
-                borderRadius: 1,
-                opacity: 0,
-                transform: 'translateY(-4px)',
-                transition: 'all 0.2s ease',
-                pointerEvents: 'none',
-                whiteSpace: 'nowrap',
-                zIndex: 100
-              }}
-            >
-              <Typography variant="caption" sx={{ fontSize: '0.65rem', fontWeight: 600, color: '#fff' }}>
-                Não
-              </Typography>
-            </Box>
-          </Box>
-        </>
+          );
+          
+          return handles;
+        })()
       ) : !isEndNode && data.nodeType === 'classifier' && data.outputs && data.outputs.length > 0 ? (
         // Multiple handles for classifier node - one per category
         data.outputs.map((output, index) => {
@@ -1693,7 +1713,7 @@ const CustomNode = ({ data, selected }) => {
               <Handle
                 type="source"
                 position={Position.Bottom}
-                id={output.id || `output-${index}`}
+                id={`a${index + 1}`}
                 style={{
                   position: 'relative',
                   background: handleColor,
@@ -1827,73 +1847,78 @@ const CustomNode = ({ data, selected }) => {
             </Box>
           )}
         </>
-      ) : !isEndNode && data.nodeType === 'menu' && data.options && data.options.length > 0 ? (
+      ) : !isEndNode && data.nodeType === 'menu' && (() => { const menuOpts = data.arrayOption || data.options || []; return menuOpts.length > 0; })() ? (
         // Multiple handles for menu node - one per option
-        data.options.map((option, index) => {
-          const totalOutputs = data.options.length;
-          const spacing = 100 / (totalOutputs + 1);
-          const leftPosition = `${spacing * (index + 1)}%`;
-          const identifier = data.identifierType === 'emojis' 
-            ? ['1️⃣', '2️⃣', '3️⃣', '4️⃣', '5️⃣', '6️⃣', '7️⃣', '8️⃣', '9️⃣', '🔟'][index] || `${index + 1}️⃣`
-            : `${index + 1}`;
-          const label = `${identifier} ${option.text || '(vazio)'}`;
-          return (
-            <Box
-              key={option.id || index}
-              sx={{
-                position: 'absolute',
-                bottom: 0,
-                left: leftPosition,
-                transform: 'translate(-50%, 50%)',
-                display: 'flex',
-                flexDirection: 'column',
-                alignItems: 'center',
-                zIndex: 5,
-                '&:hover .handle-label': {
-                  opacity: 1,
-                  transform: 'translateY(0)'
-                }
-              }}
-            >
-              <Handle
-                type="source"
-                position={Position.Bottom}
-                id={`option_${index}`}
-                style={{
-                  position: 'relative',
-                  background: '#00BCD4',
-                  width: 12,
-                  height: 12,
-                  border: `2px solid ${theme.palette.background.paper}`,
-                  cursor: 'pointer'
-                }}
-              />
+        (() => {
+          const menuOpts = data.arrayOption || data.options || [];
+          return menuOpts.map((option, index) => {
+            const totalOutputs = menuOpts.length;
+            const spacing = 100 / (totalOutputs + 1);
+            const leftPosition = `${spacing * (index + 1)}%`;
+            const number = option.number || (index + 1);
+            const identifier = option.identifier || (data.identifierType === 'emojis' 
+              ? ['1️⃣', '2️⃣', '3️⃣', '4️⃣', '5️⃣', '6️⃣', '7️⃣', '8️⃣', '9️⃣', '🔟'][index] || `${index + 1}️⃣`
+              : `${index + 1}`);
+            const optText = option.value || option.text || '(vazio)';
+            const label = `${identifier} ${optText}`;
+            return (
               <Box
-                className="handle-label"
+                key={option.number || option.id || index}
                 sx={{
                   position: 'absolute',
-                  top: '100%',
-                  mt: 0.5,
-                  px: 1,
-                  py: 0.25,
-                  bgcolor: theme.palette.mode === 'dark' ? 'grey.800' : 'grey.100',
-                  border: `1px solid ${theme.palette.divider}`,
-                  borderRadius: 1,
-                  opacity: 0,
-                  transform: 'translateY(-4px)',
-                  transition: 'all 0.2s ease',
-                  pointerEvents: 'none',
-                  whiteSpace: 'nowrap',
-                  zIndex: 100
+                  bottom: 0,
+                  left: leftPosition,
+                  transform: 'translate(-50%, 50%)',
+                  display: 'flex',
+                  flexDirection: 'column',
+                  alignItems: 'center',
+                  zIndex: 5,
+                  '&:hover .handle-label': {
+                    opacity: 1,
+                    transform: 'translateY(0)'
+                  }
                 }}
               >
-                <Typography variant="caption" sx={{ fontSize: '0.65rem', fontWeight: 500 }}>
-                  {label}
-                </Typography>
+                <Handle
+                  type="source"
+                  position={Position.Bottom}
+                  id={`a${number}`}
+                  style={{
+                    position: 'relative',
+                    background: '#00BCD4',
+                    width: 12,
+                    height: 12,
+                    border: `2px solid ${theme.palette.background.paper}`,
+                    cursor: 'pointer'
+                  }}
+                />
+                <Box
+                  className="handle-label"
+                  sx={{
+                    position: 'absolute',
+                    top: '100%',
+                    mt: 0.5,
+                    px: 1,
+                    py: 0.25,
+                    bgcolor: theme.palette.mode === 'dark' ? 'grey.800' : 'grey.100',
+                    border: `1px solid ${theme.palette.divider}`,
+                    borderRadius: 1,
+                    opacity: 0,
+                    transform: 'translateY(-4px)',
+                    transition: 'all 0.2s ease',
+                    pointerEvents: 'none',
+                    whiteSpace: 'nowrap',
+                    zIndex: 100
+                  }}
+                >
+                  <Typography variant="caption" sx={{ fontSize: '0.65rem', fontWeight: 500 }}>
+                    {label}
+                  </Typography>
+                </Box>
               </Box>
-            </Box>
-          );
-        })
+            );
+          });
+        })()
       ) : !isEndNode && data.nodeType === 'dynamicMenu' ? (
         // Single handle for dynamic menu (options are generated at runtime)
         <Box
@@ -1949,8 +1974,8 @@ const CustomNode = ({ data, selected }) => {
             </Typography>
           </Box>
         </Box>
-      ) : !isEndNode && data.nodeType === 'wallet' && data.userIds && data.userIds.length > 0 ? (
-        // Multiple handles for wallet node - one per user + fallback
+      ) : !isEndNode && data.nodeType === 'carteira' && data.userIds && data.userIds.length > 0 ? (
+        // Multiple handles for carteira node - one per user + fallback
         [...(data.userIds || []).map((userId, index) => ({
           id: `user_${index}`,
           label: data.userNames?.[index] || `Usuário ${index + 1}`,
@@ -2188,11 +2213,15 @@ const FlowCanvas = forwardRef(({ flow, onSave, onEditNode, onSavingChange }, ref
     try {
       const { data } = await api.get(`/flowbuilder/flow/${flow.id}`);
       if (data?.flow) {
-        const loadedNodes = (data.flow.nodes || []).map(n => ({
-          ...n,
-          type: 'custom',
-          data: { ...n.data, nodeType: n.data?.nodeType || n.type }
-        }));
+        const loadedNodes = (data.flow.nodes || []).map(n => {
+          // Preservar o tipo real do node em data.nodeType, usar 'custom' para React Flow
+          const realType = n.data?.nodeType || n.type;
+          return {
+            ...n,
+            type: 'custom',
+            data: { ...n.data, nodeType: realType }
+          };
+        });
         
         const loadedEdges = (data.flow.connections || []).map(conn => ({
           id: conn.id,
@@ -2238,6 +2267,12 @@ const FlowCanvas = forwardRef(({ flow, onSave, onEditNode, onSavingChange }, ref
       if (!flow?.id) return;
       
       try {
+        // Restaurar o tipo real do node (data.nodeType) antes de enviar ao backend
+        const nodesToSave = currentNodes.map(n => ({
+          ...n,
+          type: n.data?.nodeType || n.type,
+        }));
+
         const connections = currentEdges.map(edge => ({
           id: edge.id,
           source: edge.source,
@@ -2248,7 +2283,7 @@ const FlowCanvas = forwardRef(({ flow, onSave, onEditNode, onSavingChange }, ref
 
         await api.post('/flowbuilder/flow', {
           flowBuilderId: flow.id,
-          nodes: currentNodes,
+          nodes: nodesToSave,
           connections,
           variables
         });
@@ -2272,6 +2307,12 @@ const FlowCanvas = forwardRef(({ flow, onSave, onEditNode, onSavingChange }, ref
     
     setIsSavingWithCallback(true);
     try {
+      // Restaurar o tipo real do node (data.nodeType) antes de enviar ao backend
+      const nodesToSave = nodes.map(n => ({
+        ...n,
+        type: n.data?.nodeType || n.type,
+      }));
+
       const connections = edges.map(edge => ({
         id: edge.id,
         source: edge.source,
@@ -2282,7 +2323,7 @@ const FlowCanvas = forwardRef(({ flow, onSave, onEditNode, onSavingChange }, ref
 
       await api.post('/flowbuilder/flow', {
         flowBuilderId: flow.id,
-        nodes,
+        nodes: nodesToSave,
         connections,
         variables
       });
@@ -2307,7 +2348,7 @@ const FlowCanvas = forwardRef(({ flow, onSave, onEditNode, onSavingChange }, ref
       exportedAt: new Date().toISOString(),
       nodes: nodes.map(n => ({
         id: n.id,
-        type: n.type,
+        type: n.data?.nodeType || n.type,
         position: n.position,
         data: n.data
       })),
@@ -2429,7 +2470,7 @@ const FlowCanvas = forwardRef(({ flow, onSave, onEditNode, onSavingChange }, ref
         }
         break;
         
-      case 'message':
+      case 'singleBlock':
         setTestMessages(prev => [...prev, {
           id: Date.now(),
           type: 'bot',
@@ -2886,53 +2927,12 @@ const ConfigDrawer = ({ node, onClose, onSave, variables, setVariables }) => {
       case 'dynamicMenu':
         return <DynamicMenuNodeForm formData={formData} setFormData={setFormData} variables={variables} />;
       case 'condition':
-        return (
-          <Stack spacing={2}>
-            <TextField
-              fullWidth
-              label="Nome do Nó"
-              value={formData.label || ''}
-              onChange={(e) => setFormData({ ...formData, label: e.target.value })}
-            />
-            <TextField
-              fullWidth
-              label="Variável"
-              value={formData.variable || ''}
-              onChange={(e) => setFormData({ ...formData, variable: e.target.value })}
-              placeholder="{{variavel}}"
-            />
-            <FormControl fullWidth>
-              <InputLabel>Operador</InputLabel>
-              <Select
-                value={formData.operator || 'equals'}
-                label="Operador"
-                onChange={(e) => setFormData({ ...formData, operator: e.target.value })}
-              >
-                <MenuItem value="equals">Igual a</MenuItem>
-                <MenuItem value="notEquals">Diferente de</MenuItem>
-                <MenuItem value="contains">Contém</MenuItem>
-                <MenuItem value="notContains">Não contém</MenuItem>
-                <MenuItem value="startsWith">Começa com</MenuItem>
-                <MenuItem value="endsWith">Termina com</MenuItem>
-                <MenuItem value="greaterThan">Maior que</MenuItem>
-                <MenuItem value="lessThan">Menor que</MenuItem>
-                <MenuItem value="isEmpty">Está vazio</MenuItem>
-                <MenuItem value="isNotEmpty">Não está vazio</MenuItem>
-              </Select>
-            </FormControl>
-            <TextField
-              fullWidth
-              label="Valor"
-              value={formData.value || ''}
-              onChange={(e) => setFormData({ ...formData, value: e.target.value })}
-            />
-          </Stack>
-        );
+        return <IfNodeForm formData={formData} setFormData={setFormData} variables={variables} setVariables={setVariables} />;
       case 'setVariable':
         return <SetVariableNodeForm formData={formData} setFormData={setFormData} variables={variables} setVariables={setVariables} />;
       case 'input':
         return <InputNodeForm formData={formData} setFormData={setFormData} variables={variables} setVariables={setVariables} />;
-      case 'message':
+      case 'singleBlock':
         return <MessageNodeForm formData={formData} setFormData={setFormData} variables={variables} />;
       case 'ticket':
         return <TicketNodeForm formData={formData} setFormData={setFormData} />;
@@ -2952,7 +2952,7 @@ const ConfigDrawer = ({ node, onClose, onSave, variables, setVariables }) => {
         return <IfNodeForm formData={formData} setFormData={setFormData} variables={variables} setVariables={setVariables} />;
       case 'randomizer':
         return <RandomizerNodeForm formData={formData} setFormData={setFormData} />;
-      case 'wallet':
+      case 'carteira':
         return <WalletNodeForm formData={formData} setFormData={setFormData} />;
       case 'schedule':
         return <ScheduleNodeForm formData={formData} setFormData={setFormData} />;
@@ -2960,6 +2960,8 @@ const ConfigDrawer = ({ node, onClose, onSave, variables, setVariables }) => {
         return <IAAgentNodeForm formData={formData} setFormData={setFormData} variables={variables} setVariables={setVariables} />;
       case 'http':
         return <HTTPNodeForm formData={formData} setFormData={setFormData} variables={variables} setVariables={setVariables} />;
+      case 'sql':
+        return <SqlNodeForm formData={formData} setFormData={setFormData} variables={variables} setVariables={setVariables} />;
       case 'agendamento':
         return <AgendamentoApiNodeForm formData={formData} setFormData={setFormData} variables={variables} setVariables={setVariables} />;
       case 'grupo':
