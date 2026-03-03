@@ -30,8 +30,10 @@ import {
   IconLockOpen,
   IconCalendarTime,
   IconGitBranch,
-  IconWriting
+  IconWriting,
+  IconCheck
 } from '@tabler/icons-react';
+import Button from '@mui/material/Button';
 
 // Emoji data - common emojis
 const EMOJI_LIST = [
@@ -58,7 +60,8 @@ function ChatInputBar({
   onClearEdit,
   onAttachOpen,
   onScheduleOpen,
-  onDispatchFlowOpen
+  onDispatchFlowOpen,
+  onAcceptTicket
 }) {
   const theme = useTheme();
   const inputRef = useRef(null);
@@ -78,7 +81,12 @@ function ChatInputBar({
   const recordingTimerRef = useRef(null);
 
   // Signature & private message states
-  const [signMessage, setSignMessage] = useState(true);
+  const [signMessage, setSignMessage] = useState(() => {
+    try {
+      const stored = JSON.parse(localStorage.getItem('persistentSignMessage'));
+      return stored !== null ? stored : true;
+    } catch { return true; }
+  });
   const [privateMessage, setPrivateMessage] = useState(false);
 
   // Text corrector
@@ -279,9 +287,15 @@ function ChatInputBar({
   if (ticket?.status === 'pending') {
     return (
       <Box sx={{ px: 2, py: 1.5, textAlign: 'center' }}>
-        <Typography variant="body2" sx={{ color: 'text.secondary' }}>
-          Aceite o ticket para responder
-        </Typography>
+        <Button
+          variant="contained"
+          color="success"
+          startIcon={<IconCheck size={18} />}
+          onClick={() => onAcceptTicket?.(ticket)}
+          sx={{ borderRadius: 2, textTransform: 'none', fontWeight: 600 }}
+        >
+          Aceitar Ticket
+        </Button>
       </Box>
     );
   }
@@ -413,7 +427,7 @@ function ChatInputBar({
               </Tooltip>
               {signMessageEnabled && (
                 <Tooltip title={signMessage ? 'Assinatura ativada' : 'Assinatura desativada'}>
-                  <IconButton size="small" onClick={() => setSignMessage(prev => !prev)} sx={{ color: signMessage ? 'primary.main' : 'text.secondary', '&:hover': { bgcolor: 'action.hover' } }}>
+                  <IconButton size="small" onClick={() => setSignMessage(prev => { const next = !prev; localStorage.setItem('persistentSignMessage', JSON.stringify(next)); return next; })} sx={{ color: signMessage ? 'secondary.main' : 'text.disabled', '&:hover': { bgcolor: 'action.hover' } }}>
                     <IconSignature size={20} stroke={1.5} />
                   </IconButton>
                 </Tooltip>
@@ -540,7 +554,8 @@ ChatInputBar.propTypes = {
   onClearEdit: PropTypes.func,
   onAttachOpen: PropTypes.func,
   onScheduleOpen: PropTypes.func,
-  onDispatchFlowOpen: PropTypes.func
+  onDispatchFlowOpen: PropTypes.func,
+  onAcceptTicket: PropTypes.func
 };
 
 export default memo(ChatInputBar);

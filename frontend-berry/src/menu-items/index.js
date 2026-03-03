@@ -11,8 +11,13 @@ import helpchatManagement, { helpchatTickets, helpchatSales, helpchatCampaigns, 
 
 // ==============================|| MENU ITEMS ||============================== //
 
+const helpchatItems = [helpchatManagement, helpchatTickets, helpchatSales, helpchatCampaigns, helpchatAdmin];
+const berryDevItems = import.meta.env.VITE_DEV_MENU === 'true'
+  ? [dashboard, application, forms, elements, samplePage, pages, utilities, support, other]
+  : [];
+
 const menuItems = {
-  items: [helpchatManagement, helpchatTickets, helpchatSales, helpchatCampaigns, helpchatAdmin, dashboard, application, forms, elements, samplePage, pages, utilities, support, other]
+  items: [...helpchatItems, ...berryDevItems]
 };
 
 export default menuItems;

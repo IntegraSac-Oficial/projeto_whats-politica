@@ -267,7 +267,7 @@ export const helpchatAdmin = {
         },
         {
           id: 'hc-queues',
-          title: 'Filas',
+          title: 'Departamentos',
           type: 'item',
           url: '/helpchat/queues',
           icon: IconListDetails,
@@ -305,22 +305,7 @@ export const helpchatAdmin = {
           icon: IconServer,
           breadcrumbs: false
         },
-        {
-          id: 'hc-files',
-          title: 'Arquivos',
-          type: 'item',
-          url: '/helpchat/files',
-          icon: IconPaperclip,
-          breadcrumbs: false
-        },
-        {
-          id: 'hc-prompts',
-          title: 'Prompts IA',
-          type: 'item',
-          url: '/helpchat/prompts',
-          icon: IconRobot,
-          breadcrumbs: false
-        },
+
         {
           id: 'hc-settings',
           title: 'Configurações',

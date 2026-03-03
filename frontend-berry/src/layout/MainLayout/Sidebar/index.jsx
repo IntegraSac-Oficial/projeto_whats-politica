@@ -1,4 +1,4 @@
-import { memo, useMemo } from 'react';
+import { memo, useEffect, useMemo, useState } from 'react';
 
 import useMediaQuery from '@mui/material/useMediaQuery';
 import Chip from '@mui/material/Chip';
@@ -11,6 +11,7 @@ import MenuCard from './MenuCard';
 import MenuList from '../MenuList';
 import LogoSection from '../LogoSection';
 import MiniDrawerStyled from './MiniDrawerStyled';
+import api from 'services/api';
 
 import { MenuOrientation } from 'config';
 import useConfig from 'hooks/useConfig';
@@ -31,6 +32,14 @@ function Sidebar() {
     state: { menuOrientation, miniDrawer }
   } = useConfig();
 
+  const [appVersion, setAppVersion] = useState('');
+
+  useEffect(() => {
+    api.get('/version')
+      .then(({ data }) => setAppVersion(data.version || ''))
+      .catch(() => {});
+  }, []);
+
   const logo = useMemo(
     () => (
       <Box sx={{ display: 'flex', p: 2 }}>
@@ -46,7 +55,7 @@ function Sidebar() {
       <>
         <MenuCard />
         <Stack direction="row" sx={{ justifyContent: 'center', mb: 2 }}>
-          <Chip label={window.ENV?.VITE_APP_VERSION || 'v2.0.0'} size="small" color="default" />
+          <Chip label={appVersion || '...'} size="small" color="default" />
         </Stack>
       </>
     );

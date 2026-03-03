@@ -216,7 +216,7 @@ export default function ConnectionModal({ open, connection, onClose, onSave }) {
 
   const tabList = ['Geral'];
   if (!isWebsite) {
-    tabList.push('Integrações', 'Mensagens', 'Chatbot');
+    tabList.push('Integrações', 'Mensagens');
     if (isWhatsApp) tabList.push('FlowBuilder');
     tabList.push('Avaliações');
   }
@@ -278,16 +278,6 @@ export default function ConnectionModal({ open, connection, onClose, onSave }) {
 
           {/* ===== TAB GERAL ===== */}
           <TabPanel value={tab} index={0}>
-            {!isWebsite && (
-              <Stack direction="row" spacing={1} alignItems="center" sx={{ mb: 2 }}>
-                <input type="file" accept="video/*,image/*" ref={fileRef} style={{ display: 'none' }} onChange={handleFileUpload} />
-                <Button size="small" variant="outlined" startIcon={<IconUpload size={16} stroke={1.5} />} onClick={() => fileRef.current?.click()}>
-                  Mídia de Saudação
-                </Button>
-                {attachmentName && <Chip label={attachmentName} size="small" onDelete={() => { setAttachment(null); setAttachmentName(''); }} />}
-              </Stack>
-            )}
-
             <Grid container spacing={gridSpacing}>
               <Grid size={{ xs: 12, sm: 6 }}>
                 <TextField
@@ -523,13 +513,6 @@ export default function ConnectionModal({ open, connection, onClose, onSave }) {
                     {integrations.map(i => <MenuItem key={i.id} value={i.id}>{i.name}</MenuItem>)}
                   </Select>
                 </FormControl>
-                <FormControl fullWidth variant="outlined">
-                  <InputLabel>Prompt IA</InputLabel>
-                  <Select value={formData.promptId || ''} onChange={(e) => { setFormData(p => ({ ...p, promptId: e.target.value })); setSelectedQueues([]); }} input={<OutlinedInput label="Prompt IA" />}>
-                    <MenuItem value="">Nenhum</MenuItem>
-                    {prompts.map(p => <MenuItem key={p.id} value={p.id}>{p.name}</MenuItem>)}
-                  </Select>
-                </FormControl>
               </Stack>
             </TabPanel>
           )}
@@ -561,58 +544,10 @@ export default function ConnectionModal({ open, connection, onClose, onSave }) {
             </TabPanel>
           )}
 
-          {/* ===== TAB CHATBOT ===== */}
-          {!isWebsite && (
-            <TabPanel value={tab} index={3}>
-              <Grid container spacing={gridSpacing}>
-                <Grid size={{ xs: 12, sm: 4 }}>
-                  <TextField fullWidth label="Tempo Criar Novo Ticket (min)" type="number" value={formData.timeCreateNewTicket} onChange={handleChange('timeCreateNewTicket')} />
-                </Grid>
-                <Grid size={{ xs: 12, sm: 4 }}>
-                  <TextField fullWidth label="Máx. Tentativas do Bot" type="number" value={formData.maxUseBotQueues} onChange={handleChange('maxUseBotQueues')} />
-                </Grid>
-                <Grid size={{ xs: 12, sm: 4 }}>
-                  <TextField fullWidth label="Tempo Uso Bot (seg)" value={formData.timeUseBotQueues} onChange={handleChange('timeUseBotQueues')} />
-                </Grid>
-              </Grid>
-
-              <SubCard title="Expiração de Ticket" sx={{ mt: 3 }}>
-                <Grid container spacing={gridSpacing}>
-                  <Grid size={{ xs: 12, sm: 6 }}>
-                    <TextField fullWidth label="Expirar Ticket (min)" type="number" placeholder="0 = nunca expira" value={formData.expiresTicket} onChange={handleChange('expiresTicket')} />
-                  </Grid>
-                  <Grid size={{ xs: 12, sm: 6 }}>
-                    <FormControl fullWidth variant="outlined">
-                      <InputLabel>Quando Expirar</InputLabel>
-                      <Select value={formData.whenExpiresTicket || '0'} onChange={handleChange('whenExpiresTicket')} input={<OutlinedInput label="Quando Expirar" />}>
-                        <MenuItem value="0">Após última msg do contato</MenuItem>
-                        <MenuItem value="1">Após última msg (qualquer)</MenuItem>
-                      </Select>
-                    </FormControl>
-                  </Grid>
-                  <Grid size={12}>
-                    <TextField fullWidth label="Mensagem ao Expirar" multiline rows={2} value={formData.expiresInactiveMessage} onChange={handleChange('expiresInactiveMessage')} />
-                  </Grid>
-                </Grid>
-              </SubCard>
-
-              <SubCard title="Inatividade" sx={{ mt: 2 }}>
-                <Grid container spacing={gridSpacing}>
-                  <Grid size={{ xs: 12, sm: 6 }}>
-                    <TextField fullWidth label="Tempo de Inatividade (min)" value={formData.timeInactiveMessage} onChange={handleChange('timeInactiveMessage')} />
-                  </Grid>
-                  <Grid size={{ xs: 12, sm: 6 }} />
-                  <Grid size={12}>
-                    <TextField fullWidth label="Mensagem de Inatividade" multiline rows={2} value={formData.inactiveMessage} onChange={handleChange('inactiveMessage')} />
-                  </Grid>
-                </Grid>
-              </SubCard>
-            </TabPanel>
-          )}
 
           {/* ===== TAB FLOWBUILDER ===== */}
           {isWhatsApp && !isWebsite && (
-            <TabPanel value={tab} index={4}>
+            <TabPanel value={tab} index={3}>
               <SubCard title="Fluxo de Boas-Vindas">
                 <Typography variant="caption" color="textSecondary" sx={{ mb: 1.5, display: 'block' }}>Executado quando o cliente envia a primeira mensagem</Typography>
                 <FormControl fullWidth variant="outlined">
@@ -647,7 +582,7 @@ export default function ConnectionModal({ open, connection, onClose, onSave }) {
 
           {/* ===== TAB AVALIAÇÕES (NPS) ===== */}
           {!isWebsite && (
-            <TabPanel value={tab} index={isWhatsApp ? 5 : 4}>
+            <TabPanel value={tab} index={isWhatsApp ? 4 : 3}>
               <Stack spacing={gridSpacing}>
                 <TextField fullWidth label="Mensagem de Avaliação" multiline rows={3} placeholder="Como você avalia nosso atendimento?" value={formData.ratingMessage} onChange={handleChange('ratingMessage')} />
                 <Grid container spacing={gridSpacing}>

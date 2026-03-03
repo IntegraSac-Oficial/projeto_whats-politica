@@ -191,7 +191,7 @@ function QueueModal({ open, queue, onClose, onSave }) {
     <Dialog open={open} onClose={onClose} maxWidth="md" fullWidth>
       <DialogTitle>
         <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
-          <Typography variant="h4">{queue ? 'Editar Fila' : 'Nova Fila'}</Typography>
+          <Typography variant="h4">{queue ? 'Editar Departamento' : 'Novo Departamento'}</Typography>
           <IconButton onClick={onClose} size="small"><CloseIcon /></IconButton>
         </Box>
       </DialogTitle>
@@ -199,18 +199,17 @@ function QueueModal({ open, queue, onClose, onSave }) {
         <Tabs value={tabValue} onChange={(_, v) => setTabValue(v)} sx={{ mb: 2 }}>
           <Tab label="Dados" />
           <Tab label="Mensagens" />
-          <Tab label="Opções" />
         </Tabs>
         <TabPanel value={tabValue} index={0}>
           <Grid container spacing={2}>
             <Grid size={{ xs: 12, md: 8 }}>
-              <TextField fullWidth label="Nome da Fila" name="name" value={formData.name} onChange={handleChange} error={!!errors.name} helperText={errors.name} required />
+              <TextField fullWidth label="Nome do Departamento" name="name" value={formData.name} onChange={handleChange} error={!!errors.name} helperText={errors.name} required />
             </Grid>
             <Grid size={{ xs: 12, md: 4 }}>
               <TextField fullWidth label="Ordem" name="orderQueue" type="number" value={formData.orderQueue} onChange={handleChange} />
             </Grid>
             <Grid size={{ xs: 12 }}>
-              <Typography variant="subtitle2" sx={{ mb: 1 }}>Cor da Fila</Typography>
+              <Typography variant="subtitle2" sx={{ mb: 1 }}>Cor do Departamento</Typography>
               <Box sx={{ display: 'flex', flexWrap: 'wrap', gap: 1 }}>
                 {presetColors.map((color) => (
                   <Box key={color} onClick={() => handleColorSelect(color)} sx={{ width: 32, height: 32, bgcolor: color, borderRadius: 1, cursor: 'pointer', border: formData.color === color ? '3px solid #000' : '1px solid #ccc' }} />
@@ -230,21 +229,6 @@ function QueueModal({ open, queue, onClose, onSave }) {
             </Grid>
             <Grid size={{ xs: 12 }}>
               <TextField fullWidth multiline rows={3} label="Mensagem Fora do Expediente" name="outOfHoursMessage" value={formData.outOfHoursMessage} onChange={handleChange} />
-            </Grid>
-          </Grid>
-        </TabPanel>
-        <TabPanel value={tabValue} index={2}>
-          <Grid container spacing={2}>
-            <Grid size={{ xs: 12 }}>
-              <FormControlLabel control={<Switch checked={formData.ativarRoteador} onChange={handleChange} name="ativarRoteador" />} label="Ativar Roteador Automático" />
-            </Grid>
-            {formData.ativarRoteador && (
-              <Grid size={{ xs: 12, md: 6 }}>
-                <TextField fullWidth label="Tempo do Roteador (segundos)" name="tempoRoteador" type="number" value={formData.tempoRoteador} onChange={handleChange} />
-              </Grid>
-            )}
-            <Grid size={{ xs: 12 }}>
-              <FormControlLabel control={<Switch checked={formData.closeTicket} onChange={handleChange} name="closeTicket" />} label="Fechar ticket automaticamente ao resolver" />
             </Grid>
           </Grid>
         </TabPanel>
@@ -405,10 +389,10 @@ export default function QueuesPage() {
     <>
       <MainCard
         content={false}
-        title={`Gerenciamento de Filas (${filteredQueues.length})`}
+        title={`Gerenciamento de Departamentos (${filteredQueues.length})`}
         secondary={
           <Button variant="contained" size="small" startIcon={<AddIcon />} onClick={handleOpenQueueModal}>
-            Nova Fila
+            Novo Departamento
           </Button>
         }
       >
@@ -417,7 +401,7 @@ export default function QueuesPage() {
             <Grid size={{ xs: 12, sm: 6 }}>
               <TextField
                 onChange={handleSearch}
-                placeholder="Buscar fila..."
+                placeholder="Buscar departamento..."
                 value={search}
                 size="small"
                 slotProps={{
@@ -500,8 +484,8 @@ export default function QueuesPage() {
       <QueueModal open={queueModalOpen} queue={selectedQueue} onClose={handleCloseQueueModal} onSave={handleSaveQueue} />
       <ConfirmationModal
         open={confirmModalOpen}
-        title="Excluir Fila"
-        message={`Tem certeza que deseja excluir a fila "${selectedQueue?.name}"?`}
+        title="Excluir Departamento"
+        message={`Tem certeza que deseja excluir o departamento "${selectedQueue?.name}"?`}
         onClose={() => setConfirmModalOpen(false)}
         onConfirm={handleConfirmDelete}
       />

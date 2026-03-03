@@ -4,61 +4,50 @@ import { useNavigate } from 'react-router-dom';
 // material-ui
 import { useTheme } from '@mui/material/styles';
 import Avatar from '@mui/material/Avatar';
-import Card from '@mui/material/Card';
-import CardContent from '@mui/material/CardContent';
 import Chip from '@mui/material/Chip';
 import ClickAwayListener from '@mui/material/ClickAwayListener';
 import Divider from '@mui/material/Divider';
-import InputAdornment from '@mui/material/InputAdornment';
 import List from '@mui/material/List';
 import ListItemButton from '@mui/material/ListItemButton';
 import ListItemIcon from '@mui/material/ListItemIcon';
 import ListItemText from '@mui/material/ListItemText';
-import OutlinedInput from '@mui/material/OutlinedInput';
 import Paper from '@mui/material/Paper';
 import Popper from '@mui/material/Popper';
 import Stack from '@mui/material/Stack';
-import Switch from '@mui/material/Switch';
 import Typography from '@mui/material/Typography';
 import Box from '@mui/material/Box';
 import Tooltip from '@mui/material/Tooltip';
 
-// third party
-import { FormattedMessage } from 'react-intl';
-
 // project imports
-import UpgradePlanCard from './UpgradePlanCard';
 import MainCard from 'ui-component/cards/MainCard';
 import Transitions from 'ui-component/extended/Transitions';
 import Customization from 'layout/Customization';
 import useAuth from 'hooks/useAuth';
+import useConfig from 'hooks/useConfig';
+import { getBackendUrl } from 'config';
 
 // assets
-import User1 from 'assets/images/users/user-round.svg';
-import { IconLogout, IconSearch, IconSettings, IconUser } from '@tabler/icons-react';
-import useConfig from 'hooks/useConfig';
+import { IconLogout, IconSettings, IconUser } from '@tabler/icons-react';
 
 // ==============================|| PROFILE MENU ||============================== //
 
 export default function ProfileSection() {
   const theme = useTheme();
-  const {
-    state: { borderRadius }
-  } = useConfig();
+  const { state: { borderRadius } } = useConfig();
   const navigate = useNavigate();
-
-  const [sdm, setSdm] = useState(true);
-  const [value, setValue] = useState('');
-  const [notification, setNotification] = useState(false);
-  const [selectedIndex, setSelectedIndex] = useState(-1);
   const { logout, user } = useAuth();
+
   const [open, setOpen] = useState(false);
   const [customOpen, setCustomOpen] = useState(false);
-
-  /**
-   * anchorRef is used on different components and specifying one type leads to other components throwing an error
-   * */
+  const [selectedIndex, setSelectedIndex] = useState(-1);
   const anchorRef = useRef(null);
+
+  const avatarUrl = user?.profileImage
+    ? `${getBackendUrl()}/public/company${user.companyId}/user/${user.profileImage}`
+    : null;
+
+  const profileLabel = user?.profile === 'admin' ? 'Administrador' : 'Atendente';
+
   const handleLogout = async () => {
     try {
       await logout();
@@ -70,70 +59,60 @@ export default function ProfileSection() {
   const handleListItemClick = (event, index, route = '') => {
     setSelectedIndex(index);
     handleClose(event);
-
-    if (route && route !== '') {
-      navigate(route);
-    }
+    if (route) navigate(route);
   };
 
-  const handleToggle = () => {
-    setOpen((prevOpen) => !prevOpen);
-  };
-
-  const handleCustomToggle = () => {
-    setCustomOpen((prev) => !prev);
-  };
+  const handleToggle = () => setOpen((prev) => !prev);
+  const handleCustomToggle = () => setCustomOpen((prev) => !prev);
 
   const handleClose = (event) => {
-    if (anchorRef.current && anchorRef.current.contains(event.target)) {
-      return;
-    }
-
+    if (anchorRef.current && anchorRef.current.contains(event.target)) return;
     setOpen(false);
   };
 
   const prevOpen = useRef(open);
   useEffect(() => {
-    if (prevOpen.current === true && open === false) {
-      anchorRef.current.focus();
-    }
-
+    if (prevOpen.current === true && open === false) anchorRef.current.focus();
     prevOpen.current = open;
   }, [open]);
+
+  const isDark = theme.palette.mode === 'dark';
 
   return (
     <>
       <Chip
         slotProps={{ label: { sx: { lineHeight: 0 } } }}
-        sx={{ ml: 2, height: '48px', alignItems: 'center', borderRadius: '27px', pr: 0.5 }}
+        sx={{
+          ml: 2, height: '48px', alignItems: 'center', borderRadius: '27px', pr: 0.5,
+          transition: 'all .2s ease-in-out',
+          bgcolor: isDark ? 'dark.main' : 'primary.light',
+          color: isDark ? 'secondary.main' : 'primary.main',
+          '&.MuiChip-root:hover, &.MuiChip-clickable:hover': {
+            bgcolor: isDark ? `${theme.palette.secondary.dark} !important` : `${theme.palette.primary.main} !important`,
+            color: isDark ? `${theme.palette.secondary.light} !important` : `${theme.palette.primary.light} !important`,
+            '& svg': {
+              stroke: isDark ? `${theme.palette.secondary.light} !important` : `${theme.palette.primary.light} !important`
+            }
+          }
+        }}
         icon={
           <Avatar
-            src={User1}
-            alt="user-images"
+            src={avatarUrl}
+            alt={user?.name}
             sx={{ typography: 'mediumAvatar', margin: '8px 0 8px 8px !important', cursor: 'pointer' }}
             color="inherit"
-          />
+          >
+            {user?.name?.[0]?.toUpperCase()}
+          </Avatar>
         }
         label={
           <Tooltip title="Personalizar tema" arrow>
             <Box
-              onClick={(e) => {
-                e.stopPropagation();
-                handleCustomToggle();
-              }}
+              onClick={(e) => { e.stopPropagation(); handleCustomToggle(); }}
               sx={{
-                width: 28,
-                height: 28,
-                display: 'flex',
-                alignItems: 'center',
-                justifyContent: 'center',
-                cursor: 'pointer',
-                borderRadius: '50%',
-                color: 'inherit',
-                '@keyframes spin': {
-                  '0%': { transform: 'rotate(0deg)' },
-                  '100%': { transform: 'rotate(360deg)' }
-                },
+                width: 28, height: 28, display: 'flex', alignItems: 'center', justifyContent: 'center',
+                cursor: 'pointer', borderRadius: '50%', color: 'inherit',
+                '@keyframes spin': { '0%': { transform: 'rotate(0deg)' }, '100%': { transform: 'rotate(360deg)' } },
                 animation: 'spin 2s linear infinite'
               }}
               role="button"
@@ -147,7 +126,6 @@ export default function ProfileSection() {
         aria-controls={open ? 'menu-list-grow' : undefined}
         aria-haspopup="true"
         onClick={handleToggle}
-        color="primary"
         aria-label="user-account"
       />
       <Customization open={customOpen} onToggle={handleCustomToggle} />
@@ -158,14 +136,7 @@ export default function ProfileSection() {
         role={undefined}
         transition
         disablePortal
-        modifiers={[
-          {
-            name: 'offset',
-            options: {
-              offset: [0, 14]
-            }
-          }
-        ]}
+        modifiers={[{ name: 'offset', options: { offset: [0, 14] } }]}
       >
         {({ TransitionProps }) => (
           <ClickAwayListener onClickAway={handleClose}>
@@ -173,65 +144,30 @@ export default function ProfileSection() {
               <Paper>
                 {open && (
                   <MainCard border={false} elevation={16} content={false} boxShadow shadow={theme.shadows[16]}>
-                    <Box sx={{ p: 2, pb: 0 }}>
-                      <Stack>
-                        <Stack direction="row" sx={{ alignItems: 'center', gap: 0.5 }}>
-                          <Typography variant="h4">Good Morning,</Typography>
-                          <Typography component="span" variant="h4" sx={{ fontWeight: 400 }}>
-                            {user?.name}
-                          </Typography>
+                    <Box sx={{ p: 2, pb: 2 }}>
+                      <Stack direction="row" spacing={1.5} sx={{ alignItems: 'center' }}>
+                        <Avatar
+                          src={avatarUrl}
+                          alt={user?.name}
+                          sx={{ width: 44, height: 44 }}
+                        >
+                          {user?.name?.[0]?.toUpperCase()}
+                        </Avatar>
+                        <Stack>
+                          <Typography variant="h4">{user?.name}</Typography>
+                          <Typography variant="subtitle2" color="text.secondary">{profileLabel}</Typography>
+                          {user?.email && (
+                            <Typography variant="caption" color="text.secondary">{user.email}</Typography>
+                          )}
                         </Stack>
-                        <Typography variant="subtitle2">Project Admin</Typography>
                       </Stack>
-                      <OutlinedInput
-                        sx={{ width: '100%', pr: 1, pl: 2, my: 2 }}
-                        id="input-search-profile"
-                        value={value}
-                        onChange={(e) => setValue(e.target.value)}
-                        placeholder="Search profile options"
-                        startAdornment={
-                          <InputAdornment position="start">
-                            <IconSearch stroke={1.5} size="16px" />
-                          </InputAdornment>
-                        }
-                        aria-describedby="search-helper-text"
-                        slotProps={{ input: { 'aria-label': 'weight' } }}
-                      />
-                      <Divider />
                     </Box>
-                    <Box
-                      sx={{
-                        p: 2,
-                        py: 0,
-                        height: '100%',
-                        maxHeight: 'calc(100vh - 250px)',
-                        overflowX: 'hidden',
-                        '&::-webkit-scrollbar': { width: 5 }
-                      }}
-                    >
-                      <UpgradePlanCard />
-                      <Divider />
-                      <Card sx={{ bgcolor: 'primary.light', ...theme.applyStyles('dark', { bgcolor: 'dark.800' }), my: 2 }}>
-                        <CardContent>
-                          <Stack sx={{ gap: 3 }}>
-                            <Stack direction="row" sx={{ alignItems: 'center', justifyContent: 'space-between' }}>
-                              <Typography variant="subtitle1">Start DND Mode</Typography>
-                              <Switch color="primary" checked={sdm} onChange={(e) => setSdm(e.target.checked)} name="sdm" size="small" />
-                            </Stack>
-                            <Stack direction="row" sx={{ alignItems: 'center', justifyContent: 'space-between' }}>
-                              <Typography variant="subtitle1">Allow Notifications</Typography>
-                              <Switch checked={notification} onChange={(e) => setNotification(e.target.checked)} name="sdm" size="small" />
-                            </Stack>
-                          </Stack>
-                        </CardContent>
-                      </Card>
-                      <Divider />
+                    <Divider />
+                    <Box sx={{ p: 2, pt: 0 }}>
                       <List
                         component="nav"
                         sx={{
-                          width: '100%',
-                          maxWidth: 350,
-                          minWidth: 300,
+                          width: '100%', maxWidth: 350, minWidth: 280,
                           borderRadius: `${borderRadius}px`,
                           '& .MuiListItemButton-root': { mt: 0.5 }
                         }}
@@ -239,57 +175,26 @@ export default function ProfileSection() {
                         <ListItemButton
                           sx={{ borderRadius: `${borderRadius}px` }}
                           selected={selectedIndex === 0}
-                          onClick={(event) => handleListItemClick(event, 0, '/apps/user/account-profile/profile1')}
+                          onClick={(event) => handleListItemClick(event, 0, '/helpchat/settings')}
                         >
-                          <ListItemIcon>
-                            <IconSettings stroke={1.5} size="20px" />
-                          </ListItemIcon>
-                          <ListItemText
-                            primary={
-                              <Typography variant="body2">
-                                <FormattedMessage id="account-settings" />
-                              </Typography>
-                            }
-                          />
+                          <ListItemIcon><IconSettings stroke={1.5} size="20px" /></ListItemIcon>
+                          <ListItemText primary={<Typography variant="body2">Configurações</Typography>} />
                         </ListItemButton>
                         <ListItemButton
                           sx={{ borderRadius: `${borderRadius}px` }}
                           selected={selectedIndex === 1}
-                          onClick={(event) => handleListItemClick(event, 1, '/apps/user/social-profile/posts')}
+                          onClick={(event) => handleListItemClick(event, 1, '/helpchat/users')}
                         >
-                          <ListItemIcon>
-                            <IconUser stroke={1.5} size="20px" />
-                          </ListItemIcon>
-                          <ListItemText
-                            primary={
-                              <Stack direction="row" sx={{ alignItems: 'center', justifyContent: 'space-between' }}>
-                                <Typography variant="body2">
-                                  <FormattedMessage id="social-profile" />
-                                </Typography>
-                                <Chip
-                                  slotProps={{
-                                    label: { sx: { mt: 0.25, ...theme.applyStyles('dark', { color: 'background.default' }) } }
-                                  }}
-                                  label="02"
-                                  variant="filled"
-                                  size="small"
-                                  color="warning"
-                                />
-                              </Stack>
-                            }
-                          />
+                          <ListItemIcon><IconUser stroke={1.5} size="20px" /></ListItemIcon>
+                          <ListItemText primary={<Typography variant="body2">Meu Perfil</Typography>} />
                         </ListItemButton>
-                        <ListItemButton sx={{ borderRadius: `${borderRadius}px` }} selected={selectedIndex === 4} onClick={handleLogout}>
-                          <ListItemIcon>
-                            <IconLogout stroke={1.5} size="20px" />
-                          </ListItemIcon>
-                          <ListItemText
-                            primary={
-                              <Typography variant="body2">
-                                <FormattedMessage id="logout" />
-                              </Typography>
-                            }
-                          />
+                        <ListItemButton
+                          sx={{ borderRadius: `${borderRadius}px` }}
+                          selected={selectedIndex === 2}
+                          onClick={handleLogout}
+                        >
+                          <ListItemIcon><IconLogout stroke={1.5} size="20px" /></ListItemIcon>
+                          <ListItemText primary={<Typography variant="body2">Sair</Typography>} />
                         </ListItemButton>
                       </List>
                     </Box>

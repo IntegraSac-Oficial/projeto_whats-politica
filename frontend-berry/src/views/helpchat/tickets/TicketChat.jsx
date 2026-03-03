@@ -48,7 +48,7 @@ import { IconPhoto, IconCamera, IconFileText, IconUser, IconVideo, IconShoppingC
 import api from 'services/api';
 
 // ==============================|| TICKET CHAT (Orchestrator) ||============================== //
-export default function TicketChat({ ticket, onDrawerToggle, onToggleContactInfo, showContactInfo }) {
+export default function TicketChat({ ticket, onDrawerToggle, onToggleContactInfo, showContactInfo, onAcceptTicket }) {
   const { user, socket } = useAuth();
   const messagesEndRef = useRef(null);
   const fileInputRef = useRef(null);
@@ -80,6 +80,7 @@ export default function TicketChat({ ticket, onDrawerToggle, onToggleContactInfo
   const [currentMatchIdx, setCurrentMatchIdx] = useState(0);
   const [loadingMore, setLoadingMore] = useState(false);
   const [textCorrectorEnabled, setTextCorrectorEnabled] = useState(false);
+  const [signMessageEnabled, setSignMessageEnabled] = useState(false);
   const [showPipeline, setShowPipeline] = useState(false);
   const [chatSearchOpen, setChatSearchOpen] = useState(false);
   const [tagsAnchorEl, setTagsAnchorEl] = useState(null);
@@ -102,6 +103,9 @@ export default function TicketChat({ ticket, onDrawerToggle, onToggleContactInfo
         const planData = planRes.data?.plan || {};
         const planEnabled = planData.useTextCorrector || false;
         setTextCorrectorEnabled(companyEnabled && planEnabled);
+        const sendSignMessageSetting = settingsArr.find?.(s => s.key === 'sendSignMessage');
+        const signEnabled = sendSignMessageSetting ? sendSignMessageSetting.value === 'enabled' : settings.sendSignMessage === 'enabled';
+        setSignMessageEnabled(signEnabled);
         if (planData.usePipeline) {
           if (user?.profile === 'admin' || user?.allowPipeline === 'enabled') {
             setShowPipeline(true);
@@ -183,7 +187,11 @@ export default function TicketChat({ ticket, onDrawerToggle, onToggleContactInfo
     if (!body.trim() || sending) return;
     try {
       setSending(true);
-      const payload = { body: isPrivate ? `\u200e*Mensagem Privada:*\n${body}` : body, fromMe: true, isPrivate: isPrivate ? 'true' : 'false', ...(signMessage && { sign: true }), ...(replyMsg?.id && { quotedMsg: replyMsg }), ...(editMsg?.id && { editedMsg: editMsg }) };
+      const userName = isPrivate ? `${user?.name} - Mensagem Privada` : user?.name;
+      const finalBody = (signMessage || isPrivate) && !editMsg
+        ? `*${userName}:*\n${body.trim()}`
+        : body.trim();
+      const payload = { body: finalBody, fromMe: true, isPrivate: isPrivate ? 'true' : 'false', ...(replyMsg?.id && { quotedMsg: replyMsg }), ...(editMsg?.id && { editedMsg: editMsg }) };
       await api.post(`/messages/${ticket.id}`, payload);
       setReplyingMessage(null); setEditingMessage(null);
     } catch (err) { console.error('Error sending message:', err); }
@@ -298,7 +306,7 @@ export default function TicketChat({ ticket, onDrawerToggle, onToggleContactInfo
         </Box>
       )}
       <Box sx={{ flexShrink: 0 }}>
-        <ChatInputBar ticket={ticket} replyingMessage={replyingMessage} editingMessage={editingMessage} textCorrectorEnabled={textCorrectorEnabled} signMessageEnabled={!!user?.company?.signMessageEnabled} onSendMessage={handleSendMessage} onSendRecording={handleSendRecording} onClearReply={handleClearReply} onClearEdit={handleClearEdit} onAttachOpen={handleAttachOpen} onScheduleOpen={handleScheduleOpen} onDispatchFlowOpen={handleDispatchFlowOpen} />
+        <ChatInputBar ticket={ticket} replyingMessage={replyingMessage} editingMessage={editingMessage} textCorrectorEnabled={textCorrectorEnabled} signMessageEnabled={signMessageEnabled} onSendMessage={handleSendMessage} onSendRecording={handleSendRecording} onClearReply={handleClearReply} onClearEdit={handleClearEdit} onAttachOpen={handleAttachOpen} onScheduleOpen={handleScheduleOpen} onDispatchFlowOpen={handleDispatchFlowOpen} onAcceptTicket={onAcceptTicket} />
       </Box>
       <input type="file" ref={fileInputRef} style={{ display: 'none' }} onChange={handleFileChange} multiple />
       <Menu anchorEl={anchorEl} open={Boolean(anchorEl)} onClose={handleMenuClose} anchorOrigin={{ vertical: 'bottom', horizontal: 'right' }} transformOrigin={{ vertical: 'top', horizontal: 'right' }}>
@@ -349,4 +357,4 @@ export default function TicketChat({ ticket, onDrawerToggle, onToggleContactInfo
     </Box>
   );
 }
-TicketChat.propTypes = { ticket: PropTypes.object, onDrawerToggle: PropTypes.func, onToggleContactInfo: PropTypes.func, showContactInfo: PropTypes.bool };
+TicketChat.propTypes = { ticket: PropTypes.object, onDrawerToggle: PropTypes.func, onToggleContactInfo: PropTypes.func, showContactInfo: PropTypes.bool, onAcceptTicket: PropTypes.func };

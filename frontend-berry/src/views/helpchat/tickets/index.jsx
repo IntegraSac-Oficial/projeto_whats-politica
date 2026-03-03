@@ -449,6 +449,7 @@ export default function HelpChatTickets() {
                 onDrawerToggle={handleDrawerToggle}
                 onToggleContactInfo={handleToggleContactInfo}
                 onTicketAction={handleTicketActionDone}
+                onAcceptTicket={handleAcceptTicket}
               />
             ) : (
               <Stack sx={{ height: 1, justifyContent: 'center', alignItems: 'center' }}>
