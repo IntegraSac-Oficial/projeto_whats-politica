@@ -47,6 +47,7 @@ import ZoomInIcon from '@mui/icons-material/ZoomIn';
 // utils
 import { format } from 'date-fns';
 import { getContrastText } from 'utils/colorUtils';
+import applyMessageVariables from 'utils/applyMessageVariables';
 
 // services
 import api from 'services/api';
@@ -100,12 +101,15 @@ const getAckIcon = (ack, textColor = '#fff', mediaType = '') => {
   }
 };
 
-function MessageBubble({ message, isGroup, onReply, onEdit, onForward, highlightTerm }) {
+function MessageBubble({ message, ticket, isGroup, onReply, onEdit, onForward, highlightTerm }) {
   const theme = useTheme();
   const isFromMe = message.fromMe;
   const [imageViewerOpen, setImageViewerOpen] = useState(false);
   const [hover, setHover] = useState(false);
   const [menuAnchor, setMenuAnchor] = useState(null);
+
+  // Apply variable replacement to message body
+  const displayBody = message.body ? applyMessageVariables(message.body, { ticket }) : message.body;
 
   // Get primary color and calculate contrast text
   const primaryColor = theme.palette.primary.main;
@@ -246,12 +250,33 @@ function MessageBubble({ message, isGroup, onReply, onEdit, onForward, highlight
     return items;
   };
 
+  // Check if message is a sticker
+  const isSticker = message.mediaType === 'stickerMessage' || 
+    (message.mediaType === 'image' && message.body === 'sticker');
+
   // Render media content
   const renderMedia = () => {
     if (!message.mediaUrl) return null;
 
     const mediaType = message.mediaType;
-    const hasCaption = message.body && message.body.trim() !== '';
+    const hasCaption = displayBody && displayBody.trim() !== '' && !isSticker;
+
+    // Sticker rendering — transparent background, no bubble, no caption
+    if (isSticker) {
+      return (
+        <Box
+          component="img"
+          src={message.mediaUrl}
+          alt="Sticker"
+          sx={{
+            width: 180,
+            height: 180,
+            objectFit: 'contain',
+            display: 'block'
+          }}
+        />
+      );
+    }
 
     if (mediaType === 'image') {
       return (
@@ -310,7 +335,7 @@ function MessageBubble({ message, isGroup, onReply, onEdit, onForward, highlight
                 lineHeight: 1.5
               }}
             >
-              {renderHighlightedText(message.body)}
+              {renderHighlightedText(displayBody)}
             </Typography>
           )}
         </Box>
@@ -336,7 +361,7 @@ function MessageBubble({ message, isGroup, onReply, onEdit, onForward, highlight
             maxWidth: 300,
             borderRadius: 1.5,
             overflow: 'hidden',
-            mb: message.body ? 1 : 0
+            mb: displayBody ? 1 : 0
           }}
         >
           <Box
@@ -363,7 +388,7 @@ function MessageBubble({ message, isGroup, onReply, onEdit, onForward, highlight
           p: 1.5,
           bgcolor: 'action.hover',
           borderRadius: 1.5,
-          mb: message.body ? 1 : 0,
+          mb: displayBody ? 1 : 0,
           minWidth: 200
         }}
       >
@@ -383,7 +408,7 @@ function MessageBubble({ message, isGroup, onReply, onEdit, onForward, highlight
         </Box>
         <Stack sx={{ flex: 1, minWidth: 0 }}>
           <Typography variant="body2" fontWeight={600} noWrap>
-            {message.body || 'Arquivo'}
+            {displayBody || 'Arquivo'}
           </Typography>
           <Typography variant="caption" color="textSecondary">
             Documento
@@ -593,26 +618,30 @@ function MessageBubble({ message, isGroup, onReply, onEdit, onForward, highlight
             onMouseEnter={() => setHover(true)}
             onMouseLeave={() => !menuAnchor && setHover(false)}
             sx={{
-              maxWidth: '70%',
-              minWidth: (message.quotedMsg?.mediaType === 'audio' || message.quotedMsg?.mediaType === 'ptt') ? 280 : 80,
-              px: 1.25,
-              py: 0.75,
+              maxWidth: isSticker ? 200 : '70%',
+              minWidth: isSticker ? 'auto' : ((message.quotedMsg?.mediaType === 'audio' || message.quotedMsg?.mediaType === 'ptt') ? 280 : 80),
+              px: isSticker ? 0.5 : 1.25,
+              py: isSticker ? 0.5 : 0.75,
               position: 'relative',
               borderRadius: 2,
-              bgcolor: isPrivate ? privateBgColor : (isFromMe ? 'primary.main' : 'background.paper'),
+              bgcolor: isSticker ? 'transparent' : (isPrivate ? privateBgColor : (isFromMe ? 'primary.main' : 'background.paper')),
               color: isPrivate ? '#303030' : messageTextColor,
-              border: isFromMe && !isPrivate ? 'none' : `1px solid ${isPrivate ? 'rgba(200, 180, 100, 0.4)' : theme.palette.divider}`,
+              border: isSticker ? 'none' : (isFromMe && !isPrivate ? 'none' : `1px solid ${isPrivate ? 'rgba(200, 180, 100, 0.4)' : theme.palette.divider}`),
               borderTopRightRadius: isFromMe ? 4 : 16,
               borderTopLeftRadius: isFromMe ? 16 : 4,
-              boxShadow: '0 1px 2px rgba(0,0,0,0.1)',
-              '& *:not(.sender-name):not(.ack-icon):not(.ack-icon *)': {
-                color: `${isPrivate ? '#303030' : messageTextColor} !important`
-              },
+              boxShadow: isSticker ? 'none' : '0 1px 2px rgba(0,0,0,0.1)',
+              ...(!isSticker && {
+                '& *:not(.sender-name):not(.ack-icon):not(.ack-icon *)': {
+                  color: `${isPrivate ? '#303030' : messageTextColor} !important`
+                }
+              }),
               ...theme.applyStyles('dark', {
-                bgcolor: isPrivate ? privateDarkBgColor : (isFromMe ? 'primary.dark' : 'dark.800'),
+                bgcolor: isSticker ? 'transparent' : (isPrivate ? privateDarkBgColor : (isFromMe ? 'primary.dark' : 'dark.800')),
                 color: isPrivate ? '#ffffff' : (isFromMe ? undefined : '#e0e0e0'),
-                '& *:not(.sender-name):not(.ack-icon):not(.ack-icon *)': isPrivate ? { color: '#ffffff !important' } : (isFromMe ? undefined : { color: '#e0e0e0 !important' }),
-                boxShadow: '0 1px 2px rgba(0,0,0,0.3)'
+                ...(!isSticker && {
+                  '& *:not(.sender-name):not(.ack-icon):not(.ack-icon *)': isPrivate ? { color: '#ffffff !important' } : (isFromMe ? undefined : { color: '#e0e0e0 !important' })
+                }),
+                boxShadow: isSticker ? 'none' : '0 1px 2px rgba(0,0,0,0.3)'
               })
             }}
           >
@@ -679,7 +708,7 @@ function MessageBubble({ message, isGroup, onReply, onEdit, onForward, highlight
             {renderMedia()}
 
             {/* Message body */}
-            {message.body && !message.mediaUrl && (
+            {displayBody && !message.mediaUrl && !isSticker && (
               <Typography
                 variant="body2"
                 sx={{
@@ -688,7 +717,7 @@ function MessageBubble({ message, isGroup, onReply, onEdit, onForward, highlight
                   lineHeight: 1.5
                 }}
               >
-                {renderHighlightedText(message.body)}
+                {renderHighlightedText(displayBody)}
               </Typography>
             )}
 
@@ -743,7 +772,7 @@ function MessageBubble({ message, isGroup, onReply, onEdit, onForward, highlight
           open={imageViewerOpen}
           onClose={() => setImageViewerOpen(false)}
           imageUrl={message.mediaUrl}
-          imageName={message.body || 'Imagem'}
+          imageName={displayBody || 'Imagem'}
         />
       )}
     </>

@@ -423,25 +423,32 @@ const HelpChatUsers = () => {
   const handleChangeRowsPerPage = (e) => { setRowsPerPage(parseInt(e.target.value, 10)); setPage(0); };
   const handleViewModeChange = (_, newMode) => { if (newMode !== null) setViewMode(newMode); };
 
-  const handleOpenUserModal = (user = null) => {
+  const handleOpenUserModal = async (user = null) => {
     setUserTab('general');
     setAvatarFile(null);
     setAvatarPreview(null);
     if (user) {
-      setSelectedUser(user);
-      setFormData({
-        name: user.name || '', email: user.email || '', password: '', profile: user.profile || 'user',
-        startWork: user.startWork || '00:00', endWork: user.endWork || '23:59',
-        farewellMessage: user.farewellMessage || '',
-        allTicket: user.allTicket || 'disabled', allowGroup: user.allowGroup || false,
-        showGroupNotifications: user.showGroupNotifications !== false,
-        allHistoric: user.allHistoric || 'disabled', allUserChat: user.allUserChat || 'disabled',
-        userClosePendingTicket: user.userClosePendingTicket || 'enabled',
-        showDashboard: user.showDashboard || 'disabled', allowRealTime: user.allowRealTime || 'disabled',
-        allowConnections: user.allowConnections || 'disabled', allowPipeline: user.allowPipeline || 'disabled'
-      });
-      setSelectedQueueIds(user.queues?.map((q) => q.id) || []);
-      setSelectedWhatsappId(user.whatsappId || '');
+      // Buscar dados completos do usuário (a listagem não retorna campos de permissão)
+      try {
+        const { data: fullUser } = await api.get(`/users/${user.id}`);
+        setSelectedUser(fullUser);
+        setFormData({
+          name: fullUser.name || '', email: fullUser.email || '', password: '', profile: fullUser.profile || 'user',
+          startWork: fullUser.startWork || '00:00', endWork: fullUser.endWork || '23:59',
+          farewellMessage: fullUser.farewellMessage || '',
+          allTicket: fullUser.allTicket || 'disabled', allowGroup: fullUser.allowGroup || false,
+          showGroupNotifications: fullUser.showGroupNotifications !== false,
+          allHistoric: fullUser.allHistoric || 'disabled', allUserChat: fullUser.allUserChat || 'disabled',
+          userClosePendingTicket: fullUser.userClosePendingTicket || 'enabled',
+          showDashboard: fullUser.showDashboard || 'disabled', allowRealTime: fullUser.allowRealTime || 'disabled',
+          allowConnections: fullUser.allowConnections || 'disabled', allowPipeline: fullUser.allowPipeline || 'disabled'
+        });
+        setSelectedQueueIds(fullUser.queues?.map((q) => q.id) || []);
+        setSelectedWhatsappId(fullUser.whatsappId || '');
+      } catch (err) {
+        console.error('Erro ao carregar dados do usuário:', err);
+        return;
+      }
     } else {
       setSelectedUser(null);
       setFormData({

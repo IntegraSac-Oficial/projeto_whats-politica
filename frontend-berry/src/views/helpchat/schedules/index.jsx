@@ -12,7 +12,7 @@ import timeGridPlugin from '@fullcalendar/timegrid';
 import interactionPlugin from '@fullcalendar/interaction';
 
 // MUI imports
-import { styled } from '@mui/material/styles';
+import { styled, alpha } from '@mui/material/styles';
 import Box from '@mui/material/Box';
 import Button from '@mui/material/Button';
 import ButtonGroup from '@mui/material/ButtonGroup';
@@ -51,22 +51,56 @@ const CalendarStyled = styled('div')(({ theme }) => ({
     '--fc-list-event-dot-width': '10px',
     '--fc-event-border-color': theme.palette.primary.dark,
     '--fc-now-indicator-color': theme.palette.error.main,
+    '--fc-page-bg-color': 'transparent',
+    '--fc-neutral-bg-color': 'transparent',
     color: theme.palette.text.primary,
     fontFamily: theme.typography.fontFamily,
-    '--fc-today-bg-color': theme.palette.mode === 'dark' ? theme.palette.grey[800] : theme.palette.primary.lighter,
+    '--fc-today-bg-color': alpha(theme.palette.secondary.light, 0.3),
+    ...theme.applyStyles('dark', {
+      '--fc-today-bg-color': alpha(theme.palette.secondary.main, 0.08),
+    }),
   },
+  // Day numbers
   '& .fc .fc-daygrid-day-top': {
     display: 'grid',
-    '& .fc-daygrid-day-number': { textAlign: 'center', marginTop: 12, marginBottom: 12 }
+    '& .fc-daygrid-day-number': {
+      textAlign: 'center',
+      marginTop: 12,
+      marginBottom: 12,
+      color: theme.palette.text.secondary,
+      fontWeight: 500,
+      fontSize: '0.85rem',
+    }
   },
+  // Column header (dom, seg, ter...)
   '& .fc .fc-col-header-cell': {
-    backgroundColor: theme.palette.mode === 'dark' ? theme.palette.grey[800] : theme.palette.grey[50],
+    backgroundColor: alpha(theme.palette.secondary.light, 0.4),
+    ...theme.applyStyles('dark', {
+      backgroundColor: alpha(theme.palette.secondary.dark, 0.12),
+    }),
   },
   '& .fc .fc-col-header-cell-cushion': {
-    color: theme.palette.text.primary,
-    padding: 16
+    color: theme.palette.secondary.dark,
+    padding: 16,
+    fontWeight: 600,
+    textTransform: 'uppercase',
+    fontSize: '0.75rem',
+    letterSpacing: '0.5px',
+    ...theme.applyStyles('dark', {
+      color: theme.palette.secondary.light,
+    }),
+  },
+  // Borders
+  '& .fc-theme-standard td, & .fc-theme-standard th': {
+    borderColor: theme.palette.divider,
+  },
+  '& .fc-theme-standard .fc-scrollgrid': {
+    borderColor: theme.palette.divider,
+    borderRadius: 8,
+    overflow: 'hidden',
   },
   '& .fc-theme-standard .fc-list': { overflowX: 'auto' },
+  // Events
   '& .fc-direction-ltr .fc-daygrid-event.fc-event-end, .fc-direction-rtl .fc-daygrid-event.fc-event-start': {
     marginLeft: 4, marginBottom: 6, borderRadius: '6px'
   },
@@ -74,22 +108,40 @@ const CalendarStyled = styled('div')(({ theme }) => ({
     marginLeft: 4, marginBottom: 6, borderRadius: '6px'
   },
   '& .fc-h-event .fc-event-main': { padding: 4, paddingLeft: 8 },
+  // Popover
   '& .fc .fc-more-popover': { border: 'none', borderRadius: '14px' },
   '& .fc .fc-more-popover .fc-popover-body': {
-    backgroundColor: theme.palette.mode === 'dark' ? theme.palette.grey[800] : theme.palette.grey[200],
-    borderBottomLeftRadius: '12px', borderBottomRightRadius: '12px'
+    backgroundColor: alpha(theme.palette.secondary.light, 0.2),
+    borderBottomLeftRadius: '12px',
+    borderBottomRightRadius: '12px',
+    ...theme.applyStyles('dark', {
+      backgroundColor: theme.palette.dark.main,
+    }),
   },
   '& .fc .fc-popover-header': {
-    padding: 12, borderTopLeftRadius: '12px', borderTopRightRadius: '12px',
-    backgroundColor: theme.palette.mode === 'dark' ? theme.palette.grey[800] : theme.palette.grey[200],
+    padding: 12,
+    borderTopLeftRadius: '12px',
+    borderTopRightRadius: '12px',
+    backgroundColor: alpha(theme.palette.secondary.light, 0.3),
     color: theme.palette.text.primary,
+    ...theme.applyStyles('dark', {
+      backgroundColor: theme.palette.dark.main,
+    }),
   },
+  // List view
   '& .fc-theme-standard .fc-list-day-cushion': {
-    backgroundColor: theme.palette.mode === 'dark' ? theme.palette.grey[800] : theme.palette.grey[100],
+    backgroundColor: alpha(theme.palette.secondary.light, 0.3),
+    ...theme.applyStyles('dark', {
+      backgroundColor: theme.palette.dark.main,
+    }),
   },
   '& .fc .fc-list-event:hover td': {
-    backgroundColor: theme.palette.mode === 'dark' ? theme.palette.grey[700] : theme.palette.grey[100],
+    backgroundColor: alpha(theme.palette.secondary.light, 0.15),
+    ...theme.applyStyles('dark', {
+      backgroundColor: alpha(theme.palette.secondary.main, 0.06),
+    }),
   },
+  // Time grid
   '& .fc-timegrid-event-harness-inset .fc-timegrid-event, .fc-timegrid-event.fc-event-mirror, .fc-timegrid-more-link': {
     padding: 8, margin: 2
   }

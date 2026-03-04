@@ -211,6 +211,7 @@ const HelpChatReports = Loadable(lazy(() => import('views/helpchat/reports')));
 const HelpChatHelp = Loadable(lazy(() => import('views/helpchat/help')));
 const HelpChatCompanies = Loadable(lazy(() => import('views/helpchat/companies')));
 const HelpChatAdminConnections = Loadable(lazy(() => import('views/helpchat/admin-connections')));
+const HelpChatMessagesAPI = Loadable(lazy(() => import('views/helpchat/messages-api')));
 
 // ==============================|| MAIN ROUTING ||============================== //
 
@@ -887,6 +888,10 @@ const MainRoutes = {
     {
       path: '/helpchat/admin-connections',
       element: <HelpChatAdminConnections />
+    },
+    {
+      path: '/helpchat/messages-api',
+      element: <HelpChatMessagesAPI />
     }
   ]
 };

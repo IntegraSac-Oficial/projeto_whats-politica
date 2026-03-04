@@ -35,11 +35,44 @@ import QuickreplyIcon from '@mui/icons-material/Quickreply';
 import SearchIcon from '@mui/icons-material/Search';
 import ContentCopyIcon from '@mui/icons-material/ContentCopy';
 
+const SYSTEM_VARIABLES = [
+  { label: 'Nome', value: '{{name}}', description: 'Nome completo do contato' },
+  { label: 'Primeiro Nome', value: '{{firstName}}', description: 'Primeiro nome do contato' },
+  { label: 'Saudação', value: '{{ms}}', description: 'Bom dia / Boa tarde / Boa noite' },
+  { label: 'Atendente', value: '{{userName}}', description: 'Nome do atendente' },
+  { label: 'Departamento', value: '{{queue}}', description: 'Nome do departamento' },
+  { label: 'Conexão', value: '{{connection}}', description: 'Nome da conexão WhatsApp' },
+  { label: 'Protocolo', value: '{{protocol}}', description: 'Número do protocolo' },
+  { label: 'Nº Ticket', value: '{{ticket_id}}', description: 'ID do ticket' },
+  { label: 'Data', value: '{{date}}', description: 'Data atual (DD-MM-AAAA)' },
+  { label: 'Hora', value: '{{hour}}', description: 'Hora atual (HH:MM:SS)' },
+  { label: 'Data e Hora', value: '{{data_hora}}', description: 'Data e hora atual' },
+  { label: 'Empresa', value: '{{name_company}}', description: 'Nome da empresa' },
+];
+
 // QuickReplyModal inline to avoid Vite cache/export issues
 function QuickReplyModal({ open, quickReply, onClose, onSave }) {
   const [formData, setFormData] = useState({ shortcut: '', message: '' });
   const [saving, setSaving] = useState(false);
   const [errors, setErrors] = useState({});
+
+  const handleInsertVariable = (variable) => {
+    const textarea = document.querySelector('textarea[name="message"]');
+    if (textarea) {
+      const start = textarea.selectionStart;
+      const end = textarea.selectionEnd;
+      const text = formData.message;
+      const newText = text.substring(0, start) + variable + text.substring(end);
+      setFormData((prev) => ({ ...prev, message: newText }));
+      // Restore cursor position after the inserted variable
+      setTimeout(() => {
+        textarea.focus();
+        textarea.setSelectionRange(start + variable.length, start + variable.length);
+      }, 0);
+    } else {
+      setFormData((prev) => ({ ...prev, message: prev.message + variable }));
+    }
+  };
 
   useEffect(() => {
     if (open) {
@@ -130,6 +163,24 @@ function QuickReplyModal({ open, quickReply, onClose, onSave }) {
               rows={6}
               placeholder="Digite a mensagem que será enviada..."
             />
+          </Grid>
+          <Grid size={{ xs: 12 }}>
+            <Typography variant="subtitle2" sx={{ mb: 1, color: 'text.secondary' }}>
+              Variáveis disponíveis
+            </Typography>
+            <Box sx={{ display: 'flex', flexWrap: 'wrap', gap: 0.75 }}>
+              {SYSTEM_VARIABLES.map((v) => (
+                <Tooltip key={v.value} title={v.description} arrow placement="top">
+                  <Chip
+                    label={v.label}
+                    size="small"
+                    variant="outlined"
+                    onClick={() => handleInsertVariable(v.value)}
+                    sx={{ cursor: 'pointer', '&:hover': { bgcolor: 'primary.main', color: 'primary.contrastText', borderColor: 'primary.main' } }}
+                  />
+                </Tooltip>
+              ))}
+            </Box>
           </Grid>
         </Grid>
       </DialogContent>

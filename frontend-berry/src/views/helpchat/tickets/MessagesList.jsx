@@ -18,7 +18,7 @@ import MessageBubble from './MessageBubble';
 // Extracted sub-component so the wrapper <Box> sx objects are stable per-message,
 // avoiding new object references that would invalidate MessageBubble's React.memo.
 
-const MessageWrapper = memo(function MessageWrapper({ msg, isMatch, isActive, isGroup, highlightTerm, onReply, onEdit, onForward }) {
+const MessageWrapper = memo(function MessageWrapper({ msg, ticket, isMatch, isActive, isGroup, highlightTerm, onReply, onEdit, onForward }) {
   const sx = useMemo(() => ({
     transition: 'all 0.3s',
     borderRadius: 2,
@@ -35,6 +35,7 @@ const MessageWrapper = memo(function MessageWrapper({ msg, isMatch, isActive, is
     <Box id={`msg-${msg.id}`} sx={sx}>
       <MessageBubble
         message={msg}
+        ticket={ticket}
         isGroup={isGroup}
         highlightTerm={highlightTerm}
         onReply={onReply}
@@ -47,6 +48,7 @@ const MessageWrapper = memo(function MessageWrapper({ msg, isMatch, isActive, is
 
 MessageWrapper.propTypes = {
   msg: PropTypes.object.isRequired,
+  ticket: PropTypes.object,
   isMatch: PropTypes.bool,
   isActive: PropTypes.bool,
   isGroup: PropTypes.bool,
@@ -64,6 +66,7 @@ MessageWrapper.propTypes = {
 
 const MessagesList = memo(function MessagesList({
   messages,
+  ticket,
   chatSearchTerm,
   matchingMsgIds,
   currentMatchIdx,
@@ -149,6 +152,7 @@ const MessagesList = memo(function MessagesList({
             <MessageWrapper
               key={msg.id || index}
               msg={msg}
+              ticket={ticket}
               isMatch={isMatch}
               isActive={isActive}
               isGroup={isGroup}
@@ -167,6 +171,7 @@ const MessagesList = memo(function MessagesList({
 
 MessagesList.propTypes = {
   messages: PropTypes.array.isRequired,
+  ticket: PropTypes.object,
   chatSearchTerm: PropTypes.string,
   matchingMsgIds: PropTypes.array,
   currentMatchIdx: PropTypes.number,

@@ -176,7 +176,7 @@ export default function TicketChat({ ticket, onDrawerToggle, onToggleContactInfo
     if (!socket || !ticket?.id || !user?.companyId) return;
     const h = (data) => {
       if (data.action === 'create' && data.message?.ticketId === ticket.id) { setMessages(p => [...p, data.message]); setTimeout(scrollToBottom, 100); }
-      if (data.action === 'update' && data.message?.ticketId === ticket.id) { setMessages(p => p.map(m => m.id === data.message.id ? data.message : m)); }
+      if (data.action === 'update' && data.message?.ticketId === ticket.id) { setMessages(p => p.map(m => m.id === data.message.id ? { ...m, ...data.message, quotedMsg: data.message.quotedMsg || m.quotedMsg, mediaUrl: data.message.mediaUrl || m.mediaUrl } : m)); }
       if (data.action === 'delete' && data.message?.ticketId === ticket.id) { setMessages(p => p.filter(m => m.id !== data.message.id)); }
     };
     socket.emit('joinChatBox', `${ticket.id}`);
@@ -290,7 +290,7 @@ export default function TicketChat({ ticket, onDrawerToggle, onToggleContactInfo
         </Box>
       )}
       <Box sx={{ flex: 1, minHeight: 0, overflow: 'hidden' }}>
-        <MessagesList messages={messages} chatSearchTerm={chatSearchTerm} matchingMsgIds={matchingMsgIds} currentMatchIdx={currentMatchIdx} loading={loading} loadingMore={loadingMore} isGroup={ticket?.isGroup || false} onReply={handleReply} onEdit={handleEdit} onForward={handleForward} onScroll={handleMessagesScroll} />
+        <MessagesList messages={messages} ticket={ticket} chatSearchTerm={chatSearchTerm} matchingMsgIds={matchingMsgIds} currentMatchIdx={currentMatchIdx} loading={loading} loadingMore={loadingMore} isGroup={ticket?.isGroup || false} onReply={handleReply} onEdit={handleEdit} onForward={handleForward} onScroll={handleMessagesScroll} />
       </Box>
       {selectedFiles.length > 0 && (
         <Box sx={{ flexShrink: 0 }}>
