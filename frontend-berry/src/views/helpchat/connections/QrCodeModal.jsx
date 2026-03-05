@@ -1,5 +1,6 @@
 import PropTypes from 'prop-types';
 import { useEffect, useState } from 'react';
+import { QRCodeSVG } from 'qrcode.react';
 
 // material-ui
 import Box from '@mui/material/Box';
@@ -44,24 +45,34 @@ export default function QrCodeModal({ open, connection, onClose }) {
   useEffect(() => {
     if (!socket || !user?.companyId || !connection?.id) return;
 
-    const handleQr = (data) => {
-      if (data.sessionId === connection.id && data.qrcode) { setQrCode(data.qrcode); setStatus('qrcode'); }
-    };
+    // Backend emits: company-${companyId}-whatsappSession { action: "update", session: whatsapp }
+    // session.qrcode contains the raw QR string, session.status contains the status
     const handleSession = (data) => {
-      if (data.id === connection.id || data.whatsapp?.id === connection.id) {
-        const s = data.status || data.whatsapp?.status;
-        setStatus(s);
-        if (s === 'CONNECTED') setTimeout(onClose, 2000);
+      const session = data.session || data.whatsapp;
+      if (!session) return;
+      if (session.id !== connection.id) return;
+
+      // Update QR code if present
+      if (session.qrcode) {
+        setQrCode(session.qrcode);
+        setStatus('qrcode');
+      }
+
+      // Update status
+      if (session.status) {
+        setStatus(session.status);
+        // Auto-close when connected (qrcode is cleared by backend)
+        if (session.status === 'CONNECTED') setTimeout(onClose, 2000);
+        // If qrcode was cleared, clear local state too
+        if (session.status === 'CONNECTED' && session.qrcode === '') setQrCode('');
       }
     };
 
+    socket.on(`company-${user.companyId}-whatsappSession`, handleSession);
     socket.on(`company-${user.companyId}-whatsapp`, handleSession);
-    socket.on(`company-whatsappSession-${user.companyId}`, handleSession);
-    socket.on(`qrcode-${user.companyId}`, handleQr);
     return () => {
+      socket.off(`company-${user.companyId}-whatsappSession`, handleSession);
       socket.off(`company-${user.companyId}-whatsapp`, handleSession);
-      socket.off(`company-whatsappSession-${user.companyId}`, handleSession);
-      socket.off(`qrcode-${user.companyId}`, handleQr);
     };
   }, [socket, user?.companyId, connection?.id, onClose]);
 
@@ -105,7 +116,7 @@ export default function QrCodeModal({ open, connection, onClose }) {
             <>
               <Typography variant="body2" color="textSecondary" sx={{ mb: 2 }}>Escaneie o QR Code com seu WhatsApp</Typography>
               <SubCard contentSX={{ p: 2, display: 'flex', justifyContent: 'center' }}>
-                <img src={qrCode} alt="QR Code" style={{ width: 240, height: 240 }} />
+                <QRCodeSVG value={qrCode} size={240} />
               </SubCard>
               <Typography variant="caption" color="textSecondary" sx={{ display: 'block', mt: 2, lineHeight: 1.8 }}>
                 1. Abra o WhatsApp no celular<br />

@@ -200,7 +200,7 @@ export default function ConnectionModal({ open, connection, onClose, onSave }) {
       if (!attachmentName && connection?.greetingMediaAttachment && savedId) {
         await api.delete(`/whatsapp/${savedId}/media-upload`);
       }
-      await onSave(payload);
+      await onSave({ ...payload, id: savedId });
     } catch (err) {
       console.error(err);
     } finally {

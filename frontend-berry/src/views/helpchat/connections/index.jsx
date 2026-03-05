@@ -146,26 +146,41 @@ export default function ConnectionsPage() {
 
   useEffect(() => {
     if (!socket || !user?.companyId) return;
+    // company-${companyId}-whatsapp emits { action: "update", whatsapp: {...} }
     const handleWhatsAppUpdate = (data) => {
       if (data.action === 'update') {
+        const wa = data.whatsapp;
+        if (!wa) return;
         setConnections(prev => {
-          const idx = prev.findIndex(c => c.id === data.whatsapp.id);
-          if (idx === -1) return [...prev, data.whatsapp];
-          return prev.map(c => c.id === data.whatsapp.id ? { ...c, ...data.whatsapp } : c);
+          const idx = prev.findIndex(c => c.id === wa.id);
+          if (idx === -1) return [...prev, wa];
+          return prev.map(c => c.id === wa.id ? { ...c, ...wa } : c);
         });
       }
       if (data.action === 'delete') setConnections(prev => prev.filter(c => c.id !== data.whatsappId));
+    };
+    // company-${companyId}-whatsappSession emits { action: "update", session: {...} }
+    const handleSessionUpdate = (data) => {
+      if (data.action === 'update') {
+        const session = data.session;
+        if (!session) return;
+        setConnections(prev => {
+          const idx = prev.findIndex(c => c.id === session.id);
+          if (idx === -1) return prev;
+          return prev.map(c => c.id === session.id ? { ...c, ...session } : c);
+        });
+      }
     };
     const handleImport = (data) => {
       if (data.action === 'update') setStatusImport({ ...data.status, whatsappId: data.whatsappId || data.status?.whatsappId });
       if (data.action === 'refresh') { setStatusImport({}); fetchConnections(); }
     };
     socket.on(`company-${user.companyId}-whatsapp`, handleWhatsAppUpdate);
-    socket.on(`company-whatsappSession-${user.companyId}`, handleWhatsAppUpdate);
+    socket.on(`company-${user.companyId}-whatsappSession`, handleSessionUpdate);
     socket.on(`importMessages-${user.companyId}`, handleImport);
     return () => {
       socket.off(`company-${user.companyId}-whatsapp`, handleWhatsAppUpdate);
-      socket.off(`company-whatsappSession-${user.companyId}`, handleWhatsAppUpdate);
+      socket.off(`company-${user.companyId}-whatsappSession`, handleSessionUpdate);
       socket.off(`importMessages-${user.companyId}`, handleImport);
     };
   }, [socket, user?.companyId, fetchConnections]);
@@ -173,9 +188,17 @@ export default function ConnectionsPage() {
   const handleAddConnection = (ch) => { setAnchorEl(null); setSelectedConnection({ channel: ch }); setConnectionModalOpen(true); };
   const handleEditConnection = (c) => { setSelectedConnection(c); setConnectionModalOpen(true); };
   const handleCloseConnectionModal = () => { setConnectionModalOpen(false); setSelectedConnection(null); };
-  const handleSaveConnection = async () => {
-    setTimeout(fetchConnections, 1000);
+  const handleSaveConnection = async (savedPayload) => {
     handleCloseConnectionModal();
+    // Auto-open QR modal for new WhatsApp connections (non-website, non-meta)
+    if (savedPayload?.id && savedPayload.channel === 'whatsapp' && savedPayload.provider !== 'meta') {
+      // Small delay to let backend start the session
+      setTimeout(() => {
+        setSelectedConnection({ id: savedPayload.id, name: savedPayload.name, channel: savedPayload.channel });
+        setQrModalOpen(true);
+      }, 500);
+    }
+    setTimeout(fetchConnections, 1500);
   };
   const handleOpenQrModal = (c) => { setSelectedConnection(c); setQrModalOpen(true); };
   const handleDisconnect = async (id) => { try { await api.delete(`/whatsappsession/${id}`); fetchConnections(); } catch (err) { console.error(err); } };
