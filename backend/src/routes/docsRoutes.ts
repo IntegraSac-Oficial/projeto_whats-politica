@@ -4,43 +4,28 @@ import { verify } from "jsonwebtoken";
 import { generateSwaggerSpecs } from "../config/swagger";
 import logger from "../utils/logger";
 import authConfig from "../config/auth";
+import AuthUserService from "../services/UserServices/AuthUserService";
 import ShowPlanCompanyService from "../services/CompanyService/ShowPlanCompanyService";
 
 const docsRoutes = express.Router();
 
-// Extract token from header, query param, or cookie
-const extractToken = (req: express.Request): string | null => {
-  // 1. Authorization header
-  const authHeader = req.headers.authorization;
-  if (authHeader) {
-    const [, token] = authHeader.split(" ");
-    if (token) return token;
-  }
-  // 2. Query parameter
-  if (req.query.token) {
-    return req.query.token as string;
-  }
-  // 3. Cookie
-  if (req.cookies?.docs_token) {
-    return req.cookies.docs_token;
-  }
-  return null;
-};
-
 // Verify token and check plan
-const verifyTokenAndPlan = async (token: string): Promise<{ valid: boolean; companyName?: string }> => {
+const verifyTokenAndPlan = async (token: string): Promise<boolean> => {
   try {
     const decoded = verify(token, authConfig.secret) as { companyId: number };
-    if (!decoded.companyId) return { valid: false };
-
+    if (!decoded.companyId) return false;
     const company = await ShowPlanCompanyService(decoded.companyId);
-    if (company?.plan?.useApiDocs) {
-      return { valid: true, companyName: (company as any).name || "Empresa" };
-    }
-    return { valid: false };
+    return !!company?.plan?.useApiDocs;
   } catch {
-    return { valid: false };
+    return false;
   }
+};
+
+// Check global bypass
+const isGloballyEnabled = (): boolean => {
+  if (process.env.NODE_ENV === "development") return true;
+  if (process.env.ENABLE_API_DOCS === "true") return true;
+  return false;
 };
 
 // Login page HTML
@@ -51,94 +36,90 @@ const getLoginPage = (error?: string) => {
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>${appName} - API Docs Login</title>
+  <title>${appName} - API Docs</title>
   <style>
-    * { margin: 0; padding: 0; box-sizing: border-box; }
-    body { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; background: #1a1a2e; color: #e0e0e0; min-height: 100vh; display: flex; align-items: center; justify-content: center; }
-    .container { background: #16213e; border-radius: 12px; padding: 40px; max-width: 440px; width: 90%; box-shadow: 0 8px 32px rgba(0,0,0,0.3); }
-    h1 { font-size: 1.5rem; margin-bottom: 8px; color: #fff; }
-    p { font-size: 0.9rem; color: #8892b0; margin-bottom: 24px; }
-    .error { background: rgba(239,68,68,0.15); border: 1px solid rgba(239,68,68,0.3); color: #f87171; padding: 12px; border-radius: 8px; margin-bottom: 16px; font-size: 0.85rem; }
-    label { display: block; font-size: 0.85rem; color: #8892b0; margin-bottom: 6px; }
-    input { width: 100%; padding: 12px; border: 1px solid #2a3a5c; border-radius: 8px; background: #0f1729; color: #e0e0e0; font-size: 0.9rem; outline: none; transition: border-color 0.2s; }
-    input:focus { border-color: #6366f1; }
-    button { width: 100%; padding: 12px; border: none; border-radius: 8px; background: #6366f1; color: #fff; font-size: 0.95rem; font-weight: 600; cursor: pointer; margin-top: 16px; transition: background 0.2s; }
-    button:hover { background: #4f46e5; }
-    .hint { font-size: 0.8rem; color: #64748b; margin-top: 16px; }
-    .hint code { background: #0f1729; padding: 2px 6px; border-radius: 4px; font-size: 0.8rem; }
+    *{margin:0;padding:0;box-sizing:border-box}
+    body{font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;background:#1a1a2e;color:#e0e0e0;min-height:100vh;display:flex;align-items:center;justify-content:center}
+    .container{background:#16213e;border-radius:12px;padding:40px;max-width:420px;width:90%;box-shadow:0 8px 32px rgba(0,0,0,0.3)}
+    h1{font-size:1.5rem;margin-bottom:8px;color:#fff}
+    .sub{font-size:.9rem;color:#8892b0;margin-bottom:24px}
+    .error{background:rgba(239,68,68,.15);border:1px solid rgba(239,68,68,.3);color:#f87171;padding:12px;border-radius:8px;margin-bottom:16px;font-size:.85rem}
+    label{display:block;font-size:.85rem;color:#8892b0;margin-bottom:6px}
+    input{width:100%;padding:12px;border:1px solid #2a3a5c;border-radius:8px;background:#0f1729;color:#e0e0e0;font-size:.9rem;outline:none;transition:border-color .2s;margin-bottom:14px}
+    input:focus{border-color:#6366f1}
+    button{width:100%;padding:12px;border:none;border-radius:8px;background:#6366f1;color:#fff;font-size:.95rem;font-weight:600;cursor:pointer;margin-top:4px;transition:background .2s}
+    button:hover{background:#4f46e5}
   </style>
 </head>
 <body>
   <div class="container">
     <h1>📚 ${appName} API Docs</h1>
-    <p>Autentique-se para acessar a documentação da API.</p>
+    <p class="sub">Faça login com suas credenciais para acessar a documentação.</p>
     ${error ? `<div class="error">${error}</div>` : ""}
     <form method="POST" action="">
-      <label for="token">Token de Acesso (JWT)</label>
-      <input type="password" id="token" name="token" placeholder="Cole seu token aqui..." required />
-      <button type="submit">Acessar Documentação</button>
+      <label for="email">E-mail</label>
+      <input type="email" id="email" name="email" placeholder="seu@email.com" required />
+      <label for="password">Senha</label>
+      <input type="password" id="password" name="password" placeholder="Sua senha" required />
+      <button type="submit">Entrar</button>
     </form>
-    <p class="hint">Obtenha seu token fazendo login na plataforma. O token é o mesmo usado na API (<code>Authorization: Bearer token</code>).</p>
   </div>
 </body>
 </html>`;
 };
 
-// Check if docs are enabled (dev mode or env bypass)
-const isGloballyEnabled = (): boolean => {
-  if (process.env.NODE_ENV === "development") return true;
-  if (process.env.ENABLE_API_DOCS === "true") return true;
-  return false;
-};
-
 // Swagger UI serve middleware
 docsRoutes.use("/", swaggerUi.serve);
 
-// POST: handle login form submission
+// POST: handle login
 docsRoutes.post("/", async (req, res) => {
-  const { token } = req.body;
-  if (!token) {
-    return res.send(getLoginPage("Token é obrigatório."));
+  const { email, password } = req.body;
+  if (!email || !password) {
+    return res.send(getLoginPage("Preencha e-mail e senha."));
   }
 
-  const result = await verifyTokenAndPlan(token);
-  if (!result.valid) {
-    return res.send(getLoginPage("Token inválido ou seu plano não inclui acesso à API Docs."));
-  }
+  try {
+    const { token } = await AuthUserService({ email, password });
 
-  // Set cookie and redirect to GET with token in query
-  res.cookie("docs_token", token, {
-    httpOnly: true,
-    secure: process.env.NODE_ENV === "production",
-    maxAge: 8 * 60 * 60 * 1000, // 8 hours
-    sameSite: "strict"
-  });
-  return res.redirect(`?token=${encodeURIComponent(token)}`);
+    const hasAccess = await verifyTokenAndPlan(token);
+    if (!hasAccess) {
+      return res.send(getLoginPage("Seu plano não inclui acesso à documentação da API."));
+    }
+
+    // Set cookie with the JWT
+    res.cookie("docs_token", token, {
+      httpOnly: true,
+      secure: process.env.NODE_ENV === "production",
+      maxAge: 8 * 60 * 60 * 1000,
+      sameSite: "strict"
+    });
+    return res.redirect(req.originalUrl);
+  } catch (err: any) {
+    const msg = err?.message === "ERR_INVALID_CREDENTIALS"
+      ? "E-mail ou senha incorretos."
+      : "Erro ao autenticar. Tente novamente.";
+    return res.send(getLoginPage(msg));
+  }
 });
 
 // GET: show docs or login page
 docsRoutes.get("/", async (req, res, next) => {
   try {
-    // If globally enabled, skip auth
     if (!isGloballyEnabled()) {
-      const token = extractToken(req);
+      const token = req.cookies?.docs_token;
       if (!token) {
         return res.send(getLoginPage());
       }
-
-      const result = await verifyTokenAndPlan(token);
-      if (!result.valid) {
-        // Clear invalid cookie
+      const hasAccess = await verifyTokenAndPlan(token);
+      if (!hasAccess) {
         res.clearCookie("docs_token");
-        return res.send(getLoginPage("Token expirado ou plano sem acesso. Faça login novamente."));
+        return res.send(getLoginPage("Sessão expirada ou plano sem acesso. Faça login novamente."));
       }
     }
 
-    // Headers to avoid cache
     res.setHeader("Cache-Control", "no-store, no-cache, must-revalidate, proxy-revalidate");
     res.setHeader("Pragma", "no-cache");
     res.setHeader("Expires", "0");
-    res.setHeader("Surrogate-Control", "no-store");
 
     const swaggerOptions = {
       customCss: `
@@ -165,7 +146,6 @@ docsRoutes.get("/", async (req, res, next) => {
 
     const dynamicSpecs = await generateSwaggerSpecs();
     swaggerOptions.customSiteTitle = `${(dynamicSpecs as any).info.title} Documentation`;
-
     swaggerUi.setup(dynamicSpecs, swaggerOptions)(req, res, next);
   } catch (error) {
     logger.error("Erro ao gerar specs dinâmicos:", error);
