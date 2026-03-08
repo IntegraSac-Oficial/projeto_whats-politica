@@ -46,6 +46,10 @@ class Subscriptions extends Model<Subscriptions> {
     @Column
     companyId: number;
 
+    @AllowNull(true)
+    @Column
+    asaasSubscriptionId: string;
+
     @CreatedAt
     createdAt: Date;
 

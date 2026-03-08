@@ -14,6 +14,9 @@ import Paper from '@mui/material/Paper';
 import Popper from '@mui/material/Popper';
 import Typography from '@mui/material/Typography';
 
+// project imports
+import useAuth from 'hooks/useAuth';
+
 // assets
 import { IconChevronDown } from '@tabler/icons-react';
 
@@ -22,7 +25,7 @@ import helpchatManagement, { helpchatTickets, helpchatSales, helpchatCampaigns, 
 
 // ==============================|| HEADER MENU - DROPDOWN ||============================== //
 
-function MenuDropdown({ menu }) {
+function MenuDropdown({ menu, isSuper }) {
   const theme = useTheme();
   const navigate = useNavigate();
   const { pathname } = useLocation();
@@ -34,7 +37,7 @@ function MenuDropdown({ menu }) {
   if (!collapse) return null;
 
   const Icon = collapse.icon;
-  const items = collapse.children || [];
+  const items = (collapse.children || []).filter((item) => !item.superOnly || isSuper);
 
   // Check if any child is active
   const isActive = items.some((item) => pathname === item.url);
@@ -158,10 +161,13 @@ function MenuDropdown({ menu }) {
 const menuGroups = [helpchatManagement, helpchatTickets, helpchatSales, helpchatCampaigns, helpchatAdmin];
 
 export default function HeaderMenu() {
+  const { user } = useAuth();
+  const isSuper = user?.super === true;
+
   return (
     <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.25 }}>
       {menuGroups.map((group) => (
-        <MenuDropdown key={group.id} menu={group} />
+        <MenuDropdown key={group.id} menu={group} isSuper={isSuper} />
       ))}
     </Box>
   );

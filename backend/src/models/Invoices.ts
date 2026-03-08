@@ -74,6 +74,15 @@ class Invoices extends Model<Invoices> {
 
     @Column
     linkInvoice: string;
+
+    @Column({ allowNull: true })
+    asaasPaymentId: string;
+
+    @Column({ allowNull: true, defaultValue: "gerencianet" })
+    paymentGateway: string;
+
+    @Column({ allowNull: true })
+    billingType: string;
 }
 
 export default Invoices;

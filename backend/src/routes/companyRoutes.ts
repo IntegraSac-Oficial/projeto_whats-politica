@@ -16,4 +16,8 @@ companyRoutes.get("/companies/listPlan/:id", isAuth, CompanyController.listPlan)
 companyRoutes.get("/companiesPlan", isAuth, CompanyController.indexPlan);
 companyRoutes.get("/companies/:id/disk-usage", isAuth, CompanyController.getDiskUsage);
 companyRoutes.post("/companies/:id/test-tts", isAuth, CompanyController.testTTS);
+companyRoutes.post("/companies/:id/sync-asaas", isAuth, CompanyController.syncAsaas);
+companyRoutes.post("/companies/:id/asaas-payment", isAuth, CompanyController.createAsaasPayment);
+companyRoutes.post("/companies/:id/notify-expiring", isAuth, CompanyController.notifyExpiringOne);
+companyRoutes.post("/companies/notify-expiring", isAuth, CompanyController.notifyExpiringAll);
 export default companyRoutes;

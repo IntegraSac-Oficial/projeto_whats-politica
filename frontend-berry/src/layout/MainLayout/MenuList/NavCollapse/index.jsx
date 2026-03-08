@@ -26,6 +26,7 @@ import { useGetMenuMaster } from 'api/menu';
 import { MenuOrientation, ThemeDirection } from 'config';
 import useConfig from 'hooks/useConfig';
 import useMenuCollapse from 'hooks/useMenuCollapse';
+import useAuth from 'hooks/useAuth';
 
 // third party
 import { FormattedMessage } from 'react-intl';
@@ -145,7 +146,9 @@ export default function NavCollapse({ menu, level, parentId }) {
   }, [pathname, menu]);
 
   // menu collapse & item
-  const menus = menu.children?.map((item) => {
+  const { user } = useAuth();
+  const isSuper = user?.super === true;
+  const menus = menu.children?.filter((item) => !item.superOnly || isSuper).map((item) => {
     switch (item.type) {
       case 'collapse':
         return <NavCollapse key={item.id} menu={item} level={level + 1} parentId={parentId} />;

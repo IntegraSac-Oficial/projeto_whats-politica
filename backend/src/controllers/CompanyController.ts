@@ -1,4 +1,5 @@
 import { verify } from "jsonwebtoken";
+import { Op } from "sequelize";
 import authConfig from "../config/auth";
 import * as Yup from "yup";
 import { Request, Response } from "express";
@@ -17,6 +18,12 @@ import ListCompaniesPlanService from "../services/CompanyService/ListCompaniesPl
 import Plan from "../models/Plan";
 import GetDiskUsageService from "../services/CompanyService/GetDiskUsageService";
 import { TTSServiceFactory, TTSConfig, TTSProviderType } from "../services/TTSService";
+import { AsaasService } from "../services/PaymentGatewayService/AsaasService";
+import { notifyCompany } from "../jobs/PreExpirationNotificationJob";
+import Setting from "../models/Setting";
+import Invoices from "../models/Invoices";
+import axios from "axios";
+import logger from "../utils/logger";
 
 interface TokenPayload {
   id: string;
@@ -171,16 +178,35 @@ export const update = async (
   const { id: requestUserId, profile, companyId } = decoded as TokenPayload;
   const requestUser = await User.findByPk(requestUserId);
 
+  let company;
+
   if (requestUser.super === true) {
-    const company = await UpdateCompanyService({ id, ...companyData });
-    return res.status(200).json(company);
+    company = await UpdateCompanyService({ id, ...companyData });
   } else if (String(companyData?.id) !== id || String(companyId) !== id) {
     return res.status(400).json({ error: "Você não possui permissão para acessar este recurso!" });
   } else {
-    const company = await UpdateCompanyService({ id, ...companyData });
-    return res.status(200).json(company);
+    company = await UpdateCompanyService({ id, ...companyData });
   }
 
+  // Sync updated company data with Asaas if customer is registered
+  try {
+    if (company.asaasCustomerId) {
+      const asaasService = new AsaasService();
+      await asaasService.updateCustomer(company.asaasCustomerId, {
+        name: company.name,
+        email: company.email,
+        cpfCnpj: (company.document || "").replace(/\D/g, "")
+      });
+    }
+  } catch (err: any) {
+    logger.error("Failed to sync company data with Asaas", {
+      companyId: company.id,
+      asaasCustomerId: company.asaasCustomerId,
+      error: err.message
+    });
+  }
+
+  return res.status(200).json(company);
 };
 
 export const updateSchedules = async (
@@ -411,5 +437,295 @@ export const testTTS = async (req: Request, res: Response): Promise<Response> =>
     return res.status(500).json({ 
       error: `Erro ao gerar áudio: ${error.message}` 
     });
+  }
+};
+
+export const syncAsaas = async (req: Request, res: Response): Promise<Response> => {
+  try {
+    const requestUser = await User.findByPk(req.user.id);
+
+    if (!requestUser || requestUser.super !== true) {
+      return res.status(403).json({
+        error: "Acesso negado. Apenas superadmin pode realizar esta ação.",
+        code: "ACCESS_DENIED"
+      });
+    }
+
+    const { id } = req.params;
+    const company = await Company.findByPk(id);
+
+    if (!company) {
+      return res.status(404).json({
+        error: "Empresa não encontrada.",
+        code: "COMPANY_NOT_FOUND"
+      });
+    }
+
+    if (!company.email) {
+      return res.status(400).json({
+        error: "O email da empresa é obrigatório para criar o cliente no Asaas.",
+        code: "VALIDATION_ERROR"
+      });
+    }
+
+    if (!company.document) {
+      return res.status(400).json({
+        error: "O CPF/CNPJ da empresa é obrigatório para criar o cliente no Asaas.",
+        code: "VALIDATION_ERROR"
+      });
+    }
+
+    if (company.asaasCustomerId) {
+      return res.status(400).json({
+        error: "Empresa já está sincronizada com o Asaas.",
+        code: "ALREADY_SYNCED"
+      });
+    }
+
+    const asaasService = new AsaasService();
+    const result = await asaasService.createCustomer({
+      name: company.name,
+      email: company.email,
+      cpfCnpj: company.document.replace(/\D/g, "")
+    });
+
+    await company.update({ asaasCustomerId: result.customerId });
+
+    return res.status(200).json(company);
+  } catch (err: any) {
+    logger.error("Erro ao sincronizar empresa com o Asaas", {
+      companyId: req.params.id,
+      error: err.message
+    });
+    return res.status(500).json({
+      error: err.message || "Erro ao sincronizar empresa com o Asaas.",
+      code: "PAYMENT_GATEWAY_ERROR"
+    });
+  }
+};
+
+export const createAsaasPayment = async (req: Request, res: Response): Promise<Response> => {
+  try {
+    const requestUser = await User.findByPk(req.user.id);
+
+    if (!requestUser || requestUser.super !== true) {
+      return res.status(403).json({
+        error: "Acesso negado. Apenas superadmin pode realizar esta ação.",
+        code: "ACCESS_DENIED"
+      });
+    }
+
+    const { id } = req.params;
+    const company = await Company.findByPk(id);
+
+    if (!company) {
+      return res.status(404).json({
+        error: "Empresa não encontrada.",
+        code: "COMPANY_NOT_FOUND"
+      });
+    }
+
+    if (!company.asaasCustomerId) {
+      return res.status(400).json({
+        error: "A empresa precisa ser sincronizada com o Asaas primeiro.",
+        code: "NOT_SYNCED"
+      });
+    }
+
+    const { billingType, value, dueDate, description } = req.body;
+
+    const validBillingTypes = ["PIX", "BOLETO", "CREDIT_CARD"];
+    if (!validBillingTypes.includes(billingType)) {
+      return res.status(400).json({
+        error: "Tipo de pagamento inválido. Use: PIX, BOLETO ou CREDIT_CARD.",
+        code: "VALIDATION_ERROR"
+      });
+    }
+
+    if (!value || value <= 0) {
+      return res.status(400).json({
+        error: "O valor deve ser maior que zero.",
+        code: "VALIDATION_ERROR"
+      });
+    }
+
+    const today = new Date();
+    today.setHours(0, 0, 0, 0);
+    const dueDateParsed = new Date(dueDate);
+    if (dueDateParsed < today) {
+      return res.status(400).json({
+        error: "A data de vencimento não pode ser anterior à data atual.",
+        code: "VALIDATION_ERROR"
+      });
+    }
+
+    // Call Asaas API directly to bypass enabledPaymentMethods check
+    const apiKeySetting = await Setting.findOne({
+      where: { companyId: 1, key: "asaasApiKey" }
+    });
+    const envSetting = await Setting.findOne({
+      where: { companyId: 1, key: "asaasEnvironment" }
+    });
+
+    const apiKey = apiKeySetting?.value;
+    const environment = envSetting?.value || "sandbox";
+
+    if (!apiKey) {
+      return res.status(500).json({
+        error: "Erro de autenticação com o gateway de pagamento. Verifique as credenciais.",
+        code: "PAYMENT_GATEWAY_ERROR"
+      });
+    }
+
+    const baseUrl =
+      environment === "production"
+        ? "https://api.asaas.com/v3"
+        : "https://sandbox.asaas.com/api/v3";
+
+    const paymentResponse = await axios({
+      method: "POST",
+      url: `${baseUrl}/payments`,
+      data: {
+        customer: company.asaasCustomerId,
+        billingType,
+        value,
+        dueDate,
+        description
+      },
+      headers: { access_token: apiKey },
+      timeout: 30000
+    });
+
+    const payment = paymentResponse.data;
+
+    let pixQrCodeImage: string | null = null;
+    let pixCopyPaste: string | null = null;
+
+    if (billingType === "PIX") {
+      const pixResponse = await axios({
+        method: "GET",
+        url: `${baseUrl}/payments/${payment.id}/pixQrCode`,
+        headers: { access_token: apiKey },
+        timeout: 30000
+      });
+      pixQrCodeImage = pixResponse.data?.encodedImage || null;
+      pixCopyPaste = pixResponse.data?.payload || null;
+    }
+
+    // Create an Invoice record so the client can see and interact with the payment
+    await Invoices.create({
+      companyId: parseInt(id),
+      dueDate,
+      detail: description || `Cobrança avulsa - ${billingType}`,
+      status: "pending",
+      value,
+      asaasPaymentId: payment.id,
+      paymentGateway: "asaas",
+      billingType
+    } as any);
+
+    return res.status(200).json({
+      paymentId: payment.id,
+      status: payment.status,
+      billingType: payment.billingType,
+      bankSlipUrl: payment.bankSlipUrl || null,
+      invoiceUrl: payment.invoiceUrl || null,
+      pixQrCodeImage,
+      pixCopyPaste
+    });
+  } catch (err: any) {
+    logger.error("Erro ao criar cobrança no Asaas", {
+      companyId: req.params.id,
+      error: err.message
+    });
+
+    if (err.response?.data) {
+      const asaasErrors = err.response.data.errors || [];
+      const message = asaasErrors
+        .map((e: any) => e.description || "Erro de validação")
+        .join("; ");
+      return res.status(500).json({
+        error: message || "Erro ao criar cobrança no Asaas.",
+        code: "PAYMENT_GATEWAY_ERROR"
+      });
+    }
+
+    return res.status(500).json({
+      error: err.message || "Erro ao criar cobrança no Asaas.",
+      code: "PAYMENT_GATEWAY_ERROR"
+    });
+  }
+};
+
+export const notifyExpiringOne = async (req: Request, res: Response): Promise<Response> => {
+  try {
+    const requestUser = await User.findByPk(req.user.id);
+    if (!requestUser || requestUser.super !== true) {
+      return res.status(403).json({ error: "Acesso negado.", code: "ACCESS_DENIED" });
+    }
+
+    const { id } = req.params;
+    const company = await Company.findByPk(id);
+    if (!company) {
+      return res.status(404).json({ error: "Empresa não encontrada.", code: "COMPANY_NOT_FOUND" });
+    }
+
+    const result = await notifyCompany(company);
+    if (!result.success) {
+      return res.status(400).json({ error: result.error, code: "NOTIFICATION_FAILED" });
+    }
+
+    return res.status(200).json({ message: `Notificação enviada para ${company.name}.` });
+  } catch (err: any) {
+    logger.error("Erro ao notificar empresa", { companyId: req.params.id, error: err.message });
+    return res.status(500).json({ error: err.message || "Erro ao enviar notificação.", code: "INTERNAL_ERROR" });
+  }
+};
+
+export const notifyExpiringAll = async (req: Request, res: Response): Promise<Response> => {
+  try {
+    const requestUser = await User.findByPk(req.user.id);
+    if (!requestUser || requestUser.super !== true) {
+      return res.status(403).json({ error: "Acesso negado.", code: "ACCESS_DENIED" });
+    }
+
+    const now = new Date();
+    now.setHours(0, 0, 0, 0);
+
+    // Buscar empresas vencendo em até 3 dias OU já vencidas (exceto superadmin)
+    const companies = await Company.findAll({
+      where: {
+        id: { [Op.ne]: 1 },
+        dueDate: { [Op.ne]: null as any }
+      }
+    });
+
+    const eligible = companies.filter(c => {
+      if (!c.dueDate) return false;
+      const due = new Date(c.dueDate);
+      const diffDays = Math.ceil((due.getTime() - now.getTime()) / (1000 * 60 * 60 * 24));
+      return diffDays <= 3; // vencendo em 3 dias ou já vencidas
+    });
+
+    if (eligible.length === 0) {
+      return res.status(200).json({ message: "Nenhuma empresa elegível para notificação.", results: [] });
+    }
+
+    const results = [];
+    for (const company of eligible) {
+      const result = await notifyCompany(company);
+      results.push(result);
+    }
+
+    const sent = results.filter(r => r.success).length;
+    const failed = results.filter(r => !r.success).length;
+
+    return res.status(200).json({
+      message: `${sent} notificação(ões) enviada(s), ${failed} falha(s).`,
+      results
+    });
+  } catch (err: any) {
+    logger.error("Erro ao notificar empresas", { error: err.message });
+    return res.status(500).json({ error: err.message || "Erro ao enviar notificações.", code: "INTERNAL_ERROR" });
   }
 };

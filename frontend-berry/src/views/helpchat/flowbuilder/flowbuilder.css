@@ -96,3 +96,12 @@
 .react-flow__node.selected .react-flow__handle {
   opacity: 1;
 }
+
+/* Node action buttons (duplicate/delete) */
+.react-flow__node:hover .node-actions {
+  opacity: 1 !important;
+}
+
+.react-flow__node.selected .node-actions {
+  opacity: 1 !important;
+}

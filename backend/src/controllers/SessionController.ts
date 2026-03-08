@@ -59,11 +59,8 @@ export const update = async (
     throw new AppError("ERR_COMPANY_NOT_FOUND", 401);
   }
 
-  const currentDate = new Date();
-  if (company.dueDate && new Date(company.dueDate) <= currentDate) {
-    res.clearCookie("jrt");
-    throw new AppError("Company access expired.", 403);
-  }
+  // Subscription expiration is now handled by the frontend AuthGuard
+  // which redirects expired tenants to /helpchat/subscription
 
   SendRefreshToken(res, refreshToken);
 

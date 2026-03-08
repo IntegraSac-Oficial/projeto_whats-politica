@@ -172,6 +172,12 @@ class Company extends Model<Company> {
   })
   ticketTrankins: TicketTraking[];
 
+  @Column({ allowNull: true })
+  asaasCustomerId: string;
+
+  @Column({ allowNull: true })
+  lastPreExpirationNotification: Date;
+
   @HasMany(() => Invoices, {
     onUpdate: "CASCADE",
     onDelete: "CASCADE",

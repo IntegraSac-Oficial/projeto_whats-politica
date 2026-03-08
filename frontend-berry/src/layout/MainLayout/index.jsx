@@ -15,6 +15,7 @@ import Sidebar from './Sidebar';
 import MainContentStyled from './MainContentStyled';
 import Loader from 'ui-component/Loader';
 import Breadcrumbs from 'ui-component/extended/Breadcrumbs';
+import GracePeriodBanner from 'ui-component/GracePeriodBanner';
 import { HelpProvider } from 'contexts/HelpContext';
 import HelpDrawer from 'ui-component/help/HelpDrawer';
 
@@ -68,6 +69,7 @@ export default function MainLayout() {
             sx={{ ...(!container && { px: { xs: 0 } }), minHeight: 'calc(100vh - 128px)', display: 'flex', flexDirection: 'column' }}
           >
             <Breadcrumbs />
+            <GracePeriodBanner />
             <Outlet />
             <Footer />
           </Container>

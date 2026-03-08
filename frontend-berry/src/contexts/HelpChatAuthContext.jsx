@@ -1,13 +1,12 @@
 import PropTypes from 'prop-types';
 import { createContext, useEffect, useReducer, useCallback, useState } from 'react';
 import { has, isArray } from 'lodash-es';
-import moment from 'moment';
-import 'moment/locale/pt-br';
 
 // project imports
 import Loader from 'ui-component/Loader';
 import api from 'services/api';
 import { socketConnection } from 'services/socket';
+import { getSubscriptionState } from 'utils/subscriptionUtils';
 
 // reducer actions
 const LOGIN = 'LOGIN';
@@ -244,19 +243,13 @@ export function HelpChatAuthProvider({ children }) {
 
       localStorage.setItem('profileImage', userData.profileImage);
 
-      // Check subscription
-      moment.locale('pt-br');
-      let dueDate;
-      if (userData.company.id === 1) {
-        dueDate = '2999-12-31T00:00:00.000Z';
-      } else {
-        dueDate = userData.company.dueDate;
-      }
-
-      const before = moment(moment().format()).isBefore(dueDate);
+      // Check subscription using centralized utility
+      const subscriptionState = getSubscriptionState(userData);
 
       localStorage.setItem('token', JSON.stringify(data.token));
-      localStorage.setItem('companyDueDate', moment(dueDate).format('DD/MM/yyyy'));
+      if (subscriptionState.dueDate) {
+        localStorage.setItem('companyDueDate', subscriptionState.dueDate);
+      }
       api.defaults.headers.Authorization = `Bearer ${data.token}`;
 
       dispatch({
@@ -265,10 +258,11 @@ export function HelpChatAuthProvider({ children }) {
       });
 
       // Retorna informação sobre assinatura para o componente decidir o redirecionamento
+      const isAccessAllowed = subscriptionState.status === 'active' || subscriptionState.status === 'grace';
       return { 
         success: true, 
-        subscriptionValid: before,
-        redirectTo: before ? '/helpchat/tickets' : '/helpchat/subscription'
+        subscriptionValid: isAccessAllowed,
+        redirectTo: isAccessAllowed ? '/helpchat/tickets' : '/helpchat/subscription'
       };
     } catch (err) {
       console.error('Login error:', err);

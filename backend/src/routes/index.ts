@@ -45,6 +45,9 @@ import apiContactTagRoutes from "./api/apiContactTagRoutes";
 import apiGroupRoutes from "./api/apiGroupRoutes";
 import apiExternalConnectionRoutes from "./api/apiExternalConnectionRoutes";
 import companySettingsRoutes from "./companySettingsRoutes";
+import gatewaySettingsRoutes from "./gatewaySettingsRoutes";
+import asaasRoutes from "./asaasRoutes";
+import asaasWebhookRoutes from "./asaasWebhookRoutes";
 import docsRoutes from "./docsRoutes";
 import websiteRoutes from "./websiteRoutes";
 
@@ -97,6 +100,7 @@ routes.use(chatBotRoutes);
 routes.use("/webhook", metaWebhookRoutes);
 routes.use(metaOAuthRoutes); // OAuth callback (público, sem autenticação)
 routes.use("/webhook", webHookRoutes);
+routes.use("/webhook", asaasWebhookRoutes);
 routes.use(subScriptionRoutes);
 routes.use(invoiceRoutes);
 routes.use(versionRouter);
@@ -120,6 +124,8 @@ routes.use("/api-docs", docsRoutes);
 routes.use(promptRoutes);
 routes.use(statisticsRoutes);
 routes.use(companySettingsRoutes);
+routes.use(gatewaySettingsRoutes);
+routes.use(asaasRoutes);
 routes.use(scheduleMessageRoutes);
 routes.use(flowBuilderRoutes);
 routes.use(transcribeRoutes);

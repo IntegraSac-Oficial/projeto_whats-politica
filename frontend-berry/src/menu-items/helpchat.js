@@ -32,7 +32,9 @@ import {
   IconCode,
   IconPlugConnected,
   IconBuildingSkyscraper,
-  IconRobot
+  IconRobot,
+  IconCash,
+  IconFileInvoice
 } from '@tabler/icons-react';
 
 // ==============================|| MENU ITEMS - GERÊNCIA ||============================== //
@@ -303,7 +305,8 @@ export const helpchatAdmin = {
           type: 'item',
           url: '/helpchat/admin-connections',
           icon: IconServer,
-          breadcrumbs: false
+          breadcrumbs: false,
+          superOnly: true
         },
 
         {
@@ -328,7 +331,26 @@ export const helpchatAdmin = {
           type: 'item',
           url: '/helpchat/companies',
           icon: IconBuildingSkyscraper,
-          breadcrumbs: false
+          breadcrumbs: false,
+          superOnly: true
+        },
+        {
+          id: 'hc-gateway-settings',
+          title: 'Gateway de Pagamento',
+          type: 'item',
+          url: '/helpchat/gateway-settings',
+          icon: IconCash,
+          breadcrumbs: false,
+          superOnly: true
+        },
+        {
+          id: 'hc-invoices-admin',
+          title: 'Faturas',
+          type: 'item',
+          url: '/helpchat/invoices-admin',
+          icon: IconFileInvoice,
+          breadcrumbs: false,
+          superOnly: true
         }
       ]
     }

@@ -8,6 +8,7 @@ import ShowInvoceService from "../services/InvoicesService/ShowInvoiceService";
 import UpdateInvoiceService from "../services/InvoicesService/UpdateInvoiceService";
 import DeleteInvoiceService from "../services/InvoicesService/DeleteInvoiceService";
 import CreateInvoiceService from "../services/InvoicesService/CreateInvoiceService";
+import User from "../models/User";
 
 type IndexQuery = {
   searchParam: string;
@@ -41,9 +42,13 @@ type UpdateInvoiceData = {
 export const index = async (req: Request, res: Response): Promise<Response> => {
   const { searchParam, pageNumber } = req.query as IndexQuery;
 
+  const requestUser = await User.findByPk(req.user.id);
+  const companyId = requestUser?.super ? undefined : req.user.companyId;
+
   const { invoices, count, hasMore } = await ListInvoicesServices({
     searchParam,
-    pageNumber
+    pageNumber,
+    companyId
   });
 
   return res.json({ invoices, count, hasMore });

@@ -188,6 +188,14 @@ export const webhook = async (
 
         const invoiceID = solicitacaoPagador.replace("#Fatura:", "");
         const invoices = await Invoices.findByPk(invoiceID);
+
+        if (!invoices) return;
+
+        // Only process invoices that belong to Gerencianet (or have no gateway set)
+        if (invoices.paymentGateway && invoices.paymentGateway !== "gerencianet") {
+          return;
+        }
+
         const companyId = invoices.companyId;
         const company = await Company.findByPk(companyId);
 

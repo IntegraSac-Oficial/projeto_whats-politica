@@ -11,6 +11,7 @@ import * as RabbitMQModule from "./rabbitmq";
 import setupViewsRefresh from "./jobs/DashboardViewsRefreshJob";
 import { scheduleDiskUsageCacheUpdate } from "./jobs/UpdateDiskUsageCacheJob";
 import { FlowExecutionCleanupJob } from "./jobs/FlowExecutionCleanupJob";
+import PreExpirationNotificationJob from "./jobs/PreExpirationNotificationJob";
 import sequelize from "./database";
 import { initUserMonitorQueues } from "./userMonitor";
 import cron from "node-cron";
@@ -83,6 +84,17 @@ let server;
       }
     });
     logger.info("✅ Cleanup job de FlowExecution agendado (executa a cada hora)");
+
+    // Setup pre-expiration notification job (runs daily at 09:00)
+    cron.schedule("0 9 * * *", async () => {
+      logger.info("⏰ Executando job de notificação pré-expiração...");
+      try {
+        await PreExpirationNotificationJob.run();
+      } catch (error) {
+        logger.error("❌ Erro no job de notificação pré-expiração:", error);
+      }
+    });
+    logger.info("✅ Job de notificação pré-expiração agendado (executa diariamente às 09:00)");
 
     // Run cleanup job once on startup (after 5 minutes)
     setTimeout(async () => {

@@ -1,5 +1,6 @@
 import { useState, useCallback, useRef, useEffect, useMemo, forwardRef, useImperativeHandle } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
+import { enqueueSnackbar } from 'notistack';
 
 // material-ui
 import { useTheme, useColorScheme } from '@mui/material/styles';
@@ -52,7 +53,10 @@ import ReactFlow, {
   Panel,
   MarkerType,
   Handle,
-  Position
+  Position,
+  BaseEdge,
+  getSmoothStepPath,
+  EdgeLabelRenderer
 } from 'reactflow';
 import 'reactflow/dist/style.css';
 import './flowbuilder.css';
@@ -69,6 +73,7 @@ import {
   IconFocusCentered,
   IconTrash,
   IconCopy,
+  IconCopyPlus,
   IconDownload,
   IconUpload,
   IconSettings,
@@ -260,7 +265,7 @@ const ALL_NODES = NODE_CATEGORIES.flatMap(cat => cat.nodes);
 
 // ==============================|| CUSTOM NODE COMPONENT ||============================== //
 
-const CustomNode = ({ data, selected }) => {
+const CustomNode = ({ id, data, selected }) => {
   const theme = useTheme();
   const nodeConfig = ALL_NODES.find(n => n.type === data.nodeType) || { color: '#666', icon: IconMessage };
   const NodeIcon = nodeConfig.icon;
@@ -294,6 +299,47 @@ const CustomNode = ({ data, selected }) => {
   
   return (
     <>
+      {/* Action buttons - floating above node, visible on hover */}
+      {!isStartNode && (
+        <Stack
+          className="node-actions"
+          direction="row"
+          spacing={0.25}
+          sx={{
+            position: 'absolute',
+            top: -36,
+            right: 0,
+            opacity: 0,
+            transition: 'opacity 0.2s ease',
+            zIndex: 10,
+            bgcolor: 'background.paper',
+            borderRadius: 1,
+            boxShadow: theme.shadows[3],
+            p: 0.25
+          }}
+        >
+          <Tooltip title="Duplicar (Ctrl+D)" placement="top">
+            <IconButton
+              size="small"
+              onClick={(e) => { e.stopPropagation(); data.onDuplicate?.(id); }}
+              sx={{ width: 26, height: 26 }}
+            >
+              <IconCopyPlus size={14} />
+            </IconButton>
+          </Tooltip>
+          <Tooltip title="Excluir (Del)" placement="top">
+            <IconButton
+              size="small"
+              color="error"
+              onClick={(e) => { e.stopPropagation(); data.onDelete?.(id); }}
+              sx={{ width: 26, height: 26 }}
+            >
+              <IconTrash size={14} />
+            </IconButton>
+          </Tooltip>
+        </Stack>
+      )}
+
       {/* Input Handle - not for start nodes */}
       {!isStartNode && (
         <Handle
@@ -2069,10 +2115,57 @@ const nodeTypes = {
 // ==============================|| EDGE STYLES ||============================== //
 
 const defaultEdgeOptions = {
-  type: 'smoothstep',
+  type: 'deletable',
   animated: true,
   style: { strokeWidth: 2 },
   markerEnd: { type: MarkerType.ArrowClosed }
+};
+
+// ==============================|| CUSTOM EDGE WITH DELETE BUTTON ||============================== //
+
+const DeletableEdge = ({ id, sourceX, sourceY, targetX, targetY, sourcePosition, targetPosition, style, markerEnd, selected }) => {
+  const [edgePath, labelX, labelY] = getSmoothStepPath({ sourceX, sourceY, targetX, targetY, sourcePosition, targetPosition });
+
+  return (
+    <>
+      <BaseEdge path={edgePath} markerEnd={markerEnd} style={style} />
+      {selected && (
+        <EdgeLabelRenderer>
+          <div
+            style={{
+              position: 'absolute',
+              transform: `translate(-50%, -50%) translate(${labelX}px,${labelY}px)`,
+              pointerEvents: 'all',
+              zIndex: 10
+            }}
+          >
+            <IconButton
+              size="small"
+              onClick={(e) => {
+                e.stopPropagation();
+                // Dispatch a custom event to delete this edge
+                document.dispatchEvent(new CustomEvent('deleteEdge', { detail: { edgeId: id } }));
+              }}
+              sx={{
+                width: 22,
+                height: 22,
+                bgcolor: 'error.main',
+                color: '#fff',
+                '&:hover': { bgcolor: 'error.dark' },
+                boxShadow: 2
+              }}
+            >
+              <IconX size={12} />
+            </IconButton>
+          </div>
+        </EdgeLabelRenderer>
+      )}
+    </>
+  );
+};
+
+const edgeTypes = {
+  deletable: DeletableEdge
 };
 
 // ==============================|| NODES PANEL ||============================== //
@@ -2186,6 +2279,7 @@ const FlowCanvas = forwardRef(({ flow, onSave, onEditNode, onSavingChange }, ref
   const [testInput, setTestInput] = useState('');
   const [isTesting, setIsTesting] = useState(false);
   const [currentNodeId, setCurrentNodeId] = useState(null);
+  const [copiedNodes, setCopiedNodes] = useState([]);
 
   // Reactive background color based on theme
   const flowBackground = useMemo(() => {
@@ -2612,6 +2706,16 @@ const FlowCanvas = forwardRef(({ flow, onSave, onEditNode, onSavingChange }, ref
     if (!nodeData) return;
 
     const { type, label, color } = JSON.parse(nodeData);
+
+    // Prevent adding a second start node
+    if (type === 'start') {
+      const hasStart = nodes.some(n => n.data.nodeType === 'start');
+      if (hasStart) {
+        enqueueSnackbar('Só pode existir um nó de início', { variant: 'warning' });
+        return;
+      }
+    }
+
     const position = project({
       x: event.clientX - reactFlowWrapper.current.getBoundingClientRect().left,
       y: event.clientY - reactFlowWrapper.current.getBoundingClientRect().top
@@ -2629,7 +2733,7 @@ const FlowCanvas = forwardRef(({ flow, onSave, onEditNode, onSavingChange }, ref
     };
 
     setNodes((nds) => [...nds, newNode]);
-  }, [project, setNodes]);
+  }, [project, setNodes, nodes]);
 
   // Handle node double click to edit
   const onNodeDoubleClick = useCallback((event, node) => {
@@ -2638,13 +2742,159 @@ const FlowCanvas = forwardRef(({ flow, onSave, onEditNode, onSavingChange }, ref
 
   // Handle node delete
   const onNodesDelete = useCallback((deletedNodes) => {
-    // Prevent deleting start node
     const hasStart = deletedNodes.some(n => n.data.nodeType === 'start');
     if (hasStart) {
-      console.warn('Não é possível excluir o nó de início');
+      enqueueSnackbar('Não é possível excluir o nó de início', { variant: 'warning' });
       return;
     }
   }, []);
+
+  // Delete a single node by id
+  const deleteNode = useCallback((nodeId) => {
+    setNodes((nds) => {
+      const node = nds.find(n => n.id === nodeId);
+      if (!node) return nds;
+      if (node.data.nodeType === 'start') {
+        enqueueSnackbar('Não é possível excluir o nó de início', { variant: 'warning' });
+        return nds;
+      }
+      return nds.filter(n => n.id !== nodeId);
+    });
+    setEdges((eds) => eds.filter(e => e.source !== nodeId && e.target !== nodeId));
+    enqueueSnackbar('Nó excluído', { variant: 'success', autoHideDuration: 2000 });
+  }, [setNodes, setEdges]);
+
+  // Duplicate a single node by id
+  const duplicateNode = useCallback((nodeId) => {
+    setNodes((nds) => {
+      const original = nds.find(n => n.id === nodeId);
+      if (!original) return nds;
+      if (original.data.nodeType === 'start') {
+        enqueueSnackbar('Não é possível duplicar o nó de início', { variant: 'warning' });
+        return nds;
+      }
+      const newNode = {
+        ...original,
+        id: `${original.data.nodeType}-${Date.now()}`,
+        position: { x: original.position.x + 50, y: original.position.y + 50 },
+        selected: false,
+        data: { ...original.data, label: `${original.data.label} (Cópia)` }
+      };
+      return [...nds, newNode];
+    });
+    enqueueSnackbar('Nó duplicado', { variant: 'success', autoHideDuration: 2000 });
+  }, [setNodes]);
+
+  // Delete selected nodes
+  const deleteSelectedNodes = useCallback(() => {
+    const selected = nodes.filter(n => n.selected);
+    if (selected.length === 0) return;
+    const hasStart = selected.some(n => n.data.nodeType === 'start');
+    if (hasStart) {
+      enqueueSnackbar('Não é possível excluir o nó de início', { variant: 'warning' });
+    }
+    const toDelete = selected.filter(n => n.data.nodeType !== 'start').map(n => n.id);
+    if (toDelete.length === 0) return;
+    setNodes((nds) => nds.filter(n => !toDelete.includes(n.id)));
+    setEdges((eds) => eds.filter(e => !toDelete.includes(e.source) && !toDelete.includes(e.target)));
+    enqueueSnackbar(`${toDelete.length} nó(s) excluído(s)`, { variant: 'success', autoHideDuration: 2000 });
+  }, [nodes, setNodes, setEdges]);
+
+  // Copy selected nodes
+  const copySelectedNodes = useCallback(() => {
+    const selected = nodes.filter(n => n.selected);
+    if (selected.length === 0) {
+      enqueueSnackbar('Selecione pelo menos um nó para copiar', { variant: 'warning' });
+      return;
+    }
+    setCopiedNodes(selected);
+    enqueueSnackbar(`${selected.length} nó(s) copiado(s)`, { variant: 'info', autoHideDuration: 2000 });
+  }, [nodes]);
+
+  // Paste copied nodes
+  const pasteNodes = useCallback(() => {
+    if (copiedNodes.length === 0) {
+      enqueueSnackbar('Nenhum nó copiado', { variant: 'warning' });
+      return;
+    }
+    const newNodes = copiedNodes.map((node) => {
+      if (node.data.nodeType === 'start' && nodes.some(n => n.data.nodeType === 'start')) {
+        return null;
+      }
+      return {
+        ...node,
+        id: `${node.data.nodeType}-${Date.now()}-${Math.random().toString(36).substr(2, 5)}`,
+        position: { x: node.position.x + 50, y: node.position.y + 50 },
+        selected: false,
+        data: { ...node.data, label: `${node.data.label} (Cópia)` }
+      };
+    }).filter(Boolean);
+    if (newNodes.length > 0) {
+      setNodes((nds) => [...nds, ...newNodes]);
+      enqueueSnackbar(`${newNodes.length} nó(s) colado(s)`, { variant: 'success', autoHideDuration: 2000 });
+    }
+  }, [copiedNodes, nodes, setNodes]);
+
+  // Inject action callbacks into node data
+  const nodesWithActions = useMemo(() => {
+    return nodes.map(n => ({
+      ...n,
+      data: { ...n.data, onDelete: deleteNode, onDuplicate: duplicateNode }
+    }));
+  }, [nodes, deleteNode, duplicateNode]);
+
+  // Keyboard shortcuts
+  useEffect(() => {
+    const handleKeyDown = (e) => {
+      // Ignore when typing in inputs
+      if (['INPUT', 'TEXTAREA', 'SELECT'].includes(e.target.tagName)) return;
+      if (e.target.isContentEditable) return;
+
+      if ((e.key === 'Delete' || e.key === 'Backspace') && !e.ctrlKey && !e.metaKey) {
+        e.preventDefault();
+        // Delete selected nodes
+        deleteSelectedNodes();
+        // Delete selected edges
+        const selectedEdges = edges.filter(e => e.selected);
+        if (selectedEdges.length > 0) {
+          const edgeIds = selectedEdges.map(e => e.id);
+          setEdges((eds) => eds.filter(e => !edgeIds.includes(e.id)));
+          enqueueSnackbar(`${selectedEdges.length} conexão(ões) excluída(s)`, { variant: 'success', autoHideDuration: 2000 });
+        }
+      }
+      if ((e.ctrlKey || e.metaKey) && e.key === 'c') {
+        e.preventDefault();
+        copySelectedNodes();
+      }
+      if ((e.ctrlKey || e.metaKey) && e.key === 'v') {
+        e.preventDefault();
+        pasteNodes();
+      }
+      if ((e.ctrlKey || e.metaKey) && e.key === 'd') {
+        e.preventDefault();
+        const selected = nodes.filter(n => n.selected);
+        if (selected.length === 1) {
+          duplicateNode(selected[0].id);
+        } else if (selected.length > 1) {
+          copySelectedNodes();
+          setTimeout(() => pasteNodes(), 50);
+        }
+      }
+    };
+    document.addEventListener('keydown', handleKeyDown);
+    return () => document.removeEventListener('keydown', handleKeyDown);
+  }, [deleteSelectedNodes, copySelectedNodes, pasteNodes, duplicateNode, nodes, edges, setEdges]);
+
+  // Listen for edge delete events from custom edge component
+  useEffect(() => {
+    const handleDeleteEdge = (e) => {
+      const { edgeId } = e.detail;
+      setEdges((eds) => eds.filter(edge => edge.id !== edgeId));
+      enqueueSnackbar('Conexão excluída', { variant: 'success', autoHideDuration: 2000 });
+    };
+    document.addEventListener('deleteEdge', handleDeleteEdge);
+    return () => document.removeEventListener('deleteEdge', handleDeleteEdge);
+  }, [setEdges]);
 
   // Center on start node
   const handleCenterStart = () => {
@@ -2697,7 +2947,7 @@ const FlowCanvas = forwardRef(({ flow, onSave, onEditNode, onSavingChange }, ref
       >
         <ReactFlow
           key={`flow-${mode}`}
-          nodes={nodes}
+          nodes={nodesWithActions}
           edges={edges}
           onNodesChange={onNodesChange}
           onEdgesChange={onEdgesChange}
@@ -2707,11 +2957,13 @@ const FlowCanvas = forwardRef(({ flow, onSave, onEditNode, onSavingChange }, ref
           onNodeDoubleClick={onNodeDoubleClick}
           onNodesDelete={onNodesDelete}
           nodeTypes={nodeTypes}
+          edgeTypes={edgeTypes}
           defaultEdgeOptions={defaultEdgeOptions}
           fitView
           snapToGrid
           snapGrid={[15, 15]}
-          deleteKeyCode={['Backspace', 'Delete']}
+          deleteKeyCode={null}
+          multiSelectionKeyCode="Shift"
           proOptions={{ hideAttribution: true }}
           style={{ 
             background: flowBackground
@@ -3103,6 +3355,13 @@ const FlowBuilderContent = () => {
   const onDragStart = (event, node) => {
     event.dataTransfer.setData('application/reactflow', JSON.stringify(node));
     event.dataTransfer.effectAllowed = 'move';
+    // Create a small drag preview instead of the default ghost image
+    const dragPreview = document.createElement('div');
+    dragPreview.textContent = node.label;
+    dragPreview.style.cssText = 'position:absolute;top:-1000px;padding:8px 16px;border-radius:8px;font-size:13px;font-weight:600;color:#fff;background:' + (node.color || '#666');
+    document.body.appendChild(dragPreview);
+    event.dataTransfer.setDragImage(dragPreview, 0, 0);
+    requestAnimationFrame(() => document.body.removeChild(dragPreview));
   };
 
   // ConfigDrawer handlers
@@ -3119,6 +3378,9 @@ const FlowBuilderContent = () => {
   const handleSaveNode = useCallback((formData) => {
     if (!editingNode || !canvasRef.current) return;
     canvasRef.current.updateNode(editingNode.id, formData);
+    setConfigDrawerOpen(false);
+    setEditingNode(null);
+    enqueueSnackbar('Nó salvo com sucesso!', { variant: 'success', autoHideDuration: 2000 });
   }, [editingNode]);
 
   if (loadingFlow) {

@@ -28,6 +28,8 @@ import DialogActions from '@mui/material/DialogActions';
 import Switch from '@mui/material/Switch';
 import FormControlLabel from '@mui/material/FormControlLabel';
 import CircularProgress from '@mui/material/CircularProgress';
+import Snackbar from '@mui/material/Snackbar';
+import Alert from '@mui/material/Alert';
 import { useTheme, alpha } from '@mui/material/styles';
 
 // project imports
@@ -38,12 +40,20 @@ import api from 'services/api';
 import { gridSpacing } from 'store/constant';
 
 // assets
+import MenuItem from '@mui/material/MenuItem';
+import Select from '@mui/material/Select';
+import InputLabel from '@mui/material/InputLabel';
+import FormControl from '@mui/material/FormControl';
 import {
   IconBuildingSkyscraper, IconSearch, IconPlus, IconEdit, IconTrash,
   IconUsers, IconCreditCard, IconCalendarEvent, IconClock,
   IconCheck, IconX, IconEye, IconEyeOff, IconRefresh,
-  IconDatabase, IconAlertTriangle
+  IconDatabase, IconAlertTriangle,
+  IconCloudUpload, IconCash, IconRepeat, IconBell
 } from '@tabler/icons-react';
+import { syncCompanyAsaas, notifyCompanyExpiring, notifyAllExpiring } from 'services/asaasApi';
+import ChargeDialog from './ChargeDialog';
+import SubscriptionDialog from './SubscriptionDialog';
 
 // ==============================|| REDUCER ||============================== //
 
@@ -126,21 +136,36 @@ function DiskUsageBar({ usage }) {
 // ==============================|| COMPANY MODAL ||============================== //
 
 function CompanyModal({ open, onClose, companyId, onSaved }) {
-  const [form, setForm] = useState({ name: '', email: '', passwordDefault: '', status: true, phone: '' });
+  const [form, setForm] = useState({ name: '', email: '', passwordDefault: '', status: true, phone: '', planId: '', dueDate: '', recurrence: '', document: '' });
   const [showPwd, setShowPwd] = useState(false);
   const [saving, setSaving] = useState(false);
   const [loadingData, setLoadingData] = useState(false);
+  const [plans, setPlans] = useState([]);
+
+  useEffect(() => {
+    api.get('/plans/list').then(({ data }) => setPlans(data || [])).catch(() => {});
+  }, []);
 
   useEffect(() => {
     if (!open) return;
     if (companyId) {
       setLoadingData(true);
       api.get(`/companies/listPlan/${companyId}`)
-        .then(({ data }) => setForm({ name: data.name || '', email: data.email || '', passwordDefault: '', status: data.status ?? true, phone: data.phone || '' }))
+        .then(({ data }) => setForm({
+          name: data.name || '',
+          email: data.email || '',
+          passwordDefault: '',
+          status: data.status ?? true,
+          phone: data.phone || '',
+          planId: data.planId || data.plan?.id || '',
+          dueDate: data.dueDate ? data.dueDate.substring(0, 10) : '',
+          recurrence: data.recurrence || '',
+          document: data.document || ''
+        }))
         .catch(() => {})
         .finally(() => setLoadingData(false));
     } else {
-      setForm({ name: '', email: '', passwordDefault: '', status: true, phone: '' });
+      setForm({ name: '', email: '', passwordDefault: '', status: true, phone: '', planId: '', dueDate: '', recurrence: '', document: '' });
     }
   }, [open, companyId]);
 
@@ -148,10 +173,12 @@ function CompanyModal({ open, onClose, companyId, onSaved }) {
     if (!form.name.trim() || !form.email.trim()) return;
     setSaving(true);
     try {
+      const payload = { ...form };
+      if (payload.dueDate === '') payload.dueDate = null;
       if (companyId) {
-        await api.put(`/companies/${companyId}`, form);
+        await api.put(`/companies/${companyId}`, payload);
       } else {
-        await api.post('/companies', { ...form, password: form.passwordDefault });
+        await api.post('/companies', { ...payload, password: payload.passwordDefault });
       }
       onSaved?.();
       onClose();
@@ -163,7 +190,7 @@ function CompanyModal({ open, onClose, companyId, onSaved }) {
   };
 
   return (
-    <Dialog open={open} onClose={onClose} maxWidth="xs" fullWidth>
+    <Dialog open={open} onClose={onClose} maxWidth="sm" fullWidth>
       <DialogTitle sx={{ pb: 1 }}>
         <Stack direction="row" alignItems="center" spacing={1}>
           <IconBuildingSkyscraper size={20} stroke={1.5} />
@@ -173,13 +200,14 @@ function CompanyModal({ open, onClose, companyId, onSaved }) {
       <DialogContent dividers>
         {loadingData ? (
           <Stack spacing={2} sx={{ py: 2 }}>
-            {[1, 2, 3].map(i => <Skeleton key={i} variant="rounded" height={40} />)}
+            {[1, 2, 3, 4, 5].map(i => <Skeleton key={i} variant="rounded" height={40} />)}
           </Stack>
         ) : (
           <Stack spacing={2} sx={{ pt: 1 }}>
             <TextField label="Nome" size="small" fullWidth required value={form.name} onChange={e => setForm(p => ({ ...p, name: e.target.value }))} />
             <TextField label="E-mail" size="small" fullWidth required type="email" value={form.email} onChange={e => setForm(p => ({ ...p, email: e.target.value }))} />
             <TextField label="Telefone" size="small" fullWidth value={form.phone} onChange={e => setForm(p => ({ ...p, phone: e.target.value }))} />
+            <TextField label="CNPJ/CPF" size="small" fullWidth value={form.document} onChange={e => setForm(p => ({ ...p, document: e.target.value }))} />
             <TextField
               label="Senha Padrão" size="small" fullWidth
               type={showPwd ? 'text' : 'password'}
@@ -197,6 +225,30 @@ function CompanyModal({ open, onClose, companyId, onSaved }) {
                 }
               }}
             />
+            <FormControl size="small" fullWidth>
+              <InputLabel>Plano</InputLabel>
+              <Select label="Plano" value={form.planId} onChange={e => setForm(p => ({ ...p, planId: e.target.value }))}>
+                {plans.map(plan => (
+                  <MenuItem key={plan.id} value={plan.id}>{plan.name}</MenuItem>
+                ))}
+              </Select>
+            </FormControl>
+            <TextField
+              label="Data de Vencimento" size="small" fullWidth type="date"
+              value={form.dueDate}
+              onChange={e => setForm(p => ({ ...p, dueDate: e.target.value }))}
+              slotProps={{ inputLabel: { shrink: true } }}
+            />
+            <FormControl size="small" fullWidth>
+              <InputLabel>Recorrência</InputLabel>
+              <Select label="Recorrência" value={form.recurrence} onChange={e => setForm(p => ({ ...p, recurrence: e.target.value }))}>
+                <MenuItem value="MENSAL">Mensal</MenuItem>
+                <MenuItem value="BIMESTRAL">Bimestral</MenuItem>
+                <MenuItem value="TRIMESTRAL">Trimestral</MenuItem>
+                <MenuItem value="SEMESTRAL">Semestral</MenuItem>
+                <MenuItem value="ANUAL">Anual</MenuItem>
+              </Select>
+            </FormControl>
             <FormControlLabel
               control={<Switch checked={form.status} onChange={e => setForm(p => ({ ...p, status: e.target.checked }))} color="primary" />}
               label="Ativo"
@@ -255,6 +307,15 @@ export default function CompaniesPage() {
   const [selectedId, setSelectedId] = useState(null);
   const [confirmOpen, setConfirmOpen] = useState(false);
   const [deletingCompany, setDeletingCompany] = useState(null);
+
+  // Asaas dialog states
+  const [chargeDialogOpen, setChargeDialogOpen] = useState(false);
+  const [subscriptionDialogOpen, setSubscriptionDialogOpen] = useState(false);
+  const [selectedCompany, setSelectedCompany] = useState(null);
+  const [syncingId, setSyncingId] = useState(null);
+  const [notifyingId, setNotifyingId] = useState(null);
+  const [notifyingAll, setNotifyingAll] = useState(false);
+  const [snackbar, setSnackbar] = useState({ open: false, message: '', severity: 'success' });
 
   // Fetch companies
   const fetchCompanies = useCallback(async (page = 1, search = searchParam) => {
@@ -319,6 +380,46 @@ export default function CompaniesPage() {
   const handleEdit = (id) => { setSelectedId(id); setModalOpen(true); };
   const handleNew = () => { setSelectedId(null); setModalOpen(true); };
 
+  const handleSyncAsaas = async (company) => {
+    setSyncingId(company.id);
+    try {
+      const updated = await syncCompanyAsaas(company.id);
+      dispatch({ type: 'UPDATE', payload: { ...company, asaasCustomerId: updated.asaasCustomerId } });
+      setSnackbar({ open: true, message: `Empresa "${company.name}" sincronizada com o Asaas!`, severity: 'success' });
+    } catch (err) {
+      const msg = err?.response?.data?.error || err?.response?.data?.message || 'Erro ao sincronizar com o Asaas.';
+      setSnackbar({ open: true, message: msg, severity: 'error' });
+    } finally {
+      setSyncingId(null);
+    }
+  };
+
+  const handleNotifyOne = async (company) => {
+    setNotifyingId(company.id);
+    try {
+      const result = await notifyCompanyExpiring(company.id);
+      setSnackbar({ open: true, message: result.message, severity: 'success' });
+    } catch (err) {
+      const msg = err?.response?.data?.error || 'Erro ao enviar notificação.';
+      setSnackbar({ open: true, message: msg, severity: 'error' });
+    } finally {
+      setNotifyingId(null);
+    }
+  };
+
+  const handleNotifyAll = async () => {
+    setNotifyingAll(true);
+    try {
+      const result = await notifyAllExpiring();
+      setSnackbar({ open: true, message: result.message, severity: 'success' });
+    } catch (err) {
+      const msg = err?.response?.data?.error || 'Erro ao enviar notificações.';
+      setSnackbar({ open: true, message: msg, severity: 'error' });
+    } finally {
+      setNotifyingAll(false);
+    }
+  };
+
   // Sort
   const sorted = useMemo(() => {
     if (!companies.length) return [];
@@ -376,7 +477,8 @@ export default function CompaniesPage() {
     { id: 'createdAt', label: 'Criação', width: 100, align: 'center' },
     { id: 'dueDate', label: 'Vencimento', width: 110, align: 'center' },
     { id: 'lastLogin', label: 'Último Login', width: 130, align: 'center' },
-    { id: 'disk', label: 'Disco', width: 160 }
+    { id: 'disk', label: 'Disco', width: 160 },
+    { id: 'asaas', label: 'Asaas', width: 120, align: 'center' }
   ];
 
   return (
@@ -389,6 +491,23 @@ export default function CompaniesPage() {
         onClose={() => { setConfirmOpen(false); setDeletingCompany(null); }}
         onConfirm={handleDelete}
       />
+      <ChargeDialog
+        open={chargeDialogOpen}
+        onClose={() => { setChargeDialogOpen(false); setSelectedCompany(null); }}
+        company={selectedCompany}
+        onSuccess={(msg) => setSnackbar({ open: true, message: msg, severity: 'success' })}
+      />
+      <SubscriptionDialog
+        open={subscriptionDialogOpen}
+        onClose={() => { setSubscriptionDialogOpen(false); setSelectedCompany(null); }}
+        company={selectedCompany}
+        onSuccess={(msg) => setSnackbar({ open: true, message: msg, severity: 'success' })}
+      />
+      <Snackbar open={snackbar.open} autoHideDuration={6000} onClose={() => setSnackbar(p => ({ ...p, open: false }))} anchorOrigin={{ vertical: 'bottom', horizontal: 'right' }}>
+        <Alert onClose={() => setSnackbar(p => ({ ...p, open: false }))} severity={snackbar.severity} variant="filled" sx={{ width: '100%' }}>
+          {snackbar.message}
+        </Alert>
+      </Snackbar>
 
       <MainCard
         title={
@@ -400,6 +519,17 @@ export default function CompaniesPage() {
         }
         secondary={
           <Stack direction="row" spacing={1}>
+            <Tooltip title="Notificar empresas vencendo/vencidas" arrow>
+              <Button
+                variant="outlined" size="small" color="warning"
+                startIcon={notifyingAll ? <CircularProgress size={14} /> : <IconBell size={16} stroke={1.5} />}
+                onClick={handleNotifyAll}
+                disabled={notifyingAll}
+                sx={{ borderRadius: 2 }}
+              >
+                Notificar Vencendo
+              </Button>
+            </Tooltip>
             <Tooltip title="Atualizar" arrow>
               <IconButton size="small" onClick={handleRefresh} sx={{ borderRadius: 2 }}>
                 <IconRefresh size={18} stroke={1.5} />
@@ -468,7 +598,7 @@ export default function CompaniesPage() {
                     ) : col.label}
                   </TableCell>
                 ))}
-                <TableCell align="center" sx={{ fontWeight: 600, fontSize: '0.78rem', width: 90, bgcolor: alpha(theme.palette.primary.main, 0.04) }}>
+                <TableCell align="center" sx={{ fontWeight: 600, fontSize: '0.78rem', width: 180, bgcolor: alpha(theme.palette.primary.main, 0.04) }}>
                   Ações
                 </TableCell>
               </TableRow>
@@ -528,7 +658,54 @@ export default function CompaniesPage() {
                     <TableCell align="center" sx={{ fontSize: '0.72rem', color: 'text.secondary' }}>{formatDateTime(company.lastLogin)}</TableCell>
                     <TableCell><DiskUsageBar usage={diskUsage[company.id]} /></TableCell>
                     <TableCell align="center">
+                      <Chip
+                        size="small"
+                        label={company.asaasCustomerId ? 'Sincronizado' : 'Não sincronizado'}
+                        color={company.asaasCustomerId ? 'success' : 'default'}
+                        variant="outlined"
+                        sx={{ height: 22, fontSize: '0.7rem', fontWeight: 500, borderRadius: 1 }}
+                      />
+                    </TableCell>
+                    <TableCell align="center">
                       <Stack direction="row" spacing={0.25} justifyContent="center">
+                        {company.asaasCustomerId ? (
+                          <Tooltip title="Sincronizado ✓" arrow>
+                            <span>
+                              <IconButton size="small" disabled sx={{ color: 'success.main' }}>
+                                <IconCheck size={16} stroke={1.5} />
+                              </IconButton>
+                            </span>
+                          </Tooltip>
+                        ) : (
+                          <Tooltip title="Criar no Asaas" arrow>
+                            <span>
+                              <IconButton size="small" onClick={() => handleSyncAsaas(company)} disabled={syncingId === company.id} sx={{ color: 'info.main' }}>
+                                {syncingId === company.id ? <CircularProgress size={14} /> : <IconCloudUpload size={16} stroke={1.5} />}
+                              </IconButton>
+                            </span>
+                          </Tooltip>
+                        )}
+                        <Tooltip title={company.asaasCustomerId ? 'Gerar Cobrança' : 'Sincronize com o Asaas primeiro'} arrow>
+                          <span>
+                            <IconButton size="small" disabled={!company.asaasCustomerId} onClick={() => { setSelectedCompany(company); setChargeDialogOpen(true); }} sx={{ color: 'warning.main' }}>
+                              <IconCash size={16} stroke={1.5} />
+                            </IconButton>
+                          </span>
+                        </Tooltip>
+                        <Tooltip title={company.asaasCustomerId ? 'Criar Assinatura' : 'Sincronize com o Asaas primeiro'} arrow>
+                          <span>
+                            <IconButton size="small" disabled={!company.asaasCustomerId} onClick={() => { setSelectedCompany(company); setSubscriptionDialogOpen(true); }} sx={{ color: 'secondary.main' }}>
+                              <IconRepeat size={16} stroke={1.5} />
+                            </IconButton>
+                          </span>
+                        </Tooltip>
+                        <Tooltip title="Notificar via WhatsApp" arrow>
+                          <span>
+                            <IconButton size="small" onClick={() => handleNotifyOne(company)} disabled={notifyingId === company.id} sx={{ color: 'warning.main' }}>
+                              {notifyingId === company.id ? <CircularProgress size={14} /> : <IconBell size={16} stroke={1.5} />}
+                            </IconButton>
+                          </span>
+                        </Tooltip>
                         <Tooltip title="Editar" arrow>
                           <IconButton size="small" onClick={() => handleEdit(company.id)} sx={{ color: 'primary.main' }}>
                             <IconEdit size={16} stroke={1.5} />
