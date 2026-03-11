@@ -29,6 +29,8 @@ import Tab from '@mui/material/Tab';
 import TextField from '@mui/material/TextField';
 import Tooltip from '@mui/material/Tooltip';
 import Typography from '@mui/material/Typography';
+import Snackbar from '@mui/material/Snackbar';
+import Alert from '@mui/material/Alert';
 import { visuallyHidden } from '@mui/utils';
 
 // project imports
@@ -179,9 +181,9 @@ function QueueModal({ open, queue, onClose, onSave }) {
     if (!validate()) return;
     setSaving(true);
     try {
-      await onSave({ ...formData, id: queue?.id });
+      await onSave({ ...formData, color: formData.color?.toLowerCase(), ...(queue?.id ? { id: queue.id } : {}) });
     } catch (err) {
-      console.error('Error saving queue:', err);
+      // Error is handled by parent, just keep modal open
     } finally {
       setSaving(false);
     }
@@ -278,7 +280,7 @@ const reducer = (state, action) => {
 
 export default function QueuesPage() {
   const { user, socket } = useAuth();
-  const [queues, dispatch] = useReducer(reducer, []);
+  const [queues, queueDispatch] = useReducer(reducer, []);
   const [filteredQueues, setFilteredQueues] = useState([]);
   const [loading, setLoading] = useState(true);
   const [queueModalOpen, setQueueModalOpen] = useState(false);
@@ -289,13 +291,14 @@ export default function QueuesPage() {
   const [orderBy, setOrderBy] = useState('id');
   const [page, setPage] = useState(0);
   const [rowsPerPage, setRowsPerPage] = useState(10);
+  const [snackbar, setSnackbar] = useState({ open: false, message: '', severity: 'success' });
 
   const fetchQueues = useCallback(async () => {
     setLoading(true);
     try {
       const { data } = await api.get('/queue');
       const list = data || [];
-      dispatch({ type: 'LOAD_QUEUES', payload: list });
+      queueDispatch({ type: 'LOAD_QUEUES', payload: list });
       setFilteredQueues(list);
     } catch (err) {
       console.error('Error fetching queues:', err);
@@ -324,10 +327,10 @@ export default function QueuesPage() {
     if (!socket || !user?.companyId) return;
     const handleQueueEvent = (data) => {
       if (data.action === 'update' || data.action === 'create') {
-        dispatch({ type: 'UPDATE_QUEUE', payload: data.queue });
+        queueDispatch({ type: 'UPDATE_QUEUE', payload: data.queue });
       }
       if (data.action === 'delete') {
-        dispatch({ type: 'DELETE_QUEUE', payload: data.queueId });
+        queueDispatch({ type: 'DELETE_QUEUE', payload: data.queueId });
       }
     };
     socket.on(`company-${user.companyId}-queue`, handleQueueEvent);
@@ -358,12 +361,27 @@ export default function QueuesPage() {
       if (queueData.id) {
         await api.put(`/queue/${queueData.id}`, queueData);
       } else {
-        await api.post('/queue', queueData);
+        // Enviar com schedules e chatbots vazios (compatibilidade com backend)
+        await api.post('/queue', {
+          ...queueData,
+          schedules: [],
+          chatbots: [],
+          integrationId: '',
+          fileListId: ''
+        });
       }
       fetchQueues();
       handleCloseQueueModal();
+      setSnackbar({ open: true, message: queueData.id ? 'Departamento atualizado com sucesso' : 'Departamento criado com sucesso', severity: 'success' });
     } catch (err) {
       console.error('Error saving queue:', err);
+      const errorMsg = err?.response?.data?.error || err?.response?.data?.message || 'Erro ao salvar departamento';
+      const errorMessages = {
+        'ERR_QUEUE_NAME_ALREADY_EXISTS': 'Já existe um departamento com esse nome',
+        'ERR_QUEUE_DUPLICATED': 'Departamento duplicado',
+        'ERR_NO_PERMISSION': 'Sem permissão para esta ação'
+      };
+      setSnackbar({ open: true, message: errorMessages[errorMsg] || errorMsg, severity: 'error' });
       throw err;
     }
   };
@@ -375,8 +393,10 @@ export default function QueuesPage() {
       try {
         await api.delete(`/queue/${selectedQueue.id}`);
         fetchQueues();
+        setSnackbar({ open: true, message: 'Departamento excluído com sucesso', severity: 'success' });
       } catch (err) {
         console.error('Error deleting queue:', err);
+        setSnackbar({ open: true, message: 'Erro ao excluir departamento', severity: 'error' });
       }
     }
     setConfirmModalOpen(false);
@@ -489,6 +509,22 @@ export default function QueuesPage() {
         onClose={() => setConfirmModalOpen(false)}
         onConfirm={handleConfirmDelete}
       />
+
+      <Snackbar
+        open={snackbar.open}
+        autoHideDuration={4000}
+        onClose={() => setSnackbar(prev => ({ ...prev, open: false }))}
+        anchorOrigin={{ vertical: 'bottom', horizontal: 'right' }}
+      >
+        <Alert
+          onClose={() => setSnackbar(prev => ({ ...prev, open: false }))}
+          severity={snackbar.severity}
+          variant="filled"
+          sx={{ width: '100%' }}
+        >
+          {snackbar.message}
+        </Alert>
+      </Snackbar>
     </>
   );
 }

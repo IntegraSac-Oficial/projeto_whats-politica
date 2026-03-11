@@ -55,7 +55,7 @@ const formatPhone = (n) => {
   return n;
 };
 
-export default function ConnectionCard({ connection, statusImport, onEdit, onDelete, onQrCode, onDisconnect, onStartSession, onRequestNewQr }) {
+export default function ConnectionCard({ connection, statusImport, onEdit, onDelete, onQrCode, onDisconnect, onStartSession, onRequestNewQr, onRestart }) {
   const { colorScheme } = useColorScheme();
   const isDark = colorScheme === ThemeMode.DARK;
 
@@ -156,7 +156,10 @@ export default function ConnectionCard({ connection, statusImport, onEdit, onDel
                 </>
               )}
               {!isWebsite && ['CONNECTED', 'PAIRING', 'TIMEOUT'].includes(status) && (
-                <Tooltip title="Desconectar"><IconButton size="small" color="error" onClick={onDisconnect}><IconPlugConnectedX size={17} stroke={1.5} /></IconButton></Tooltip>
+                <>
+                  <Tooltip title="Reiniciar"><IconButton size="small" color="primary" onClick={onRestart}><IconRefresh size={17} stroke={1.5} /></IconButton></Tooltip>
+                  <Tooltip title="Desconectar"><IconButton size="small" color="error" onClick={onDisconnect}><IconPlugConnectedX size={17} stroke={1.5} /></IconButton></Tooltip>
+                </>
               )}
               <Tooltip title="Editar"><IconButton size="small" onClick={onEdit}><IconEdit size={17} stroke={1.5} /></IconButton></Tooltip>
               <Tooltip title="Excluir"><IconButton size="small" color="error" onClick={onDelete}><IconTrash size={17} stroke={1.5} /></IconButton></Tooltip>
@@ -176,5 +179,6 @@ ConnectionCard.propTypes = {
   onQrCode: PropTypes.func,
   onDisconnect: PropTypes.func,
   onStartSession: PropTypes.func,
-  onRequestNewQr: PropTypes.func
+  onRequestNewQr: PropTypes.func,
+  onRestart: PropTypes.func
 };

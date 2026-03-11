@@ -3,6 +3,7 @@ import PropTypes from 'prop-types';
 
 // material-ui
 import { useTheme } from '@mui/material/styles';
+import useMediaQuery from '@mui/material/useMediaQuery';
 import Box from '@mui/material/Box';
 import Stack from '@mui/material/Stack';
 import Typography from '@mui/material/Typography';
@@ -11,6 +12,10 @@ import OutlinedInput from '@mui/material/OutlinedInput';
 import Tooltip from '@mui/material/Tooltip';
 import Popover from '@mui/material/Popover';
 import CircularProgress from '@mui/material/CircularProgress';
+import Menu from '@mui/material/Menu';
+import MenuItem from '@mui/material/MenuItem';
+import ListItemIcon from '@mui/material/ListItemIcon';
+import ListItemText from '@mui/material/ListItemText';
 
 // project imports
 import useTextCorrector from 'hooks/useTextCorrector';
@@ -65,6 +70,7 @@ function ChatInputBar({
 }) {
   const theme = useTheme();
   const inputRef = useRef(null);
+  const downMD = useMediaQuery(theme.breakpoints.down('md'));
 
   // === Isolated message state (core perf fix) ===
   const [message, setMessage] = useState('');
@@ -257,7 +263,10 @@ function ChatInputBar({
   const handleEmojiOpen = useCallback((event) => setEmojiAnchorEl(event.currentTarget), []);
   const handleEmojiClose = useCallback(() => setEmojiAnchorEl(null), []);
 
-  // Attach is delegated to parent (opens modals that live in parent)
+  // Mobile actions menu state
+  const [mobileActionsAnchor, setMobileActionsAnchor] = useState(null);
+  const handleMobileActionsOpen = useCallback((event) => setMobileActionsAnchor(event.currentTarget), []);
+  const handleMobileActionsClose = useCallback(() => setMobileActionsAnchor(null), []);
 
 
   // Sync message when editing starts (from parent)
@@ -396,15 +405,16 @@ function ChatInputBar({
               <IconSend size={18} stroke={2} />
             </IconButton>
           </Stack>
-        ) : (
+        ) : downMD ? (
+          /* ===== MOBILE: single line [📎] [input] [🎤/send] ===== */
           <Stack
             direction="row"
-            spacing={1}
+            spacing={0.5}
             sx={{
               alignItems: 'flex-end',
               bgcolor: privateMessage ? 'rgba(255, 193, 7, 0.32)' : 'background.paper',
               borderRadius: 3,
-              p: 0.75,
+              p: 0.5,
               boxShadow: '0 1px 6px rgba(0,0,0,0.06)',
               border: '1px solid',
               borderColor: privateMessage ? 'warning.main' : 'divider',
@@ -412,14 +422,43 @@ function ChatInputBar({
               '&:focus-within': { borderColor: privateMessage ? 'warning.dark' : 'primary.light' }
             }}
           >
-            {/* Action icons */}
+            <IconButton size="small" onClick={handleMobileActionsOpen} sx={{ color: 'text.secondary', flexShrink: 0, mb: 0.25 }}>
+              <IconPaperclip size={22} stroke={1.5} />
+            </IconButton>
+            <OutlinedInput
+              fullWidth
+              inputRef={inputRef}
+              value={message}
+              onChange={handleMessageChange}
+              onKeyDown={handleKeyDown}
+              placeholder={privateMessage ? 'Privada...' : 'Mensagem...'}
+              disabled={ticket?.status === 'closed'}
+              multiline
+              maxRows={4}
+              sx={{
+                '& .MuiOutlinedInput-notchedOutline': { border: 'none' },
+                '& .MuiOutlinedInput-input': { py: 0.5, px: 0.5, fontSize: '0.875rem' },
+                '&.Mui-focused .MuiOutlinedInput-notchedOutline': { border: 'none' }
+              }}
+            />
+            {message.trim() && textCorrectorEnabled && (
+              <IconButton size="small" onClick={handleCorrectText} disabled={isCorrectingText} sx={{ flexShrink: 0, mb: 0.25, color: 'text.secondary' }}>
+                {isCorrectingText ? <CircularProgress size={16} /> : <IconWriting size={18} stroke={1.5} />}
+              </IconButton>
+            )}
+            <IconButton onClick={handleSendMessageInternal} sx={{ display: message.trim() ? 'flex' : 'none', width: 34, height: 34, mb: 0.25, flexShrink: 0, bgcolor: 'primary.main', color: 'primary.contrastText', borderRadius: 2, '&:hover': { bgcolor: 'primary.dark' } }}>
+              <IconSend size={18} stroke={2} />
+            </IconButton>
+            <IconButton onClick={handleStartRecording} disabled={ticket?.status === 'closed'} sx={{ display: message.trim() ? 'none' : 'flex', width: 34, height: 34, mb: 0.25, flexShrink: 0, bgcolor: 'primary.main', color: 'primary.contrastText', borderRadius: 2, '&:hover': { bgcolor: 'primary.dark' }, '&.Mui-disabled': { bgcolor: 'grey.200', color: 'grey.400' } }}>
+              <IconMicrophone size={18} stroke={2} />
+            </IconButton>
+          </Stack>
+        ) : (
+          /* ===== DESKTOP: single row [icons] [input] [send/mic] ===== */
+          <Stack direction="row" spacing={0.5} sx={{ alignItems: 'flex-end', bgcolor: privateMessage ? 'rgba(255, 193, 7, 0.32)' : 'background.paper', borderRadius: 3, p: 0.75, boxShadow: '0 1px 6px rgba(0,0,0,0.06)', border: '1px solid', borderColor: privateMessage ? 'warning.main' : 'divider', transition: 'border-color 0.2s, background-color 0.2s', '&:focus-within': { borderColor: privateMessage ? 'warning.dark' : 'primary.light' } }}>
             <Stack direction="row" sx={{ alignItems: 'center', gap: 0.25, mb: 0.25 }}>
-              <IconButton size="small" onClick={onAttachOpen} sx={{ color: 'text.secondary', '&:hover': { color: 'text.primary', bgcolor: 'action.hover' } }}>
-                <IconPaperclip size={20} stroke={1.5} />
-              </IconButton>
-              <IconButton size="small" onClick={handleEmojiOpen} sx={{ color: 'text.secondary', '&:hover': { color: 'text.primary', bgcolor: 'action.hover' } }}>
-                <IconMoodSmile size={20} stroke={1.5} />
-              </IconButton>
+              <IconButton size="small" onClick={onAttachOpen} sx={{ color: 'text.secondary', '&:hover': { color: 'text.primary', bgcolor: 'action.hover' } }}><IconPaperclip size={20} stroke={1.5} /></IconButton>
+              <IconButton size="small" onClick={handleEmojiOpen} sx={{ color: 'text.secondary', '&:hover': { color: 'text.primary', bgcolor: 'action.hover' } }}><IconMoodSmile size={20} stroke={1.5} /></IconButton>
               <Tooltip title={privateMessage ? 'Mensagem pública' : 'Mensagem privada (interna)'}>
                 <IconButton size="small" onClick={() => setPrivateMessage(prev => !prev)} sx={{ color: privateMessage ? 'warning.main' : 'text.secondary', '&:hover': { color: privateMessage ? 'warning.dark' : 'text.primary', bgcolor: 'action.hover' } }}>
                   {privateMessage ? <IconLock size={20} stroke={1.5} /> : <IconLockOpen size={20} stroke={1.5} />}
@@ -433,85 +472,60 @@ function ChatInputBar({
                 </Tooltip>
               )}
               <Tooltip title="Agendar mensagem">
-                <IconButton size="small" onClick={onScheduleOpen} disabled={!ticket?.contact?.id} sx={{ color: 'text.secondary', '&:hover': { color: 'text.primary', bgcolor: 'action.hover' } }}>
-                  <IconCalendarTime size={20} stroke={1.5} />
-                </IconButton>
+                <IconButton size="small" onClick={onScheduleOpen} disabled={!ticket?.contact?.id} sx={{ color: 'text.secondary', '&:hover': { color: 'text.primary', bgcolor: 'action.hover' } }}><IconCalendarTime size={20} stroke={1.5} /></IconButton>
               </Tooltip>
               <Tooltip title="Disparar fluxo">
-                <IconButton size="small" onClick={onDispatchFlowOpen} sx={{ color: 'text.secondary', '&:hover': { color: 'text.primary', bgcolor: 'action.hover' } }}>
-                  <IconGitBranch size={20} stroke={1.5} />
-                </IconButton>
+                <IconButton size="small" onClick={onDispatchFlowOpen} sx={{ color: 'text.secondary', '&:hover': { color: 'text.primary', bgcolor: 'action.hover' } }}><IconGitBranch size={20} stroke={1.5} /></IconButton>
               </Tooltip>
-              {/* Text corrector - always rendered, visibility via CSS (Task 3.2) */}
               <Tooltip title="Corrigir texto">
-                <IconButton
-                  size="small"
-                  onClick={handleCorrectText}
-                  disabled={isCorrectingText}
-                  sx={{
-                    display: (message.trim() && textCorrectorEnabled) ? 'flex' : 'none',
-                    color: 'text.secondary',
-                    '&:hover': { color: 'text.primary', bgcolor: 'action.hover' }
-                  }}
-                >
+                <IconButton size="small" onClick={handleCorrectText} disabled={isCorrectingText} sx={{ display: (message.trim() && textCorrectorEnabled) ? 'flex' : 'none', color: 'text.secondary', '&:hover': { color: 'text.primary', bgcolor: 'action.hover' } }}>
                   {isCorrectingText ? <CircularProgress size={16} /> : <IconWriting size={20} stroke={1.5} />}
                 </IconButton>
               </Tooltip>
             </Stack>
-
-            {/* Input */}
-            <OutlinedInput
-              fullWidth
-              inputRef={inputRef}
-              value={message}
-              onChange={handleMessageChange}
-              onKeyDown={handleKeyDown}
-              placeholder={privateMessage ? 'Mensagem privada (não será enviada ao cliente)...' : 'Digite uma mensagem... (/ para respostas rápidas)'}
-              disabled={ticket?.status === 'closed'}
-              multiline
-              maxRows={4}
-              sx={{
-                '& .MuiOutlinedInput-notchedOutline': { border: 'none' },
-                '& .MuiOutlinedInput-input': { py: 0.75, px: 0.5, fontSize: '0.875rem' },
-                '&.Mui-focused .MuiOutlinedInput-notchedOutline': { border: 'none' }
-              }}
-            />
-
-            {/* Send button - always rendered, visibility via CSS (Task 3.2) */}
-            <IconButton
-              onClick={handleSendMessageInternal}
-              sx={{
-                display: message.trim() ? 'flex' : 'none',
-                width: 36, height: 36, mb: 0.25, flexShrink: 0,
-                bgcolor: 'primary.main', color: 'primary.contrastText', borderRadius: 2,
-                transition: 'background-color 0.2s',
-                '&:hover': { bgcolor: 'primary.dark' },
-                '&.Mui-disabled': { bgcolor: 'grey.200', color: 'grey.400' }
-              }}
-            >
-              <IconSend size={18} stroke={2} />
-            </IconButton>
-
-            {/* Mic button - always rendered, visibility via CSS (Task 3.2) */}
-            <Tooltip title="Gravar áudio">
-              <IconButton
-                onClick={handleStartRecording}
-                disabled={ticket?.status === 'closed'}
-                sx={{
-                  display: message.trim() ? 'none' : 'flex',
-                  width: 36, height: 36, mb: 0.25, flexShrink: 0,
-                  bgcolor: 'primary.main', color: 'primary.contrastText', borderRadius: 2,
-                  transition: 'background-color 0.2s',
-                  '&:hover': { bgcolor: 'primary.dark' },
-                  '&.Mui-disabled': { bgcolor: 'grey.200', color: 'grey.400' }
-                }}
-              >
-                <IconMicrophone size={18} stroke={2} />
-              </IconButton>
-            </Tooltip>
+            <OutlinedInput fullWidth inputRef={inputRef} value={message} onChange={handleMessageChange} onKeyDown={handleKeyDown} placeholder={privateMessage ? 'Mensagem privada (não será enviada ao cliente)...' : 'Digite uma mensagem... (/ para respostas rápidas)'} disabled={ticket?.status === 'closed'} multiline maxRows={4} sx={{ '& .MuiOutlinedInput-notchedOutline': { border: 'none' }, '& .MuiOutlinedInput-input': { py: 0.75, px: 0.5, fontSize: '0.875rem' }, '&.Mui-focused .MuiOutlinedInput-notchedOutline': { border: 'none' } }} />
+            <IconButton onClick={handleSendMessageInternal} sx={{ display: message.trim() ? 'flex' : 'none', width: 36, height: 36, mb: 0.25, flexShrink: 0, bgcolor: 'primary.main', color: 'primary.contrastText', borderRadius: 2, '&:hover': { bgcolor: 'primary.dark' }, '&.Mui-disabled': { bgcolor: 'grey.200', color: 'grey.400' } }}><IconSend size={18} stroke={2} /></IconButton>
+            <Tooltip title="Gravar áudio"><IconButton onClick={handleStartRecording} disabled={ticket?.status === 'closed'} sx={{ display: message.trim() ? 'none' : 'flex', width: 36, height: 36, mb: 0.25, flexShrink: 0, bgcolor: 'primary.main', color: 'primary.contrastText', borderRadius: 2, '&:hover': { bgcolor: 'primary.dark' }, '&.Mui-disabled': { bgcolor: 'grey.200', color: 'grey.400' } }}><IconMicrophone size={18} stroke={2} /></IconButton></Tooltip>
           </Stack>
         )}
       </Box>
+
+      {/* Mobile actions menu */}
+      <Menu
+        anchorEl={mobileActionsAnchor}
+        open={Boolean(mobileActionsAnchor)}
+        onClose={handleMobileActionsClose}
+        anchorOrigin={{ vertical: 'top', horizontal: 'left' }}
+        transformOrigin={{ vertical: 'bottom', horizontal: 'left' }}
+        slotProps={{ paper: { sx: { borderRadius: 3, p: 0.5, minWidth: 200 } } }}
+      >
+        <MenuItem sx={{ py: 1, gap: 1 }} onClick={(e) => { handleMobileActionsClose(); onAttachOpen(e); }}>
+          <ListItemIcon sx={{ minWidth: 'auto' }}><IconPaperclip size={20} stroke={1.5} /></ListItemIcon>
+          <ListItemText>Anexos</ListItemText>
+        </MenuItem>
+        <MenuItem sx={{ py: 1, gap: 1 }} onClick={(e) => { handleMobileActionsClose(); handleEmojiOpen(e); }}>
+          <ListItemIcon sx={{ minWidth: 'auto' }}><IconMoodSmile size={20} stroke={1.5} /></ListItemIcon>
+          <ListItemText>Emojis</ListItemText>
+        </MenuItem>
+        <MenuItem sx={{ py: 1, gap: 1 }} onClick={() => { setPrivateMessage(prev => !prev); handleMobileActionsClose(); }}>
+          <ListItemIcon sx={{ minWidth: 'auto' }}>{privateMessage ? <IconLock size={20} stroke={1.5} /> : <IconLockOpen size={20} stroke={1.5} />}</ListItemIcon>
+          <ListItemText>{privateMessage ? 'Mensagem pública' : 'Mensagem privada'}</ListItemText>
+        </MenuItem>
+        {signMessageEnabled && (
+          <MenuItem sx={{ py: 1, gap: 1 }} onClick={() => { setSignMessage(prev => { const next = !prev; localStorage.setItem('persistentSignMessage', JSON.stringify(next)); return next; }); handleMobileActionsClose(); }}>
+            <ListItemIcon sx={{ minWidth: 'auto' }}><IconSignature size={20} stroke={1.5} /></ListItemIcon>
+            <ListItemText>{signMessage ? 'Desativar assinatura' : 'Ativar assinatura'}</ListItemText>
+          </MenuItem>
+        )}
+        <MenuItem sx={{ py: 1, gap: 1 }} onClick={() => { handleMobileActionsClose(); onScheduleOpen(); }} disabled={!ticket?.contact?.id}>
+          <ListItemIcon sx={{ minWidth: 'auto' }}><IconCalendarTime size={20} stroke={1.5} /></ListItemIcon>
+          <ListItemText>Agendar mensagem</ListItemText>
+        </MenuItem>
+        <MenuItem sx={{ py: 1, gap: 1 }} onClick={() => { handleMobileActionsClose(); onDispatchFlowOpen(); }}>
+          <ListItemIcon sx={{ minWidth: 'auto' }}><IconGitBranch size={20} stroke={1.5} /></ListItemIcon>
+          <ListItemText>Disparar fluxo</ListItemText>
+        </MenuItem>
+      </Menu>
 
       {/* Emoji Picker (local popover) */}
       <Popover

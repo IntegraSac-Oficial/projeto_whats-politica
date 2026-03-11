@@ -216,6 +216,7 @@ export default function ConnectionsPage() {
   const handleStartSession = async (id) => { try { await api.post(`/whatsappsession/${id}`); } catch (err) { console.error(err); } };
   const handleRequestNewQr = async (id) => { try { await api.put(`/whatsappsession/${id}`); } catch (err) { console.error(err); } };
   const handleRestartAll = async () => { try { await api.post('/whatsapp-restart/'); } catch (err) { console.error(err); } };
+  const handleRestart = async (id) => { try { await api.post('/whatsapp-restart/', { whatsappId: id }); } catch (err) { console.error(err); } };
 
   return (
     <MainCard
@@ -305,6 +306,7 @@ export default function ConnectionsPage() {
               onDisconnect={() => handleDisconnect(connection.id)}
               onStartSession={() => handleStartSession(connection.id)}
               onRequestNewQr={() => handleRequestNewQr(connection.id)}
+              onRestart={() => handleRestart(connection.id)}
             />
           ))}
         </Box>

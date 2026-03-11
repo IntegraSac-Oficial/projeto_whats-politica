@@ -23,6 +23,10 @@ import Autocomplete from '@mui/material/Autocomplete';
 import TextField from '@mui/material/TextField';
 import Checkbox from '@mui/material/Checkbox';
 import Chip from '@mui/material/Chip';
+import Menu from '@mui/material/Menu';
+import MenuItem from '@mui/material/MenuItem';
+import ListItemIcon from '@mui/material/ListItemIcon';
+import ListItemText from '@mui/material/ListItemText';
 
 // project imports
 import MainCard from 'ui-component/cards/MainCard';
@@ -30,7 +34,8 @@ import SubCard from 'ui-component/cards/SubCard';
 import SimpleBar from 'ui-component/third-party/SimpleBar';
 import { ThemeMode } from 'config';
 import useConfig from 'hooks/useConfig';
-import { appDrawerWidth as drawerWidth, gridSpacing } from 'store/constant';
+import useAuth from 'hooks/useAuth';
+import { gridSpacing } from 'store/constant';
 
 // components
 import TicketListItem from './TicketListItem';
@@ -50,7 +55,8 @@ import {
   IconMessageCircle,
   IconClock,
   IconUsers,
-  IconCircleCheck
+  IconCircleCheck,
+  IconDotsVertical
 } from '@tabler/icons-react';
 
 // services
@@ -76,14 +82,18 @@ export default function TicketDrawer({
   sortBy,
   onSortChange,
   filters,
-  onFiltersChange
+  onFiltersChange,
+  onCloseAll,
+  isMobile = false
 }) {
   const theme = useTheme();
   const { colorScheme } = useColorScheme();
+  const { user } = useAuth();
   const {
     state: { borderRadius }
   } = useConfig();
   const downLG = useMediaQuery(theme.breakpoints.down('lg'));
+  const downSM = useMediaQuery(theme.breakpoints.down('sm'));
   
   // States
   const [searchValue, setSearchValue] = useState('');
@@ -91,6 +101,7 @@ export default function TicketDrawer({
   const [newTicketModalOpen, setNewTicketModalOpen] = useState(false);
   const [sortMenuAnchor, setSortMenuAnchor] = useState(null);
   const [showFilters, setShowFilters] = useState(false);
+  const [overflowMenuAnchor, setOverflowMenuAnchor] = useState(null);
   
   // Filter options
   const [queues, setQueues] = useState([]);
@@ -160,7 +171,7 @@ export default function TicketDrawer({
   ).length;
 
   return (
-    <Box sx={{ width: drawerWidth, flexShrink: 0, display: open ? 'block' : 'none' }}>
+    <Box sx={{ width: isMobile ? '100%' : { md: 320, lg: 360, xl: 400 }, minWidth: isMobile ? 'auto' : 300, flexShrink: 0, display: open ? 'block' : 'none', height: '100%' }}>
       <MainCard
         content={false}
         sx={{
@@ -168,11 +179,13 @@ export default function TicketDrawer({
           bgcolor: 'grey.50',
           borderRadius: `${borderRadius}px`,
           overflow: 'hidden',
+          display: 'flex',
+          flexDirection: 'column',
           ...theme.applyStyles('dark', { bgcolor: 'dark.main' })
         }}
         border={colorScheme === ThemeMode.LIGHT}
       >
-        <Box sx={{ p: 2, pb: 1.5 }}>
+        <Box sx={{ p: 2, pb: 1.5, flexShrink: 0 }}>
           <Stack spacing={0.5}>
             {/* Toolbar compacta - ícones limpos sem background */}
             <Stack direction="row" spacing={0.5} sx={{ width: '100%', alignItems: 'center', justifyContent: 'space-between' }}>
@@ -232,33 +245,35 @@ export default function TicketDrawer({
                   </Avatar>
                 </Tooltip>
 
-                {/* View Toggle */}
-                <Tooltip title={showAll ? "Ver apenas meus tickets" : "Ver todos os tickets"}>
-                  <Avatar
-                    variant="rounded"
-                    onClick={onToggleShowAll}
-                    sx={{
-                      ...theme.typography.commonAvatar,
-                      ...theme.typography.mediumAvatar,
-                      transition: 'all .2s ease-in-out',
-                      bgcolor: showAll ? 'primary.main' : 'transparent',
-                      color: showAll ? 'primary.contrastText' : 'text.secondary',
-                      cursor: 'pointer',
-                      '&:hover': {
-                        bgcolor: showAll ? 'primary.dark' : 'grey.100',
-                        color: showAll ? 'primary.contrastText' : 'primary.main'
-                      },
-                      ...theme.applyStyles('dark', {
+                {/* View Toggle — hidden on small screens, moved to overflow menu */}
+                {!downSM && (
+                  <Tooltip title={showAll ? "Ver apenas meus tickets" : "Ver todos os tickets"}>
+                    <Avatar
+                      variant="rounded"
+                      onClick={onToggleShowAll}
+                      sx={{
+                        ...theme.typography.commonAvatar,
+                        ...theme.typography.mediumAvatar,
+                        transition: 'all .2s ease-in-out',
                         bgcolor: showAll ? 'primary.main' : 'transparent',
+                        color: showAll ? 'primary.contrastText' : 'text.secondary',
+                        cursor: 'pointer',
                         '&:hover': {
-                          bgcolor: showAll ? 'primary.dark' : 'dark.800'
-                        }
-                      })
-                    }}
-                  >
-                    {showAll ? <IconEye stroke={1.5} size={22} /> : <IconEyeOff stroke={1.5} size={22} />}
-                  </Avatar>
-                </Tooltip>
+                          bgcolor: showAll ? 'primary.dark' : 'grey.100',
+                          color: showAll ? 'primary.contrastText' : 'primary.main'
+                        },
+                        ...theme.applyStyles('dark', {
+                          bgcolor: showAll ? 'primary.main' : 'transparent',
+                          '&:hover': {
+                            bgcolor: showAll ? 'primary.dark' : 'dark.800'
+                          }
+                        })
+                      }}
+                    >
+                      {showAll ? <IconEye stroke={1.5} size={22} /> : <IconEyeOff stroke={1.5} size={22} />}
+                    </Avatar>
+                  </Tooltip>
+                )}
 
                 {/* Filters */}
                 <Tooltip title={showFilters ? "Ocultar filtros" : "Mostrar filtros"}>
@@ -290,33 +305,35 @@ export default function TicketDrawer({
                   </Badge>
                 </Tooltip>
 
-                {/* Sort */}
-                <Tooltip title="Ordenar">
-                  <Avatar
-                    variant="rounded"
-                    onClick={(e) => setSortMenuAnchor(e.currentTarget)}
-                    sx={{
-                      ...theme.typography.commonAvatar,
-                      ...theme.typography.mediumAvatar,
-                      transition: 'all .2s ease-in-out',
-                      bgcolor: 'transparent',
-                      color: 'text.secondary',
-                      cursor: 'pointer',
-                      '&:hover': {
-                        bgcolor: 'grey.100',
-                        color: 'primary.main'
-                      },
-                      ...theme.applyStyles('dark', {
+                {/* Sort — hidden on small screens, moved to overflow menu */}
+                {!downSM && (
+                  <Tooltip title="Ordenar">
+                    <Avatar
+                      variant="rounded"
+                      onClick={(e) => setSortMenuAnchor(e.currentTarget)}
+                      sx={{
+                        ...theme.typography.commonAvatar,
+                        ...theme.typography.mediumAvatar,
+                        transition: 'all .2s ease-in-out',
+                        bgcolor: 'transparent',
+                        color: 'text.secondary',
+                        cursor: 'pointer',
                         '&:hover': {
-                          bgcolor: 'dark.800',
+                          bgcolor: 'grey.100',
                           color: 'primary.main'
-                        }
-                      })
-                    }}
-                  >
-                    <IconArrowsSort stroke={1.5} size={22} />
-                  </Avatar>
-                </Tooltip>
+                        },
+                        ...theme.applyStyles('dark', {
+                          '&:hover': {
+                            bgcolor: 'dark.800',
+                            color: 'primary.main'
+                          }
+                        })
+                      }}
+                    >
+                      <IconArrowsSort stroke={1.5} size={22} />
+                    </Avatar>
+                  </Tooltip>
+                )}
 
                 {/* Refresh */}
                 <Tooltip title="Atualizar">
@@ -345,6 +362,66 @@ export default function TicketDrawer({
                     <IconRefresh stroke={1.5} size={22} />
                   </Avatar>
                 </Tooltip>
+
+                {/* Close All — visible for admin, hidden on closed tab, hidden on small screens (moved to overflow) */}
+                {!downSM && user?.profile === 'admin' && tabValue !== 'closed' && onCloseAll && (
+                  <Tooltip title="Encerrar todos">
+                    <Avatar
+                      variant="rounded"
+                      onClick={onCloseAll}
+                      sx={{
+                        ...theme.typography.commonAvatar,
+                        ...theme.typography.mediumAvatar,
+                        transition: 'all .2s ease-in-out',
+                        bgcolor: 'transparent',
+                        color: 'text.secondary',
+                        cursor: 'pointer',
+                        '&:hover': {
+                          bgcolor: 'grey.100',
+                          color: 'primary.main'
+                        },
+                        ...theme.applyStyles('dark', {
+                          '&:hover': {
+                            bgcolor: 'dark.800',
+                            color: 'primary.main'
+                          }
+                        })
+                      }}
+                    >
+                      <IconCircleCheck stroke={1.5} size={22} />
+                    </Avatar>
+                  </Tooltip>
+                )}
+
+                {/* Overflow menu for small screens */}
+                {downSM && (
+                  <Tooltip title="Mais opções">
+                    <Avatar
+                      variant="rounded"
+                      onClick={(e) => setOverflowMenuAnchor(e.currentTarget)}
+                      sx={{
+                        ...theme.typography.commonAvatar,
+                        ...theme.typography.mediumAvatar,
+                        transition: 'all .2s ease-in-out',
+                        bgcolor: 'transparent',
+                        color: 'text.secondary',
+                        cursor: 'pointer',
+                        '&:hover': {
+                          bgcolor: 'grey.100',
+                          color: 'primary.main'
+                        },
+                        ...theme.applyStyles('dark', {
+                          '&:hover': {
+                            bgcolor: 'dark.800',
+                            color: 'primary.main'
+                          }
+                        })
+                      }}
+                    >
+                      <IconDotsVertical stroke={1.5} size={22} />
+                    </Avatar>
+                  </Tooltip>
+                )}
             </Stack>
 
             {/* Search Field - Collapsible */}
@@ -585,6 +662,8 @@ export default function TicketDrawer({
                         gap: 0.5,
                         py: 0.75,
                         px: 0.25,
+                        minHeight: 44,
+                        minWidth: 44,
                         borderRadius: `${borderRadius}px`,
                         cursor: 'pointer',
                         transition: 'all .2s ease-in-out',
@@ -635,18 +714,20 @@ export default function TicketDrawer({
                       >
                         <Icon size={20} stroke={isActive ? 2 : 1.5} />
                       </Badge>
-                      <Typography 
-                        variant="caption" 
-                        sx={{ 
-                          fontSize: '0.675rem',
-                          fontWeight: isActive ? 700 : 500,
-                          lineHeight: 1.1,
-                          textAlign: 'center',
-                          color: isActive ? 'primary.contrastText' : 'text.primary'
-                        }}
-                      >
-                        {btn.label}
-                      </Typography>
+                      {!downSM && (
+                        <Typography 
+                          variant="caption" 
+                          sx={{ 
+                            fontSize: '0.675rem',
+                            fontWeight: isActive ? 700 : 500,
+                            lineHeight: 1.1,
+                            textAlign: 'center',
+                            color: isActive ? 'primary.contrastText' : 'text.primary'
+                          }}
+                        >
+                          {btn.label}
+                        </Typography>
+                      )}
                     </Box>
                   );
                 })}
@@ -655,11 +736,11 @@ export default function TicketDrawer({
         </Box>
 
         {/* List */}
+        <Box sx={{ flex: 1, minHeight: 0, overflow: 'hidden', '& > div': { height: '100%' } }}>
         <SimpleBar
           sx={{ 
-            overflowX: 'hidden', 
-            height: downLG ? 'calc(100vh - 280px)' : 'calc(100vh - 360px)', 
-            minHeight: downLG ? 0 : 400
+            overflowX: 'hidden',
+            height: '100%'
           }}
         >
           <Box sx={{ px: 2, pb: 2 }}>
@@ -691,6 +772,7 @@ export default function TicketDrawer({
             )}
           </Box>
         </SimpleBar>
+        </Box>
       </MainCard>
 
       {/* New Ticket Modal */}
@@ -708,6 +790,34 @@ export default function TicketDrawer({
         currentSort={sortBy}
         onSortChange={onSortChange}
       />
+
+      {/* Overflow Menu (small screens) */}
+      <Menu
+        anchorEl={overflowMenuAnchor}
+        open={Boolean(overflowMenuAnchor)}
+        onClose={() => setOverflowMenuAnchor(null)}
+      >
+        <MenuItem onClick={() => { onToggleShowAll(); setOverflowMenuAnchor(null); }}>
+          <ListItemIcon>
+            {showAll ? <IconEye size={20} stroke={1.5} /> : <IconEyeOff size={20} stroke={1.5} />}
+          </ListItemIcon>
+          <ListItemText>{showAll ? 'Ver apenas meus' : 'Ver todos'}</ListItemText>
+        </MenuItem>
+        <MenuItem onClick={(e) => { setSortMenuAnchor(e.currentTarget); setOverflowMenuAnchor(null); }}>
+          <ListItemIcon>
+            <IconArrowsSort size={20} stroke={1.5} />
+          </ListItemIcon>
+          <ListItemText>Ordenar</ListItemText>
+        </MenuItem>
+        {user?.profile === 'admin' && tabValue !== 'closed' && onCloseAll && (
+          <MenuItem onClick={() => { onCloseAll(); setOverflowMenuAnchor(null); }}>
+            <ListItemIcon>
+              <IconCircleCheck size={20} stroke={1.5} />
+            </ListItemIcon>
+            <ListItemText>Encerrar todos</ListItemText>
+          </MenuItem>
+        )}
+      </Menu>
     </Box>
   );
 }
@@ -730,5 +840,7 @@ TicketDrawer.propTypes = {
   sortBy: PropTypes.string,
   onSortChange: PropTypes.func,
   filters: PropTypes.object,
-  onFiltersChange: PropTypes.func
+  onFiltersChange: PropTypes.func,
+  onCloseAll: PropTypes.func,
+  isMobile: PropTypes.bool
 };

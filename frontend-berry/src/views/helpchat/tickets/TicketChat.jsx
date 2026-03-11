@@ -44,11 +44,11 @@ import SwapHorizIcon from '@mui/icons-material/SwapHoriz';
 import GroupIcon from '@mui/icons-material/Group';
 import ImageIcon from '@mui/icons-material/Image';
 import InsertDriveFileIcon from '@mui/icons-material/InsertDriveFile';
-import { IconPhoto, IconCamera, IconFileText, IconUser, IconVideo, IconShoppingCart, IconReceipt, IconTrendingUp, IconFileExport, IconHistory, IconSearch, IconTag, IconChevronUp, IconChevronDown, IconX } from '@tabler/icons-react';
+import { IconPhoto, IconCamera, IconFileText, IconUser, IconVideo, IconShoppingCart, IconReceipt, IconTrendingUp, IconFileExport, IconHistory, IconSearch, IconTag, IconChevronUp, IconChevronDown, IconX, IconArrowLeft } from '@tabler/icons-react';
 import api from 'services/api';
 
 // ==============================|| TICKET CHAT (Orchestrator) ||============================== //
-export default function TicketChat({ ticket, onDrawerToggle, onToggleContactInfo, showContactInfo, onAcceptTicket }) {
+export default function TicketChat({ ticket, onDrawerToggle, onToggleContactInfo, showContactInfo, onAcceptTicket, isMobile = false, onMobileBack }) {
   const { user, socket } = useAuth();
   const messagesEndRef = useRef(null);
   const fileInputRef = useRef(null);
@@ -253,29 +253,30 @@ export default function TicketChat({ ticket, onDrawerToggle, onToggleContactInfo
   return (
     <Box sx={{ display: 'flex', flexDirection: 'column', height: '100%', overflow: 'hidden' }}>
       <Box sx={{ flexShrink: 0 }}>
-        <Stack direction="row" spacing={1} sx={{ alignItems: 'center' }}>
-          <IconButton onClick={onDrawerToggle} size="large"><MenuRoundedIcon /></IconButton>
-          <Avatar alt={contact.name} src={contact.profilePicUrl} sx={{ width: 40, height: 40, bgcolor: ticket?.queue?.color || 'primary.main' }}>
+        <Stack direction="row" spacing={isMobile ? 0.5 : 1} sx={{ alignItems: 'center' }}>
+          <IconButton onClick={isMobile ? onMobileBack : onDrawerToggle} size={isMobile ? 'medium' : 'large'}>
+            {isMobile ? <IconArrowLeft size={22} stroke={1.5} /> : <MenuRoundedIcon />}
+          </IconButton>
+          <Avatar alt={contact.name} src={contact.profilePicUrl} sx={{ width: isMobile ? 32 : 40, height: isMobile ? 32 : 40, bgcolor: ticket?.queue?.color || 'primary.main', flexShrink: 0 }}>
             {ticket?.isGroup ? <GroupIcon /> : contact.name?.charAt(0)?.toUpperCase() || '?'}
           </Avatar>
-          <Stack sx={{ flex: 1, minWidth: 0 }}>
-            <Stack direction="row" spacing={1} sx={{ alignItems: 'center' }}>
-              <Typography variant="h4" noWrap>{contact.name || contact.number || 'Sem nome'}</Typography>
-              {ticket?.queue && (<Chip label={ticket.queue.name} size="small" sx={{ height: 20, fontSize: 10, bgcolor: ticket.queue.color, color: '#fff' }} />)}
+          <Stack sx={{ flex: 1, minWidth: 0, overflow: 'hidden' }}>
+            <Stack direction="row" spacing={0.5} sx={{ alignItems: 'center', minWidth: 0 }}>
+              <Typography variant={isMobile ? 'subtitle1' : 'h4'} noWrap sx={{ fontWeight: 600 }}>{contact.name || contact.number || 'Sem nome'}</Typography>
+              {ticket?.queue && (<Chip label={ticket.queue.name} size="small" sx={{ height: 18, fontSize: 9, flexShrink: 0, bgcolor: ticket.queue.color, color: '#fff' }} />)}
             </Stack>
-            <Stack direction="row" spacing={0.5} sx={{ alignItems: 'center' }}>
-              <Typography variant="caption" color="textSecondary">{contact.number} • #{ticket?.id}</Typography>
-              {contactTags.map(tag => (<Chip key={tag.id} label={tag.name} size="small" sx={{ height: 18, fontSize: 10, backgroundColor: `${tag.color} !important`, color: '#fff' }} />))}
-            </Stack>
+            <Typography variant="caption" color="textSecondary" noWrap>
+              {contact.number} • #{ticket?.id}
+            </Typography>
           </Stack>
-          <Stack direction="row" spacing={0.5}>
+          <Stack direction="row" spacing={0} sx={{ flexShrink: 0 }}>
             <Tooltip title="Buscar mensagens"><IconButton size="small" onClick={() => setChatSearchOpen(prev => !prev)}><IconSearch size={18} /></IconButton></Tooltip>
-            <Tooltip title="Gerenciar tags"><IconButton size="small" onClick={handleTagsOpen}><IconTag size={18} /></IconButton></Tooltip>
-            <Tooltip title="Informações do contato"><IconButton onClick={onToggleContactInfo} color={showContactInfo ? 'primary' : 'default'}><InfoIcon /></IconButton></Tooltip>
-            <IconButton onClick={handleMenuOpen}><MoreVertIcon /></IconButton>
+            {!isMobile && <Tooltip title="Gerenciar tags"><IconButton size="small" onClick={handleTagsOpen}><IconTag size={18} /></IconButton></Tooltip>}
+            <Tooltip title="Informações do contato"><IconButton size="small" onClick={onToggleContactInfo} color={showContactInfo ? 'primary' : 'default'}><InfoIcon fontSize="small" /></IconButton></Tooltip>
+            <IconButton size="small" onClick={handleMenuOpen}><MoreVertIcon fontSize="small" /></IconButton>
           </Stack>
         </Stack>
-        <Divider sx={{ mt: 2 }} />
+        <Divider sx={{ mt: 1 }} />
       </Box>
       {chatSearchOpen && (
         <Box sx={{ flexShrink: 0 }}>
@@ -357,4 +358,4 @@ export default function TicketChat({ ticket, onDrawerToggle, onToggleContactInfo
     </Box>
   );
 }
-TicketChat.propTypes = { ticket: PropTypes.object, onDrawerToggle: PropTypes.func, onToggleContactInfo: PropTypes.func, showContactInfo: PropTypes.bool, onAcceptTicket: PropTypes.func };
+TicketChat.propTypes = { ticket: PropTypes.object, onDrawerToggle: PropTypes.func, onToggleContactInfo: PropTypes.func, showContactInfo: PropTypes.bool, onAcceptTicket: PropTypes.func, isMobile: PropTypes.bool, onMobileBack: PropTypes.func };

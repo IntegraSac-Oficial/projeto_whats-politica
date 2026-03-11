@@ -7,6 +7,13 @@ import useMediaQuery from '@mui/material/useMediaQuery';
 import Box from '@mui/material/Box';
 import Typography from '@mui/material/Typography';
 import Stack from '@mui/material/Stack';
+import SwipeableDrawer from '@mui/material/SwipeableDrawer';
+import Dialog from '@mui/material/Dialog';
+import DialogTitle from '@mui/material/DialogTitle';
+import DialogContent from '@mui/material/DialogContent';
+import DialogContentText from '@mui/material/DialogContentText';
+import DialogActions from '@mui/material/DialogActions';
+import Button from '@mui/material/Button';
 
 // project imports
 import MainCard from 'ui-component/cards/MainCard';
@@ -57,21 +64,41 @@ export default function HelpChatTickets() {
   const [resolveModalOpen, setResolveModalOpen] = useState(false);
   const [acceptModalOpen, setAcceptModalOpen] = useState(false);
   const [actionTicket, setActionTicket] = useState(null);
+  const [mobileView, setMobileView] = useState('list'); // 'list' | 'chat'
+  const [closeAllModalOpen, setCloseAllModalOpen] = useState(false);
+  const [closingAll, setClosingAll] = useState(false);
+
   useEffect(() => {
     if (userQueueIds.length > 0) {
       setSelectedQueueIds(userQueueIds);
     }
   }, [userQueueIds]);
 
+  // Sync mobileView with ticket selection
+  useEffect(() => {
+    if (downMD) {
+      setMobileView(selectedTicket ? 'chat' : 'list');
+    }
+  }, [selectedTicket, downMD]);
+
   // Toggle drawer
   const handleDrawerToggle = () => {
     setOpenDrawer((prev) => !prev);
   };
 
-  // Close drawer on mobile
+  // Mobile back handler
+  const handleMobileBack = useCallback(() => {
+    setSelectedTicket(null);
+    setMobileView('list');
+    navigate('/helpchat/tickets');
+  }, [navigate]);
+
+  // Close drawer on desktop resize
   useEffect(() => {
-    setOpenDrawer(!downLG);
-  }, [downLG]);
+    if (!downMD) {
+      setOpenDrawer(!downLG);
+    }
+  }, [downLG, downMD]);
 
   // Fetch ticket counts
   const fetchTicketCounts = useCallback(async () => {
@@ -132,10 +159,13 @@ export default function HelpChatTickets() {
   const handleSelectTicket = useCallback((ticket) => {
     setSelectedTicket(ticket);
     if (downMD) {
-      setOpenDrawer(false);
+      setMobileView('chat');
+    } else {
+      // Desktop: close drawer on smaller screens
+      if (downLG) setOpenDrawer(false);
     }
     navigate(`/helpchat/tickets/${ticket.uuid}`);
-  }, [navigate, downMD]);
+  }, [navigate, downMD, downLG]);
 
   // Fetch selected ticket by ID
   useEffect(() => {
@@ -314,6 +344,28 @@ export default function HelpChatTickets() {
     setShowAll(prev => !prev);
   };
 
+  // Close all tickets
+  const handleCloseAllTickets = useCallback(() => {
+    setCloseAllModalOpen(true);
+  }, []);
+
+  const handleConfirmCloseAll = useCallback(async () => {
+    try {
+      setClosingAll(true);
+      await api.post('/tickets/closeAll', {
+        status: tabValue,
+        selectedQueueIds
+      });
+      setCloseAllModalOpen(false);
+      fetchTickets();
+      fetchTicketCounts();
+    } catch (err) {
+      console.error('Error closing all tickets:', err);
+    } finally {
+      setClosingAll(false);
+    }
+  }, [tabValue, selectedQueueIds, fetchTickets, fetchTicketCounts]);
+
   // Handle sort change
   const handleSortChange = (newSort) => {
     setSortBy(newSort);
@@ -388,98 +440,202 @@ export default function HelpChatTickets() {
     <Box sx={{ 
       display: 'flex', 
       overflow: 'hidden', 
-      height: 'calc(100vh - 128px)',
-      gap: 1
+      height: 'calc(100dvh - 128px)',
+      '@supports not (height: 100dvh)': {
+        height: 'calc(100vh - 128px)'
+      },
+      gap: downMD ? 0 : 1
     }}>
-      {/* Ticket List Drawer */}
-      <TicketDrawer
-        open={openDrawer}
-        onClose={handleDrawerToggle}
-        tickets={sortedTickets}
-        loading={loading}
-        selectedTicket={selectedTicket}
-        onSelectTicket={handleSelectTicket}
-        tabValue={tabValue}
-        onTabChange={handleTabChange}
-        ticketCounts={ticketCounts}
-        onRefresh={fetchTickets}
-        onAcceptTicket={handleAcceptTicket}
-        onTransferTicket={handleTransferTicket}
-        onResolveTicket={handleResolveTicket}
-        showAll={showAll}
-        onToggleShowAll={handleToggleShowAll}
-        sortBy={sortBy}
-        onSortChange={handleSortChange}
-        filters={filters}
-        onFiltersChange={handleFiltersChange}
-      />
-
-      {/* Main Chat Area - Simplified without Main component */}
-      <Box sx={{ 
-        display: 'flex',
-        flex: 1, 
-        minWidth: 0, 
-        height: '100%',
-        gap: 1
-      }}>
-        {/* Chat Card */}
-        <Box sx={{ 
-          flex: showContactInfo ? 2 : 1,
-          minWidth: 0,
-          height: '100%'
-        }}>
-          <MainCard
-            content={false}
-            sx={{
-              height: 1,
-              bgcolor: 'grey.50',
-              borderRadius: `${borderRadius}px`,
-              overflow: 'hidden',
-              px: 2,
-              pt: 2,
-              pb: 0.5,
-              display: 'flex',
-              flexDirection: 'column',
-              ...theme.applyStyles('dark', { bgcolor: 'dark.main' })
-            }}
-          >
-            {selectedTicket ? (
-              <TicketChat
-                ticket={selectedTicket}
-                onDrawerToggle={handleDrawerToggle}
-                onToggleContactInfo={handleToggleContactInfo}
-                onTicketAction={handleTicketActionDone}
-                onAcceptTicket={handleAcceptTicket}
-              />
-            ) : (
-              <Stack sx={{ height: 1, justifyContent: 'center', alignItems: 'center' }}>
-                <IconMessageCircle size={80} stroke={1} style={{ color: 'var(--mui-palette-grey-400)', marginBottom: 16 }} />
-                <Typography variant="h4" color="textSecondary">
-                  Selecione um atendimento
-                </Typography>
-                <Typography variant="body2" color="textSecondary" sx={{ mt: 1 }}>
-                  Escolha uma conversa na lista ao lado para começar
-                </Typography>
-              </Stack>
-            )}
-          </MainCard>
-        </Box>
-
-        {/* Contact Info Panel */}
-        {showContactInfo && selectedTicket && (
+      {downMD ? (
+        /* ===== MOBILE LAYOUT: uma view por vez ===== */
+        <>
+          {/* Lista de tickets — fullscreen */}
           <Box sx={{ 
-            flex: 1,
-            minWidth: 0,
-            height: '100%',
-            display: { xs: 'none', md: 'block' }
+            display: mobileView === 'list' ? 'block' : 'none',
+            width: '100%', 
+            height: '100%'
           }}>
-            <TicketInfo
-              ticket={selectedTicket}
-              onClose={handleToggleContactInfo}
+            <TicketDrawer
+              open={true}
+              onClose={() => {}}
+              tickets={sortedTickets}
+              loading={loading}
+              selectedTicket={selectedTicket}
+              onSelectTicket={handleSelectTicket}
+              tabValue={tabValue}
+              onTabChange={handleTabChange}
+              ticketCounts={ticketCounts}
+              onRefresh={fetchTickets}
+              onAcceptTicket={handleAcceptTicket}
+              onTransferTicket={handleTransferTicket}
+              onResolveTicket={handleResolveTicket}
+              showAll={showAll}
+              onToggleShowAll={handleToggleShowAll}
+              sortBy={sortBy}
+              onSortChange={handleSortChange}
+              filters={filters}
+              onFiltersChange={handleFiltersChange}
+              onCloseAll={handleCloseAllTickets}
+              isMobile
             />
           </Box>
-        )}
-      </Box>
+
+          {/* Chat — fullscreen */}
+          <Box sx={{ 
+            display: mobileView === 'chat' ? 'flex' : 'none',
+            width: '100%', 
+            height: '100%',
+            flexDirection: 'column'
+          }}>
+            <MainCard
+              content={false}
+              sx={{
+                height: 1,
+                bgcolor: 'grey.50',
+                borderRadius: `${borderRadius}px`,
+                overflow: 'hidden',
+                px: 1.5,
+                pt: 1.5,
+                pb: 0.5,
+                display: 'flex',
+                flexDirection: 'column',
+                ...theme.applyStyles('dark', { bgcolor: 'dark.main' })
+              }}
+            >
+              {selectedTicket ? (
+                <TicketChat
+                  ticket={selectedTicket}
+                  onDrawerToggle={handleDrawerToggle}
+                  onToggleContactInfo={handleToggleContactInfo}
+                  onTicketAction={handleTicketActionDone}
+                  onAcceptTicket={handleAcceptTicket}
+                  isMobile
+                  onMobileBack={handleMobileBack}
+                />
+              ) : (
+                <Stack sx={{ height: 1, justifyContent: 'center', alignItems: 'center' }}>
+                  <IconMessageCircle size={80} stroke={1} style={{ color: 'var(--mui-palette-grey-400)', marginBottom: 16 }} />
+                  <Typography variant="h4" color="textSecondary">
+                    Selecione um atendimento
+                  </Typography>
+                </Stack>
+              )}
+            </MainCard>
+          </Box>
+
+          {/* TicketInfo como BottomSheet no mobile */}
+          <SwipeableDrawer
+            anchor="bottom"
+            open={showContactInfo && !!selectedTicket}
+            onClose={handleToggleContactInfo}
+            onOpen={() => {}}
+            disableSwipeToOpen
+            sx={{
+              '& .MuiDrawer-paper': {
+                maxHeight: '80vh',
+                borderTopLeftRadius: 16,
+                borderTopRightRadius: 16
+              }
+            }}
+          >
+            {selectedTicket && (
+              <TicketInfo
+                ticket={selectedTicket}
+                onClose={handleToggleContactInfo}
+              />
+            )}
+          </SwipeableDrawer>
+        </>
+      ) : (
+        /* ===== DESKTOP LAYOUT: side-by-side (comportamento original) ===== */
+        <>
+          <TicketDrawer
+            open={openDrawer}
+            onClose={handleDrawerToggle}
+            tickets={sortedTickets}
+            loading={loading}
+            selectedTicket={selectedTicket}
+            onSelectTicket={handleSelectTicket}
+            tabValue={tabValue}
+            onTabChange={handleTabChange}
+            ticketCounts={ticketCounts}
+            onRefresh={fetchTickets}
+            onAcceptTicket={handleAcceptTicket}
+            onTransferTicket={handleTransferTicket}
+            onResolveTicket={handleResolveTicket}
+            showAll={showAll}
+            onToggleShowAll={handleToggleShowAll}
+            sortBy={sortBy}
+            onSortChange={handleSortChange}
+            filters={filters}
+            onFiltersChange={handleFiltersChange}
+            onCloseAll={handleCloseAllTickets}
+          />
+
+          <Box sx={{ 
+            display: 'flex',
+            flex: 1, 
+            minWidth: 0, 
+            height: '100%',
+            gap: 1
+          }}>
+            <Box sx={{ 
+              flex: showContactInfo ? 2 : 1,
+              minWidth: 0,
+              height: '100%'
+            }}>
+              <MainCard
+                content={false}
+                sx={{
+                  height: 1,
+                  bgcolor: 'grey.50',
+                  borderRadius: `${borderRadius}px`,
+                  overflow: 'hidden',
+                  px: 2,
+                  pt: 2,
+                  pb: 0.5,
+                  display: 'flex',
+                  flexDirection: 'column',
+                  ...theme.applyStyles('dark', { bgcolor: 'dark.main' })
+                }}
+              >
+                {selectedTicket ? (
+                  <TicketChat
+                    ticket={selectedTicket}
+                    onDrawerToggle={handleDrawerToggle}
+                    onToggleContactInfo={handleToggleContactInfo}
+                    onTicketAction={handleTicketActionDone}
+                    onAcceptTicket={handleAcceptTicket}
+                  />
+                ) : (
+                  <Stack sx={{ height: 1, justifyContent: 'center', alignItems: 'center' }}>
+                    <IconMessageCircle size={80} stroke={1} style={{ color: 'var(--mui-palette-grey-400)', marginBottom: 16 }} />
+                    <Typography variant="h4" color="textSecondary">
+                      Selecione um atendimento
+                    </Typography>
+                    <Typography variant="body2" color="textSecondary" sx={{ mt: 1 }}>
+                      Escolha uma conversa na lista ao lado para começar
+                    </Typography>
+                  </Stack>
+                )}
+              </MainCard>
+            </Box>
+
+            {showContactInfo && selectedTicket && (
+              <Box sx={{ 
+                flex: 1,
+                minWidth: 0,
+                height: '100%'
+              }}>
+                <TicketInfo
+                  ticket={selectedTicket}
+                  onClose={handleToggleContactInfo}
+                />
+              </Box>
+            )}
+          </Box>
+        </>
+      )}
 
       {/* Modais de ação da lista de tickets */}
       <TransferTicketModal
@@ -503,6 +659,29 @@ export default function HelpChatTickets() {
           fetchTicketCounts();
         }}
       />
+
+      {/* Close All Tickets Confirmation Dialog */}
+      <Dialog
+        open={closeAllModalOpen}
+        onClose={() => setCloseAllModalOpen(false)}
+        maxWidth="xs"
+        fullWidth
+      >
+        <DialogTitle>Encerrar todos os tickets</DialogTitle>
+        <DialogContent>
+          <DialogContentText>
+            Tem certeza que deseja encerrar todos os tickets da aba atual? Esta ação não pode ser desfeita.
+          </DialogContentText>
+        </DialogContent>
+        <DialogActions>
+          <Button onClick={() => setCloseAllModalOpen(false)} disabled={closingAll}>
+            Cancelar
+          </Button>
+          <Button onClick={handleConfirmCloseAll} color="error" variant="contained" disabled={closingAll}>
+            {closingAll ? 'Encerrando...' : 'Encerrar Todos'}
+          </Button>
+        </DialogActions>
+      </Dialog>
     </Box>
   );
 }

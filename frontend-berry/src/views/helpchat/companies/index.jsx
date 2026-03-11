@@ -190,7 +190,7 @@ function CompanyModal({ open, onClose, companyId, onSaved }) {
   };
 
   return (
-    <Dialog open={open} onClose={onClose} maxWidth="sm" fullWidth>
+    <Dialog open={open} onClose={onClose} maxWidth="sm" fullWidth scroll="paper">
       <DialogTitle sx={{ pb: 1 }}>
         <Stack direction="row" alignItems="center" spacing={1}>
           <IconBuildingSkyscraper size={20} stroke={1.5} />
