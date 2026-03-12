@@ -21,6 +21,7 @@ import Avatar from 'ui-component/extended/Avatar';
 import useAuth from 'hooks/useAuth';
 import ChatInputBar from './ChatInputBar';
 import MessagesList from './MessagesList';
+import { getDocumentIcon } from './MessageBubble';
 import TransferTicketModal from './TransferTicketModal';
 import ResolveTicketModal from './ResolveTicketModal';
 import TicketHistoryModal from './TicketHistoryModal';
@@ -43,9 +44,12 @@ import ReplayIcon from '@mui/icons-material/Replay';
 import SwapHorizIcon from '@mui/icons-material/SwapHoriz';
 import GroupIcon from '@mui/icons-material/Group';
 import ImageIcon from '@mui/icons-material/Image';
+import VideocamIcon from '@mui/icons-material/Videocam';
+import AudiotrackIcon from '@mui/icons-material/Audiotrack';
 import InsertDriveFileIcon from '@mui/icons-material/InsertDriveFile';
-import { IconPhoto, IconCamera, IconFileText, IconUser, IconVideo, IconShoppingCart, IconReceipt, IconTrendingUp, IconFileExport, IconHistory, IconSearch, IconTag, IconChevronUp, IconChevronDown, IconX, IconArrowLeft } from '@tabler/icons-react';
+import { IconPhoto, IconCamera, IconFileText, IconUser, IconVideo, IconShoppingCart, IconReceipt, IconTrendingUp, IconFileExport, IconHistory, IconSearch, IconTag, IconChevronUp, IconChevronDown, IconX, IconArrowLeft, IconPaperclip } from '@tabler/icons-react';
 import api from 'services/api';
+import { resolveContactAvatar } from 'utils/avatar';
 
 // ==============================|| TICKET CHAT (Orchestrator) ||============================== //
 export default function TicketChat({ ticket, onDrawerToggle, onToggleContactInfo, showContactInfo, onAcceptTicket, isMobile = false, onMobileBack }) {
@@ -79,6 +83,8 @@ export default function TicketChat({ ticket, onDrawerToggle, onToggleContactInfo
   const [matchingMsgIds, setMatchingMsgIds] = useState([]);
   const [currentMatchIdx, setCurrentMatchIdx] = useState(0);
   const [loadingMore, setLoadingMore] = useState(false);
+  const [dragActive, setDragActive] = useState(false);
+  const dragCounter = useRef(0);
   const [textCorrectorEnabled, setTextCorrectorEnabled] = useState(false);
   const [signMessageEnabled, setSignMessageEnabled] = useState(false);
   const [showPipeline, setShowPipeline] = useState(false);
@@ -230,6 +236,32 @@ export default function TicketChat({ ticket, onDrawerToggle, onToggleContactInfo
   }, [loadingMore, messages, ticket?.id]);
   const handleMenuOpen = useCallback((event) => setAnchorEl(event.currentTarget), []);
   const handleMenuClose = useCallback(() => setAnchorEl(null), []);
+  // === Drag & Drop file upload ===
+  const handleDragEnter = useCallback((e) => {
+    e.preventDefault();
+    e.stopPropagation();
+    dragCounter.current += 1;
+    if (e.dataTransfer?.types?.includes('Files')) setDragActive(true);
+  }, []);
+  const handleDragOver = useCallback((e) => {
+    e.preventDefault();
+    e.stopPropagation();
+  }, []);
+  const handleDragLeave = useCallback((e) => {
+    e.preventDefault();
+    e.stopPropagation();
+    dragCounter.current -= 1;
+    if (dragCounter.current <= 0) { dragCounter.current = 0; setDragActive(false); }
+  }, []);
+  const handleDrop = useCallback((e) => {
+    e.preventDefault();
+    e.stopPropagation();
+    dragCounter.current = 0;
+    setDragActive(false);
+    if (e.dataTransfer.files && e.dataTransfer.files.length > 0) {
+      setSelectedFiles(Array.from(e.dataTransfer.files));
+    }
+  }, []);
   const handleAttachClose = useCallback(() => setAttachAnchorEl(null), []);
   const handleFileSelect = useCallback((acceptType) => { if (fileInputRef.current) { fileInputRef.current.accept = acceptType; fileInputRef.current.click(); } setAttachAnchorEl(null); }, []);
   const handleFileChange = useCallback((e) => { const files = Array.from(e.target.files || []); if (files.length > 0) setSelectedFiles(files); e.target.value = ''; }, []);
@@ -251,13 +283,43 @@ export default function TicketChat({ ticket, onDrawerToggle, onToggleContactInfo
     catch (err) { console.error('Error returning ticket:', err); }
   }, [ticket?.id, handleMenuClose]);
   return (
-    <Box sx={{ display: 'flex', flexDirection: 'column', height: '100%', overflow: 'hidden' }}>
+    <Box
+      sx={{ display: 'flex', flexDirection: 'column', height: '100%', overflow: 'hidden', position: 'relative' }}
+      onDragEnter={handleDragEnter}
+      onDragOver={handleDragOver}
+      onDragLeave={handleDragLeave}
+      onDrop={handleDrop}
+    >
+      {/* Drag & Drop overlay */}
+      {dragActive && (
+        <Box
+          sx={{
+            position: 'absolute',
+            inset: 0,
+            zIndex: 9999,
+            bgcolor: 'rgba(0, 0, 0, 0.55)',
+            display: 'flex',
+            flexDirection: 'column',
+            justifyContent: 'center',
+            alignItems: 'center',
+            borderRadius: 2,
+            border: '2px dashed',
+            borderColor: 'primary.main',
+            pointerEvents: 'none'
+          }}
+        >
+          <IconPaperclip size={48} stroke={1.5} color="#fff" />
+          <Typography variant="h4" sx={{ color: '#fff', mt: 1, fontWeight: 600 }}>
+            Solte os arquivos aqui
+          </Typography>
+        </Box>
+      )}
       <Box sx={{ flexShrink: 0 }}>
         <Stack direction="row" spacing={isMobile ? 0.5 : 1} sx={{ alignItems: 'center' }}>
           <IconButton onClick={isMobile ? onMobileBack : onDrawerToggle} size={isMobile ? 'medium' : 'large'}>
             {isMobile ? <IconArrowLeft size={22} stroke={1.5} /> : <MenuRoundedIcon />}
           </IconButton>
-          <Avatar alt={contact.name} src={contact.profilePicUrl} sx={{ width: isMobile ? 32 : 40, height: isMobile ? 32 : 40, bgcolor: ticket?.queue?.color || 'primary.main', flexShrink: 0 }}>
+          <Avatar alt={contact.name} src={resolveContactAvatar(contact, ticket?.channel, ticket)} sx={{ width: isMobile ? 32 : 40, height: isMobile ? 32 : 40, bgcolor: ticket?.queue?.color || 'primary.main', flexShrink: 0 }}>
             {ticket?.isGroup ? <GroupIcon /> : contact.name?.charAt(0)?.toUpperCase() || '?'}
           </Avatar>
           <Stack sx={{ flex: 1, minWidth: 0, overflow: 'hidden' }}>
@@ -295,9 +357,9 @@ export default function TicketChat({ ticket, onDrawerToggle, onToggleContactInfo
       </Box>
       {selectedFiles.length > 0 && (
         <Box sx={{ flexShrink: 0 }}>
-          <Box sx={{ p: 1, bgcolor: 'grey.100', borderRadius: 1 }}>
+          <Box sx={{ p: 1, bgcolor: 'background.paper', borderTop: 1, borderColor: 'divider', borderRadius: 1 }}>
             <Stack direction="row" spacing={1} flexWrap="wrap" useFlexGap>
-              {selectedFiles.map((file, index) => (<Chip key={index} label={file.name} size="small" onDelete={() => handleRemoveFile(index)} icon={file.type.startsWith('image/') ? <ImageIcon /> : <InsertDriveFileIcon />} />))}
+              {selectedFiles.map((file, index) => (<Chip key={index} label={file.name} size="small" onDelete={() => handleRemoveFile(index)} icon={file.type.startsWith('image/') ? <ImageIcon /> : file.type.startsWith('video/') ? <VideocamIcon /> : file.type.startsWith('audio/') ? <AudiotrackIcon /> : getDocumentIcon(file.name, 18)} />))}
             </Stack>
             <Stack direction="row" spacing={1} sx={{ mt: 1 }}>
               <Button size="small" variant="contained" onClick={handleUploadFiles} disabled={uploading} startIcon={uploading ? <CircularProgress size={16} /> : <SendIcon />}>Enviar</Button>

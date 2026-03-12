@@ -1,0 +1,197 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Teste Widget Helpchats</title>
+    <style>
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif;
+            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+            min-height: 100vh;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            padding: 20px;
+        }
+        .container {
+            background: white;
+            border-radius: 16px;
+            padding: 40px;
+            max-width: 800px;
+            width: 100%;
+            box-shadow: 0 20px 60px rgba(0, 0, 0, 0.3);
+        }
+        h1 { color: #333; margin-bottom: 10px; font-size: 32px; }
+        .subtitle { color: #666; margin-bottom: 30px; font-size: 16px; }
+        .info-box {
+            background: #f5f5f5;
+            border-left: 4px solid #1976d2;
+            padding: 20px;
+            border-radius: 8px;
+            margin-bottom: 30px;
+        }
+        .info-box h2 { color: #1976d2; font-size: 18px; margin-bottom: 10px; }
+        .info-box p { color: #666; line-height: 1.6; margin-bottom: 8px; }
+        .info-box code {
+            background: #e0e0e0; padding: 2px 6px; border-radius: 4px;
+            font-family: 'Courier New', monospace; font-size: 14px;
+        }
+        .config-section {
+            background: #fff3cd; border: 1px solid #ffc107;
+            border-radius: 8px; padding: 20px; margin-bottom: 30px;
+        }
+        .config-section h3 { color: #856404; margin-bottom: 10px; font-size: 16px; }
+        .config-section p { color: #856404; font-size: 14px; line-height: 1.6; }
+        .status {
+            display: inline-block; padding: 6px 12px; border-radius: 20px;
+            font-size: 12px; font-weight: 600; margin-top: 10px;
+        }
+        .status.active { background: #4caf50; color: white; }
+        .status.inactive { background: #f44336; color: white; }
+        .instructions {
+            background: #e3f2fd; border-radius: 8px; padding: 20px; margin-top: 30px;
+        }
+        .instructions h3 { color: #1976d2; margin-bottom: 15px; font-size: 18px; }
+        .instructions ol { margin-left: 20px; color: #666; line-height: 2; }
+        .instructions li { margin-bottom: 8px; }
+        .footer {
+            text-align: center; margin-top: 30px; padding-top: 20px;
+            border-top: 1px solid #e0e0e0; color: #999; font-size: 14px;
+        }
+        input[type="text"] {
+            width: 100%; padding: 12px; border: 2px solid #ffc107;
+            border-radius: 8px; font-size: 14px; font-family: monospace;
+        }
+        .btn-apply {
+            margin-top: 10px; padding: 10px 20px; background: #1976d2;
+            color: white; border: none; border-radius: 8px; cursor: pointer;
+            font-weight: 600; width: 100%; font-size: 14px;
+        }
+        .btn-apply:hover { background: #1565c0; }
+        pre {
+            background: #f5f5f5; padding: 10px; border-radius: 4px;
+            margin: 10px 0; font-size: 12px; overflow-x: auto;
+        }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <h1>🧪 Teste do Widget Helpchats</h1>
+        <p class="subtitle">Página de teste para desenvolvimento local (Frontend Berry)</p>
+
+        <div class="info-box">
+            <h2>📋 Configuração Atual</h2>
+            <p><strong>Frontend Berry:</strong> <code id="frontend-url">-</code></p>
+            <p><strong>Backend:</strong> <code id="backend-url">-</code></p>
+            <p><strong>Widget JS:</strong> <code id="widget-url">-</code></p>
+            <p><strong>Status:</strong> <span class="status inactive" id="widget-status">Carregando...</span></p>
+        </div>
+
+        <div class="config-section">
+            <h3>🔑 Configuração</h3>
+            <div style="margin-top: 15px;">
+                <label for="backend-input" style="display: block; margin-bottom: 8px; color: #856404; font-weight: 600;">
+                    URL do Backend:
+                </label>
+                <input type="text" id="backend-input" placeholder="http://localhost:8080" value="http://localhost:8080" />
+
+                <label for="api-key-input" style="display: block; margin-bottom: 8px; margin-top: 15px; color: #856404; font-weight: 600;">
+                    API Key da Conexão Website:
+                </label>
+                <input type="text" id="api-key-input" placeholder="Cole sua API Key aqui..." value="" />
+
+                <button class="btn-apply" onclick="applyConfig()">
+                    Aplicar e Carregar Widget
+                </button>
+            </div>
+        </div>
+
+        <div class="config-section" style="background: #fff3cd; border-color: #ffc107;">
+            <h3>⚠️ Importante</h3>
+            <p>
+                Esta página testa o widget localmente. O widget faz requisições ao backend.
+                Certifique-se de que o backend está rodando antes de testar.
+            </p>
+        </div>
+
+        <div class="instructions">
+            <h3>📝 Como usar:</h3>
+            <ol>
+                <li>Inicie o <strong>backend</strong>:
+                    <pre>cd backend && npm run dev</pre>
+                    O backend deve estar rodando em <code>http://localhost:8080</code>
+                </li>
+                <li>Certifique-se de que o <strong>frontend-berry está rodando</strong></li>
+                <li>Crie uma <strong>conexão website</strong> no sistema (Administração → Conexões)</li>
+                <li>Copie a <strong>API Key</strong> da conexão website e cole no campo acima</li>
+                <li>Clique em "Aplicar e Carregar Widget"</li>
+                <li>O widget deve aparecer no <strong>canto inferior direito</strong></li>
+            </ol>
+        </div>
+
+        <div class="footer">
+            <p>Widget Helpchats - Teste Local (Frontend Berry)</p>
+        </div>
+    </div>
+
+    <script>
+        var currentWidgetScript = null;
+        var frontendUrl = window.location.origin;
+
+        // Atualizar URLs na tela
+        document.getElementById('frontend-url').textContent = frontendUrl;
+        document.getElementById('widget-url').textContent = frontendUrl + '/widget/helpchats-widget.js';
+
+        function loadWidget(apiKey, backendUrl) {
+            // Remover widget anterior
+            if (currentWidgetScript) {
+                currentWidgetScript.remove();
+                var oldCss = document.getElementById('helpchats-widget-css');
+                if (oldCss) oldCss.remove();
+                var container = document.querySelector('.helpchats-widget-container');
+                if (container) container.remove();
+                // Limpar qualquer iframe ou elemento do widget
+                document.querySelectorAll('[id*="helpchats"]').forEach(function(el) { el.remove(); });
+            }
+
+            var script = document.createElement('script');
+            script.src = frontendUrl + '/widget/helpchats-widget.js';
+            script.setAttribute('data-api-key', apiKey);
+            script.setAttribute('data-api-url', backendUrl);
+
+            script.onload = function() {
+                console.log('✅ Widget carregado!');
+                console.log('📍 API Key:', apiKey);
+                console.log('📍 Backend:', backendUrl);
+                document.getElementById('widget-status').textContent = 'Ativo';
+                document.getElementById('widget-status').className = 'status active';
+            };
+
+            script.onerror = function() {
+                console.error('❌ Erro ao carregar o widget');
+                document.getElementById('widget-status').textContent = 'Erro ao carregar';
+                document.getElementById('widget-status').className = 'status inactive';
+            };
+
+            document.head.appendChild(script);
+            currentWidgetScript = script;
+        }
+
+        function applyConfig() {
+            var apiKey = document.getElementById('api-key-input').value.trim();
+            var backendUrl = document.getElementById('backend-input').value.trim();
+
+            if (!apiKey) { alert('Insira uma API Key válida!'); return; }
+            if (!backendUrl) { alert('Insira a URL do backend!'); return; }
+
+            document.getElementById('backend-url').textContent = backendUrl;
+            document.getElementById('widget-status').textContent = 'Carregando...';
+            document.getElementById('widget-status').className = 'status inactive';
+
+            setTimeout(function() { loadWidget(apiKey, backendUrl); }, 100);
+        }
+    </script>
+</body>
+</html>

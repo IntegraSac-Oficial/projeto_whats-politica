@@ -29,7 +29,14 @@ import {
   IconDownload,
   IconFileText,
   IconEye,
-  IconEyeOff
+  IconEyeOff,
+  IconFileTypePdf,
+  IconFileSpreadsheet,
+  IconFileTypeDoc,
+  IconFileTypePpt,
+  IconFileZip,
+  IconFileTypeCsv,
+  IconFile
 } from '@tabler/icons-react';
 import DoneIcon from '@mui/icons-material/Done';
 import DoneAllIcon from '@mui/icons-material/DoneAll';
@@ -53,6 +60,22 @@ import applyMessageVariables from 'utils/applyMessageVariables';
 import api from 'services/api';
 
 // ==============================|| MESSAGE BUBBLE ||============================== //
+
+const getDocumentIcon = (filename, size = 20, color) => {
+  const ext = (filename || '').split('.').pop()?.toLowerCase();
+  const props = { size, stroke: 1.5, color };
+  switch (ext) {
+    case 'pdf': return <IconFileTypePdf {...props} color={color || '#e53935'} />;
+    case 'xls': case 'xlsx': case 'ods': case 'csv':
+      return ext === 'csv' ? <IconFileTypeCsv {...props} color={color || '#2e7d32'} /> : <IconFileSpreadsheet {...props} color={color || '#2e7d32'} />;
+    case 'doc': case 'docx': case 'odt': return <IconFileTypeDoc {...props} color={color || '#1565c0'} />;
+    case 'ppt': case 'pptx': case 'odp': return <IconFileTypePpt {...props} color={color || '#e65100'} />;
+    case 'zip': case 'rar': case '7z': case 'tar': case 'gz': return <IconFileZip {...props} color={color || '#6d4c41'} />;
+    case 'txt': case 'md': case 'json': case 'xml': case 'html': case 'css': case 'js':
+      return <IconFileText {...props} color={color || '#546e7a'} />;
+    default: return <IconFile {...props} color={color || undefined} />;
+  }
+};
 
 const getMessageIcon = (mediaType) => {
   switch (mediaType) {
@@ -379,6 +402,15 @@ function MessageBubble({ message, ticket, isGroup, onReply, onEdit, onForward, h
     }
 
     // Document or other files
+    const docExt = (message.body || '').split('.').pop()?.toLowerCase();
+    const docBgColors = {
+      pdf: 'rgba(229,57,53,0.12)', xls: 'rgba(46,125,50,0.12)', xlsx: 'rgba(46,125,50,0.12)', ods: 'rgba(46,125,50,0.12)', csv: 'rgba(46,125,50,0.12)',
+      doc: 'rgba(21,101,192,0.12)', docx: 'rgba(21,101,192,0.12)', odt: 'rgba(21,101,192,0.12)',
+      ppt: 'rgba(230,81,0,0.12)', pptx: 'rgba(230,81,0,0.12)', odp: 'rgba(230,81,0,0.12)',
+      zip: 'rgba(109,76,65,0.12)', rar: 'rgba(109,76,65,0.12)', '7z': 'rgba(109,76,65,0.12)',
+      txt: 'rgba(84,110,122,0.12)'
+    };
+    const docIconBg = docBgColors[docExt] || 'action.selected';
     return (
       <Stack
         direction="row"
@@ -397,21 +429,26 @@ function MessageBubble({ message, ticket, isGroup, onReply, onEdit, onForward, h
             width: 40,
             height: 40,
             borderRadius: 1,
-            bgcolor: 'primary.lighter',
+            bgcolor: docIconBg,
             display: 'flex',
             alignItems: 'center',
             justifyContent: 'center',
             flexShrink: 0
           }}
         >
-          {getMessageIcon(mediaType) || <InsertDriveFileIcon sx={{ color: 'primary.main' }} />}
+          {getDocumentIcon(message.body, 22)}
         </Box>
         <Stack sx={{ flex: 1, minWidth: 0 }}>
           <Typography variant="body2" fontWeight={600} noWrap>
             {displayBody || 'Arquivo'}
           </Typography>
           <Typography variant="caption" color="textSecondary">
-            Documento
+            {(() => {
+              const ext = (message.body || '').split('.').pop()?.toUpperCase();
+              if (!ext) return 'Documento';
+              const labels = { PDF: 'PDF', XLS: 'Excel', XLSX: 'Excel', CSV: 'CSV', DOC: 'Word', DOCX: 'Word', PPT: 'PowerPoint', PPTX: 'PowerPoint', ZIP: 'Arquivo ZIP', RAR: 'Arquivo RAR', TXT: 'Texto' };
+              return labels[ext] || 'Documento';
+            })()}
           </Typography>
         </Stack>
         <Tooltip title="Download">
@@ -788,4 +825,5 @@ MessageBubble.propTypes = {
   highlightTerm: PropTypes.string
 };
 
+export { getDocumentIcon };
 export default memo(MessageBubble);

@@ -2,21 +2,31 @@ import { useEffect } from 'react';
 import { getBackendUrl } from 'config';
 import { openApi } from 'services/api';
 
-// ==============================|| DYNAMIC FAVICON ||============================== //
+// ==============================|| DYNAMIC FAVICON & TITLE ||============================== //
 
 const DynamicFavicon = () => {
   useEffect(() => {
-    const updateFavicon = async () => {
+    const updateBranding = async () => {
       try {
-        const res = await openApi.get('/public-settings/appLogoFavicon');
-        const faviconFilename = res.data;
-        
+        const [faviconRes, nameRes] = await Promise.allSettled([
+          openApi.get('/public-settings/appLogoFavicon'),
+          openApi.get('/public-settings/appName')
+        ]);
+
+        // Atualiza o título da aba do navegador
+        const appName = nameRes.status === 'fulfilled' ? nameRes.value.data : null;
+        if (appName) {
+          document.title = appName;
+          localStorage.setItem('appName', appName);
+        }
+
+        // Atualiza o favicon no head
+        const faviconFilename = faviconRes.status === 'fulfilled' ? faviconRes.value.data : null;
         if (faviconFilename) {
           const faviconUrl = faviconFilename.startsWith('http') 
             ? faviconFilename 
             : `${getBackendUrl()}/public/${faviconFilename}`;
           
-          // Atualiza o favicon no head
           let link = document.querySelector("link[rel*='icon']");
           if (!link) {
             link = document.createElement('link');
@@ -27,11 +37,11 @@ const DynamicFavicon = () => {
           link.href = faviconUrl;
         }
       } catch (err) {
-        // Silently fail - keep default favicon
+        // Silently fail - keep defaults
       }
     };
 
-    updateFavicon();
+    updateBranding();
   }, []);
 
   return null;

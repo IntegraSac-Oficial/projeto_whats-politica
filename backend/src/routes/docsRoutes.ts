@@ -15,7 +15,7 @@ const verifyTokenAndPlan = async (token: string): Promise<boolean> => {
     const decoded = verify(token, authConfig.secret) as { companyId: number };
     if (!decoded.companyId) return false;
     const company = await ShowPlanCompanyService(decoded.companyId);
-    return !!company?.plan?.useApiDocs;
+    return !!(company?.plan?.useExternalApi || company?.plan?.useApiDocs);
   } catch {
     return false;
   }

@@ -1,18 +1,15 @@
 // material-ui
-import Link from '@mui/material/Link';
 import Typography from '@mui/material/Typography';
 import Stack from '@mui/material/Stack';
 
-// ==============================|| FOOTER - AUTHENTICATION 2 & 3 ||============================== //
+// ==============================|| FOOTER - AUTHENTICATION ||============================== //
 
 export default function AuthFooter() {
+  const appName = localStorage.getItem('appName') || 'HelpChats';
   return (
-    <Stack direction="row" sx={{ justifyContent: 'space-between' }}>
-      <Typography variant="subtitle2" component={Link} href="https://berrydashboard.com" target="_blank" underline="hover">
-        berrydashboard.com
-      </Typography>
-      <Typography variant="subtitle2" component={Link} href="https://codedthemes.com" target="_blank" underline="hover">
-        &copy; codedthemes.com
+    <Stack direction="row" sx={{ justifyContent: 'center' }}>
+      <Typography variant="subtitle2" color="text.secondary">
+        &copy; {new Date().getFullYear()} {appName}
       </Typography>
     </Stack>
   );

@@ -412,6 +412,21 @@ const MessageNodeForm = ({ formData, setFormData, variables }) => {
                       />
                     </Box>
                   )}
+
+                  {/* Caption para imagem */}
+                  {element.type === 'image' && element.mediaUrl && (
+                    <TextField
+                      fullWidth
+                      multiline
+                      rows={2}
+                      value={element.caption || ''}
+                      onChange={(e) => handleUpdateElement(element.id, 'caption', e.target.value)}
+                      placeholder="Texto da imagem (opcional)"
+                      size="small"
+                      sx={{ mt: 0.5 }}
+                    />
+                  )}
+                  
                   
                   {element.type === 'video' && element.mediaUrl && (
                     <Box

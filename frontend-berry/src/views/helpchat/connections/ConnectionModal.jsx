@@ -34,6 +34,7 @@ import MainCard from 'ui-component/cards/MainCard';
 import SubCard from 'ui-component/cards/SubCard';
 import { gridSpacing } from 'store/constant';
 import api from 'services/api';
+import { getBackendUrl } from 'config';
 
 // assets
 import { IconX, IconRefresh, IconCopy, IconUpload, IconColorSwatch, IconPlugConnected } from '@tabler/icons-react';
@@ -357,10 +358,10 @@ export default function ConnectionModal({ open, connection, onClose, onSave }) {
                 </>
               )}
 
-              {!isWebsite && (
-                <Grid size={12}>
-                  <TextField
-                    fullWidth label="Token API" value={token} disabled
+              {/* Token / API Key */}
+              <Grid size={12}>
+                <TextField
+                  fullWidth label={isWebsite ? 'API Key' : 'Token API'} value={token} disabled
                     slotProps={{
                       input: {
                         endAdornment: (
@@ -377,7 +378,6 @@ export default function ConnectionModal({ open, connection, onClose, onSave }) {
                     }}
                   />
                 </Grid>
-              )}
             </Grid>
 
             {/* Filas de Atendimento */}
@@ -467,7 +467,63 @@ export default function ConnectionModal({ open, connection, onClose, onSave }) {
                   <Grid size={{ xs: 12, sm: 6 }}>
                     <TextField fullWidth label="Cor Principal" type="color" value={formData.websitePrimaryColor} onChange={handleChange('websitePrimaryColor')} slotProps={{ inputLabel: { shrink: true } }} />
                   </Grid>
+                  <Grid size={{ xs: 12, sm: 6 }}>
+                    <FormControl fullWidth>
+                      <InputLabel>Fluxo de Boas-Vindas</InputLabel>
+                      <Select
+                        value={formData.flowIdWelcome ? String(formData.flowIdWelcome) : ''}
+                        onChange={(e) => setFormData(p => ({ ...p, flowIdWelcome: e.target.value ? Number(e.target.value) : null }))}
+                        input={<OutlinedInput label="Fluxo de Boas-Vindas" />}
+                      >
+                        <MenuItem value="">Desabilitado</MenuItem>
+                        {flows.map(f => <MenuItem key={f.id} value={String(f.id)}>{f.name} {f.active ? '(Ativo)' : '(Desativado)'}</MenuItem>)}
+                      </Select>
+                    </FormControl>
+                  </Grid>
                 </Grid>
+              </SubCard>
+            )}
+
+            {isWebsite && (
+              <SubCard title="Código de Integração" sx={{ mt: 2 }}>
+                <Typography variant="body2" color="textSecondary" sx={{ mb: 1.5 }}>
+                  Cole este código antes do fechamento da tag <code>&lt;/body&gt;</code> do seu website:
+                </Typography>
+                <Box
+                  sx={{
+                    p: 2,
+                    borderRadius: 1,
+                    bgcolor: 'action.hover',
+                    fontFamily: 'monospace',
+                    fontSize: '0.75rem',
+                    whiteSpace: 'pre-wrap',
+                    wordBreak: 'break-all',
+                    border: 1,
+                    borderColor: 'divider',
+                    position: 'relative'
+                  }}
+                >
+                  {`<script>\n  (function() {\n    var s = document.createElement('script');\n    s.src = '${window.location.origin}/widget/helpchats-widget.js';\n    s.setAttribute('data-api-key', '${token}');\n    s.setAttribute('data-api-url', '${getBackendUrl() || window.location.origin}');\n    document.head.appendChild(s);\n  })();\n</script>`}
+                </Box>
+                <Button
+                  size="small"
+                  variant="outlined"
+                  startIcon={<IconCopy size={16} />}
+                  sx={{ mt: 1.5 }}
+                  onClick={() => {
+                    const code = `<script>\n  (function() {\n    var s = document.createElement('script');\n    s.src = '${window.location.origin}/widget/helpchats-widget.js';\n    s.setAttribute('data-api-key', '${token}');\n    s.setAttribute('data-api-url', '${getBackendUrl() || window.location.origin}');\n    document.head.appendChild(s);\n  })();\n</script>`;
+                    navigator.clipboard.writeText(code);
+                    setCopied(true);
+                    setTimeout(() => setCopied(false), 2000);
+                  }}
+                >
+                  {copied ? 'Copiado!' : 'Copiar código'}
+                </Button>
+                {getBackendUrl() && (
+                  <Typography variant="caption" color="textSecondary" sx={{ display: 'block', mt: 1 }}>
+                    Backend URL: {getBackendUrl()}
+                  </Typography>
+                )}
               </SubCard>
             )}
 

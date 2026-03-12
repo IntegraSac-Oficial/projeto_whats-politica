@@ -3053,10 +3053,11 @@ class ExecuteFlowBuilderService {
 
       // Criar mensagem no banco
       const messageId = `website_media_${uuidv4()}`;
+      const captionText = element.caption ? this.replaceVariables(element.caption) : '';
       const messageData = {
         wid: messageId,
         ticketId: this.context.ticket.id,
-        body: fileName,
+        body: captionText || fileName,
         contactId: this.context.ticket.contactId,
         fromMe: true,
         read: true,
@@ -3095,6 +3096,7 @@ class ExecuteFlowBuilderService {
       
       const mediaData = element.original || element.mediaUrl || element.value || element.fileUrl;
       const fileName = element.fileName || element.mediaName || element.value || "media";
+      const caption = element.caption || "";
       
       if (!mediaData) {
         logger.warn(`Media data not found for element ${element.number}`);
@@ -3118,12 +3120,12 @@ class ExecuteFlowBuilderService {
         if (mimeType.startsWith('image/')) {
           options = {
             image: buffer,
-            caption: ""
+            caption: this.replaceVariables(caption)
           };
         } else if (mimeType.startsWith('video/')) {
           options = {
             video: buffer,
-            caption: "",
+            caption: this.replaceVariables(caption),
             fileName: fileName
           };
         } else if (mimeType.startsWith('audio/')) {
@@ -3137,7 +3139,7 @@ class ExecuteFlowBuilderService {
             document: buffer,
             fileName: fileName,
             mimetype: mimeType,
-            caption: ""
+            caption: this.replaceVariables(caption)
           };
         }
       } else {
@@ -3164,7 +3166,7 @@ class ExecuteFlowBuilderService {
           fileName,
           resolvedPath,
           String(this.context.companyId),
-          ""
+          this.replaceVariables(caption)
         );
       }
 
