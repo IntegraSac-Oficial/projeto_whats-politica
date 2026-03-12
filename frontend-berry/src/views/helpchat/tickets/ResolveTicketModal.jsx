@@ -2,16 +2,15 @@ import { useState } from 'react';
 import PropTypes from 'prop-types';
 
 // material-ui
-import Modal from '@mui/material/Modal';
+import Dialog from '@mui/material/Dialog';
+import DialogTitle from '@mui/material/DialogTitle';
+import DialogContent from '@mui/material/DialogContent';
+import DialogActions from '@mui/material/DialogActions';
 import Button from '@mui/material/Button';
 import Stack from '@mui/material/Stack';
 import Typography from '@mui/material/Typography';
 import CircularProgress from '@mui/material/CircularProgress';
-import Box from '@mui/material/Box';
-import Alert from '@mui/material/Alert';
-
-// project imports
-import MainCard from 'ui-component/cards/MainCard';
+import IconButton from '@mui/material/IconButton';
 
 // assets
 import { IconCircleCheck, IconCircleX, IconMessageCircle, IconX } from '@tabler/icons-react';
@@ -45,81 +44,62 @@ export default function ResolveTicketModal({ open, onClose, ticket, onResolved }
   };
 
   return (
-    <Modal open={open} onClose={onClose} sx={{ display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
-      <MainCard
-        sx={{ width: 400, maxWidth: '95vw' }}
-        title={
-          <Stack direction="row" spacing={1.5} alignItems="center">
-            <Box
-              sx={{
-                width: 36,
-                height: 36,
-                borderRadius: 1.5,
-                bgcolor: 'success.light',
-                display: 'flex',
-                alignItems: 'center',
-                justifyContent: 'center',
-                color: 'success.dark'
-              }}
-            >
-              <IconCircleCheck size={20} />
-            </Box>
+    <Dialog open={open} onClose={onClose} maxWidth="xs" fullWidth>
+      <DialogTitle sx={{ pb: 1 }}>
+        <Stack direction="row" alignItems="center" justifyContent="space-between">
+          <Stack direction="row" spacing={1} alignItems="center">
+            <IconCircleCheck size={20} stroke={1.5} />
             <Stack>
               <Typography variant="h4">Resolver Atendimento</Typography>
               <Typography variant="caption" color="textSecondary">Ticket #{ticket?.id}</Typography>
             </Stack>
           </Stack>
-        }
-        secondary={
-          <Button size="small" onClick={onClose} sx={{ minWidth: 'auto', color: 'text.secondary' }}>
-            <IconX size={20} stroke={1.5} />
-          </Button>
-        }
-        content={false}
-      >
-        <Stack spacing={2} sx={{ p: 2.5 }}>
-          <Alert severity="info" sx={{ py: 0.5 }}>
-            Escolha como deseja finalizar o atendimento
-          </Alert>
-
+          <IconButton size="small" onClick={onClose}>
+            <IconX size={18} stroke={1.5} />
+          </IconButton>
+        </Stack>
+      </DialogTitle>
+      <DialogContent dividers>
+        <Typography variant="body2" color="textSecondary" sx={{ mb: 2 }}>
+          Escolha como deseja finalizar o atendimento
+        </Typography>
+        <Stack spacing={1.5}>
           <Button
             fullWidth
             variant="outlined"
-            color="error"
             size="large"
-            startIcon={loading ? <CircularProgress size={18} /> : <IconCircleX size={18} />}
+            startIcon={loading ? <CircularProgress size={16} /> : <IconCircleX size={18} stroke={1.5} />}
             onClick={() => handleResolve(false)}
             disabled={loading}
-            sx={{ justifyContent: 'flex-start', py: 1.5 }}
+            sx={{ justifyContent: 'flex-start', py: 1.25, borderRadius: 2, textTransform: 'none' }}
           >
             <Stack sx={{ flex: 1, textAlign: 'left' }}>
               <Typography variant="body2" fontWeight={600}>Sem mensagem de despedida</Typography>
               <Typography variant="caption" color="textSecondary">Finaliza sem enviar mensagem</Typography>
             </Stack>
           </Button>
-
           <Button
             fullWidth
             variant="contained"
-            color="success"
             size="large"
-            startIcon={loading ? <CircularProgress size={18} /> : <IconMessageCircle size={18} />}
+            startIcon={loading ? <CircularProgress size={16} /> : <IconMessageCircle size={18} stroke={1.5} />}
             onClick={() => handleResolve(true)}
             disabled={loading}
-            sx={{ justifyContent: 'flex-start', py: 1.5 }}
+            sx={{ justifyContent: 'flex-start', py: 1.25, borderRadius: 2, textTransform: 'none' }}
           >
             <Stack sx={{ flex: 1, textAlign: 'left' }}>
               <Typography variant="body2" fontWeight={600}>Com mensagem de despedida</Typography>
-              <Typography variant="caption" sx={{ opacity: 0.9 }}>Envia mensagem configurada</Typography>
+              <Typography variant="caption" sx={{ opacity: 0.85 }}>Envia mensagem configurada</Typography>
             </Stack>
           </Button>
-
-          <Button onClick={onClose} disabled={loading} color="secondary" fullWidth>
-            Cancelar
-          </Button>
         </Stack>
-      </MainCard>
-    </Modal>
+      </DialogContent>
+      <DialogActions sx={{ px: 3, py: 1.5 }}>
+        <Button onClick={onClose} disabled={loading} variant="outlined" color="secondary" sx={{ borderRadius: 2 }}>
+          Cancelar
+        </Button>
+      </DialogActions>
+    </Dialog>
   );
 }
 

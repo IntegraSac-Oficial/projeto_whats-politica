@@ -310,8 +310,8 @@ export default function HelpChatTickets() {
 
   // Handle resolve ticket
   const handleResolveTicket = async (ticket) => {
-    if (ticket.status === 'pending') {
-      // Ticket aguardando — fecha direto sem mensagem de despedida
+    if (ticket.status === 'pending' || ticket.isGroup) {
+      // Ticket aguardando ou grupo — fecha direto sem mensagem de despedida
       try {
         await api.put(`/tickets/${ticket.id}`, {
           status: 'closed',

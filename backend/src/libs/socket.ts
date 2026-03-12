@@ -56,6 +56,11 @@ export const initIO = (httpServer: Server): SocketIO => {
     allowedOrigins.push(process.env.FRONTEND_URL);
   }
   
+  // Adicionar BACKEND_URL (necessário para Swagger UI / admin tools no domínio do backend)
+  if (process.env.BACKEND_URL) {
+    allowedOrigins.push(process.env.BACKEND_URL);
+  }
+  
   // Em desenvolvimento, permitir localhost em diferentes portas
   if (process.env.NODE_ENV === "development" || !process.env.NODE_ENV) {
     allowedOrigins.push("http://localhost:3000");

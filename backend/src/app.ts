@@ -29,6 +29,11 @@ if (process.env.FRONTEND_URL) {
   allowedOrigins.push(process.env.FRONTEND_URL);
 }
 
+// Adicionar BACKEND_URL (necessário para Swagger UI que roda no próprio domínio do backend)
+if (process.env.BACKEND_URL) {
+  allowedOrigins.push(process.env.BACKEND_URL);
+}
+
 // Em desenvolvimento, permitir localhost:3000 (frontend) e localhost:8080 (backend)
 if (process.env.NODE_ENV === "development" || !process.env.NODE_ENV) {
   allowedOrigins.push("http://localhost:3000");

@@ -908,11 +908,11 @@ A API registra automaticamente o uso por empresa e tipo de mensagem enviada.
       ]
     },
     apis: [
-      path.join(__dirname, '../routes/apiRoutes.ts'),
-      path.join(__dirname, '../routes/api/apiTicketRoutes.ts'),
-      path.join(__dirname, '../routes/api/apiContactTagRoutes.ts'),
-      path.join(__dirname, '../routes/api/apiGroupRoutes.ts'),
-      path.join(__dirname, '../controllers/ApiController.ts')
+      path.join(__dirname, '../routes/apiRoutes.{ts,js}'),
+      path.join(__dirname, '../routes/api/apiTicketRoutes.{ts,js}'),
+      path.join(__dirname, '../routes/api/apiContactTagRoutes.{ts,js}'),
+      path.join(__dirname, '../routes/api/apiGroupRoutes.{ts,js}'),
+      path.join(__dirname, '../controllers/ApiController.{ts,js}')
     ]
   };
 
