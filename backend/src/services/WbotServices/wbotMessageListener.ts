@@ -6523,7 +6523,6 @@ export const handleMessage = async (
       !ticket.isGroup &&
       !ticket.queue &&
       !ticket.user &&
-      ticket.isBot &&
       !isNil(whatsapp.integrationId) &&
       !ticket.useIntegration
     ) {
@@ -6532,8 +6531,14 @@ export const handleMessage = async (
         companyId,
         whatsappId: whatsapp.id,
         integrationId: whatsapp.integrationId,
+        isBot: ticket.isBot,
         reason: "whatsapp_integration"
       }, `[INTEGRATION] Executando WhatsApp integration para ticket ${ticket.id}`);
+
+      // Garantir que isBot esteja true para a integração funcionar nas mensagens seguintes
+      if (!ticket.isBot) {
+        await ticket.update({ isBot: true });
+      }
       
       const integrations = await ShowQueueIntegrationService(
         whatsapp.integrationId,

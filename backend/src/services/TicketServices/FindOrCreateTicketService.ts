@@ -66,7 +66,11 @@ const FindOrCreateTicketService = async (
     } else {
       // Atualizar unreadMessages de forma incremental se não for fromMe
       // O valor passado já foi incrementado no wbotMessageListener
-      await ticket.update({ unreadMessages, isBot: false });
+      // Preservar isBot=true quando o ticket ainda está sendo tratado por bot/integração
+      // (sem atendente humano e sem fila) para não interromper Typebot/Dialogflow
+      const hasActiveIntegration = ticket.isBot && !ticket.userId && !ticket.queueId
+        && (ticket.useIntegration || !isNil(whatsapp.integrationId));
+      await ticket.update({ unreadMessages, isBot: hasActiveIntegration });
     }
 
     ticket = await ShowTicketService(ticket.id, companyId);
