@@ -91,7 +91,8 @@ const createContact = async (
   userId?: number | 0,
   queueId?: number | 0,
   wbot?: any,
-  skipNumberCheck: boolean = false
+  skipNumberCheck: boolean = false,
+  isGroup: boolean = false
 ) => {
   try {
     // Validar se newContact foi fornecido
@@ -103,7 +104,10 @@ const createContact = async (
     let validNumber: any;
     
     // Pular validação de número quando usando providers (CheckContactNumber só funciona com Baileys)
-    if (skipNumberCheck) {
+    if (isGroup) {
+      // Grupo: preservar o ID original (pode conter hífen)
+      validNumber = newContact;
+    } else if (skipNumberCheck) {
       // Apenas normalizar o número básico
       validNumber = newContact.replace(/\D/g, "");
     } else {
@@ -163,13 +167,12 @@ const createContact = async (
       name: finalNumber,
       number: finalNumber, // Garantir que seja string válida
       profilePicUrl: "",
-      isGroup: false,
+      isGroup: isGroup,
       companyId,
       whatsappId,
-      remoteJid:
-        finalNumber.length > 17
-          ? `${finalNumber}@g.us`
-          : `${finalNumber}@s.whatsapp.net`,
+      remoteJid: isGroup
+        ? `${finalNumber}@g.us`
+        : `${finalNumber}@s.whatsapp.net`,
       wbot
     };
 
@@ -269,7 +272,7 @@ const createContact = async (
         companyId,
         queueId,
         userId,
-        null,
+        isGroup ? contact : null,
         whatsapp.channel,
         null,
         false,
@@ -355,32 +358,54 @@ export const index = async (req: Request, res: Response): Promise<Response> => {
     });
   }
 
-  // Normalizar o número removendo espaços e hífens
-  const normalizedNumber = number.replace(/\s/g, "").replace(/-/g, "");
-  
-  // Criar objeto newContact a partir do number recebido
-  const newContact: ContactData = {
-    number: normalizedNumber,
-    isGroup: false
-  };
+  // Detectar se é um ID de grupo:
+  // - contém "-" (formato JID de grupo: XXXXX-XXXXX)
+  // - contém "@g.us" (JID completo de grupo)
+  // - número com mais de 17 dígitos (IDs de grupo são tipicamente 18+ dígitos, telefones max 15)
+  const cleanNumber = number.replace(/\s/g, "");
+  const digitsOnly = cleanNumber.replace(/\D/g, "");
+  const isGroupMessage = cleanNumber.includes("-") || cleanNumber.includes("@g.us") || digitsOnly.length > 17;
 
-  const schema = Yup.object().shape({
-    number: Yup.string()
-      .required("O campo 'number' é obrigatório")
-      .matches(
-        /^\d+$/,
-        "Formato de número inválido. Somente números são permitidos"
-      )
-      .min(10, "Número deve ter pelo menos 10 dígitos")
-  });
+  let normalizedNumber: string;
+  const newContact: ContactData = { number: "", isGroup: false };
 
-  try {
-    await schema.validate(newContact);
-  } catch (err: any) {
-    return res.status(400).json({
-      error: "VALIDATION_ERROR",
-      message: err.message
+  if (isGroupMessage) {
+    // Grupo: preservar o ID original (remover apenas @g.us se presente)
+    normalizedNumber = cleanNumber.replace("@g.us", "");
+    newContact.number = normalizedNumber;
+    newContact.isGroup = true;
+
+    // Validação básica para grupos
+    if (!normalizedNumber || normalizedNumber.length < 5) {
+      return res.status(400).json({
+        error: "VALIDATION_ERROR",
+        message: "ID de grupo inválido"
+      });
+    }
+  } else {
+    // Número individual: fluxo original
+    normalizedNumber = cleanNumber.replace(/-/g, "");
+    newContact.number = normalizedNumber;
+    newContact.isGroup = false;
+
+    const schema = Yup.object().shape({
+      number: Yup.string()
+        .required("O campo 'number' é obrigatório")
+        .matches(
+          /^\d+$/,
+          "Formato de número inválido. Somente números são permitidos"
+        )
+        .min(10, "Número deve ter pelo menos 10 dígitos")
     });
+
+    try {
+      await schema.validate(newContact);
+    } catch (err: any) {
+      return res.status(400).json({
+        error: "VALIDATION_ERROR",
+        message: err.message
+      });
+    }
   }
 
   // Verificar se deve usar provider (WhatsMeow ou Meta API)
@@ -479,7 +504,7 @@ export const index = async (req: Request, res: Response): Promise<Response> => {
 
   if (noRegister) {
     const number = `${newContact.number}@${
-      newContact.number.length > 17 ? "g.us" : "s.whatsapp.net"
+      newContact.isGroup ? "g.us" : "s.whatsapp.net"
     }`;
 
     if (medias) {
@@ -615,7 +640,8 @@ export const index = async (req: Request, res: Response): Promise<Response> => {
       userId,
       queueId,
       useProvider ? undefined : wbot,
-      useProvider // skipNumberCheck = true quando usando providers
+      useProvider, // skipNumberCheck = true quando usando providers
+      newContact.isGroup // isGroup
     );
     let sentMessage;
 
