@@ -83,6 +83,8 @@ export default function TicketChat({ ticket, onDrawerToggle, onToggleContactInfo
   const [matchingMsgIds, setMatchingMsgIds] = useState([]);
   const [currentMatchIdx, setCurrentMatchIdx] = useState(0);
   const [loadingMore, setLoadingMore] = useState(false);
+  const [hasMore, setHasMore] = useState(false);
+  const pageNumberRef = useRef(1);
   const [dragActive, setDragActive] = useState(false);
   const dragCounter = useRef(0);
   const [textCorrectorEnabled, setTextCorrectorEnabled] = useState(false);
@@ -173,7 +175,14 @@ export default function TicketChat({ ticket, onDrawerToggle, onToggleContactInfo
   }, [contact.id, contactTags]);
   const fetchMessages = useCallback(async () => {
     if (!ticket?.id) return;
-    try { setLoading(true); const { data } = await api.get(`/messages/${ticket.id}`, { params: { pageNumber: 1 } }); setMessages(data.messages || []); setTimeout(scrollToBottom, 100); }
+    try {
+      setLoading(true);
+      pageNumberRef.current = 1;
+      const { data } = await api.get(`/messages/${ticket.id}`, { params: { pageNumber: 1 } });
+      setMessages(data.messages || []);
+      setHasMore(data.hasMore || false);
+      setTimeout(scrollToBottom, 100);
+    }
     catch (err) { console.error('Error fetching messages:', err); }
     finally { setLoading(false); }
   }, [ticket?.id, scrollToBottom]);
@@ -225,15 +234,32 @@ export default function TicketChat({ ticket, onDrawerToggle, onToggleContactInfo
   const handleForward = useCallback((msg) => { setForwardingMessage(msg); setForwardMessageModalOpen(true); }, []);
   const handleMessagesScroll = useCallback((e) => {
     const { scrollTop } = e.target;
-    if (scrollTop === 0 && !loadingMore && messages.length > 0) {
+    if (scrollTop < 50 && !loadingMore && hasMore) {
       setLoadingMore(true);
-      const oldestMsgId = messages[0]?.id;
-      api.get(`/messages/${ticket?.id}`, { params: { pageNumber: 1, beforeMessageId: oldestMsgId } })
-        .then(({ data }) => { if (data.messages?.length > 0) setMessages(prev => [...data.messages, ...prev]); })
+      const nextPage = pageNumberRef.current + 1;
+      const scrollEl = e.target;
+      const prevScrollHeight = scrollEl.scrollHeight;
+      api.get(`/messages/${ticket?.id}`, { params: { pageNumber: nextPage } })
+        .then(({ data }) => {
+          if (data.messages?.length > 0) {
+            pageNumberRef.current = nextPage;
+            setHasMore(data.hasMore || false);
+            setMessages(prev => {
+              const existingIds = new Set(prev.map(m => m.id));
+              const newMsgs = data.messages.filter(m => !existingIds.has(m.id));
+              return [...newMsgs, ...prev];
+            });
+            // Preserve scroll position after prepending
+            requestAnimationFrame(() => {
+              const newScrollHeight = scrollEl.scrollHeight;
+              scrollEl.scrollTop = newScrollHeight - prevScrollHeight;
+            });
+          }
+        })
         .catch(err => console.error('Error loading more messages:', err))
         .finally(() => setLoadingMore(false));
     }
-  }, [loadingMore, messages, ticket?.id]);
+  }, [loadingMore, hasMore, ticket?.id]);
   const handleMenuOpen = useCallback((event) => setAnchorEl(event.currentTarget), []);
   const handleMenuClose = useCallback(() => setAnchorEl(null), []);
   // === Drag & Drop file upload ===
@@ -353,7 +379,7 @@ export default function TicketChat({ ticket, onDrawerToggle, onToggleContactInfo
         </Box>
       )}
       <Box sx={{ flex: 1, minHeight: 0, overflow: 'hidden' }}>
-        <MessagesList messages={messages} ticket={ticket} chatSearchTerm={chatSearchTerm} matchingMsgIds={matchingMsgIds} currentMatchIdx={currentMatchIdx} loading={loading} loadingMore={loadingMore} isGroup={ticket?.isGroup || false} onReply={handleReply} onEdit={handleEdit} onForward={handleForward} onScroll={handleMessagesScroll} />
+        <MessagesList messages={messages} ticket={ticket} chatSearchTerm={chatSearchTerm} matchingMsgIds={matchingMsgIds} currentMatchIdx={currentMatchIdx} loading={loading} loadingMore={loadingMore} hasMore={hasMore} isGroup={ticket?.isGroup || false} onReply={handleReply} onEdit={handleEdit} onForward={handleForward} onScroll={handleMessagesScroll} />
       </Box>
       {selectedFiles.length > 0 && (
         <Box sx={{ flexShrink: 0 }}>
