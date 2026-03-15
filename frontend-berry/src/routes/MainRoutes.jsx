@@ -186,6 +186,7 @@ const HelpChatDashboard = Loadable(lazy(() => import('views/helpchat/dashboard')
 const HelpChatMoments = Loadable(lazy(() => import('views/helpchat/moments')));
 const HelpChatTickets = Loadable(lazy(() => import('views/helpchat/tickets')));
 const HelpChatContacts = Loadable(lazy(() => import('views/helpchat/contacts')));
+const HelpChatContactImport = Loadable(lazy(() => import('views/helpchat/contacts/ContactImportPage')));
 const HelpChatConnections = Loadable(lazy(() => import('views/helpchat/connections')));
 const HelpChatQueues = Loadable(lazy(() => import('views/helpchat/queues')));
 const HelpChatTags = Loadable(lazy(() => import('views/helpchat/tags')));
@@ -786,6 +787,10 @@ const MainRoutes = {
     {
       path: '/helpchat/contacts',
       element: <HelpChatContacts />
+    },
+    {
+      path: '/helpchat/contacts/import',
+      element: <HelpChatContactImport />
     },
     {
       path: '/helpchat/connections',

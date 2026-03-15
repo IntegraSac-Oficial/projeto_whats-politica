@@ -2355,8 +2355,16 @@ export default function HelpChatSettings() {
     if (!user?.companyId) return;
     setLoading(true);
     try {
-      const { data } = await api.get(`/companySettings/${user.companyId}`);
-      setSettings(data || {});
+      const [settingsRes, companyRes] = await Promise.all([
+        api.get(`/companySettings/${user.companyId}`),
+        api.get(`/companies/${user.companyId}`)
+      ]);
+      const companyData = companyRes.data || {};
+      setSettings({
+        ...(settingsRes.data || {}),
+        ttsProvider: companyData.ttsProvider || 'disabled',
+        ttsConfig: companyData.ttsConfig || {}
+      });
     } catch (err) {
       console.error('Error fetching settings:', err);
       setSnackbar({ open: true, message: 'Erro ao carregar configurações', severity: 'error' });
@@ -2380,13 +2388,42 @@ export default function HelpChatSettings() {
   const handleSave = async () => {
     setSaving(true);
     try {
-      // Backend espera salvar uma configuração por vez: { column, data }
+      // Campos que pertencem à tabela Companies (não CompaniesSettings)
+      const companyFields = ['ttsProvider', 'ttsConfig'];
+
+      // Salvar configurações TTS via endpoint de Company
+      const ttsData = {};
+      companyFields.forEach(key => {
+        if (settings[key] !== undefined) ttsData[key] = settings[key];
+      });
+      if (Object.keys(ttsData).length > 0) {
+        await api.put(`/companies/${user.companyId}`, ttsData);
+      }
+
+      // Colunas válidas do CompaniesSettings (whitelist)
+      const validSettingsColumns = [
+        'hoursCloseTicketsAuto', 'chatBotType', 'acceptCallWhatsapp',
+        'userRandom', 'sendGreetingMessageOneQueues', 'sendSignMessage', 'sendFarewellWaitingTicket',
+        'userRating', 'sendGreetingAccepted', 'CheckMsgIsGroup', 'sendQueuePosition', 'scheduleType',
+        'acceptAudioMessageContact', 'sendMsgTransfTicket', 'enableLGPD', 'requiredTag',
+        'lgpdDeleteMessage', 'lgpdHideNumber', 'lgpdConsent', 'lgpdLink', 'lgpdMessage',
+        'DirectTicketsToWallets', 'closeTicketOnTransfer', 'transferMessage',
+        'greetingAcceptedMessage', 'AcceptCallWhatsappMessage', 'sendQueuePositionMessage',
+        'showNotificationPending', 'useAiTranscriber', 'aiTranscriberOpenAiApiKey',
+        'aiTranscriberGroqApiKey', 'aiTranscriberGeminiApiKey',
+        'aiTranscriptionExecutionMethodOnNormalTickets', 'aiTranscriptionExecutionMethodOnGroupTickets',
+        'aiTranscriptionPrivateModeOnNormalTickets', 'aiTranscriptionPrivateModeOnGroupTickets',
+        'aiTranscriptionModelOnNormalTickets', 'aiTranscriptionModelOnGroupTickets',
+        'useTextCorrector', 'textCorrectorModel', 'textCorrectorOpenAiApiKey',
+        'textCorrectorGroqApiKey', 'textCorrectorGeminiApiKey'
+      ];
+
+      // Salvar apenas colunas válidas via CompanySettings
       const settingsToSave = Object.entries(settings).filter(([key]) => 
-        !['id', 'companyId', 'createdAt', 'updatedAt'].includes(key)
+        validSettingsColumns.includes(key)
       );
       
       for (const [column, data] of settingsToSave) {
-        // Converte objetos para JSON string
         const value = typeof data === 'object' ? JSON.stringify(data) : String(data ?? '');
         await api.put('/companySettings/', { column, data: value });
       }

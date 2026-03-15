@@ -1,5 +1,6 @@
 import { useEffect, useState, useMemo } from 'react';
 import { useNavigate } from 'react-router-dom';
+import * as XLSX from 'xlsx';
 
 // material-ui
 import { useColorScheme, useTheme } from '@mui/material/styles';
@@ -203,6 +204,39 @@ export default function ContactsPage() {
     try { await api.post('/contacts/import'); fetchContacts(); } catch (err) { console.error(err); }
   };
 
+  const handleImportExcel = () => {
+    setAnchorEl(null);
+    navigate('/helpchat/contacts/import');
+  };
+
+  const handleExportExcel = async () => {
+    setAnchorEl(null);
+    try {
+      const allContacts = [];
+      let page = 1;
+      let hasMore = true;
+      while (hasMore) {
+        const { data } = await api.get('/contacts/', {
+          params: { searchParam: '', pageNumber: page, contactTag: JSON.stringify(selectedTags) }
+        });
+        const items = data.contacts || [];
+        items.forEach((c) => {
+          const tags = c.tags?.map(t => t.name).join(', ') || '';
+          allContacts.push({ name: c.name, number: c.number, email: c.email || '', tags });
+        });
+        const totalPages = Math.ceil((data.count || 0) / 20);
+        page++;
+        hasMore = page <= totalPages;
+      }
+      const wb = XLSX.utils.book_new();
+      const ws = XLSX.utils.json_to_sheet(allContacts);
+      XLSX.utils.book_append_sheet(wb, ws, 'Contatos');
+      XLSX.writeFile(wb, 'backup_contatos.xlsx');
+    } catch (err) {
+      console.error('Erro ao exportar Excel:', err);
+    }
+  };
+
   // Multi-select
   const handleSelectAll = (e) => {
     if (e.target.checked) { setSelectedIds(sortedContacts.map(c => c.id)); setSelectAll(true); }
@@ -293,10 +327,10 @@ export default function ContactsPage() {
                 <MenuItem onClick={handleImportFromPhone}>
                   <IconUpload size={18} style={{ marginRight: 8 }} /> Importar do Telefone
                 </MenuItem>
-                <MenuItem onClick={() => setAnchorEl(null)}>
+                <MenuItem onClick={handleImportExcel}>
                   <IconUpload size={18} style={{ marginRight: 8 }} /> Importar Excel
                 </MenuItem>
-                <MenuItem onClick={() => setAnchorEl(null)}>
+                <MenuItem onClick={handleExportExcel}>
                   <IconDownload size={18} style={{ marginRight: 8 }} /> Exportar Excel
                 </MenuItem>
               </Menu>
