@@ -12,6 +12,9 @@ import SendMultipleProductsViaWhatsAppService from "../services/ProductService/S
 import BulkUpdateProductService from "../services/ProductService/BulkUpdateProductService";
 import GetProductStatsService from "../services/ProductService/GetProductStatsService";
 import AppError from "../errors/AppError";
+import path from "path";
+import fs from "fs";
+import Product from "../models/Product";
 
 type IndexQuery = {
   searchParam: string;
@@ -302,5 +305,48 @@ export const stats = async (req: Request, res: Response): Promise<Response> => {
       message: err.message || "Erro desconhecido"
     });
   }
+};
+
+export const uploadImage = async (
+  req: Request,
+  res: Response
+): Promise<Response> => {
+  const { id } = req.params;
+  const { companyId } = req.user;
+  const file = req.file as Express.Multer.File;
+
+  if (!file) {
+    throw new AppError("ERR_NO_FILE_UPLOADED", 400);
+  }
+
+  const product = await Product.findOne({ where: { id, companyId } });
+  if (!product) {
+    // Remove uploaded file
+    if (fs.existsSync(file.path)) fs.unlinkSync(file.path);
+    throw new AppError("ERR_NO_PRODUCT_FOUND", 404);
+  }
+
+  // Delete old uploaded image if it's a local file
+  if (product.image && !product.image.startsWith("http")) {
+    const oldPath = path.resolve(
+      process.env.NODE_ENV === "production" ? "/backend/public" : path.resolve(__dirname, "..", "..", "public"),
+      product.image
+    );
+    if (fs.existsSync(oldPath)) {
+      try { fs.unlinkSync(oldPath); } catch (e) { /* ignore */ }
+    }
+  }
+
+  // Store relative path: company{id}/filename
+  const relativePath = `company${companyId}/${file.filename}`;
+  await product.update({ image: relativePath });
+
+  const io = getIO();
+  io.of(String(companyId)).emit(`company-${companyId}-product`, {
+    action: "update",
+    record: product
+  });
+
+  return res.status(200).json({ image: relativePath });
 };
 

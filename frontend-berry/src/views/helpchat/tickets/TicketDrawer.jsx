@@ -84,7 +84,10 @@ export default function TicketDrawer({
   filters,
   onFiltersChange,
   onCloseAll,
-  isMobile = false
+  isMobile = false,
+  pinnedTicketIds = [],
+  onPinTicket,
+  onUnpinTicket
 }) {
   const theme = useTheme();
   const { colorScheme } = useColorScheme();
@@ -766,6 +769,9 @@ export default function TicketDrawer({
                     onAccept={onAcceptTicket}
                     onTransfer={onTransferTicket}
                     onResolve={onResolveTicket}
+                    isPinned={pinnedTicketIds.includes(ticket.id)}
+                    onPin={onPinTicket}
+                    onUnpin={onUnpinTicket}
                   />
                 ))}
               </List>
@@ -842,5 +848,8 @@ TicketDrawer.propTypes = {
   filters: PropTypes.object,
   onFiltersChange: PropTypes.func,
   onCloseAll: PropTypes.func,
-  isMobile: PropTypes.bool
+  isMobile: PropTypes.bool,
+  pinnedTicketIds: PropTypes.array,
+  onPinTicket: PropTypes.func,
+  onUnpinTicket: PropTypes.func
 };

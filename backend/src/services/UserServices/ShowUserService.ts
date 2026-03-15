@@ -1,6 +1,7 @@
 import User from "../../models/User";
 import AppError from "../../errors/AppError";
 import Queue from "../../models/Queue";
+import Whatsapp from "../../models/Whatsapp";
 import Company from "../../models/Company";
 import Plan from "../../models/Plan";
 
@@ -42,6 +43,7 @@ const ShowUserService = async (
     ],
     include: [
       { model: Queue, as: "queues", attributes: ["id", "name", "color"] },
+      { model: Whatsapp, as: "whatsapps", attributes: ["id", "name"] },
       {
         model: Company,
         as: "company",

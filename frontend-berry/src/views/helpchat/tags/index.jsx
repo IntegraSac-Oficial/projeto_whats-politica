@@ -27,6 +27,7 @@ import TableHead from '@mui/material/TableHead';
 import TablePagination from '@mui/material/TablePagination';
 import TableRow from '@mui/material/TableRow';
 import TableSortLabel from '@mui/material/TableSortLabel';
+import MenuItem from '@mui/material/MenuItem';
 import TextField from '@mui/material/TextField';
 import Tooltip from '@mui/material/Tooltip';
 import Typography from '@mui/material/Typography';
@@ -126,21 +127,37 @@ TagsTableHead.propTypes = {
 
 // ==============================|| TAGS - MODAL ||============================== //
 
-function TagModal({ open, tag, onClose, onSave }) {
-  const [formData, setFormData] = useState({ name: '', color: getRandomColor() });
+export function TagModal({ open, tag, onClose, onSave, kanban = 0 }) {
+  const [formData, setFormData] = useState({ name: '', color: getRandomColor(), timeLane: 0, nextLaneId: '', greetingMessageLane: '', rollbackLaneId: '' });
   const [saving, setSaving] = useState(false);
   const [errors, setErrors] = useState({});
+  const [lanes, setLanes] = useState([]);
+
+  const isLane = kanban === 1;
 
   useEffect(() => {
     if (open) {
       if (tag) {
-        setFormData({ name: tag.name || '', color: tag.color || getRandomColor() });
+        setFormData({
+          name: tag.name || '',
+          color: tag.color || getRandomColor(),
+          timeLane: tag.timeLane || 0,
+          nextLaneId: tag.nextLaneId || '',
+          greetingMessageLane: tag.greetingMessageLane || '',
+          rollbackLaneId: tag.rollbackLaneId || '',
+        });
       } else {
-        setFormData({ name: '', color: getRandomColor() });
+        setFormData({ name: '', color: getRandomColor(), timeLane: 0, nextLaneId: '', greetingMessageLane: '', rollbackLaneId: '' });
       }
       setErrors({});
+      if (isLane) {
+        api.get('/tags/', { params: { kanban: 1 } }).then(({ data }) => {
+          const list = data.tags || data || [];
+          setLanes(list.filter((l) => l.id !== tag?.id));
+        }).catch(() => {});
+      }
     }
-  }, [open, tag]);
+  }, [open, tag, isLane]);
 
   const handleChange = (e) => {
     const { name, value } = e.target;
@@ -161,7 +178,7 @@ function TagModal({ open, tag, onClose, onSave }) {
     if (!validate()) return;
     setSaving(true);
     try {
-      await onSave({ ...formData, id: tag?.id });
+      await onSave({ ...formData, kanban, id: tag?.id });
     } catch (err) {
       console.error('Error saving tag:', err);
     } finally {
@@ -169,13 +186,15 @@ function TagModal({ open, tag, onClose, onSave }) {
     }
   };
 
+  const entityName = isLane ? 'Etapa' : 'Tag';
+
   return (
     <Dialog open={open} onClose={onClose} maxWidth="sm" fullWidth>
       <DialogTitle>
         <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
           <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
             <LocalOfferIcon color="primary" />
-            <Typography variant="h4">{tag ? 'Editar Tag' : 'Nova Tag'}</Typography>
+            <Typography variant="h4">{tag ? `Editar ${entityName}` : `Nova ${entityName}`}</Typography>
           </Box>
           <IconButton onClick={onClose} size="small"><CloseIcon /></IconButton>
         </Box>
@@ -183,10 +202,10 @@ function TagModal({ open, tag, onClose, onSave }) {
       <DialogContent dividers>
         <Grid container spacing={2}>
           <Grid size={{ xs: 12 }}>
-            <TextField fullWidth label="Nome da Tag" name="name" value={formData.name} onChange={handleChange} error={!!errors.name} helperText={errors.name} required autoFocus />
+            <TextField fullWidth label={`Nome da ${entityName}`} name="name" value={formData.name} onChange={handleChange} error={!!errors.name} helperText={errors.name} autoFocus />
           </Grid>
           <Grid size={{ xs: 12 }}>
-            <Typography variant="subtitle2" sx={{ mb: 1 }}>Cor da Tag</Typography>
+            <Typography variant="subtitle2" sx={{ mb: 1 }}>Cor</Typography>
             <Box sx={{ display: 'flex', flexWrap: 'wrap', gap: 1 }}>
               {presetColors.map((color) => (
                 <Box key={color} onClick={() => handleColorSelect(color)} sx={{ width: 32, height: 32, bgcolor: color, borderRadius: 1, cursor: 'pointer', border: formData.color === color ? '3px solid #1976d2' : '1px solid #ccc', transition: 'transform 0.1s', '&:hover': { transform: 'scale(1.1)' } }} />
@@ -198,10 +217,35 @@ function TagModal({ open, tag, onClose, onSave }) {
               <TextField size="small" label="Cor personalizada" name="color" value={formData.color} onChange={handleChange} sx={{ width: 150 }} />
               <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
                 <Typography variant="body2">Preview:</Typography>
-                <Chip label={formData.name || 'Tag'} size="small" sx={{ bgcolor: formData.color, color: getContrastText(formData.color), fontWeight: 500 }} />
+                <Chip label={formData.name || entityName} size="small" sx={{ bgcolor: formData.color, color: getContrastText(formData.color), fontWeight: 500 }} />
               </Box>
             </Box>
           </Grid>
+          {isLane && (
+            <>
+              <Grid size={{ xs: 12 }}>
+                <Typography variant="subtitle1" sx={{ fontWeight: 600, mt: 1 }}>Configurações da Etapa</Typography>
+              </Grid>
+              <Grid size={{ xs: 12, sm: 6 }}>
+                <TextField fullWidth size="small" label="Tempo na etapa (min)" name="timeLane" type="number" value={formData.timeLane} onChange={handleChange} />
+              </Grid>
+              <Grid size={{ xs: 12, sm: 6 }}>
+                <TextField fullWidth size="small" label="Próxima etapa" name="nextLaneId" value={formData.nextLaneId} onChange={handleChange} select>
+                  <MenuItem value="">Nenhuma</MenuItem>
+                  {lanes.map((l) => <MenuItem key={l.id} value={l.id}>{l.name}</MenuItem>)}
+                </TextField>
+              </Grid>
+              <Grid size={{ xs: 12 }}>
+                <TextField fullWidth size="small" label="Mensagem ao entrar na etapa" name="greetingMessageLane" value={formData.greetingMessageLane} onChange={handleChange} multiline rows={2} />
+              </Grid>
+              <Grid size={{ xs: 12, sm: 6 }}>
+                <TextField fullWidth size="small" label="Etapa de rollback" name="rollbackLaneId" value={formData.rollbackLaneId} onChange={handleChange} select>
+                  <MenuItem value="">Nenhuma</MenuItem>
+                  {lanes.map((l) => <MenuItem key={l.id} value={l.id}>{l.name}</MenuItem>)}
+                </TextField>
+              </Grid>
+            </>
+          )}
         </Grid>
       </DialogContent>
       <DialogActions sx={{ px: 3, py: 2 }}>
@@ -219,6 +263,7 @@ TagModal.propTypes = {
   tag: PropTypes.object,
   onClose: PropTypes.func.isRequired,
   onSave: PropTypes.func.isRequired,
+  kanban: PropTypes.number,
 };
 
 

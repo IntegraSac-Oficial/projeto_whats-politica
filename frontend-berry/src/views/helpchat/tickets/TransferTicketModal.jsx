@@ -73,7 +73,8 @@ export default function TransferTicketModal({ open, onClose, ticket, onTransferr
       await api.put(`/tickets/${ticket.id}`, {
         queueId: selectedQueue?.id || ticket.queueId,
         userId: selectedUser?.id || null,
-        status: selectedUser ? 'open' : 'pending'
+        status: selectedUser ? 'open' : 'pending',
+        isTransfered: true
       });
       onTransferred?.();
       handleClose();

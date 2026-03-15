@@ -21,6 +21,9 @@ import Queue from "../models/Queue";
 import { clearDashboardCache } from "../services/ReportService/DashbardDataService";
 import { clearExtendedMetricsCache } from "../services/Statistics/ExtendedDashboardMetrics";
 import logger from "../utils/logger";
+import PinnedTicket from "../models/PinnedTicket";
+import Whatsapp from "../models/Whatsapp";
+import Tag from "../models/Tag";
 
 type IndexQuery = {
   searchParam: string;
@@ -642,5 +645,153 @@ export const dispatchFlow = async (
     }
 
     return res.status(500).json({ error: "Erro ao disparar fluxo" });
+  }
+};
+
+// ==============================|| PINNED TICKETS ||============================== //
+
+export const listPinned = async (
+  req: Request,
+  res: Response
+): Promise<Response> => {
+  const userId = Number(req.user.id);
+  const { companyId } = req.user;
+
+  try {
+    const pinned = await PinnedTicket.findAll({
+      where: { userId, companyId },
+      include: [
+        {
+          model: Ticket,
+          as: "ticket",
+          include: [
+            {
+              model: Contact,
+              as: "contact",
+              attributes: ["id", "name", "number", "profilePicUrl", "companyId"]
+            },
+            {
+              model: Queue,
+              as: "queue",
+              attributes: ["id", "name", "color"]
+            },
+            {
+              model: Whatsapp,
+              as: "whatsapp",
+              attributes: ["id", "name"]
+            },
+            {
+              model: Tag,
+              as: "tags",
+              attributes: ["id", "name", "color"]
+            }
+          ]
+        }
+      ],
+      order: [["createdAt", "ASC"]]
+    });
+
+    const tickets = pinned
+      .filter(p => p.ticket)
+      .map(p => ({ ...p.ticket.toJSON(), pinnedAt: p.createdAt }));
+
+    return res.status(200).json(tickets);
+  } catch (error) {
+    logger.error(error, "[TicketController.listPinned] Erro ao listar tickets fixados");
+    return res.status(500).json({ error: "Erro ao listar tickets fixados" });
+  }
+};
+
+export const pinTicket = async (
+  req: Request,
+  res: Response
+): Promise<Response> => {
+  const userId = Number(req.user.id);
+  const { companyId } = req.user;
+  const { ticketId } = req.params;
+
+  try {
+    const [pin, created] = await PinnedTicket.findOrCreate({
+      where: { userId, ticketId: Number(ticketId), companyId },
+      defaults: { userId, ticketId: Number(ticketId), companyId }
+    });
+
+    if (!created) {
+      return res.status(200).json({ message: "Ticket já está fixado" });
+    }
+
+    // Return the full ticket data
+    const pinned = await PinnedTicket.findByPk(pin.id, {
+      include: [
+        {
+          model: Ticket,
+          as: "ticket",
+          include: [
+            {
+              model: Contact,
+              as: "contact",
+              attributes: ["id", "name", "number", "profilePicUrl", "companyId"]
+            },
+            {
+              model: Queue,
+              as: "queue",
+              attributes: ["id", "name", "color"]
+            },
+            {
+              model: Whatsapp,
+              as: "whatsapp",
+              attributes: ["id", "name"]
+            }
+          ]
+        }
+      ]
+    });
+
+    const ticket = pinned?.ticket
+      ? { ...pinned.ticket.toJSON(), pinnedAt: pinned.createdAt }
+      : null;
+
+    // Emit socket event for real-time update
+    const io = getIO();
+    io.of(String(companyId))
+      .emit(`company-${companyId}-pinned-ticket`, {
+        action: "pin",
+        ticket,
+        userId
+      });
+
+    return res.status(201).json(ticket);
+  } catch (error) {
+    logger.error(error, "[TicketController.pinTicket] Erro ao fixar ticket");
+    return res.status(500).json({ error: "Erro ao fixar ticket" });
+  }
+};
+
+export const unpinTicket = async (
+  req: Request,
+  res: Response
+): Promise<Response> => {
+  const userId = Number(req.user.id);
+  const { companyId } = req.user;
+  const { ticketId } = req.params;
+
+  try {
+    await PinnedTicket.destroy({
+      where: { userId, ticketId: Number(ticketId), companyId }
+    });
+
+    // Emit socket event for real-time update
+    const io = getIO();
+    io.of(String(companyId))
+      .emit(`company-${companyId}-pinned-ticket`, {
+        action: "unpin",
+        ticketId: Number(ticketId),
+        userId
+      });
+
+    return res.status(200).json({ message: "Ticket desafixado" });
+  } catch (error) {
+    logger.error(error, "[TicketController.unpinTicket] Erro ao desafixar ticket");
+    return res.status(500).json({ error: "Erro ao desafixar ticket" });
   }
 };

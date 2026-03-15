@@ -26,6 +26,12 @@ import DialogContent from '@mui/material/DialogContent';
 import DialogActions from '@mui/material/DialogActions';
 import Divider from '@mui/material/Divider';
 import InputAdornment from '@mui/material/InputAdornment';
+import Tab from '@mui/material/Tab';
+import Tabs from '@mui/material/Tabs';
+import List from '@mui/material/List';
+import ListItem from '@mui/material/ListItem';
+import ListItemText from '@mui/material/ListItemText';
+import ListItemSecondaryAction from '@mui/material/ListItemSecondaryAction';
 
 // Project imports
 import MainCard from 'ui-component/cards/MainCard';
@@ -34,14 +40,15 @@ import api from 'services/api';
 import useConfig from 'hooks/useConfig';
 
 // Icons
-import RefreshIcon from '@mui/icons-material/Refresh';
-import ViewKanbanIcon from '@mui/icons-material/ViewKanban';
-import AddIcon from '@mui/icons-material/Add';
-import AttachMoneyIcon from '@mui/icons-material/AttachMoney';
-import PhoneIcon from '@mui/icons-material/Phone';
-import BusinessIcon from '@mui/icons-material/Business';
-import CalendarTodayIcon from '@mui/icons-material/CalendarToday';
-import SettingsIcon from '@mui/icons-material/Settings';
+import {
+  IconRefresh, IconLayoutKanban, IconPlus, IconCurrencyDollar,
+  IconPhone, IconBuilding, IconCalendar, IconSettings,
+  IconX, IconEdit, IconTrash, IconCirclePlus
+} from '@tabler/icons-react';
+
+// Pipeline components
+import StageFormModal from './StageFormModal';
+import { enqueueSnackbar } from 'notistack';
 
 // ==============================|| OPPORTUNITY CARD ||============================== //
 
@@ -104,7 +111,7 @@ function OpportunityCard({ opportunity, index, onClick }) {
             {/* Value */}
             {opportunity.value > 0 && (
               <Chip
-                icon={<AttachMoneyIcon sx={{ fontSize: '0.9rem !important' }} />}
+                icon={<IconCurrencyDollar size={14} />}
                 label={`R$ ${Number(opportunity.value).toLocaleString('pt-BR', { minimumFractionDigits: 2 })}`}
                 size="small"
                 color="success"
@@ -115,7 +122,7 @@ function OpportunityCard({ opportunity, index, onClick }) {
             {/* Contact info */}
             {opportunity.contact?.number && (
               <Stack direction="row" spacing={0.5} alignItems="center">
-                <PhoneIcon sx={{ fontSize: 12, color: 'text.secondary' }} />
+                <IconPhone size={12} />
                 <Typography variant="caption" color="text.secondary">
                   {opportunity.contact.number}
                 </Typography>
@@ -124,7 +131,7 @@ function OpportunityCard({ opportunity, index, onClick }) {
 
             {/* Date */}
             <Stack direction="row" spacing={0.5} alignItems="center">
-              <CalendarTodayIcon sx={{ fontSize: 12, color: 'text.secondary' }} />
+              <IconCalendar size={12} />
               <Typography variant="caption" color="text.secondary">
                 {new Date(opportunity.createdAt).toLocaleDateString('pt-BR')}
               </Typography>
@@ -210,7 +217,7 @@ function PipelineColumn({ stage, onCardClick }) {
             {/* Total Value */}
             {totalValue > 0 && (
               <Chip
-                icon={<AttachMoneyIcon />}
+                icon={<IconCurrencyDollar />}
                 label={`R$ ${totalValue.toLocaleString('pt-BR', { minimumFractionDigits: 2 })}`}
                 size="small"
                 color="success"
@@ -234,7 +241,7 @@ function PipelineColumn({ stage, onCardClick }) {
             {/* Empty state */}
             {(!stage.opportunities || stage.opportunities.length === 0) && (
               <Box sx={{ textAlign: 'center', py: 4, color: 'text.secondary' }}>
-                <BusinessIcon sx={{ fontSize: 32, opacity: 0.5, mb: 1 }} />
+                <IconBuilding size={32} />
                 <Typography variant="body2">Nenhuma oportunidade</Typography>
               </Box>
             )}
@@ -299,7 +306,6 @@ const OpportunityModal = ({ open, onClose, opportunity, stages, contacts, onSave
             value={formData.title}
             onChange={handleChange('title')}
             fullWidth
-            required
           />
           <TextField
             label="Valor"
@@ -311,7 +317,7 @@ const OpportunityModal = ({ open, onClose, opportunity, stages, contacts, onSave
               input: { startAdornment: <InputAdornment position="start">R$</InputAdornment> }
             }}
           />
-          <FormControl fullWidth required>
+          <FormControl fullWidth>
             <InputLabel>Contato</InputLabel>
             <Select
               value={formData.contactId}
@@ -323,7 +329,7 @@ const OpportunityModal = ({ open, onClose, opportunity, stages, contacts, onSave
               ))}
             </Select>
           </FormControl>
-          <FormControl fullWidth required>
+          <FormControl fullWidth>
             <InputLabel>Estágio</InputLabel>
             <Select
               value={formData.stageId}
@@ -373,53 +379,279 @@ OpportunityModal.propTypes = {
 
 // ==============================|| PIPELINE SETTINGS MODAL ||============================== //
 
-const PipelineSettingsModal = ({ open, onClose, pipelines, selectedPipeline, onSelectPipeline, onCreatePipeline }) => {
+const PipelineSettingsModal = ({ open, onClose, pipelines, selectedPipeline, onSelectPipeline, onPipelinesChanged }) => {
+  const theme = useTheme();
+  const [tabValue, setTabValue] = useState(0);
+  const [loading, setLoading] = useState(false);
+  const [stages, setStages] = useState([]);
+  const [stageModalOpen, setStageModalOpen] = useState(false);
+  const [selectedStage, setSelectedStage] = useState(null);
+  const [formData, setFormData] = useState({ name: '', description: '', color: '#3F51B5', type: 'custom' });
   const [newPipelineName, setNewPipelineName] = useState('');
 
-  const handleCreate = () => {
-    if (newPipelineName.trim()) {
-      onCreatePipeline(newPipelineName.trim());
+  // Current pipeline being edited (the one selected in the dropdown)
+  const editingPipeline = pipelines.find(p => p.id === selectedPipeline?.id) || null;
+
+  useEffect(() => {
+    if (open && editingPipeline) {
+      setFormData({
+        name: editingPipeline.name || '',
+        description: editingPipeline.description || '',
+        color: editingPipeline.color || '#3F51B5',
+        type: editingPipeline.type || 'custom'
+      });
+      fetchStages();
+    }
+    if (open) setTabValue(0);
+  }, [open, editingPipeline?.id]);
+
+  const fetchStages = async () => {
+    if (!editingPipeline) return;
+    try {
+      const { data } = await api.get(`/pipelines/${editingPipeline.id}/stages`);
+      setStages(Array.isArray(data) ? data : []);
+    } catch (err) {
+      console.error('Erro ao carregar estágios:', err);
+    }
+  };
+
+  const handleChange = (field) => (e) => {
+    setFormData(prev => ({ ...prev, [field]: e.target.value }));
+  };
+
+  const handleSavePipeline = async () => {
+    if (!formData.name.trim()) {
+      enqueueSnackbar('Preencha o nome do pipeline.', { variant: 'error' });
+      return;
+    }
+    setLoading(true);
+    try {
+      const payload = {
+        name: formData.name.trim(),
+        description: formData.description?.trim() || '',
+        color: formData.color || '#3F51B5',
+        type: formData.type || 'custom'
+      };
+      await api.put(`/pipelines/${editingPipeline.id}`, payload);
+      enqueueSnackbar('Pipeline atualizado com sucesso.', { variant: 'success' });
+      if (onPipelinesChanged) onPipelinesChanged();
+    } catch (err) {
+      console.error(err);
+      enqueueSnackbar(err.response?.data?.message || 'Erro ao salvar pipeline.', { variant: 'error' });
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const handleDeletePipeline = async () => {
+    if (!editingPipeline) return;
+    if (editingPipeline.type === 'orders' && editingPipeline.isDefault) {
+      enqueueSnackbar('O pipeline de pedidos padrão não pode ser excluído.', { variant: 'error' });
+      return;
+    }
+    if (!window.confirm(`Excluir o pipeline "${editingPipeline.name}"? Esta ação não pode ser desfeita.`)) return;
+    setLoading(true);
+    try {
+      await api.delete(`/pipelines/${editingPipeline.id}`);
+      enqueueSnackbar('Pipeline excluído com sucesso.', { variant: 'success' });
+      if (onPipelinesChanged) onPipelinesChanged();
+      onClose();
+    } catch (err) {
+      console.error(err);
+      enqueueSnackbar(err.response?.data?.message || 'Erro ao excluir pipeline.', { variant: 'error' });
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const handleCreatePipeline = async () => {
+    if (!newPipelineName.trim()) return;
+    setLoading(true);
+    try {
+      const { data } = await api.post('/pipelines', { name: newPipelineName.trim() });
+      enqueueSnackbar('Pipeline criado com sucesso.', { variant: 'success' });
       setNewPipelineName('');
+      if (onPipelinesChanged) onPipelinesChanged(data);
+    } catch (err) {
+      console.error(err);
+      enqueueSnackbar(err.response?.data?.message || 'Erro ao criar pipeline.', { variant: 'error' });
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const handleDeleteStage = async (stageId) => {
+    if (!window.confirm('Excluir este estágio?')) return;
+    try {
+      await api.delete(`/stages/${stageId}`);
+      enqueueSnackbar('Estágio excluído.', { variant: 'success' });
+      fetchStages();
+      if (onPipelinesChanged) onPipelinesChanged();
+    } catch (err) {
+      console.error(err);
+      enqueueSnackbar('Erro ao excluir estágio.', { variant: 'error' });
     }
   };
 
   return (
-    <Dialog open={open} onClose={onClose} maxWidth="sm" fullWidth>
-      <DialogTitle>Configurações do Pipeline</DialogTitle>
-      <DialogContent>
-        <Stack spacing={2} sx={{ mt: 1 }}>
-          <FormControl fullWidth>
-            <InputLabel>Pipeline Ativo</InputLabel>
-            <Select
-              value={selectedPipeline?.id || ''}
-              onChange={(e) => onSelectPipeline(e.target.value)}
-              label="Pipeline Ativo"
-            >
-              {pipelines.map(pipeline => (
-                <MenuItem key={pipeline.id} value={pipeline.id}>{pipeline.name}</MenuItem>
-              ))}
-            </Select>
-          </FormControl>
-          <Divider />
-          <Typography variant="subtitle2">Criar Novo Pipeline</Typography>
-          <Stack direction="row" spacing={1}>
-            <TextField
-              label="Nome do Pipeline"
-              value={newPipelineName}
-              onChange={(e) => setNewPipelineName(e.target.value)}
-              fullWidth
-              size="small"
-            />
-            <Button variant="contained" onClick={handleCreate} disabled={!newPipelineName.trim()}>
-              Criar
-            </Button>
+    <>
+      <Dialog open={open} onClose={onClose} maxWidth="md" fullWidth>
+        <DialogTitle sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+          <Typography variant="h4">Configurações do Pipeline</Typography>
+          <IconButton onClick={onClose} size="small"><IconX size={20} /></IconButton>
+        </DialogTitle>
+        <DialogContent>
+          <Stack spacing={2} sx={{ mt: 1 }}>
+            {/* Pipeline selector */}
+            <FormControl fullWidth>
+              <InputLabel>Pipeline Ativo</InputLabel>
+              <Select
+                value={selectedPipeline?.id || ''}
+                onChange={(e) => onSelectPipeline(e.target.value)}
+                label="Pipeline Ativo"
+              >
+                {pipelines.map(p => (
+                  <MenuItem key={p.id} value={p.id}>{p.name}</MenuItem>
+                ))}
+              </Select>
+            </FormControl>
+
+            {/* Create new pipeline */}
+            <Stack direction="row" spacing={1} alignItems="center">
+              <TextField
+                label="Novo Pipeline"
+                value={newPipelineName}
+                onChange={(e) => setNewPipelineName(e.target.value)}
+                fullWidth
+                size="small"
+                onKeyDown={(e) => e.key === 'Enter' && handleCreatePipeline()}
+              />
+              <Button variant="contained" onClick={handleCreatePipeline} disabled={!newPipelineName.trim() || loading} startIcon={<IconPlus size={16} />}>
+                Criar
+              </Button>
+            </Stack>
+
+            <Divider />
+
+            {/* Tabs for editing selected pipeline */}
+            {editingPipeline && (
+              <>
+                <Tabs value={tabValue} onChange={(_, v) => setTabValue(v)} sx={{ borderBottom: 1, borderColor: 'divider' }}>
+                  <Tab label="Informações" />
+                  <Tab label="Estágios" />
+                </Tabs>
+
+                {tabValue === 0 && (
+                  <Stack spacing={2}>
+                    <TextField label="Nome" value={formData.name} onChange={handleChange('name')} fullWidth />
+                    <TextField label="Descrição" value={formData.description} onChange={handleChange('description')} fullWidth multiline rows={2} />
+                    <Stack direction="row" spacing={2}>
+                      <TextField label="Cor" type="color" value={formData.color} onChange={handleChange('color')} fullWidth sx={{ '& input': { height: 40, cursor: 'pointer' } }} />
+                      <FormControl fullWidth>
+                        <InputLabel>Tipo</InputLabel>
+                        <Select value={formData.type} onChange={handleChange('type')} label="Tipo">
+                          <MenuItem value="custom">Geral</MenuItem>
+                          <MenuItem value="sales">Vendas</MenuItem>
+                          <MenuItem value="orders">Pedidos</MenuItem>
+                          <MenuItem value="support">Suporte</MenuItem>
+                        </Select>
+                      </FormControl>
+                    </Stack>
+                  </Stack>
+                )}
+
+                {tabValue === 1 && (
+                  <Box>
+                    <Stack direction="row" justifyContent="space-between" alignItems="center" sx={{ mb: 2 }}>
+                      <Typography variant="h5">Estágios</Typography>
+                      <Button
+                        variant="contained"
+                        size="small"
+                        startIcon={<IconCirclePlus size={16} />}
+                        onClick={() => { setSelectedStage(null); setStageModalOpen(true); }}
+                      >
+                        Adicionar Estágio
+                      </Button>
+                    </Stack>
+                    <List sx={{ maxHeight: 350, overflowY: 'auto' }}>
+                      {stages.map((stage) => (
+                        <ListItem
+                          key={stage.id}
+                          sx={{
+                            borderRadius: 2,
+                            mb: 1,
+                            border: '1px solid',
+                            borderColor: 'divider',
+                            bgcolor: alpha(stage.color || theme.palette.grey[200], 0.08)
+                          }}
+                        >
+                          <Box sx={{ width: 20, height: 20, borderRadius: '50%', bgcolor: stage.color || '#ccc', mr: 1.5, flexShrink: 0 }} />
+                          <ListItemText
+                            primary={stage.name}
+                            secondary={stage.description || 'Sem descrição'}
+                          />
+                          <ListItemSecondaryAction>
+                            <IconButton size="small" onClick={() => { setSelectedStage(stage); setStageModalOpen(true); }}>
+                              <IconEdit size={18} />
+                            </IconButton>
+                            <IconButton size="small" onClick={() => handleDeleteStage(stage.id)} color="error">
+                              <IconTrash size={18} />
+                            </IconButton>
+                          </ListItemSecondaryAction>
+                        </ListItem>
+                      ))}
+                      {stages.length === 0 && (
+                        <Typography variant="body2" color="text.secondary" sx={{ textAlign: 'center', py: 3 }}>
+                          Nenhum estágio cadastrado.
+                        </Typography>
+                      )}
+                    </List>
+                  </Box>
+                )}
+              </>
+            )}
           </Stack>
-        </Stack>
-      </DialogContent>
-      <DialogActions>
-        <Button onClick={onClose}>Fechar</Button>
-      </DialogActions>
-    </Dialog>
+        </DialogContent>
+        <DialogActions sx={{ px: 3, pb: 2, justifyContent: 'space-between' }}>
+          <Box>
+            {editingPipeline && tabValue === 0 && (
+              <Button
+                color="error"
+                variant="outlined"
+                startIcon={<IconTrash size={16} />}
+                onClick={handleDeletePipeline}
+                disabled={loading || (editingPipeline.type === 'orders' && editingPipeline.isDefault)}
+              >
+                Excluir Pipeline
+              </Button>
+            )}
+          </Box>
+          <Stack direction="row" spacing={1}>
+            <Button onClick={onClose} disabled={loading}>Fechar</Button>
+            {editingPipeline && tabValue === 0 && (
+              <Button variant="contained" onClick={handleSavePipeline} disabled={loading}>
+                {loading ? <CircularProgress size={20} /> : 'Salvar'}
+              </Button>
+            )}
+          </Stack>
+        </DialogActions>
+      </Dialog>
+
+      {stageModalOpen && (
+        <StageFormModal
+          open={stageModalOpen}
+          onClose={() => { setStageModalOpen(false); setSelectedStage(null); }}
+          stage={selectedStage}
+          pipelineId={editingPipeline?.id}
+          onSave={() => {
+            setStageModalOpen(false);
+            setSelectedStage(null);
+            fetchStages();
+            if (onPipelinesChanged) onPipelinesChanged();
+          }}
+        />
+      )}
+    </>
   );
 };
 
@@ -429,7 +661,7 @@ PipelineSettingsModal.propTypes = {
   pipelines: PropTypes.array.isRequired,
   selectedPipeline: PropTypes.object,
   onSelectPipeline: PropTypes.func.isRequired,
-  onCreatePipeline: PropTypes.func.isRequired
+  onPipelinesChanged: PropTypes.func
 };
 
 // ==============================|| SALES PIPELINE PAGE ||============================== //
@@ -627,15 +859,14 @@ export default function SalesPipelinePage() {
     if (pipeline) setSelectedPipeline(pipeline);
   };
 
-  // Handle create pipeline
-  const handleCreatePipeline = async (name) => {
-    try {
-      const { data } = await api.post('/pipelines', { name });
-      await fetchPipelines();
-      setSelectedPipeline(data);
-      setSettingsOpen(false);
-    } catch (err) {
-      console.error('Error creating pipeline:', err);
+  // Handle create pipeline - now handled inside PipelineSettingsModal
+  const handlePipelinesChanged = async (newPipeline) => {
+    const pipelinesList = await fetchPipelines();
+    if (newPipeline) {
+      setSelectedPipeline(newPipeline);
+    } else if (selectedPipeline?.id) {
+      // Refresh stages for current pipeline (stages may have changed)
+      fetchStages(selectedPipeline.id);
     }
   };
 
@@ -668,7 +899,7 @@ export default function SalesPipelinePage() {
       <MainCard title="Pipeline de Vendas">
         <Alert severity="error" sx={{ mb: 2 }}>{error}</Alert>
         <Box sx={{ textAlign: 'center' }}>
-          <Button variant="outlined" startIcon={<RefreshIcon />} onClick={handleRefresh}>
+          <Button variant="outlined" startIcon={<IconRefresh />} onClick={handleRefresh}>
             Tentar Novamente
           </Button>
         </Box>
@@ -680,7 +911,7 @@ export default function SalesPipelinePage() {
     <MainCard
       title={
         <Stack direction="row" spacing={1.5} alignItems="center" sx={{ flexWrap: 'nowrap' }}>
-          <ViewKanbanIcon />
+          <IconLayoutKanban />
           <Typography variant="h3" sx={{ whiteSpace: 'nowrap' }}>Pipeline de Vendas</Typography>
           <Typography variant="body2" color="text.secondary" sx={{ whiteSpace: 'nowrap' }}>
             {totalOpportunities} oportunidades
@@ -714,7 +945,7 @@ export default function SalesPipelinePage() {
             <Button 
               variant="contained" 
               color="secondary"
-              startIcon={<AddIcon />} 
+              startIcon={<IconPlus size={18} />} 
               onClick={() => { setSelectedOpportunity(null); setModalOpen(true); }}
               size="small"
               sx={{ borderRadius: `${borderRadius}px`, whiteSpace: 'nowrap' }}
@@ -723,10 +954,10 @@ export default function SalesPipelinePage() {
             </Button>
           </AnimateButton>
           <IconButton onClick={handleRefresh} size="small">
-            <RefreshIcon fontSize="small" />
+            <IconRefresh size={18} />
           </IconButton>
           <IconButton onClick={() => setSettingsOpen(true)} size="small">
-            <SettingsIcon fontSize="small" />
+            <IconSettings size={18} />
           </IconButton>
         </Stack>
       }
@@ -759,7 +990,7 @@ export default function SalesPipelinePage() {
         </Box>
       ) : (
         <Box sx={{ textAlign: 'center', py: 4 }}>
-          <ViewKanbanIcon sx={{ fontSize: 48, color: 'text.secondary', mb: 2 }} />
+          <IconLayoutKanban size={48} style={{ opacity: 0.5, marginBottom: 8 }} />
           <Typography color="textSecondary">
             {pipelines.length === 0 
               ? 'Nenhum pipeline configurado. Crie um pipeline para começar.'
@@ -767,7 +998,7 @@ export default function SalesPipelinePage() {
           </Typography>
           <Button 
             variant="contained" 
-            startIcon={<SettingsIcon />} 
+            startIcon={<IconSettings size={18} />} 
             onClick={() => setSettingsOpen(true)}
             sx={{ mt: 2 }}
           >
@@ -794,7 +1025,7 @@ export default function SalesPipelinePage() {
         pipelines={pipelines}
         selectedPipeline={selectedPipeline}
         onSelectPipeline={handleSelectPipeline}
-        onCreatePipeline={handleCreatePipeline}
+        onPipelinesChanged={handlePipelinesChanged}
       />
     </MainCard>
   );

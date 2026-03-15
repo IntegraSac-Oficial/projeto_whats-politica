@@ -67,6 +67,8 @@ export default function HelpChatTickets() {
   const [mobileView, setMobileView] = useState('list'); // 'list' | 'chat'
   const [closeAllModalOpen, setCloseAllModalOpen] = useState(false);
   const [closingAll, setClosingAll] = useState(false);
+  const [transferredIds, setTransferredIds] = useState(new Set());
+  const [pinnedTicketIds, setPinnedTicketIds] = useState([]);
 
   useEffect(() => {
     if (userQueueIds.length > 0) {
@@ -119,6 +121,16 @@ export default function HelpChatTickets() {
     }
   }, [selectedQueueIds, showAll]);
 
+  // Fetch pinned ticket IDs
+  const fetchPinnedTicketIds = useCallback(async () => {
+    try {
+      const { data } = await api.get('/pinned-tickets');
+      setPinnedTicketIds(data.map(t => t.id));
+    } catch (err) {
+      console.error('Error fetching pinned tickets:', err);
+    }
+  }, []);
+
   // Fetch tickets
   const fetchTickets = useCallback(async () => {
     try {
@@ -152,12 +164,20 @@ export default function HelpChatTickets() {
     if (user?.id) {
       fetchTickets();
       fetchTicketCounts();
+      fetchPinnedTicketIds();
     }
-  }, [fetchTickets, fetchTicketCounts, user?.id]);
+  }, [fetchTickets, fetchTicketCounts, fetchPinnedTicketIds, user?.id]);
 
   // Handle ticket selection
   const handleSelectTicket = useCallback((ticket) => {
     setSelectedTicket(ticket);
+    // Clear transfer badge when ticket is opened
+    setTransferredIds(prev => {
+      if (!prev.has(ticket.id)) return prev;
+      const next = new Set(prev);
+      next.delete(ticket.id);
+      return next;
+    });
     if (downMD) {
       setMobileView('chat');
     } else {
@@ -199,6 +219,11 @@ export default function HelpChatTickets() {
 
     const handleTicketUpdate = (data) => {
       if (data.action === 'update' && data.ticket) {
+        // Track transferred tickets
+        if (data.ticket.isTransfered) {
+          setTransferredIds(prev => new Set(prev).add(data.ticket.id));
+        }
+
         setTickets(prev => {
           const index = prev.findIndex(t => t.id === data.ticket.id);
           if (index >= 0) {
@@ -283,6 +308,13 @@ export default function HelpChatTickets() {
 
   // Handle accept ticket
   const handleAcceptTicket = async (ticket) => {
+    // Clear transfer badge
+    setTransferredIds(prev => {
+      const next = new Set(prev);
+      next.delete(ticket.id);
+      return next;
+    });
+
     if (ticket.queueId) {
       // Já tem fila — aceita direto
       try {
@@ -366,6 +398,24 @@ export default function HelpChatTickets() {
     }
   }, [tabValue, selectedQueueIds, fetchTickets, fetchTicketCounts]);
 
+  // Pin/Unpin ticket handlers
+  const handlePinTicket = useCallback(async (ticket) => {
+    try {
+      await api.post(`/pinned-tickets/${ticket.id}`);
+      setPinnedTicketIds(prev => [...prev, ticket.id]);
+    } catch (err) {
+      console.error('Error pinning ticket:', err);
+    }
+  }, []);
+
+  const handleUnpinTicket = useCallback(async (ticket) => {
+    try {
+      await api.delete(`/pinned-tickets/${ticket.id}`);
+      setPinnedTicketIds(prev => prev.filter(id => id !== ticket.id));
+    } catch (err) {
+      console.error('Error unpinning ticket:', err);
+    }
+  }, []);
   // Handle sort change
   const handleSortChange = (newSort) => {
     setSortBy(newSort);
@@ -433,8 +483,14 @@ export default function HelpChatTickets() {
       }
     });
 
-    return filtered;
-  }, [tickets, sortBy, filters]);
+    // Inject isTransfered flag from tracked set
+    const withFlags = filtered.map(t => transferredIds.has(t.id) ? { ...t, isTransfered: true } : t);
+
+    // Pin transferred tickets to the top so they don't get lost in the middle of the list
+    const transferred = withFlags.filter(t => t.isTransfered);
+    const rest = withFlags.filter(t => !t.isTransfered);
+    return [...transferred, ...rest];
+  }, [tickets, sortBy, filters, transferredIds]);
 
   return (
     <Box sx={{ 
@@ -477,6 +533,9 @@ export default function HelpChatTickets() {
               onFiltersChange={handleFiltersChange}
               onCloseAll={handleCloseAllTickets}
               isMobile
+              pinnedTicketIds={pinnedTicketIds}
+              onPinTicket={handlePinTicket}
+              onUnpinTicket={handleUnpinTicket}
             />
           </Box>
 
@@ -570,6 +629,9 @@ export default function HelpChatTickets() {
             filters={filters}
             onFiltersChange={handleFiltersChange}
             onCloseAll={handleCloseAllTickets}
+            pinnedTicketIds={pinnedTicketIds}
+            onPinTicket={handlePinTicket}
+            onUnpinTicket={handleUnpinTicket}
           />
 
           <Box sx={{ 

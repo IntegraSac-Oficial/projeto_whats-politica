@@ -70,77 +70,64 @@ export const sendProductMessage = async ({
   messageText += `💰 Preço: ${priceText}\n`;
   messageText += `📦 Tipo: ${productType}`;
 
-  // Se tiver imagem, baixar e enviar como mídia
+  // Se tiver imagem, enviar como mídia
   if (product.image) {
     try {
-      const tempDir = path.join(__dirname, "../../../tmp");
-      if (!fs.existsSync(tempDir)) {
-        fs.mkdirSync(tempDir, { recursive: true });
+      let mediaFilePath: string;
+      let needsCleanup = false;
+
+      if (product.image.startsWith("http")) {
+        // URL externa — download necessário (fallback para produtos antigos)
+        const tempDir = path.join(__dirname, "../../../tmp");
+        if (!fs.existsSync(tempDir)) {
+          fs.mkdirSync(tempDir, { recursive: true });
+        }
+        const imageUrl = product.image;
+        const url = new URL(imageUrl);
+        const ext = path.extname(url.pathname) || ".jpg";
+        mediaFilePath = path.join(tempDir, `product_${product.id}_${Date.now()}${ext}`);
+        await downloadFile(imageUrl, mediaFilePath);
+        needsCleanup = true;
+      } else {
+        // Arquivo local — já está no disco
+        const publicFolder = process.env.NODE_ENV === "production"
+          ? "/backend/public"
+          : path.resolve(__dirname, "../../../public");
+        mediaFilePath = path.resolve(publicFolder, product.image);
       }
 
-      const imageUrl = product.image;
-      const url = new URL(imageUrl);
-      const ext = path.extname(url.pathname) || ".jpg";
-      const tempFilePath = path.join(tempDir, `product_${product.id}_${Date.now()}${ext}`);
-
-      // Download da imagem e obter mimetype detectado
-      const detectedMimeType = await downloadFile(imageUrl, tempFilePath);
-
-      // Verificar se arquivo foi baixado
-      if (!fs.existsSync(tempFilePath)) {
-        throw new Error("Failed to download image");
+      if (!fs.existsSync(mediaFilePath)) {
+        throw new Error("Image file not found");
       }
 
-      // Usar mimetype detectado do Content-Type ou inferir da extensão
-      let finalMimeType = detectedMimeType || getMimeType(ext);
-      
-      // Validar se o arquivo realmente existe e tem conteúdo
-      const stats = fs.statSync(tempFilePath);
+      const stats = fs.statSync(mediaFilePath);
       if (stats.size === 0) {
-        throw new Error("Downloaded file is empty");
+        throw new Error("Image file is empty");
       }
 
-      // Verificar se o arquivo é realmente uma imagem válida
-      const fileBuffer = fs.readFileSync(tempFilePath);
-      if (fileBuffer.length === 0) {
-        throw new Error("Downloaded file is empty");
-      }
+      const ext = path.extname(mediaFilePath);
+      const finalMimeType = getMimeType(ext);
 
-      // Validar assinatura do arquivo (magic bytes)
-      const isPNG = fileBuffer[0] === 0x89 && fileBuffer[1] === 0x50 && fileBuffer[2] === 0x4E && fileBuffer[3] === 0x47;
-      const isJPEG = fileBuffer[0] === 0xFF && fileBuffer[1] === 0xD8;
-      
-      if (isPNG && !finalMimeType.includes("png")) {
-        finalMimeType = "image/png";
-      } else if (isJPEG && !finalMimeType.includes("jpeg") && !finalMimeType.includes("jpg")) {
-        finalMimeType = "image/jpeg";
-      }
-
-      // Criar objeto de mídia no formato esperado pelo SendWhatsAppMedia
       const mediaFile = {
         fieldname: "media",
         originalname: `product_${product.id}${ext}`,
         encoding: "7bit",
         mimetype: finalMimeType,
         size: stats.size,
-        destination: path.dirname(tempFilePath),
-        filename: path.basename(tempFilePath),
-        path: tempFilePath,
-        buffer: fileBuffer
+        destination: path.dirname(mediaFilePath),
+        filename: path.basename(mediaFilePath),
+        path: mediaFilePath,
       } as any;
 
-      // Enviar como mídia com caption
       await SendWhatsAppMedia({
         media: mediaFile,
         ticket,
         body: messageText
       });
 
-      // Limpar arquivo temporário
-      try {
-        fs.unlinkSync(tempFilePath);
-      } catch (error) {
-        logger.warn(`Failed to delete temp file: ${tempFilePath}`);
+      // Limpar apenas arquivos temporários (downloads de URL)
+      if (needsCleanup) {
+        try { fs.unlinkSync(mediaFilePath); } catch (e) { /* ignore */ }
       }
     } catch (error: any) {
       logger.error({
@@ -163,25 +150,28 @@ export const sendProductMessage = async ({
     });
   }
 
-  // Criar oportunidade automaticamente se pipeline estiver habilitado
+  // Criar oportunidade automaticamente se pipeline estiver habilitado (fire-and-forget)
   try {
     const Company = require("../../models/Company").default;
-    const company = await Company.findByPk(ticket.companyId, {
+    Company.findByPk(ticket.companyId, {
       include: [{ model: require("../../models/Plan").default, as: "plan" }]
+    }).then((company: any) => {
+      if (company?.plan?.usePipeline) {
+        const CreateOpportunityFromCatalogService = require("../OpportunityService/CreateOpportunityFromCatalogService").default;
+        CreateOpportunityFromCatalogService({
+          contactId: ticket.contactId,
+          ticketId: ticket.id,
+          productId: product.id,
+          companyId: ticket.companyId,
+          userId: ticket.userId || undefined
+        }).catch((err: any) => {
+          console.error("Erro ao criar oportunidade a partir do catálogo:", err);
+        });
+      }
+    }).catch((err: any) => {
+      console.error("Erro ao verificar pipeline:", err);
     });
-
-    if (company?.plan?.usePipeline) {
-      const CreateOpportunityFromCatalogService = require("../OpportunityService/CreateOpportunityFromCatalogService").default;
-      await CreateOpportunityFromCatalogService({
-        contactId: ticket.contactId,
-        ticketId: ticket.id,
-        productId: product.id,
-        companyId: ticket.companyId,
-        userId: ticket.userId || undefined
-      });
-    }
   } catch (opportunityError) {
-    // Não falhar o envio do produto se houver erro ao criar oportunidade
     console.error("Erro ao criar oportunidade a partir do catálogo:", opportunityError);
   }
 };

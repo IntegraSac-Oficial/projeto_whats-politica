@@ -321,7 +321,8 @@ const UpdateTicketService = async ({
         await newTicketTransfer.update({
           queueId,
           userId,
-          status
+          status,
+          updatedAt: new Date()
         })
 
         await CacheInvalidationService.invalidateAfterTransfer(newTicketTransfer);
@@ -406,7 +407,7 @@ const UpdateTicketService = async ({
         io.of(String(companyId))
           .emit(`company-${companyId}-ticket`, {
             action: "update",
-            ticket: newTicketTransfer
+            ticket: { ...newTicketTransfer.toJSON(), isTransfered: true }
           });
 
         return { ticket: newTicketTransfer, oldStatus, oldUserId };
@@ -606,7 +607,7 @@ const UpdateTicketService = async ({
     io.of(String(companyId))
       .emit(`company-${companyId}-ticket`, {
         action: "update",
-        ticket
+        ticket: isTransfered ? { ...ticket.toJSON(), isTransfered: true } : ticket
       });
 
     if (queueId && queueId !== oldQueueId && ticket.status === "pending") {

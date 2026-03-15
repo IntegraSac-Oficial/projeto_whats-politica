@@ -74,6 +74,7 @@ const ListTicketsService = async ({
 }: Request): Promise<Response> => {
   const user = await ShowUserService(userId, companyId);
   const userQueueIds = user.queues.map(q => q.id);
+  const userWhatsappIds = user.whatsapps?.map(w => w.id) || [];
 
   const showTicketWithoutQueue_UserPerm = user.allTicket === "enabled";
   const showGroups_UserPerm = user.allowGroup === true;
@@ -101,7 +102,7 @@ const ListTicketsService = async ({
     {
       model: Tag,
       as: "tags",
-      attributes: ["id", "name", "color"]
+      attributes: ["id", "name", "color", "kanban"]
     },
     {
       model: Whatsapp,
@@ -327,6 +328,20 @@ const ListTicketsService = async ({
     }
     if (Array.isArray(whatsappIds) && whatsappIds.length > 0) {
       whereCondition.whatsappId = { [Op.in]: whatsappIds };
+    }
+  }
+
+  // Filter by user's assigned whatsapps (connection filter)
+  // If user has whatsapps assigned, only show tickets from those connections
+  // Admin users are not filtered unless they also have whatsapps assigned
+  if (userWhatsappIds.length > 0 && user.profile !== "admin") {
+    if (whereCondition.whatsappId) {
+      // Already has a whatsappId filter (from search filters) — intersect
+      const existing = (whereCondition.whatsappId as any)[Op.in] || [];
+      const intersection = existing.filter((id: number) => userWhatsappIds.includes(id));
+      whereCondition.whatsappId = { [Op.in]: intersection.length > 0 ? intersection : [-1] };
+    } else {
+      whereCondition.whatsappId = { [Op.in]: userWhatsappIds };
     }
   }
 

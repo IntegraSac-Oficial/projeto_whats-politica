@@ -12,6 +12,7 @@ import FullScreenSection from './FullScreenSection';
 import NotificationSection from './NotificationSection';
 import HelpSection from './HelpSection';
 import HeaderMenu from './HeaderMenu';
+import PinnedTicketsSection from './PinnedTicketsSection';
 
 import { MenuOrientation } from 'config';
 import useConfig from 'hooks/useConfig';
@@ -83,6 +84,9 @@ export default function Header() {
           <Box sx={{ flexGrow: 1 }} />
         </>
       )}
+
+      {/* pinned tickets */}
+      <PinnedTicketsSection />
 
       {/* notification */}
       <NotificationSection />

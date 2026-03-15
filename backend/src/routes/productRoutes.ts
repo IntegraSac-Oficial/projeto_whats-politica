@@ -1,8 +1,11 @@
 import express from "express";
+import multer from "multer";
 import * as ProductController from "../controllers/ProductController";
 import isAuth from "../middleware/isAuth";
+import uploadConfig from "../config/upload";
 
 const productRoutes = express.Router();
+const upload = multer(uploadConfig);
 
 productRoutes.get(
   "/products",
@@ -69,6 +72,13 @@ productRoutes.post(
   "/products/:id/send",
   isAuth,
   ProductController.sendProduct
+);
+
+productRoutes.post(
+  "/products/:id/image",
+  isAuth,
+  upload.single("image"),
+  ProductController.uploadImage
 );
 
 export default productRoutes;

@@ -27,10 +27,11 @@ import Badge from '@mui/material/Badge';
 
 // Project imports
 import MainCard from 'ui-component/cards/MainCard';
-import SubCard from 'ui-component/cards/SubCard';
 import api from 'services/api';
 import useAuth from 'hooks/useAuth';
 import useConfig from 'hooks/useConfig';
+import { TagModal } from '../tags/index';
+import ConfirmationModal from '../connections/ConfirmationModal';
 
 // Icons
 import RefreshIcon from '@mui/icons-material/Refresh';
@@ -40,8 +41,10 @@ import WhatsAppIcon from '@mui/icons-material/WhatsApp';
 import PersonIcon from '@mui/icons-material/Person';
 import AccessTimeIcon from '@mui/icons-material/AccessTime';
 import AttachMoneyIcon from '@mui/icons-material/AttachMoney';
-import SettingsIcon from '@mui/icons-material/Settings';
 import MessageIcon from '@mui/icons-material/Message';
+import AddIcon from '@mui/icons-material/AddTwoTone';
+import EditIcon from '@mui/icons-material/EditTwoTone';
+import DeleteIcon from '@mui/icons-material/DeleteTwoTone';
 import { useNavigate } from 'react-router-dom';
 
 // Kanban Card Component
@@ -173,9 +176,11 @@ KanbanCard.propTypes = {
 };
 
 // Kanban Column Component
-function KanbanColumn({ lane, onCardClick, onCardMove }) {
+function KanbanColumn({ lane, onCardClick, onCardMove, onEditLane, onDeleteLane }) {
   const theme = useTheme();
   const { state: { borderRadius } } = useConfig();
+
+  const isDefaultLane = lane.id === 'lane0';
 
   const totalValue = useMemo(() => {
     return lane.tickets.reduce((sum, ticket) => {
@@ -242,6 +247,20 @@ function KanbanColumn({ lane, onCardClick, onCardMove }) {
                   sx={{ height: 20, minWidth: 24 }}
                 />
               </Stack>
+              {!isDefaultLane && (
+                <Stack direction="row" spacing={0}>
+                  <Tooltip title="Editar etapa">
+                    <IconButton size="small" onClick={(e) => { e.stopPropagation(); onEditLane?.(lane); }}>
+                      <EditIcon sx={{ fontSize: '1rem' }} />
+                    </IconButton>
+                  </Tooltip>
+                  <Tooltip title="Excluir etapa">
+                    <IconButton size="small" color="error" onClick={(e) => { e.stopPropagation(); onDeleteLane?.(lane); }}>
+                      <DeleteIcon sx={{ fontSize: '1rem' }} />
+                    </IconButton>
+                  </Tooltip>
+                </Stack>
+              )}
             </Stack>
 
             {/* Total Value */}
@@ -285,7 +304,9 @@ function KanbanColumn({ lane, onCardClick, onCardMove }) {
 KanbanColumn.propTypes = {
   lane: PropTypes.object.isRequired,
   onCardClick: PropTypes.func.isRequired,
-  onCardMove: PropTypes.func.isRequired
+  onCardMove: PropTypes.func.isRequired,
+  onEditLane: PropTypes.func,
+  onDeleteLane: PropTypes.func,
 };
 
 
@@ -303,6 +324,12 @@ export default function HelpChatKanban() {
   const [startDate, setStartDate] = useState(format(new Date(), 'yyyy-MM-dd'));
   const [endDate, setEndDate] = useState(format(new Date(), 'yyyy-MM-dd'));
   const [sortOrder, setSortOrder] = useState(() => localStorage.getItem('kanbanSortOrder') || 'ticketNumber');
+
+  // Lane management state
+  const [laneModalOpen, setLaneModalOpen] = useState(false);
+  const [selectedLane, setSelectedLane] = useState(null);
+  const [confirmDeleteOpen, setConfirmDeleteOpen] = useState(false);
+  const [deletingLane, setDeletingLane] = useState(null);
 
   const queueIds = useMemo(() => user?.queues?.map((queue) => queue.UserQueue?.queueId || queue.id) || [], [user]);
 
@@ -429,6 +456,41 @@ export default function HelpChatKanban() {
     }
   }, [sortOrder, organizeLanes]);
 
+  // Lane management handlers
+  const handleOpenLaneModal = () => { setSelectedLane(null); setLaneModalOpen(true); };
+  const handleEditLane = (tag) => { setSelectedLane(tag); setLaneModalOpen(true); };
+  const handleCloseLaneModal = () => { setLaneModalOpen(false); setSelectedLane(null); };
+
+  const handleSaveLane = async (laneData) => {
+    try {
+      if (laneData.id) {
+        await api.put(`/tags/${laneData.id}`, { ...laneData, kanban: 1 });
+      } else {
+        await api.post('/tags', { ...laneData, kanban: 1 });
+      }
+      handleCloseLaneModal();
+      handleRefresh();
+    } catch (err) {
+      console.error('Error saving lane:', err);
+      throw err;
+    }
+  };
+
+  const handleDeleteLaneClick = (tag) => { setDeletingLane(tag); setConfirmDeleteOpen(true); };
+
+  const handleConfirmDeleteLane = async () => {
+    if (deletingLane) {
+      try {
+        await api.delete(`/tags/${deletingLane.id}`);
+        handleRefresh();
+      } catch (err) {
+        console.error('Error deleting lane:', err);
+      }
+    }
+    setConfirmDeleteOpen(false);
+    setDeletingLane(null);
+  };
+
   // Handle card move between lanes
   const handleDragEnd = async (result) => {
     const { source, destination, draggableId } = result;
@@ -518,12 +580,12 @@ export default function HelpChatKanban() {
       }
       secondary={
         <Button 
-          variant="outlined" 
-          startIcon={<SettingsIcon />} 
-          onClick={() => navigate('/helpchat/tags')}
+          variant="contained" 
+          startIcon={<AddIcon />} 
+          onClick={handleOpenLaneModal}
           size="small"
         >
-          Gerenciar Etapas
+          Nova Etapa
         </Button>
       }
     >
@@ -604,6 +666,14 @@ export default function HelpChatKanban() {
               lane={lane}
               onCardClick={handleCardClick}
               onCardMove={handleDragEnd}
+              onEditLane={(l) => {
+                const tag = tags.find((t) => String(t.id) === String(l.id));
+                if (tag) handleEditLane(tag);
+              }}
+              onDeleteLane={(l) => {
+                const tag = tags.find((t) => String(t.id) === String(l.id));
+                if (tag) handleDeleteLaneClick(tag);
+              }}
             />
           ))}
         </DragDropContext>
@@ -614,18 +684,36 @@ export default function HelpChatKanban() {
         <Box sx={{ textAlign: 'center', py: 4 }}>
           <ViewKanbanIcon sx={{ fontSize: 48, color: 'text.secondary', mb: 2 }} />
           <Typography color="textSecondary">
-            Nenhuma etapa configurada. Configure as etapas do Kanban nas Tags.
+            Nenhuma etapa configurada. Crie a primeira etapa do Kanban.
           </Typography>
           <Button 
             variant="contained" 
-            startIcon={<SettingsIcon />} 
-            onClick={() => navigate('/helpchat/tags')}
+            startIcon={<AddIcon />} 
+            onClick={handleOpenLaneModal}
             sx={{ mt: 2 }}
           >
-            Configurar Etapas
+            Nova Etapa
           </Button>
         </Box>
       )}
+
+      {/* Lane Modal */}
+      <TagModal
+        open={laneModalOpen}
+        tag={selectedLane}
+        onClose={handleCloseLaneModal}
+        onSave={handleSaveLane}
+        kanban={1}
+      />
+
+      {/* Confirm Delete */}
+      <ConfirmationModal
+        open={confirmDeleteOpen}
+        title="Excluir Etapa"
+        message={`Tem certeza que deseja excluir a etapa "${deletingLane?.name}"?`}
+        onClose={() => setConfirmDeleteOpen(false)}
+        onConfirm={handleConfirmDeleteLane}
+      />
     </MainCard>
   );
 }

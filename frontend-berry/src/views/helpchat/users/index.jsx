@@ -353,7 +353,7 @@ const HelpChatUsers = () => {
   const [queues, setQueues] = useState([]);
   const [selectedQueueIds, setSelectedQueueIds] = useState([]);
   const [whatsapps, setWhatsapps] = useState([]);
-  const [selectedWhatsappId, setSelectedWhatsappId] = useState('');
+  const [selectedWhatsappIds, setSelectedWhatsappIds] = useState([]);
   const [saving, setSaving] = useState(false);
   const [avatarFile, setAvatarFile] = useState(null);
   const [avatarPreview, setAvatarPreview] = useState(null);
@@ -444,7 +444,7 @@ const HelpChatUsers = () => {
           allowConnections: fullUser.allowConnections || 'disabled', allowPipeline: fullUser.allowPipeline || 'disabled'
         });
         setSelectedQueueIds(fullUser.queues?.map((q) => q.id) || []);
-        setSelectedWhatsappId(fullUser.whatsappId || '');
+        setSelectedWhatsappIds(fullUser.whatsapps?.map((w) => w.id) || []);
       } catch (err) {
         console.error('Erro ao carregar dados do usuário:', err);
         return;
@@ -460,7 +460,7 @@ const HelpChatUsers = () => {
         allowRealTime: 'disabled', allowConnections: 'disabled', allowPipeline: 'disabled'
       });
       setSelectedQueueIds([]);
-      setSelectedWhatsappId('');
+      setSelectedWhatsappIds([]);
     }
     setUserModalOpen(true);
   };
@@ -470,7 +470,7 @@ const HelpChatUsers = () => {
   const handleSaveUser = async () => {
     setSaving(true);
     try {
-      const userData = { ...formData, queueIds: selectedQueueIds, whatsappId: selectedWhatsappId || null };
+      const userData = { ...formData, queueIds: selectedQueueIds, whatsappIds: selectedWhatsappIds, whatsappId: selectedWhatsappIds[0] || null };
       if (!userData.password) delete userData.password;
       let savedUser;
       if (selectedUser) {
@@ -754,9 +754,9 @@ const HelpChatUsers = () => {
               </Grid>
               <Grid size={{ xs: 12, md: 6 }}>
                 <FormControl fullWidth>
-                  <InputLabel>Conexão WhatsApp</InputLabel>
-                  <Select value={selectedWhatsappId} label="Conexão WhatsApp" onChange={(e) => setSelectedWhatsappId(e.target.value)}>
-                    <MenuItem value="">Nenhuma</MenuItem>
+                  <InputLabel>Conexões WhatsApp</InputLabel>
+                  <Select multiple value={selectedWhatsappIds} label="Conexões WhatsApp" onChange={(e) => setSelectedWhatsappIds(e.target.value)}
+                    renderValue={(selected) => whatsapps.filter((w) => selected.includes(w.id)).map((w) => w.name).join(', ')}>
                     {whatsapps.map((w) => <MenuItem key={w.id} value={w.id}>{w.name}</MenuItem>)}
                   </Select>
                 </FormControl>
@@ -776,34 +776,34 @@ const HelpChatUsers = () => {
           {userTab === 'permissions' && (
             <Grid container spacing={1.5}>
               <Grid size={12}>
-                <Tooltip title="Quando ativado, permite visualizar tickets sem fila atribuída" arrow placement="top">
+                <Tooltip title="Quando ativado, permite visualizar tickets sem fila atribuída. Caso contrário, o usuário só verá tickets de suas filas." arrow placement="top">
                   <FormControlLabel
                     control={<Switch checked={formData.allTicket === 'enabled'} onChange={(e) => setFormData({ ...formData, allTicket: e.target.checked ? 'enabled' : 'disabled' })} />}
-                    label="Ver Todos os Tickets"
+                    label="Visualizar chamados sem fila"
                     sx={{ width: '100%', ml: 0, py: 0.5, borderBottom: '1px solid', borderColor: 'divider' }}
                   />
                 </Tooltip>
               </Grid>
               <Grid size={12}>
-                <Tooltip title="Quando ativado, permite ver todo o histórico de tickets, incluindo de outros atendentes" arrow placement="top">
+                <Tooltip title="Quando ativado, permite ver todo o histórico de tickets, incluindo tickets de outros atendentes e de todas as filas" arrow placement="top">
                   <FormControlLabel
                     control={<Switch checked={formData.allHistoric === 'enabled'} onChange={(e) => setFormData({ ...formData, allHistoric: e.target.checked ? 'enabled' : 'disabled' })} />}
-                    label="Ver Todo Histórico"
+                    label="Ver conversas de outras filas"
                     sx={{ width: '100%', ml: 0, py: 0.5, borderBottom: '1px solid', borderColor: 'divider' }}
                   />
                 </Tooltip>
               </Grid>
               <Grid size={12}>
-                <Tooltip title="Quando ativado, permite ver e responder a conversas de outros atendentes nas filas do usuário" arrow placement="top">
+                <Tooltip title="Quando ativado, permite ver e responder a conversas de outros atendentes, mas apenas nas filas a que o usuário tem acesso" arrow placement="top">
                   <FormControlLabel
                     control={<Switch checked={formData.allUserChat === 'enabled'} onChange={(e) => setFormData({ ...formData, allUserChat: e.target.checked ? 'enabled' : 'disabled' })} />}
-                    label="Ver Conversas de Outros Atendentes"
+                    label="Ver conversas de outros usuários"
                     sx={{ width: '100%', ml: 0, py: 0.5, borderBottom: '1px solid', borderColor: 'divider' }}
                   />
                 </Tooltip>
               </Grid>
               <Grid size={12}>
-                <Tooltip title="Quando ativado, permite acessar e responder a conversas em grupo" arrow placement="top">
+                <Tooltip title="Quando ativado, permite acessar e responder a conversas em grupo. Se desativado, mensagens de grupo não serão exibidas." arrow placement="top">
                   <FormControlLabel
                     control={<Switch checked={formData.allowGroup} onChange={(e) => setFormData({ ...formData, allowGroup: e.target.checked })} />}
                     label="Permitir Grupos"
@@ -812,7 +812,7 @@ const HelpChatUsers = () => {
                 </Tooltip>
               </Grid>
               <Grid size={12}>
-                <Tooltip title="Quando ativado, o usuário receberá notificações de mensagens em grupos do WhatsApp" arrow placement="top">
+                <Tooltip title="Quando desativado, o usuário não receberá notificações sonoras e alertas de mensagens recebidas em grupos do WhatsApp" arrow placement="top">
                   <FormControlLabel
                     control={<Switch checked={formData.showGroupNotifications} onChange={(e) => setFormData({ ...formData, showGroupNotifications: e.target.checked })} />}
                     label="Notificações de Grupos"
@@ -824,7 +824,16 @@ const HelpChatUsers = () => {
                 <Tooltip title="Quando ativado, permite fechar tickets pendentes" arrow placement="top">
                   <FormControlLabel
                     control={<Switch checked={formData.userClosePendingTicket === 'enabled'} onChange={(e) => setFormData({ ...formData, userClosePendingTicket: e.target.checked ? 'enabled' : 'disabled' })} />}
-                    label="Fechar Tickets Pendentes"
+                    label="Permitir fechar tickets pendentes"
+                    sx={{ width: '100%', ml: 0, py: 0.5, borderBottom: '1px solid', borderColor: 'divider' }}
+                  />
+                </Tooltip>
+              </Grid>
+              <Grid size={12}>
+                <Tooltip title="Quando ativado, permite realizar ações nas conexões (conectar, desconectar, etc.)" arrow placement="top">
+                  <FormControlLabel
+                    control={<Switch checked={formData.allowConnections === 'enabled'} onChange={(e) => setFormData({ ...formData, allowConnections: e.target.checked ? 'enabled' : 'disabled' })} />}
+                    label="Permitir ações nas conexões"
                     sx={{ width: '100%', ml: 0, py: 0.5, borderBottom: '1px solid', borderColor: 'divider' }}
                   />
                 </Tooltip>
@@ -839,19 +848,10 @@ const HelpChatUsers = () => {
                 </Tooltip>
               </Grid>
               <Grid size={12}>
-                <Tooltip title="Quando ativado, permite visualizar dados em tempo real" arrow placement="top">
+                <Tooltip title="Quando ativado, permite visualizar o painel de atendimentos em tempo real" arrow placement="top">
                   <FormControlLabel
                     control={<Switch checked={formData.allowRealTime === 'enabled'} onChange={(e) => setFormData({ ...formData, allowRealTime: e.target.checked ? 'enabled' : 'disabled' })} />}
-                    label="Tempo Real"
-                    sx={{ width: '100%', ml: 0, py: 0.5, borderBottom: '1px solid', borderColor: 'divider' }}
-                  />
-                </Tooltip>
-              </Grid>
-              <Grid size={12}>
-                <Tooltip title="Quando ativado, permite visualizar e gerenciar conexões" arrow placement="top">
-                  <FormControlLabel
-                    control={<Switch checked={formData.allowConnections === 'enabled'} onChange={(e) => setFormData({ ...formData, allowConnections: e.target.checked ? 'enabled' : 'disabled' })} />}
-                    label="Ver Conexões"
+                    label="Ver Painel de Atendimentos"
                     sx={{ width: '100%', ml: 0, py: 0.5, borderBottom: '1px solid', borderColor: 'divider' }}
                   />
                 </Tooltip>
@@ -860,7 +860,7 @@ const HelpChatUsers = () => {
                 <Tooltip title="Quando ativado, permite acessar o pipeline" arrow placement="top">
                   <FormControlLabel
                     control={<Switch checked={formData.allowPipeline === 'enabled'} onChange={(e) => setFormData({ ...formData, allowPipeline: e.target.checked ? 'enabled' : 'disabled' })} />}
-                    label="Ver Pipeline"
+                    label="Pipeline"
                     sx={{ width: '100%', ml: 0, py: 0.5 }}
                   />
                 </Tooltip>

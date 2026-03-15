@@ -63,6 +63,8 @@ import OpportunityHistory from "../models/OpportunityHistory";
 import OpportunityProduct from "../models/OpportunityProduct";
 import WhatsappTemplate from "../models/WhatsappTemplate";
 import ContactConsent from "../models/ContactConsent";
+import UserWhatsapp from "../models/UserWhatsapp";
+import PinnedTicket from "../models/PinnedTicket";
 // eslint-disable-next-line
 const dbConfig = require("../config/database");
 
@@ -132,7 +134,9 @@ const models = [
   OpportunityHistory,
   OpportunityProduct,
   WhatsappTemplate,
-  ContactConsent
+  ContactConsent,
+  UserWhatsapp,
+  PinnedTicket
 ];
 
 sequelize.addModels(models);

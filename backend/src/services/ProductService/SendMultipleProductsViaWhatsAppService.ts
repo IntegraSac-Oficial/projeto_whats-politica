@@ -17,7 +17,7 @@ const SendMultipleProductsViaWhatsAppService = async ({
   productIds,
   ticketId,
   companyId,
-  delayBetweenMessages = 2000
+  delayBetweenMessages = 500
 }: Request): Promise<void> => {
   if (!productIds || productIds.length === 0) {
     throw new AppError("ERR_NO_PRODUCTS_SELECTED", 400);

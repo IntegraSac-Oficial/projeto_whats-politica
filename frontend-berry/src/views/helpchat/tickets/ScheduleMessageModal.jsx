@@ -209,6 +209,7 @@ export default function ScheduleMessageModal({ open, onClose, ticket, schedule, 
   };
 
   const variables = [
+    { label: 'Saudação', value: '{{ms}}' },
     { label: 'Nome', value: '{{name}}' },
     { label: 'Primeiro Nome', value: '{{firstName}}' },
     { label: 'Telefone', value: '{{phoneNumber}}' },

@@ -32,7 +32,10 @@ import {
   IconWorld,
   IconCheck,
   IconArrowsLeftRight,
-  IconX
+  IconX,
+  IconTag,
+  IconPin,
+  IconPinnedOff
 } from '@tabler/icons-react';
 
 // utils
@@ -81,7 +84,7 @@ const getChannelColor = (channel) => {
   }
 };
 
-export default function TicketListItem({ ticket, selected, onClick, onAccept, onTransfer, onResolve }) {
+export default function TicketListItem({ ticket, selected, onClick, onAccept, onTransfer, onResolve, isPinned, onPin, onUnpin }) {
   const theme = useTheme();
   const { state: { borderRadius } } = useConfig();
   const [hover, setHover] = useState(false);
@@ -185,6 +188,15 @@ export default function TicketListItem({ ticket, selected, onClick, onAccept, on
     onResolve?.(ticket);
   };
 
+  const handlePin = (e) => {
+    e.stopPropagation();
+    if (isPinned) {
+      onUnpin?.(ticket);
+    } else {
+      onPin?.(ticket);
+    }
+  };
+
   return (
     <Fragment>
       <ListItemButton 
@@ -212,7 +224,22 @@ export default function TicketListItem({ ticket, selected, onClick, onAccept, on
               bgcolor: 'primary.dark'
             })
           }),
-          ...(!selected && {
+          ...(!selected && ticket.isTransfered && {
+            bgcolor: 'error.lighter',
+            borderLeft: '4px solid',
+            borderLeftColor: 'error.main',
+            pl: 1.5,
+            '&:hover': {
+              bgcolor: 'error.lighter'
+            },
+            ...theme.applyStyles('dark', {
+              bgcolor: 'rgba(211, 47, 47, 0.08)',
+              '&:hover': {
+                bgcolor: 'rgba(211, 47, 47, 0.12)'
+              }
+            })
+          }),
+          ...(!selected && !ticket.isTransfered && {
             '&:hover': {
               bgcolor: 'grey.50',
               ...theme.applyStyles('dark', {
@@ -272,23 +299,84 @@ export default function TicketListItem({ ticket, selected, onClick, onAccept, on
             <Stack component="div" spacing={0}>
               {/* Linha 1: Nome + Tempo */}
               <Stack direction="row" sx={{ alignItems: 'center', justifyContent: 'space-between', mb: 0.25 }}>
-                <Tooltip title={contact.name || contact.number || 'Sem nome'} placement="top">
-                  <Typography
-                    variant="subtitle1"
-                    component="div"
-                    sx={{
-                      overflow: 'hidden',
-                      textOverflow: 'ellipsis',
-                      whiteSpace: 'nowrap',
-                      fontWeight: 600,
-                      color: 'text.primary',
-                      textTransform: 'uppercase',
-                      fontSize: '0.875rem'
-                    }}
-                  >
-                    {contact.name || contact.number || 'Sem nome'}
-                  </Typography>
-                </Tooltip>
+                <Stack direction="row" sx={{ alignItems: 'center', gap: 0.75, flex: 1, minWidth: 0 }}>
+                  <Tooltip title={contact.name || contact.number || 'Sem nome'} placement="top">
+                    <Typography
+                      variant="subtitle1"
+                      component="div"
+                      sx={{
+                        overflow: 'hidden',
+                        textOverflow: 'ellipsis',
+                        whiteSpace: 'nowrap',
+                        fontWeight: 600,
+                        color: 'text.primary',
+                        textTransform: 'uppercase',
+                        fontSize: '0.875rem'
+                      }}
+                    >
+                      {contact.name || contact.number || 'Sem nome'}
+                    </Typography>
+                  </Tooltip>
+                  {(() => {
+                    const kanbanLane = ticket.tags?.find(t => t.kanban === 1 || t.kanban === '1');
+                    if (kanbanLane) {
+                      return (
+                        <Tooltip title={`Etapa: ${kanbanLane.name}`} placement="top">
+                          <Box
+                            sx={{
+                              display: 'inline-flex',
+                              alignItems: 'center',
+                              px: 0.5,
+                              py: 0.125,
+                              fontSize: '0.625rem',
+                              fontWeight: 800,
+                              lineHeight: 1,
+                              bgcolor: kanbanLane.color || 'grey.500',
+                              color: getContrastText(kanbanLane.color || '#757575'),
+                              borderRadius: `${borderRadius}px`,
+                              gap: 0.25,
+                              flexShrink: 0
+                            }}
+                          >
+                            <IconTag size={10} stroke={3} />
+                            {kanbanLane.name}
+                          </Box>
+                        </Tooltip>
+                      );
+                    }
+                    if (ticket.isTransfered) {
+                      return (
+                        <Tooltip title="Ticket transferido" placement="top">
+                          <Box
+                            sx={{
+                              display: 'inline-flex',
+                              alignItems: 'center',
+                              px: 0.5,
+                              py: 0.125,
+                              fontSize: '0.625rem',
+                              fontWeight: 800,
+                              lineHeight: 1,
+                              bgcolor: 'error.main',
+                              color: '#fff',
+                              borderRadius: `${borderRadius}px`,
+                              gap: 0.25,
+                              flexShrink: 0,
+                              animation: 'pulse 2s ease-in-out 3',
+                              '@keyframes pulse': {
+                                '0%, 100%': { opacity: 1 },
+                                '50%': { opacity: 0.5 }
+                              }
+                            }}
+                          >
+                            <IconArrowsLeftRight size={10} stroke={3} />
+                            Transferido
+                          </Box>
+                        </Tooltip>
+                      );
+                    }
+                    return null;
+                  })()}
+                </Stack>
                 <Typography 
                   variant="caption" 
                   component="span"
@@ -445,6 +533,20 @@ export default function TicketListItem({ ticket, selected, onClick, onAccept, on
               </IconButton>
             </Tooltip>
           )}
+          <Tooltip title={isPinned ? 'Desafixar' : 'Fixar na barra'}>
+            <IconButton
+              size="small"
+              color={isPinned ? 'warning' : 'default'}
+              onClick={handlePin}
+              sx={{
+                p: 0.5,
+                borderRadius: `${borderRadius}px`,
+                '&:hover': { bgcolor: isPinned ? 'warning.lighter' : 'grey.100' }
+              }}
+            >
+              {isPinned ? <IconPinnedOff size={16} stroke={2.5} /> : <IconPin size={16} stroke={2.5} />}
+            </IconButton>
+          </Tooltip>
           {ticket.status !== 'closed' && (
             <>
               <Tooltip title="Transferir atendimento">
@@ -490,5 +592,8 @@ TicketListItem.propTypes = {
   onClick: PropTypes.func,
   onAccept: PropTypes.func,
   onTransfer: PropTypes.func,
-  onResolve: PropTypes.func
+  onResolve: PropTypes.func,
+  isPinned: PropTypes.bool,
+  onPin: PropTypes.func,
+  onUnpin: PropTypes.func
 };

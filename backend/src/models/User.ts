@@ -23,6 +23,7 @@ import UserQueue from "./UserQueue";
 import Company from "./Company";
 import QuickMessage from "./QuickMessage";
 import Whatsapp from "./Whatsapp";
+import UserWhatsapp from "./UserWhatsapp";
 import Chatbot from "./Chatbot";
 
 @Table
@@ -119,6 +120,9 @@ class User extends Model<User> {
 
   @BelongsToMany(() => Queue, () => UserQueue)
   queues: Queue[];
+
+  @BelongsToMany(() => Whatsapp, () => UserWhatsapp)
+  whatsapps: Whatsapp[];
 
   @HasMany(() => QuickMessage, {
     onUpdate: "CASCADE",

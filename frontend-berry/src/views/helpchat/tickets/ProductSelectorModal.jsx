@@ -29,6 +29,13 @@ import { IconX, IconShoppingCart, IconSend, IconSearch, IconCheck } from '@table
 
 // services
 import api from 'services/api';
+import { getBackendUrl } from 'config';
+
+const resolveProductImage = (image) => {
+  if (!image) return null;
+  if (image.startsWith('http')) return image;
+  return `${getBackendUrl()}/public/${image}`;
+};
 
 // ==============================|| PRODUCT SELECTOR MODAL ||============================== //
 
@@ -241,7 +248,7 @@ export default function ProductSelectorModal({ open, onClose, ticket }) {
                           <CardMedia
                             component="img"
                             height="100"
-                            image={product.image}
+                            image={resolveProductImage(product.image)}
                             alt={product.name}
                             sx={{ objectFit: 'cover' }}
                           />

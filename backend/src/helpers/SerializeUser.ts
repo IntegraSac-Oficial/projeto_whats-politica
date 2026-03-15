@@ -1,4 +1,5 @@
 import Queue from "../models/Queue";
+import Whatsapp from "../models/Whatsapp";
 import Company from "../models/Company";
 import User from "../models/User";
 import jwt from "jsonwebtoken";
@@ -12,6 +13,7 @@ interface SerializedUser {
   company: Company | null;
   super: boolean;
   queues: Queue[];
+  whatsapps: Whatsapp[];
   startWork: string;
   endWork: string;
   allTicket: string;
@@ -56,6 +58,7 @@ export const SerializeUser = async (user: User): Promise<SerializedUser> => {
     company: user.company,
     super: user.super,
     queues: user.queues,
+    whatsapps: user.whatsapps || [],
     startWork: user.startWork,
     endWork: user.endWork,
     allTicket: user.allTicket,

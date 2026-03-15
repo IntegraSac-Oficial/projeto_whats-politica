@@ -15,6 +15,7 @@ interface Request {
   startWork?: string;
   endWork?: string;
   whatsappId?: number;
+  whatsappIds?: number[];
   allTicket?: string;
   allowGroup?: boolean;
   showGroupNotifications?: boolean;
@@ -45,6 +46,7 @@ const CreateUserService = async ({
   startWork,
   endWork,
     whatsappId,
+    whatsappIds,
     allTicket,
     allowGroup,
     showGroupNotifications,
@@ -132,6 +134,10 @@ const CreateUserService = async ({
   );
 
   await user.$set("queues", queueIds);
+
+  if (Array.isArray(whatsappIds)) {
+    await user.$set("whatsapps", whatsappIds);
+  }
 
   await user.reload();
 

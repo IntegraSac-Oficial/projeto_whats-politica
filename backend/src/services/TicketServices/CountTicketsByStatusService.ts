@@ -2,6 +2,7 @@ import { Op } from "sequelize";
 import Ticket from "../../models/Ticket";
 import User from "../../models/User";
 import Queue from "../../models/Queue";
+import Whatsapp from "../../models/Whatsapp";
 import logger from "../../utils/logger";
 
 interface Request {
@@ -34,7 +35,10 @@ const CountTicketsByStatusService = async ({
 }: Request): Promise<CountResponse> => {
   try {
     const user = await User.findByPk(userId, {
-      include: [{ model: Queue, as: 'queues' }]
+      include: [
+        { model: Queue, as: 'queues' },
+        { model: Whatsapp, as: 'whatsapps', attributes: ['id'] }
+      ]
     });
 
     if (!user) {
@@ -139,6 +143,18 @@ const CountTicketsByStatusService = async ({
         } else {
           groupWhereCondition.queueId = { [Op.is]: null };
         }
+      }
+    }
+
+    // Filter by user's assigned whatsapps (connection filter)
+    const userWhatsappIds = user.whatsapps?.map(w => w.id) || [];
+    if (userWhatsappIds.length > 0 && !isAdmin) {
+      const whatsappFilter = { [Op.in]: userWhatsappIds };
+      openWhereCondition.whatsappId = whatsappFilter;
+      pendingWhereCondition.whatsappId = whatsappFilter;
+      closedWhereCondition.whatsappId = whatsappFilter;
+      if (groupWhereCondition) {
+        groupWhereCondition.whatsappId = whatsappFilter;
       }
     }
 

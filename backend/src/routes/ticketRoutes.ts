@@ -36,4 +36,9 @@ ticketRoutes.post("/tickets/closeAll", isAuth, TicketController.closeAll);
 // Disparar fluxo para um ticket em atendimento
 ticketRoutes.post("/tickets/:ticketId/dispatch-flow", isAuth, TicketController.dispatchFlow);
 
+// Pinned tickets
+ticketRoutes.get("/pinned-tickets", isAuth, TicketController.listPinned);
+ticketRoutes.post("/pinned-tickets/:ticketId", isAuth, TicketController.pinTicket);
+ticketRoutes.delete("/pinned-tickets/:ticketId", isAuth, TicketController.unpinTicket);
+
 export default ticketRoutes;

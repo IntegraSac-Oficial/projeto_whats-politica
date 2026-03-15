@@ -15,6 +15,7 @@ interface UserData {
   endWork?: string;
   farewellMessage?: string;
   whatsappId?: number;
+  whatsappIds?: number[];
   allTicket?: string;
   allowGroup?: boolean;
   showGroupNotifications?: boolean;
@@ -77,6 +78,7 @@ const UpdateUserService = async ({
     endWork,
     farewellMessage,
     whatsappId,
+    whatsappIds,
     allTicket,
     allowGroup,
     showGroupNotifications,
@@ -122,6 +124,10 @@ const UpdateUserService = async ({
 
   await user.$set("queues", queueIds);
 
+  if (Array.isArray(whatsappIds)) {
+    await user.$set("whatsapps", whatsappIds);
+  }
+
   await user.reload();
 
   const company = await Company.findByPk(user.companyId);
@@ -141,6 +147,7 @@ const UpdateUserService = async ({
     companyId: user.companyId,
     company,
     queues: user.queues,
+    whatsapps: user.whatsapps || [],
     startWork: user.startWork,
     endWork: user.endWork,
     greetingMessage: user.farewellMessage,
