@@ -182,7 +182,7 @@ export const update = async (
 
   if (requestUser.super === true) {
     company = await UpdateCompanyService({ id, ...companyData });
-  } else if (String(companyData?.id) !== id || String(companyId) !== id) {
+  } else if (String(companyId) !== id) {
     return res.status(400).json({ error: "Você não possui permissão para acessar este recurso!" });
   } else {
     company = await UpdateCompanyService({ id, ...companyData });

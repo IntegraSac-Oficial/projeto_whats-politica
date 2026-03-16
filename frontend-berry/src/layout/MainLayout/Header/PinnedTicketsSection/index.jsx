@@ -7,6 +7,12 @@ import Badge from '@mui/material/Badge';
 import Box from '@mui/material/Box';
 import MuiAvatar from '@mui/material/Avatar';
 import Tooltip from '@mui/material/Tooltip';
+import Popover from '@mui/material/Popover';
+import List from '@mui/material/List';
+import ListItemButton from '@mui/material/ListItemButton';
+import ListItemAvatar from '@mui/material/ListItemAvatar';
+import ListItemText from '@mui/material/ListItemText';
+import Typography from '@mui/material/Typography';
 
 // project imports
 import useAuth from 'hooks/useAuth';
@@ -23,6 +29,7 @@ export default function PinnedTicketsSection() {
   const { pathname } = useLocation();
   const { user, socket } = useAuth();
   const [pinnedTickets, setPinnedTickets] = useState([]);
+  const [overflowAnchor, setOverflowAnchor] = useState(null);
 
   const fetchPinned = useCallback(async () => {
     try {
@@ -145,8 +152,9 @@ export default function PinnedTicketsSection() {
         })}
 
         {extra > 0 && (
-          <Tooltip title={`+${extra} tickets fixados`} arrow placement="bottom">
+          <>
             <MuiAvatar
+              onClick={(e) => setOverflowAnchor(e.currentTarget)}
               sx={{
                 width: 38,
                 height: 38,
@@ -156,7 +164,9 @@ export default function PinnedTicketsSection() {
                 bgcolor: theme.palette.grey[300],
                 color: theme.palette.grey[700],
                 border: 'none',
-                cursor: 'default',
+                cursor: 'pointer',
+                transition: 'transform 0.2s',
+                '&:hover': { transform: 'scale(1.15)', zIndex: 20 },
                 ...theme.applyStyles('dark', {
                   bgcolor: theme.palette.grey[700],
                   color: theme.palette.grey[300]
@@ -165,7 +175,53 @@ export default function PinnedTicketsSection() {
             >
               +{extra}
             </MuiAvatar>
-          </Tooltip>
+            <Popover
+              open={Boolean(overflowAnchor)}
+              anchorEl={overflowAnchor}
+              onClose={() => setOverflowAnchor(null)}
+              anchorOrigin={{ vertical: 'bottom', horizontal: 'center' }}
+              transformOrigin={{ vertical: 'top', horizontal: 'center' }}
+              slotProps={{ paper: { sx: { borderRadius: 2, mt: 1, minWidth: 220, maxHeight: 300, overflow: 'auto' } } }}
+            >
+              <Typography variant="subtitle2" sx={{ px: 2, pt: 1.5, pb: 0.5, color: 'text.secondary' }}>
+                Tickets fixados
+              </Typography>
+              <List dense disablePadding>
+                {pinnedTickets.slice(MAX_VISIBLE).map((ticket) => {
+                  const c = ticket.contact || {};
+                  const isActive = pathname === `/helpchat/tickets/${ticket.uuid}`;
+                  return (
+                    <ListItemButton
+                      key={ticket.id}
+                      selected={isActive}
+                      onClick={() => { handleClick(ticket); setOverflowAnchor(null); }}
+                      sx={{ py: 0.75, px: 2 }}
+                    >
+                      <ListItemAvatar sx={{ minWidth: 40 }}>
+                        <Badge badgeContent={ticket.unreadMessages > 0 ? ticket.unreadMessages : 0} color="error" max={99} overlap="circular"
+                          sx={{ '& .MuiBadge-badge': { fontSize: '0.55rem', height: 14, minWidth: 14, fontWeight: 700 } }}
+                        >
+                          <MuiAvatar
+                            alt={c.name}
+                            src={resolveContactAvatar(c, ticket.channel, ticket)}
+                            sx={{ width: 30, height: 30, fontSize: '0.7rem' }}
+                          >
+                            {c.name?.charAt(0)?.toUpperCase() || '?'}
+                          </MuiAvatar>
+                        </Badge>
+                      </ListItemAvatar>
+                      <ListItemText
+                        primary={c.name || c.number || 'Sem nome'}
+                        secondary={`#${ticket.id}`}
+                        primaryTypographyProps={{ variant: 'body2', noWrap: true, fontWeight: 500 }}
+                        secondaryTypographyProps={{ variant: 'caption' }}
+                      />
+                    </ListItemButton>
+                  );
+                })}
+              </List>
+            </Popover>
+          </>
         )}
       </Box>
     </Box>

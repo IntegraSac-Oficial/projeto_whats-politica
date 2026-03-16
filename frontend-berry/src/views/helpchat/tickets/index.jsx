@@ -361,9 +361,38 @@ export default function HelpChatTickets() {
         console.error('Error resolving ticket:', err);
       }
     } else {
-      // Ticket aberto — abre modal para escolher
-      setActionTicket(ticket);
-      setResolveModalOpen(true);
+      // Verifica se existe mensagem de despedida configurada (usuário ou conexão)
+      const userHasFarewell = user?.farewellMessage && user.farewellMessage.trim() !== '';
+      let connectionHasFarewell = false;
+
+      if (!userHasFarewell) {
+        try {
+          const { data: fullTicket } = await api.get(`/tickets/${ticket.id}`);
+          connectionHasFarewell = fullTicket?.whatsapp?.complationMessage && fullTicket.whatsapp.complationMessage.trim() !== '';
+        } catch (err) {
+          // Em caso de erro, mostra o modal por segurança
+          connectionHasFarewell = true;
+        }
+      }
+
+      if (userHasFarewell || connectionHasFarewell) {
+        // Tem mensagem de despedida — abre modal para escolher
+        setActionTicket(ticket);
+        setResolveModalOpen(true);
+      } else {
+        // Sem mensagem de despedida — fecha direto
+        try {
+          await api.put(`/tickets/${ticket.id}`, {
+            status: 'closed',
+            userId: user?.id || null,
+            sendFarewellMessage: false,
+            amountUsedBotQueues: 0
+          });
+          handleTicketActionDone();
+        } catch (err) {
+          console.error('Error resolving ticket:', err);
+        }
+      }
     }
   };
 

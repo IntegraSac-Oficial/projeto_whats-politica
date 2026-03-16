@@ -406,7 +406,18 @@ export default function TicketChat({ ticket, onDrawerToggle, onToggleContactInfo
       </Box>
       <input type="file" ref={fileInputRef} style={{ display: 'none' }} onChange={handleFileChange} multiple />
       <Menu anchorEl={anchorEl} open={Boolean(anchorEl)} onClose={handleMenuClose} anchorOrigin={{ vertical: 'bottom', horizontal: 'right' }} transformOrigin={{ vertical: 'top', horizontal: 'right' }}>
-        <MenuItem onClick={() => { setResolveModalOpen(true); handleMenuClose(); }}><ListItemIcon><CheckCircleIcon fontSize="small" /></ListItemIcon><ListItemText>Resolver</ListItemText></MenuItem>
+        <MenuItem onClick={async () => {
+          handleMenuClose();
+          const userHasFarewell = user?.farewellMessage && user.farewellMessage.trim() !== '';
+          const connHasFarewell = ticket?.whatsapp?.complationMessage && ticket.whatsapp.complationMessage.trim() !== '';
+          if (ticket.status === 'pending' || ticket.isGroup || (!userHasFarewell && !connHasFarewell)) {
+            try {
+              await api.put(`/tickets/${ticket.id}`, { status: 'closed', userId: user?.id || null, sendFarewellMessage: false, amountUsedBotQueues: 0 });
+            } catch (err) { console.error('Error resolving ticket:', err); }
+          } else {
+            setResolveModalOpen(true);
+          }
+        }}><ListItemIcon><CheckCircleIcon fontSize="small" /></ListItemIcon><ListItemText>Resolver</ListItemText></MenuItem>
         <MenuItem onClick={handleReturnTicket}><ListItemIcon><ReplayIcon fontSize="small" /></ListItemIcon><ListItemText>Retornar à fila</ListItemText></MenuItem>
         <MenuItem onClick={() => { setTransferModalOpen(true); handleMenuClose(); }}><ListItemIcon><SwapHorizIcon fontSize="small" /></ListItemIcon><ListItemText>Transferir</ListItemText></MenuItem>
         {showPipeline && <MenuItem onClick={() => { setOpportunityModalOpen(true); handleMenuClose(); }}><ListItemIcon><IconTrendingUp size={20} stroke={1.5} /></ListItemIcon><ListItemText>Criar Oportunidade</ListItemText></MenuItem>}

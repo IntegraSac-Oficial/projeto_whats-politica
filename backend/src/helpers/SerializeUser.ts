@@ -31,6 +31,7 @@ interface SerializedUser {
   allowRealTime: string;
   allowConnections: string;
   allowPipeline: string;
+  farewellMessage: string;
 }
 
 export const SerializeUser = async (user: User): Promise<SerializedUser> => {
@@ -75,6 +76,7 @@ export const SerializeUser = async (user: User): Promise<SerializedUser> => {
     showGroupNotifications: user.showGroupNotifications !== undefined ? user.showGroupNotifications : true, // Default true para retrocompatibilidade
     allowRealTime: user.allowRealTime,
     allowConnections: user.allowConnections,
-    allowPipeline: user.allowPipeline || "disabled"
+    allowPipeline: user.allowPipeline || "disabled",
+    farewellMessage: user.farewellMessage || ""
   };
 };
