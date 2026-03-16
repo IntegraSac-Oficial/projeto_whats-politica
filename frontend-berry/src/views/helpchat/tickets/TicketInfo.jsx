@@ -627,6 +627,7 @@ export default function TicketInfo({ ticket, onClose }) {
         open={contactModalOpen}
         contact={contact}
         onClose={() => setContactModalOpen(false)}
+        onSave={() => setContactModalOpen(false)}
       />
     </MainCard>
   );

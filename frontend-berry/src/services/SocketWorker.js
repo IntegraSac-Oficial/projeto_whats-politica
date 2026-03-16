@@ -41,18 +41,15 @@ class SocketWorkerClass {
 
   on(event, callback) {
     this.connect();
-    // Wrap callback to process asynchronously and avoid blocking main thread
-    const asyncCallback = (data) => {
-      // Use setTimeout with 0 delay to yield to the event loop
-      setTimeout(() => callback(data), 0);
-    };
-    this.socket.on(event, asyncCallback);
+    // Call callback directly — no setTimeout wrapper.
+    // setTimeout was causing React state updates to be processed out of band,
+    // leading to lost messages and stale closures.
+    this.socket.on(event, callback);
 
     if (!this.eventListeners[event]) {
       this.eventListeners[event] = [];
     }
-    // Store both original and wrapped callback for proper cleanup
-    this.eventListeners[event].push({ original: callback, wrapped: asyncCallback });
+    this.eventListeners[event].push({ original: callback, wrapped: callback });
   }
 
   emit(event, data) {

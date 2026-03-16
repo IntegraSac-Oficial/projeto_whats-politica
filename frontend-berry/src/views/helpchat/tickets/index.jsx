@@ -229,9 +229,9 @@ export default function HelpChatTickets() {
           if (index >= 0) {
             // Ticket exists in list — update it, or remove if status no longer matches tab
             if (shouldTicketBeInCurrentTab(data.ticket)) {
-              const updated = [...prev];
-              updated[index] = { ...updated[index], ...data.ticket };
-              return updated;
+              const updatedTicket = { ...prev[index], ...data.ticket };
+              const rest = prev.filter(t => t.id !== data.ticket.id);
+              return [updatedTicket, ...rest];
             }
             // Status changed and no longer belongs in this tab — remove
             return prev.filter(t => t.id !== data.ticket.id);
@@ -267,12 +267,12 @@ export default function HelpChatTickets() {
       setTickets(prev => {
         const index = prev.findIndex(t => t.id === data.ticket.id);
         if (index >= 0) {
-          // Ticket already in list — update with latest data (unreadMessages, lastMessage, etc.)
-          const updated = [...prev];
-          updated[index] = { ...updated[index], ...data.ticket };
-          return updated;
+          // Ticket already in list — update and move to top (most recent message)
+          const updatedTicket = { ...prev[index], ...data.ticket, updatedAt: new Date().toISOString() };
+          const rest = prev.filter(t => t.id !== data.ticket.id);
+          return [updatedTicket, ...rest];
         }
-        // New ticket not in list — add if it matches current tab
+        // New ticket not in list — add at top if it matches current tab
         if (shouldTicketBeInCurrentTab(data.ticket)) {
           return [data.ticket, ...prev];
         }
@@ -318,10 +318,15 @@ export default function HelpChatTickets() {
     if (ticket.queueId) {
       // Já tem fila — aceita direto
       try {
-        await api.put(`/tickets/${ticket.id}`, {
+        const { data } = await api.put(`/tickets/${ticket.id}`, {
           status: 'open',
           userId: user.id
         });
+        // Switch to "Abertos" tab, select the ticket and navigate to it
+        setTabValue('open');
+        const accepted = data?.ticket || data || { ...ticket, status: 'open', userId: user.id };
+        setSelectedTicket(accepted);
+        navigate(`/helpchat/tickets/${accepted.uuid || ticket.uuid}`);
         fetchTickets();
         fetchTicketCounts();
       } catch (err) {
@@ -717,6 +722,14 @@ export default function HelpChatTickets() {
         onClose={() => { setAcceptModalOpen(false); setActionTicket(null); }}
         ticket={actionTicket}
         onAccepted={() => {
+          const t = actionTicket;
+          setAcceptModalOpen(false);
+          setTabValue('open');
+          if (t) {
+            setSelectedTicket({ ...t, status: 'open', userId: user.id });
+            navigate(`/helpchat/tickets/${t.uuid}`);
+          }
+          setActionTicket(null);
           fetchTickets();
           fetchTicketCounts();
         }}

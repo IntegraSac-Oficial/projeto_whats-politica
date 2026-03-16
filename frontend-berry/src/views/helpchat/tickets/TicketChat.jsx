@@ -190,7 +190,14 @@ export default function TicketChat({ ticket, onDrawerToggle, onToggleContactInfo
   useEffect(() => {
     if (!socket || !ticket?.id || !user?.companyId) return;
     const h = (data) => {
-      if (data.action === 'create' && data.message?.ticketId === ticket.id) { setMessages(p => [...p, data.message]); setTimeout(scrollToBottom, 100); }
+      if (data.action === 'create' && data.message?.ticketId === ticket.id) {
+        setMessages(p => {
+          // Prevent duplicates — check by id
+          if (p.some(m => m.id === data.message.id)) return p;
+          return [...p, data.message];
+        });
+        setTimeout(scrollToBottom, 100);
+      }
       if (data.action === 'update' && data.message?.ticketId === ticket.id) { setMessages(p => p.map(m => m.id === data.message.id ? { ...m, ...data.message, quotedMsg: data.message.quotedMsg || m.quotedMsg, mediaUrl: data.message.mediaUrl || m.mediaUrl } : m)); }
       if (data.action === 'delete' && data.message?.ticketId === ticket.id) { setMessages(p => p.filter(m => m.id !== data.message.id)); }
     };

@@ -165,19 +165,10 @@ export default function ContactsPage() {
   const handleAddContact = () => { setEditingContact(null); setContactModalOpen(true); };
   const handleEditContact = (contact) => { setEditingContact(contact); setContactModalOpen(true); };
 
-  const handleSaveContact = async (contactData) => {
-    try {
-      if (contactData.id) {
-        await api.put(`/contacts/${contactData.id}`, contactData);
-      } else {
-        await api.post('/contacts', contactData);
-      }
-      fetchContacts();
-      setContactModalOpen(false);
-      if (showEdit) { setShowEdit(false); setShowDetails(true); }
-    } catch (err) {
-      console.error('Error saving contact:', err);
-    }
+  const handleSaveContact = async () => {
+    fetchContacts();
+    setContactModalOpen(false);
+    if (showEdit) { setShowEdit(false); setShowDetails(true); }
   };
 
   const handleDeleteContact = async (contactId) => {
@@ -519,7 +510,7 @@ export default function ContactsPage() {
               <ContactModal
                 contact={selectedContact}
                 inline
-                onSave={(data) => { handleSaveContact(data); setSelectedContact({ ...selectedContact, ...data }); }}
+                onSave={() => { fetchContacts(); setShowEdit(false); setShowDetails(true); }}
                 onCancel={() => { setShowEdit(false); setShowDetails(true); }}
               />
             </Grid>
