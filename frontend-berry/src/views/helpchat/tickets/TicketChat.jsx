@@ -199,7 +199,7 @@ export default function TicketChat({ ticket, onDrawerToggle, onToggleContactInfo
         setTimeout(scrollToBottom, 100);
       }
       if (data.action === 'update' && data.message?.ticketId === ticket.id) { setMessages(p => p.map(m => m.id === data.message.id ? { ...m, ...data.message, quotedMsg: data.message.quotedMsg || m.quotedMsg, mediaUrl: data.message.mediaUrl || m.mediaUrl } : m)); }
-      if (data.action === 'delete' && data.message?.ticketId === ticket.id) { setMessages(p => p.filter(m => m.id !== data.message.id)); }
+      if (data.action === 'delete' && data.message?.ticketId === ticket.id) { setMessages(p => p.map(m => m.id === data.message.id ? { ...m, isDeleted: true } : m)); }
     };
     socket.emit('joinChatBox', `${ticket.id}`);
     socket.on(`company-${user.companyId}-appMessage`, h);

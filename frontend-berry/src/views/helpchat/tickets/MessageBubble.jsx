@@ -36,7 +36,8 @@ import {
   IconFileTypePpt,
   IconFileZip,
   IconFileTypeCsv,
-  IconFile
+  IconFile,
+  IconBan
 } from '@tabler/icons-react';
 import DoneIcon from '@mui/icons-material/Done';
 import DoneAllIcon from '@mui/icons-material/DoneAll';
@@ -668,7 +669,7 @@ function MessageBubble({ message, ticket, isGroup, onReply, onEdit, onForward, h
               borderTopLeftRadius: isFromMe ? 16 : 4,
               boxShadow: isSticker ? 'none' : '0 1px 2px rgba(0,0,0,0.1)',
               ...(!isSticker && {
-                '& *:not(.sender-name):not(.ack-icon):not(.ack-icon *)': {
+                '& *:not(.sender-name):not(.ack-icon):not(.ack-icon *):not(.deleted-indicator):not(.deleted-indicator *)': {
                   color: `${isPrivate ? '#303030' : messageTextColor} !important`
                 }
               }),
@@ -676,7 +677,7 @@ function MessageBubble({ message, ticket, isGroup, onReply, onEdit, onForward, h
                 bgcolor: isSticker ? 'transparent' : (isPrivate ? privateDarkBgColor : (isFromMe ? 'primary.dark' : 'dark.800')),
                 color: isPrivate ? '#ffffff' : (isFromMe ? undefined : '#e0e0e0'),
                 ...(!isSticker && {
-                  '& *:not(.sender-name):not(.ack-icon):not(.ack-icon *)': isPrivate ? { color: '#ffffff !important' } : (isFromMe ? undefined : { color: '#e0e0e0 !important' })
+                  '& *:not(.sender-name):not(.ack-icon):not(.ack-icon *):not(.deleted-indicator):not(.deleted-indicator *)': isPrivate ? { color: '#ffffff !important' } : (isFromMe ? undefined : { color: '#e0e0e0 !important' })
                 }),
                 boxShadow: isSticker ? 'none' : '0 1px 2px rgba(0,0,0,0.3)'
               })
@@ -756,6 +757,16 @@ function MessageBubble({ message, ticket, isGroup, onReply, onEdit, onForward, h
               >
                 {renderHighlightedText(displayBody)}
               </Typography>
+            )}
+
+            {/* Deleted message indicator */}
+            {message.isDeleted && (
+              <Stack direction="row" spacing={0.5} className="deleted-indicator" sx={{ alignItems: 'center', mt: 0.5, '&.deleted-indicator, &.deleted-indicator *': { color: '#e53935 !important' } }}>
+                <IconBan size={14} stroke={1.5} color="#e53935" />
+                <Typography variant="caption" sx={{ fontStyle: 'italic', fontSize: '0.75rem', fontWeight: 600 }}>
+                  Mensagem apagada
+                </Typography>
+              </Stack>
             )}
 
             {/* Time and status */}

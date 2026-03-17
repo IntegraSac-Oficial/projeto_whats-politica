@@ -14,7 +14,43 @@ on:
   workflow_dispatch:
 
 jobs:
+  check-changes:
+    runs-on: ubuntu-latest
+    outputs:
+      should_build: ${{ steps.check.outputs.should_build }}
+    steps:
+      - name: Baixando código
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Verificar se houve mudanças no frontend
+        id: check
+        run: |
+          if [[ "${{ github.ref_type }}" == "tag" ]]; then
+            PREVIOUS_TAG=$(git tag --sort=-version:refname | grep '^v' | sed -n '2p')
+            if [ -z "$PREVIOUS_TAG" ]; then
+              echo "should_build=true" >> $GITHUB_OUTPUT
+              echo "Primeira tag - build necessário"
+            else
+              CHANGES=$(git diff --name-only "$PREVIOUS_TAG" "${{ github.ref }}" -- frontend/ .github/workflows/deploy-frontend.yml)
+              if [ -z "$CHANGES" ]; then
+                echo "should_build=false" >> $GITHUB_OUTPUT
+                echo "Sem mudanças no frontend desde $PREVIOUS_TAG - pulando build"
+              else
+                echo "should_build=true" >> $GITHUB_OUTPUT
+                echo "Mudanças detectadas no frontend desde $PREVIOUS_TAG:"
+                echo "$CHANGES"
+              fi
+            fi
+          else
+            echo "should_build=true" >> $GITHUB_OUTPUT
+            echo "Push em branch - paths filter já aplicado"
+          fi
+
   build-and-push-frontend:
+    needs: check-changes
+    if: needs.check-changes.outputs.should_build == 'true'
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -56,18 +92,3 @@ jobs:
           labels: ${{ steps.meta.outputs.labels }}
           cache-from: type=gha,scope=frontend
           cache-to: type=gha,scope=frontend,mode=max
-
-      # - name: Deploy no Servidor
-      #   if: github.ref_name == 'production'
-      #   uses: appleboy/ssh-action@v1.0.3
-      #   with:
-      #     host: ${{ secrets.SERVER_HOST }}
-      #     username: ${{ secrets.SERVER_USERNAME }}
-      #     password: ${{ secrets.SERVER_PASSWORD }}
-      #     port: ${{ secrets.SERVER_SSH_PORT }}
-      #     script: |
-      #       echo ${{ secrets.GHCR_PULL_TOKEN }} | docker login ghcr.io -u ${{ github.actor }} --password-stdin
-      #       cd /root/entrega-oplanov2
-      #       docker compose pull frontend
-      #       docker compose up -d frontend
-      #       docker image prune -f
