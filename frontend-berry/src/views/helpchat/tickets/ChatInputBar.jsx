@@ -539,14 +539,26 @@ function ChatInputBar({
         <Box sx={{ p: 1, width: 320, maxHeight: 250, overflow: 'auto' }}>
           <Box sx={{ display: 'flex', flexWrap: 'wrap', gap: 0.5 }}>
             {EMOJI_LIST.map((emoji, index) => (
-              <IconButton
+              <Box
+                component="span"
                 key={index}
-                size="small"
                 onClick={() => handleEmojiSelect(emoji)}
-                sx={{ fontSize: 20, p: 0.5 }}
+                sx={{
+                  fontSize: 22,
+                  width: 36,
+                  height: 36,
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  cursor: 'pointer',
+                  borderRadius: '50%',
+                  transition: 'transform 0.15s, background-color 0.15s',
+                  userSelect: 'none',
+                  '&:hover': { transform: 'scale(1.2)', bgcolor: 'action.hover' }
+                }}
               >
                 {emoji}
-              </IconButton>
+              </Box>
             ))}
           </Box>
         </Box>

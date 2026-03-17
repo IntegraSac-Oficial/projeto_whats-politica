@@ -39,6 +39,7 @@ function TabPanel({ children, value, index }) {
 
 export default function ScheduleMessageModal({ open, onClose, ticket, schedule, onSave }) {
   const { user } = useAuth();
+  const readOnly = !!schedule?._readOnly;
   const [tab, setTab] = useState(0);
   const [contacts, setContacts] = useState([]);
   const [whatsapps, setWhatsapps] = useState([]);
@@ -56,21 +57,26 @@ export default function ScheduleMessageModal({ open, onClose, ticket, schedule, 
 
   const [formData, setFormData] = useState({
     body: '', contactId: '', sendAt: '', whatsappId: '', queueId: '',
-    openTicket: 'disabled', statusTicket: 'closed', assinar: false,
+    openTicket: 'enabled', statusTicket: 'closed', assinar: false,
     intervalo: 1, valorIntervalo: 0, enviarQuantasVezes: 1, tipoDias: 4
   });
 
   useEffect(() => {
     if (!open) return;
+    const toLocalDatetimeStr = (d) => {
+      const dt = new Date(d);
+      const pad = (n) => String(n).padStart(2, '0');
+      return `${dt.getFullYear()}-${pad(dt.getMonth() + 1)}-${pad(dt.getDate())}T${pad(dt.getHours())}:${pad(dt.getMinutes())}`;
+    };
     const now = new Date();
     now.setHours(now.getHours() + 1);
-    const defaultSendAt = now.toISOString().slice(0, 16);
+    const defaultSendAt = toLocalDatetimeStr(now);
     if (schedule) {
-      const sendAtDate = schedule.sendAt ? new Date(schedule.sendAt).toISOString().slice(0, 16) : defaultSendAt;
+      const sendAtDate = schedule.sendAt ? toLocalDatetimeStr(schedule.sendAt) : defaultSendAt;
       setFormData({
         body: schedule.body || '', contactId: schedule.contactId || '', sendAt: sendAtDate,
         whatsappId: schedule.whatsappId || '', queueId: schedule.queueId || ticket?.queueId || '',
-        openTicket: schedule.openTicket || 'disabled', statusTicket: schedule.statusTicket || 'closed',
+        openTicket: 'enabled', statusTicket: schedule.statusTicket || 'closed',
         assinar: schedule.assinar || false,
         intervalo: schedule.intervalo || 1, valorIntervalo: schedule.valorIntervalo || 0,
         enviarQuantasVezes: schedule.enviarQuantasVezes || 1, tipoDias: schedule.tipoDias || 4
@@ -78,7 +84,7 @@ export default function ScheduleMessageModal({ open, onClose, ticket, schedule, 
     } else {
       setFormData({
         body: '', contactId: ticket?.contact?.id || '', sendAt: defaultSendAt,
-        whatsappId: '', queueId: ticket?.queueId || '', openTicket: 'disabled',
+        whatsappId: '', queueId: ticket?.queueId || '', openTicket: 'enabled',
         statusTicket: 'closed', assinar: false,
         intervalo: 1, valorIntervalo: 0, enviarQuantasVezes: 1, tipoDias: 4
       });
@@ -163,7 +169,6 @@ export default function ScheduleMessageModal({ open, onClose, ticket, schedule, 
   };
 
   const selectedContact = contacts.find(c => c.id === formData.contactId) || null;
-  const ticketEnabled = formData.openTicket === 'enabled';
 
   const insertVariable = (variable) => {
     const input = messageInputRef.current;
@@ -223,7 +228,7 @@ export default function ScheduleMessageModal({ open, onClose, ticket, schedule, 
         <Stack direction="row" sx={{ alignItems: 'center', justifyContent: 'space-between' }}>
           <Stack direction="row" spacing={1} sx={{ alignItems: 'center' }}>
             <CalendarMonthIcon color="primary" />
-            <Typography variant="h4">{schedule ? 'Editar Agendamento' : 'Novo Agendamento'}</Typography>
+            <Typography variant="h4">{readOnly ? 'Visualizar Agendamento' : schedule ? 'Editar Agendamento' : 'Novo Agendamento'}</Typography>
           </Stack>
           <IconButton onClick={onClose} size="small"><CloseIcon /></IconButton>
         </Stack>
@@ -243,6 +248,7 @@ export default function ScheduleMessageModal({ open, onClose, ticket, schedule, 
               <Autocomplete fullWidth size="small" options={contacts} getOptionLabel={(o) => o.name || ''}
                 value={selectedContact}
                 onChange={(_, nv) => set('contactId', nv?.id || '')}
+                disabled={readOnly}
                 renderInput={(params) => <TextField {...params} label="Contato" error={!!errors.contactId} helperText={errors.contactId} required />}
                 renderOption={(props, option) => (<li {...props} key={option.id}><Stack direction="row" spacing={1} sx={{ alignItems: 'center' }}><WhatsAppIcon sx={{ color: '#25d366', fontSize: 18 }} /><span>{option.name}</span></Stack></li>)}
               />
@@ -250,14 +256,15 @@ export default function ScheduleMessageModal({ open, onClose, ticket, schedule, 
             <Grid size={{ xs: 12, md: 6 }}>
               <TextField fullWidth size="small" label="Data e Hora do Envio" name="sendAt" type="datetime-local"
                 value={formData.sendAt} onChange={handleChange} error={!!errors.sendAt} helperText={errors.sendAt}
-                required slotProps={{ inputLabel: { shrink: true } }} />
+                required disabled={readOnly} slotProps={{ inputLabel: { shrink: true } }} />
             </Grid>
             <Grid size={{ xs: 12 }}>
               <TextField fullWidth label="Mensagem" name="body" value={formData.body} onChange={handleChange}
                 inputRef={messageInputRef} error={!!errors.body}
                 helperText={errors.body}
-                required multiline rows={6} placeholder="Digite a mensagem que será enviada..." />
-              <Stack direction="row" spacing={0.75} sx={{ mt: 1, flexWrap: 'wrap', gap: 0.75 }}>
+                required multiline rows={6} placeholder="Digite a mensagem que será enviada..."
+                disabled={readOnly} />
+              <Stack direction="row" spacing={0.75} sx={{ mt: 1, flexWrap: 'wrap', gap: 0.75, display: readOnly ? 'none' : 'flex' }}>
                 <Typography variant="caption" color="textSecondary" sx={{ lineHeight: '24px' }}>Variáveis:</Typography>
                 {variables.map(v => (
                   <Button key={v.value} size="small" variant="outlined" onClick={() => insertVariable(v.value)}
@@ -322,29 +329,20 @@ export default function ScheduleMessageModal({ open, onClose, ticket, schedule, 
 
             <Divider />
 
-            {/* Switches lado a lado */}
+            {/* Switches */}
             <Stack direction="row" spacing={4}>
               <FormControlLabel
-                control={<Switch checked={ticketEnabled} onChange={(e) => set('openTicket', e.target.checked ? 'enabled' : 'disabled')} color="primary" />}
-                label={<Typography variant="body2">Abrir Ticket</Typography>}
+                control={<Switch checked={formData.statusTicket === 'open'} onChange={(e) => set('statusTicket', e.target.checked ? 'open' : 'closed')} color="primary" />}
+                label={<Typography variant="body2">Manter ticket aberto</Typography>}
               />
               <FormControlLabel
-                control={<Switch name="assinar" checked={formData.assinar} onChange={handleChange} disabled={!ticketEnabled} color="primary" />}
-                label={<Typography variant="body2" color={!ticketEnabled ? 'text.disabled' : 'text.primary'}>Enviar Assinatura</Typography>}
+                control={<Switch name="assinar" checked={formData.assinar} onChange={handleChange} disabled={readOnly || !selectedUser} color="primary" />}
+                label={<Typography variant="body2" color={!selectedUser ? 'text.disabled' : 'text.primary'}>Enviar Assinatura</Typography>}
               />
             </Stack>
 
-            {/* Campos do ticket — só habilitados quando Abrir Ticket está ligado */}
+            {/* Campos do ticket */}
             <Grid container spacing={2}>
-              <Grid size={{ xs: 12, md: 6 }}>
-                <FormControl fullWidth size="small" disabled={!ticketEnabled}>
-                  <InputLabel>Status do Ticket</InputLabel>
-                  <Select name="statusTicket" value={formData.statusTicket} onChange={handleChange} label="Status do Ticket">
-                    <MenuItem value="closed">Fechado</MenuItem>
-                    <MenuItem value="open">Aberto</MenuItem>
-                  </Select>
-                </FormControl>
-              </Grid>
               <Grid size={{ xs: 12, md: 6 }}>
                 <Autocomplete fullWidth size="small" options={userOptions}
                   getOptionLabel={(o) => o.name || ''} value={selectedUser}
@@ -352,14 +350,14 @@ export default function ScheduleMessageModal({ open, onClose, ticket, schedule, 
                     setSelectedUser(nv);
                     if (nv?.queues?.length) { setQueues(nv.queues); if (nv.queues.length === 1) set('queueId', nv.queues[0].id); }
                     else { setQueues(allQueues); set('queueId', ''); }
+                    if (!nv) set('assinar', false);
                   }}
-                  disabled={!ticketEnabled}
                   noOptionsText="Nenhum usuário encontrado"
                   renderInput={(params) => <TextField {...params} label="Usuário" />}
                 />
               </Grid>
               <Grid size={{ xs: 12, md: 6 }}>
-                <FormControl fullWidth size="small" disabled={!ticketEnabled}>
+                <FormControl fullWidth size="small">
                   <InputLabel>Fila</InputLabel>
                   <Select name="queueId" value={formData.queueId} onChange={handleChange} label="Fila">
                     <MenuItem value="">Nenhuma</MenuItem>
@@ -419,11 +417,13 @@ export default function ScheduleMessageModal({ open, onClose, ticket, schedule, 
       </DialogContent>
 
       <DialogActions sx={{ px: 3, py: 1.5 }}>
-        <Button onClick={onClose} color="inherit">Cancelar</Button>
-        <Button variant="contained" onClick={handleSubmit} disabled={saving}
-          startIcon={saving ? <CircularProgress size={16} /> : <ScheduleSendIcon />}>
-          {schedule ? 'Salvar' : 'Agendar'}
-        </Button>
+        <Button onClick={onClose} color="inherit">{readOnly ? 'Fechar' : 'Cancelar'}</Button>
+        {!readOnly && (
+          <Button variant="contained" onClick={handleSubmit} disabled={saving}
+            startIcon={saving ? <CircularProgress size={16} /> : <ScheduleSendIcon />}>
+            {schedule ? 'Salvar' : 'Agendar'}
+          </Button>
+        )}
       </DialogActions>
     </Dialog>
   );

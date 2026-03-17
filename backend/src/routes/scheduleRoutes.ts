@@ -11,6 +11,8 @@ const scheduleRoutes = express.Router();
 
 scheduleRoutes.get("/schedules", isAuth, ScheduleController.index);
 
+scheduleRoutes.get("/schedules/stats", isAuth, ScheduleController.stats);
+
 scheduleRoutes.post("/schedules", isAuth, ScheduleController.store);
 
 scheduleRoutes.put("/schedules/:scheduleId", isAuth, ScheduleController.update);

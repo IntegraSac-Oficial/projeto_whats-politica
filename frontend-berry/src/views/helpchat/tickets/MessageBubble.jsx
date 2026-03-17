@@ -14,6 +14,8 @@ import MenuItem from '@mui/material/MenuItem';
 import ListItemIcon from '@mui/material/ListItemIcon';
 import ListItemText from '@mui/material/ListItemText';
 import Divider from '@mui/material/Divider';
+import Popover from '@mui/material/Popover';
+import CircularProgress from '@mui/material/CircularProgress';
 
 // components
 import ImageViewerModal from './ImageViewerModal';
@@ -37,7 +39,8 @@ import {
   IconFileZip,
   IconFileTypeCsv,
   IconFile,
-  IconBan
+  IconBan,
+  IconMoodSmile
 } from '@tabler/icons-react';
 import DoneIcon from '@mui/icons-material/Done';
 import DoneAllIcon from '@mui/icons-material/DoneAll';
@@ -131,6 +134,10 @@ function MessageBubble({ message, ticket, isGroup, onReply, onEdit, onForward, h
   const [imageViewerOpen, setImageViewerOpen] = useState(false);
   const [hover, setHover] = useState(false);
   const [menuAnchor, setMenuAnchor] = useState(null);
+  const [reactionAnchor, setReactionAnchor] = useState(null);
+  const [sendingReaction, setSendingReaction] = useState(false);
+
+  const REACTION_EMOJIS = ['👍', '❤️', '🤣', '🤝', '😬', '🙏'];
 
   // Apply variable replacement to message body
   const displayBody = message.body ? applyMessageVariables(message.body, { ticket }) : message.body;
@@ -243,6 +250,24 @@ function MessageBubble({ message, ticket, isGroup, onReply, onEdit, onForward, h
   const handleForward = () => {
     onForward?.(message);
     setMenuAnchor(null);
+  };
+
+  // Handle reaction
+  const handleReaction = async (emoji) => {
+    if (sendingReaction) return;
+    setSendingReaction(true);
+    try {
+      const shouldRemove = message.reaction === emoji;
+      await api.post(`/messages/${ticket?.uuid}/reaction`, {
+        messageId: message.id,
+        reaction: shouldRemove ? '' : emoji
+      });
+      setReactionAnchor(null);
+    } catch (err) {
+      console.error('Error sending reaction:', err);
+    } finally {
+      setSendingReaction(false);
+    }
   };
 
   // Handle transcribe audio
@@ -602,15 +627,16 @@ function MessageBubble({ message, ticket, isGroup, onReply, onEdit, onForward, h
         direction="row"
         sx={{
           justifyContent: isFromMe ? 'flex-end' : 'flex-start',
+          alignItems: 'center',
           mb: 0.5
         }}
+        onMouseEnter={() => setHover(true)}
+        onMouseLeave={() => { if (!menuAnchor && !reactionAnchor) setHover(false); }}
       >
         {/* Render vCard separately without Paper wrapper */}
         {isVcard ? (
           <Box
             sx={{ maxWidth: '70%', position: 'relative' }}
-            onMouseEnter={() => setHover(true)}
-            onMouseLeave={() => !menuAnchor && setHover(false)}
           >
             {/* Hover actions - inside top corner */}
             {(hover || menuAnchor) && (
@@ -653,8 +679,6 @@ function MessageBubble({ message, ticket, isGroup, onReply, onEdit, onForward, h
         ) : (
           <Paper
             elevation={0}
-            onMouseEnter={() => setHover(true)}
-            onMouseLeave={() => !menuAnchor && setHover(false)}
             sx={{
               maxWidth: isSticker ? 200 : '70%',
               minWidth: isSticker ? 'auto' : ((message.quotedMsg?.mediaType === 'audio' || message.quotedMsg?.mediaType === 'ptt') ? 280 : 80),
@@ -794,7 +818,91 @@ function MessageBubble({ message, ticket, isGroup, onReply, onEdit, onForward, h
             </Stack>
           </Paper>
         )}
+
+        {/* Reaction button — outside the bubble, appears on hover for received messages */}
+        {!isFromMe && !message.isDeleted && (hover || reactionAnchor) && (
+          <IconButton
+            size="small"
+            onClick={(e) => setReactionAnchor(e.currentTarget)}
+            sx={{
+              p: 0.5,
+              ml: 0.5,
+              alignSelf: 'center',
+              color: 'text.secondary',
+              opacity: reactionAnchor ? 1 : 0.6,
+              transition: 'opacity 0.15s, transform 0.15s',
+              '&:hover': { opacity: 1, transform: 'scale(1.15)', bgcolor: 'action.hover' }
+            }}
+          >
+            <IconMoodSmile size={16} stroke={1.5} />
+          </IconButton>
+        )}
       </Stack>
+
+      {/* Reaction badge below bubble */}
+      {message.reaction && (
+        <Stack direction="row" sx={{ justifyContent: isFromMe ? 'flex-end' : 'flex-start', mt: -0.25, mb: 0.5, px: 1 }}>
+          <Tooltip title={isFromMe ? 'Reação recebida' : 'Você reagiu'} placement="bottom">
+            <Box sx={{
+              display: 'inline-flex',
+              alignItems: 'center',
+              bgcolor: 'background.paper',
+              border: 1,
+              borderColor: 'divider',
+              borderRadius: 3,
+              px: 0.75,
+              py: 0.25,
+              fontSize: '0.85rem',
+              boxShadow: '0 1px 2px rgba(0,0,0,0.08)',
+              cursor: 'default',
+              ...theme.applyStyles('dark', { bgcolor: 'dark.800' })
+            }}>
+              {message.reaction}
+            </Box>
+          </Tooltip>
+        </Stack>
+      )}
+
+      {/* Reaction Emoji Popover */}
+      <Popover
+        open={Boolean(reactionAnchor)}
+        anchorEl={reactionAnchor}
+        onClose={() => { setReactionAnchor(null); setHover(false); }}
+        anchorOrigin={{ vertical: 'top', horizontal: 'center' }}
+        transformOrigin={{ vertical: 'bottom', horizontal: 'center' }}
+        slotProps={{ paper: { sx: { borderRadius: 5, px: 0.5, py: 0.25, boxShadow: 3, mt: -0.5 } } }}
+      >
+        <Stack direction="row" spacing={0} alignItems="center" sx={{ position: 'relative' }}>
+          {sendingReaction && (
+            <Box sx={{ position: 'absolute', inset: 0, display: 'flex', alignItems: 'center', justifyContent: 'center', bgcolor: 'rgba(255,255,255,0.6)', borderRadius: 5, zIndex: 1 }}>
+              <CircularProgress size={18} />
+            </Box>
+          )}
+          {REACTION_EMOJIS.map((emoji) => (
+            <Box
+              component="span"
+              key={emoji}
+              onClick={() => !sendingReaction && handleReaction(emoji)}
+              sx={{
+                fontSize: '1.25rem',
+                width: 36,
+                height: 36,
+                display: 'inline-flex',
+                alignItems: 'center',
+                justifyContent: 'center',
+                cursor: sendingReaction ? 'default' : 'pointer',
+                borderRadius: '50%',
+                transition: 'transform 0.15s, background-color 0.15s',
+                userSelect: 'none',
+                ...(message.reaction === emoji && { bgcolor: 'primary.lighter' }),
+                '&:hover': sendingReaction ? {} : { transform: 'scale(1.25)', bgcolor: 'action.hover' }
+              }}
+            >
+              {emoji}
+            </Box>
+          ))}
+        </Stack>
+      </Popover>
 
       {/* Context Menu */}
       <Menu
@@ -829,6 +937,7 @@ function MessageBubble({ message, ticket, isGroup, onReply, onEdit, onForward, h
 
 MessageBubble.propTypes = {
   message: PropTypes.object.isRequired,
+  ticket: PropTypes.object,
   isGroup: PropTypes.bool,
   onReply: PropTypes.func,
   onEdit: PropTypes.func,

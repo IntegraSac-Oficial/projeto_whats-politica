@@ -11,16 +11,19 @@ import path from "path";
 import fs from "fs";
 import { head } from "lodash";
 import logger from "../utils/logger";
+import { Op, fn, col, literal } from "sequelize";
 
 type IndexQuery = {
   searchParam?: string;
   contactId?: number | string;
   userId?: number | string;
   pageNumber?: string | number;
+  status?: string;
+  all?: string;
 };
 
 export const index = async (req: Request, res: Response): Promise<Response> => {
-  const { contactId, userId, pageNumber, searchParam } =
+  const { contactId, userId, pageNumber, searchParam, status, all } =
     req.query as IndexQuery;
   const { companyId } = req.user;
 
@@ -29,10 +32,48 @@ export const index = async (req: Request, res: Response): Promise<Response> => {
     contactId,
     userId,
     pageNumber,
-    companyId
+    companyId,
+    status,
+    all: all === "true"
   });
 
   return res.status(200).json({ schedules, count, hasMore });
+};
+
+export const stats = async (req: Request, res: Response): Promise<Response> => {
+  const { companyId } = req.user;
+
+  try {
+    const results = await Schedule.findAll({
+      where: { companyId },
+      attributes: [
+        [fn("UPPER", col("status")), "status"],
+        [fn("COUNT", col("id")), "count"]
+      ],
+      group: [fn("UPPER", col("status"))],
+      raw: true
+    }) as any[];
+
+    const statsMap: Record<string, number> = {};
+    let total = 0;
+    for (const row of results) {
+      const s = (row.status || "PENDENTE").toUpperCase();
+      const c = Number(row.count) || 0;
+      statsMap[s] = (statsMap[s] || 0) + c;
+      total += c;
+    }
+
+    return res.status(200).json({
+      total,
+      pendente: statsMap["PENDENTE"] || 0,
+      agendada: statsMap["AGENDADA"] || 0,
+      enviada: statsMap["ENVIADA"] || 0,
+      erro: statsMap["ERRO"] || 0
+    });
+  } catch (err: any) {
+    logger.error("Error fetching schedule stats:", err);
+    return res.status(500).json({ error: "Erro ao buscar estatísticas" });
+  }
 };
 
 export const store = async (req: Request, res: Response): Promise<Response> => {

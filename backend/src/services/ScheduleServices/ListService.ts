@@ -10,6 +10,8 @@ interface Request {
   userId?: number | string;
   companyId?: number;
   pageNumber?: string | number;
+  status?: string;
+  all?: boolean;
 }
 
 interface Response {
@@ -23,11 +25,15 @@ const ListService = async ({
   contactId = "",
   userId = "",
   pageNumber = "1",
-  companyId
+  companyId,
+  status,
+  all = false
 }: Request): Promise<Response> => {
-  let whereCondition = {};
-  const limit = 20;
-  const offset = limit * (+pageNumber - 1);
+  let whereCondition: any = {};
+
+  // When all=true, return everything without pagination (for calendar)
+  const limit = all ? 10000 : 20;
+  const offset = all ? 0 : limit * (+pageNumber - 1);
 
   if (searchParam) {
     whereCondition = {
@@ -64,6 +70,13 @@ const ListService = async ({
     }
   }
 
+  if (status) {
+    whereCondition = {
+      ...whereCondition,
+      status: { [Op.iLike]: status }
+    }
+  }
+
   whereCondition = {
     ...whereCondition,
     companyId: {
@@ -75,7 +88,7 @@ const ListService = async ({
     where: whereCondition,
     limit,
     offset,
-    order: [["createdAt", "DESC"]],
+    order: [["sendAt", "DESC"]],
     include: [
       { model: Contact, as: "contact", attributes: ["id", "name", "companyId", "urlPicture"] },
       { model: User, as: "user", attributes: ["id", "name"] },

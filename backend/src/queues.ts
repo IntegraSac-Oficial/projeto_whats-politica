@@ -244,7 +244,8 @@ export async function handleSendScheduledMessage(jobLike: {
       }
     }
 
-    if (schedule.openTicket === "enabled") {
+    // Sempre criar/usar ticket para rastreabilidade
+    {
       let ticket = await Ticket.findOne({
         where: {
           contactId: schedule.contact.id,
@@ -261,7 +262,9 @@ export async function handleSendScheduledMessage(jobLike: {
           whatsappId: whatsapp.id,
           queueId: schedule.queueId,
           userId: schedule.ticketUserId,
-          status: schedule.statusTicket
+          status: schedule.statusTicket === "open" && !schedule.ticketUserId
+            ? "pending"
+            : (schedule.statusTicket || "closed")
         });
 
       ticket = await ShowTicketService(ticket.id, schedule.companyId);
@@ -306,35 +309,6 @@ export async function handleSendScheduledMessage(jobLike: {
           false
         );
       }
-    } else {
-      // Build a synthetic ticket-like object so formatBody can resolve variables
-      const syntheticTicket = {
-        id: 0,
-        contact: schedule.contact,
-        user: schedule.user || null,
-        queue: null,
-        whatsapp: whatsapp || null,
-        company: null
-      };
-
-      let bodyMessage;
-      if (schedule.assinar && !isNil(schedule.userId)) {
-        bodyMessage = `*${schedule?.user?.name}:*\n${schedule.body.trim()}`;
-      } else {
-        bodyMessage = schedule.body.trim();
-      }
-
-      await SendMessage(
-        whatsapp,
-        {
-          number: schedule.contact.number,
-          body: `\u200e${formatBody(bodyMessage, syntheticTicket as any)}`,
-          mediaPath: filePath,
-          companyId: schedule.companyId,
-          skipQueue: true
-        },
-        schedule.contact.isGroup
-      );
     }
 
     const intervalValue = Number(schedule.valorIntervalo) || 0;

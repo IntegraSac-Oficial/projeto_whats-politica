@@ -33,7 +33,7 @@ jobs:
               echo "should_build=true" >> $GITHUB_OUTPUT
               echo "Primeira tag - build necessário"
             else
-              CHANGES=$(git diff --name-only "$PREVIOUS_TAG" "${{ github.ref }}" -- frontend/ .github/workflows/deploy-frontend.yml)
+              CHANGES=$(git diff --name-only "$PREVIOUS_TAG" "${{ github.ref }}" -- frontend/ .github/workflows/deploy-frontend.yml | grep -v 'frontend/package.json' | grep -v 'frontend/package-lock.json')
               if [ -z "$CHANGES" ]; then
                 echo "should_build=false" >> $GITHUB_OUTPUT
                 echo "Sem mudanças no frontend desde $PREVIOUS_TAG - pulando build"

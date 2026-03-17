@@ -156,10 +156,11 @@ const MessagesList = memo(function MessagesList({
     prevLengthRef.current = 0;
   }
 
-  // Deduplicate messages by ID
+  // Deduplicate messages by ID and filter reaction messages
   const uniqueMessages = useMemo(() => {
     const seen = new Set();
     return messages.filter(m => {
+      if (m.mediaType === 'reactionMessage') return false;
       const key = m.id;
       if (!key || seen.has(key)) return false;
       seen.add(key);
