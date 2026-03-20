@@ -17,4 +17,6 @@ queueIntegrationRoutes.delete("/queueIntegration/:integrationId", isAuth, QueueI
 
 queueIntegrationRoutes.post("/queueIntegration/testsession", isAuth, QueueIntegrationController.testSession);
 
+queueIntegrationRoutes.post("/queueIntegration/:integrationId/test-webhook", isAuth, QueueIntegrationController.testWebhook);
+
 export default queueIntegrationRoutes;

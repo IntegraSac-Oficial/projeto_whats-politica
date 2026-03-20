@@ -18,6 +18,12 @@ interface IntegrationData {
   typebotDelayMessage?: number;
   typebotKeywordRestart?: string;
   typebotRestartMessage?: string;
+  webhookUrl?: string;
+  webhookSecret?: string;
+  webhookActive?: boolean;
+  webhookEvents?: string[];
+  webhookMediaMethod?: string;
+  webhookMediaMaxSize?: number;
 }
 
 interface Request {
@@ -49,7 +55,13 @@ const UpdateQueueIntegrationService = async ({
     typebotUnknownMessage,
     typebotDelayMessage,
     typebotKeywordRestart,
-    typebotRestartMessage 
+    typebotRestartMessage,
+    webhookUrl,
+    webhookSecret,
+    webhookActive,
+    webhookEvents,
+    webhookMediaMethod,
+    webhookMediaMaxSize
   } = integrationData;
 
   try {
@@ -74,7 +86,13 @@ const UpdateQueueIntegrationService = async ({
     typebotUnknownMessage,
     typebotDelayMessage,
     typebotKeywordRestart,
-    typebotRestartMessage 
+    typebotRestartMessage,
+    webhookUrl,
+    webhookSecret,
+    webhookActive,
+    webhookEvents,
+    webhookMediaMethod,
+    webhookMediaMaxSize
   });
 
   return integration;

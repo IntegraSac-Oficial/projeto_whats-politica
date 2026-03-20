@@ -310,13 +310,9 @@ export const store = async (req: Request, res: Response): Promise<Response> => {
                 messageData: optimisticData,
                 companyId
               });
+              // NOTE: CreateMessageService already emits company-{id}-appMessage with action "create"
+              // so we only emit the ticket update here to avoid duplicate socket events
               const io = getIO();
-              io.of(String(companyId)).emit(`company-${companyId}-appMessage`, {
-                action: "create",
-                message: optimistic,
-                ticket,
-                contact: ticket.contact
-              });
 
               try {
                 const preview = formatMediaLastMessage(
@@ -492,13 +488,9 @@ export const store = async (req: Request, res: Response): Promise<Response> => {
             messageData: optimisticData,
             companyId
           });
+          // NOTE: CreateMessageService already emits company-{id}-appMessage with action "create"
+          // so we only emit the ticket update here to avoid duplicate socket events
           const io = getIO();
-          io.of(String(companyId)).emit(`company-${companyId}-appMessage`, {
-            action: "create",
-            message: optimistic,
-            ticket,
-            contact: ticket.contact
-          });
 
           try {
             const formatted = formatBody(body || "", ticket);

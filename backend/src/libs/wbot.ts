@@ -32,6 +32,7 @@ import {
   isValidMsg
 } from "../services/WbotServices/wbotMessageListener";
 import { addLogs } from "../helpers/addLogs";
+import DispatchBaileysWebhookService from "../services/WebhookService/DispatchBaileysWebhookService";
 import { LRUCache } from "lru-cache";
 import { Store } from "./store";
 import "dotenv/config";
@@ -1054,6 +1055,19 @@ Tipo da mensagem : ${getTypeMessage(msg)}
               }
 
               resolve(wsocket);
+
+              // Dispatch webhook externo para connection.update
+              try {
+                DispatchBaileysWebhookService({
+                  eventType: "connection.update",
+                  companyId,
+                  whatsappId: whatsapp.id,
+                  data: {
+                    connection: "open",
+                    whatsapp: { id: whatsapp.id, name, status: "CONNECTED" }
+                  }
+                }).catch(() => {});
+              } catch (e) {}
             }
 
             if (connection === "close") {

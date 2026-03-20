@@ -411,7 +411,7 @@ export default function ContactsPage() {
       <Box sx={{ px: 2, pb: 2 }}>
         <Grid container spacing={gridSpacing}>
           {/* Main content area */}
-          <Grid sx={{ display: showDetails || showEdit ? { xs: 'none', md: 'flex' } : 'flex' }} size="grow">
+          <Grid sx={{ display: showDetails || showEdit ? { xs: 'none', md: 'flex' } : 'flex', minWidth: 0, flex: '1 1 auto' }} size="grow">
             <Grid container spacing={gridSpacing}>
               {/* Select all (list view) */}
               {viewMode === 'list' && sortedContacts.length > 0 && (
@@ -446,7 +446,7 @@ export default function ContactsPage() {
                 <Grid size={12}>
                   <Grid container direction="row" spacing={gridSpacing}>
                     {sortedContacts.map((contact) => (
-                      <Grid key={contact.id} sx={{ display: 'flex' }} size={{ xs: 12, md: showDetails || showEdit ? 12 : 6, lg: showDetails || showEdit ? 6 : 4, xl: showDetails || showEdit ? 6 : 4 }}>
+                      <Grid key={contact.id} sx={{ display: 'flex', minWidth: 280 }} size={{ xs: 12, sm: 6, md: showDetails || showEdit ? 12 : 6, lg: showDetails || showEdit ? 6 : 4, xl: showDetails || showEdit ? 6 : 4 }}>
                         <ContactCard
                           contact={contact}
                           onActive={() => handleStartConversation(contact)}

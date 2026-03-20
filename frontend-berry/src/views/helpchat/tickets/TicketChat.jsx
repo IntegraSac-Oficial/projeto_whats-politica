@@ -47,9 +47,10 @@ import ImageIcon from '@mui/icons-material/Image';
 import VideocamIcon from '@mui/icons-material/Videocam';
 import AudiotrackIcon from '@mui/icons-material/Audiotrack';
 import InsertDriveFileIcon from '@mui/icons-material/InsertDriveFile';
-import { IconPhoto, IconCamera, IconFileText, IconUser, IconVideo, IconShoppingCart, IconReceipt, IconTrendingUp, IconFileExport, IconHistory, IconSearch, IconTag, IconChevronUp, IconChevronDown, IconX, IconArrowLeft, IconPaperclip } from '@tabler/icons-react';
+import { IconPhoto, IconCamera, IconFileText, IconUser, IconVideo, IconShoppingCart, IconReceipt, IconTrendingUp, IconFileExport, IconHistory, IconSearch, IconTag, IconChevronUp, IconChevronDown, IconX, IconArrowLeft, IconPaperclip, IconPinned, IconPinnedOff } from '@tabler/icons-react';
 import api from 'services/api';
 import { resolveContactAvatar } from 'utils/avatar';
+import { getContrastText } from 'utils/colorUtils';
 
 // ==============================|| TICKET CHAT (Orchestrator) ||============================== //
 export default function TicketChat({ ticket, onDrawerToggle, onToggleContactInfo, showContactInfo, onAcceptTicket, isMobile = false, onMobileBack }) {
@@ -95,6 +96,7 @@ export default function TicketChat({ ticket, onDrawerToggle, onToggleContactInfo
   const [availableTags, setAvailableTags] = useState([]);
   const contact = ticket?.contact || {};
   const [contactTags, setContactTags] = useState(contact?.tags || []);
+  const [isPinned, setIsPinned] = useState(false);
   const scrollToBottom = useCallback(() => { messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' }); }, []);
   useEffect(() => {
     if (!user?.companyId) return;
@@ -140,6 +142,28 @@ export default function TicketChat({ ticket, onDrawerToggle, onToggleContactInfo
     };
     fetchContactTags();
   }, [contact?.id]);
+  // Check if ticket is pinned
+  useEffect(() => {
+    if (!ticket?.id) return;
+    (async () => {
+      try {
+        const { data } = await api.get('/pinned-tickets');
+        setIsPinned(data.some(t => t.id === ticket.id));
+      } catch { setIsPinned(false); }
+    })();
+  }, [ticket?.id]);
+  const handleTogglePin = useCallback(async () => {
+    if (!ticket?.id) return;
+    try {
+      if (isPinned) {
+        await api.delete(`/pinned-tickets/${ticket.id}`);
+        setIsPinned(false);
+      } else {
+        await api.post(`/pinned-tickets/${ticket.id}`);
+        setIsPinned(true);
+      }
+    } catch (err) { console.error('Error toggling pin:', err); }
+  }, [ticket?.id, isPinned]);
   // Chat search logic
   useEffect(() => {
     if (!chatSearchTerm) { setMatchingMsgIds([]); setCurrentMatchIdx(0); return; }
@@ -194,6 +218,11 @@ export default function TicketChat({ ticket, onDrawerToggle, onToggleContactInfo
         setMessages(p => {
           // Prevent duplicates — check by id
           if (p.some(m => m.id === data.message.id)) return p;
+          // Replace any optimistic message with matching body (server version has real id)
+          const hasOptimistic = p.some(m => m._optimistic && m.body === data.message.body);
+          if (hasOptimistic) {
+            return p.map(m => m._optimistic && m.body === data.message.body ? { ...data.message, _optimistic: false } : m);
+          }
           return [...p, data.message];
         });
         setTimeout(scrollToBottom, 100);
@@ -214,11 +243,44 @@ export default function TicketChat({ ticket, onDrawerToggle, onToggleContactInfo
         ? `*${userName}:*\n${body.trim()}`
         : body.trim();
       const payload = { body: finalBody, fromMe: true, isPrivate: isPrivate ? 'true' : 'false', ...(replyMsg?.id && { quotedMsg: replyMsg }), ...(editMsg?.id && { editedMsg: editMsg }) };
-      await api.post(`/messages/${ticket.id}`, payload);
+
+      // Optimistic local message — shows immediately even if socket is slow/disconnected
+      const optimisticId = `optimistic_${Date.now()}`;
+      if (!editMsg?.id) {
+        const optimisticMsg = {
+          id: optimisticId,
+          body: finalBody,
+          fromMe: true,
+          isPrivate: isPrivate === true || isPrivate === 'true',
+          read: true,
+          ack: 0,
+          mediaType: 'extendedTextMessage',
+          ticketId: ticket.id,
+          createdAt: new Date().toISOString(),
+          quotedMsg: replyMsg || null,
+          _optimistic: true
+        };
+        setMessages(prev => {
+          if (prev.some(m => m.id === optimisticId)) return prev;
+          return [...prev, optimisticMsg];
+        });
+        setTimeout(scrollToBottom, 50);
+      }
+
+      const { data } = await api.post(`/messages/${ticket.id}`, payload);
+
+      // Replace optimistic message with real one from server response if available
+      if (!editMsg?.id && data?.id) {
+        setMessages(prev => prev.map(m => m.id === optimisticId ? { ...data, _optimistic: false } : m));
+      }
       setReplyingMessage(null); setEditingMessage(null);
-    } catch (err) { console.error('Error sending message:', err); }
+    } catch (err) {
+      // Remove optimistic message on error
+      setMessages(prev => prev.filter(m => !m._optimistic));
+      console.error('Error sending message:', err);
+    }
     finally { setSending(false); }
-  }, [ticket?.id, sending]);
+  }, [ticket?.id, sending, scrollToBottom]);
   const handleSendRecording = useCallback(async (blob) => {
     if (!blob) return;
     try {
@@ -358,11 +420,20 @@ export default function TicketChat({ ticket, onDrawerToggle, onToggleContactInfo
           <Stack sx={{ flex: 1, minWidth: 0, overflow: 'hidden' }}>
             <Stack direction="row" spacing={0.5} sx={{ alignItems: 'center', minWidth: 0 }}>
               <Typography variant={isMobile ? 'subtitle1' : 'h4'} noWrap sx={{ fontWeight: 600 }}>{contact.name || contact.number || 'Sem nome'}</Typography>
-              {ticket?.queue && (<Chip label={ticket.queue.name} size="small" sx={{ height: 18, fontSize: 9, flexShrink: 0, bgcolor: ticket.queue.color, color: '#fff' }} />)}
+              {contactTags?.length > 0 && contactTags.map(tag => (
+                <Chip key={tag.id} label={tag.name} size="small" sx={{ height: 18, fontSize: 9, flexShrink: 0, bgcolor: tag.color || 'primary.main', color: getContrastText(tag.color), border: '1px solid', borderColor: 'divider' }} />
+              ))}
             </Stack>
-            <Typography variant="caption" color="textSecondary" noWrap>
-              {contact.number} • #{ticket?.id}
-            </Typography>
+            <Stack direction="row" spacing={0.5} sx={{ alignItems: 'center' }}>
+              <Typography variant="caption" color="textSecondary" noWrap>
+                {contact.number} • #{ticket?.id}
+              </Typography>
+              <Tooltip title={isPinned ? 'Desafixar ticket' : 'Fixar ticket'}>
+                <IconButton size="small" onClick={handleTogglePin} sx={{ p: 0.25 }} color={isPinned ? 'primary' : 'default'}>
+                  {isPinned ? <IconPinned size={14} stroke={1.5} /> : <IconPinnedOff size={14} stroke={1.5} />}
+                </IconButton>
+              </Tooltip>
+            </Stack>
           </Stack>
           <Stack direction="row" spacing={0} sx={{ flexShrink: 0 }}>
             <Tooltip title="Buscar mensagens"><IconButton size="small" onClick={() => setChatSearchOpen(prev => !prev)}><IconSearch size={18} /></IconButton></Tooltip>

@@ -51,6 +51,7 @@ import asaasWebhookRoutes from "./asaasWebhookRoutes";
 import docsRoutes from "./docsRoutes";
 import websiteRoutes from "./websiteRoutes";
 
+import mediaRoutes from "./mediaRoutes";
 import promptRoutes from "./promptRouter";
 import statisticsRoutes from "./statisticsRoutes";
 import scheduleMessageRoutes from "./ScheduledMessagesRoutes";
@@ -121,6 +122,7 @@ routes.use("/api/website", websiteRoutes);
 routes.use("/docs", docsRoutes);
 routes.use("/api-docs", docsRoutes);
 
+routes.use("/api/media", mediaRoutes);
 routes.use(promptRoutes);
 routes.use(statisticsRoutes);
 routes.use(companySettingsRoutes);

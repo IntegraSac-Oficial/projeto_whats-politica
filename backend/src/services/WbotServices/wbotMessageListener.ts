@@ -57,6 +57,7 @@ import cacheLayer from "../../libs/cache";
 import { addLogs } from "../../helpers/addLogs";
 import SendWhatsAppMedia, { getMessageOptions } from "./SendWhatsAppMedia";
 import { handleFlowExecution } from "../../helpers/FlowBuilderHelper";
+import DispatchBaileysWebhookService from "../WebhookService/DispatchBaileysWebhookService";
 
 import ShowQueueIntegrationService from "../QueueIntegrationServices/ShowQueueIntegrationService";
 import { createDialogflowSessionWithModel } from "../QueueIntegrationServices/CreateSessionDialogflow";
@@ -7315,6 +7316,16 @@ const wbotMessageListener = (wbot: Session, companyId: number): void => {
             );
           } catch {}
         }
+
+        // Dispatch webhook externo para messages.upsert
+        try {
+          DispatchBaileysWebhookService({
+            eventType: "messages.upsert",
+            companyId,
+            whatsappId: wbot.id as number,
+            data: { messages: [message], type: messageUpsert?.type }
+          }).catch(() => {});
+        } catch (e) {}
       }
 
       if (message.key.remoteJid?.endsWith("@g.us")) {
@@ -7463,6 +7474,16 @@ const wbotMessageListener = (wbot: Session, companyId: number): void => {
           }`
         );
       }
+
+      // Dispatch webhook externo para messages.update
+      try {
+        DispatchBaileysWebhookService({
+          eventType: "messages.update",
+          companyId,
+          whatsappId: wbot.id as number,
+          data: { key: message.key, update: message.update }
+        }).catch(() => {});
+      } catch (e) {}
     });
   });
 
@@ -7523,6 +7544,16 @@ const wbotMessageListener = (wbot: Session, companyId: number): void => {
         await CreateOrUpdateContactService(contactData);
       }
     });
+
+    // Dispatch webhook externo para contacts.update
+    try {
+      DispatchBaileysWebhookService({
+        eventType: "contacts.update",
+        companyId,
+        whatsappId: wbot.id as number,
+        data: { contacts }
+      }).catch(() => {});
+    } catch (e) {}
   });
   wbot.ev.on("groups.update", (groupUpdate: GroupMetadata[]) => {
     if ((wbot as any).__paused) return;
@@ -7564,6 +7595,16 @@ const wbotMessageListener = (wbot: Session, companyId: number): void => {
         );
       }
     });
+
+    // Dispatch webhook externo para groups.update
+    try {
+      DispatchBaileysWebhookService({
+        eventType: "groups.update",
+        companyId,
+        whatsappId: wbot.id as number,
+        data: { groups: groupUpdate }
+      }).catch(() => {});
+    } catch (e) {}
   });
 
   wbot.ev.on(

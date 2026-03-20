@@ -77,6 +77,37 @@ class QueueIntegrations extends Model<QueueIntegrations> {
 
     @Column
     typebotRestartMessage: string;
+
+    @Column(DataType.TEXT)
+    webhookUrl: string;
+
+    @Column(DataType.TEXT)
+    webhookSecret: string;
+
+    @Default(false)
+    @Column
+    webhookActive: boolean;
+
+    @Column(DataType.JSON)
+    webhookEvents: string[];
+
+    @Default("none")
+    @Column(DataType.STRING(10))
+    webhookMediaMethod: string;
+
+    @Default(10485760)
+    @Column
+    webhookMediaMaxSize: number;
+
+    @Column
+    webhookLastStatus: number;
+
+    @Column(DataType.DATE)
+    webhookLastDispatchAt: Date;
+
+    @Default([])
+    @Column(DataType.JSON)
+    webhookDispatchLog: any[];
 }
 
 export default QueueIntegrations;

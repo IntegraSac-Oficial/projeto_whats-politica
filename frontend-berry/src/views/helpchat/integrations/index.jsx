@@ -26,6 +26,12 @@ import InputLabel from '@mui/material/InputLabel';
 import Select from '@mui/material/Select';
 import MenuItem from '@mui/material/MenuItem';
 import Divider from '@mui/material/Divider';
+import Switch from '@mui/material/Switch';
+import FormControlLabel from '@mui/material/FormControlLabel';
+import FormGroup from '@mui/material/FormGroup';
+import Checkbox from '@mui/material/Checkbox';
+import CircularProgress from '@mui/material/CircularProgress';
+import Tooltip from '@mui/material/Tooltip';
 
 // icons
 import {
@@ -116,6 +122,15 @@ const integrationTypes = {
 
 // ==============================|| HELPCHAT INTEGRATIONS ||============================== //
 
+const WEBHOOK_EVENTS = [
+  { value: 'messages.upsert', label: 'Mensagens Recebidas/Enviadas' },
+  { value: 'messages.update', label: 'Atualização de Status (ACK)' },
+  { value: 'contacts.update', label: 'Atualização de Contatos' },
+  { value: 'groups.update', label: 'Atualização de Grupos' },
+  { value: 'connection.update', label: 'Conexão (online/offline)' },
+  { value: 'call', label: 'Chamadas Perdidas' }
+];
+
 const HelpChatIntegrations = () => {
   const theme = useTheme();
   const { enqueueSnackbar } = useSnackbar();
@@ -148,8 +163,18 @@ const HelpChatIntegrations = () => {
     typebotKeywordRestart: '',
     typebotRestartMessage: '',
     typebotSlug: '',
-    typebotUnknownMessage: ''
+    typebotUnknownMessage: '',
+    webhookUrl: '',
+    webhookSecret: '',
+    webhookActive: false,
+    webhookEvents: [],
+    webhookMediaMethod: 'none',
+    webhookMediaMaxSize: 10
   });
+
+  // Webhook test state
+  const [testingWebhook, setTestingWebhook] = useState(false);
+  const [testResult, setTestResult] = useState(null);
 
   const companyId = user?.companyId;
 
@@ -204,6 +229,7 @@ const HelpChatIntegrations = () => {
   };
 
   const handleOpenModal = (integration = null) => {
+    setTestResult(null);
     if (integration) {
       setSelectedIntegration(integration);
       setFormData({
@@ -219,7 +245,13 @@ const HelpChatIntegrations = () => {
         typebotKeywordRestart: integration.typebotKeywordRestart || '',
         typebotRestartMessage: integration.typebotRestartMessage || '',
         typebotSlug: integration.typebotSlug || '',
-        typebotUnknownMessage: integration.typebotUnknownMessage || ''
+        typebotUnknownMessage: integration.typebotUnknownMessage || '',
+        webhookUrl: integration.webhookUrl || '',
+        webhookSecret: '',
+        webhookActive: integration.webhookActive || false,
+        webhookEvents: integration.webhookEvents || [],
+        webhookMediaMethod: integration.webhookMediaMethod || 'none',
+        webhookMediaMaxSize: integration.webhookMediaMaxSize ? Math.round(integration.webhookMediaMaxSize / 1048576) : 10
       });
     } else {
       setSelectedIntegration(null);
@@ -236,7 +268,13 @@ const HelpChatIntegrations = () => {
         typebotKeywordRestart: '',
         typebotRestartMessage: '',
         typebotSlug: '',
-        typebotUnknownMessage: ''
+        typebotUnknownMessage: '',
+        webhookUrl: '',
+        webhookSecret: '',
+        webhookActive: false,
+        webhookEvents: [],
+        webhookMediaMethod: 'none',
+        webhookMediaMaxSize: 10
       });
     }
     setModalOpen(true);
@@ -257,6 +295,11 @@ const HelpChatIntegrations = () => {
       return;
     }
 
+    if (formData.type === 'webhook' && !formData.webhookUrl.trim()) {
+      enqueueSnackbar('URL do webhook é obrigatória', { variant: 'warning' });
+      return;
+    }
+
     setSaving(true);
     try {
       const payload = { ...formData };
@@ -264,6 +307,16 @@ const HelpChatIntegrations = () => {
       // For n8n, webhook, typebot, flowbuilder - set projectName = name
       if (['n8n', 'webhook', 'typebot', 'flowbuilder'].includes(payload.type)) {
         payload.projectName = payload.name;
+      }
+
+      // Convert MB to bytes for webhook
+      if (payload.type === 'webhook') {
+        payload.webhookMediaMaxSize = (payload.webhookMediaMaxSize || 10) * 1048576;
+      }
+
+      // Don't send empty secret (keep existing)
+      if (payload.type === 'webhook' && selectedIntegration && !payload.webhookSecret) {
+        delete payload.webhookSecret;
       }
 
       if (selectedIntegration) {
@@ -280,6 +333,30 @@ const HelpChatIntegrations = () => {
     } finally {
       setSaving(false);
     }
+  };
+
+  const handleTestWebhook = async () => {
+    if (!selectedIntegration) return;
+    setTestingWebhook(true);
+    setTestResult(null);
+    try {
+      const { data } = await api.post(`/queueIntegration/${selectedIntegration.id}/test-webhook`);
+      setTestResult(data);
+    } catch (err) {
+      setTestResult({ success: false, error: err.message });
+    } finally {
+      setTestingWebhook(false);
+    }
+  };
+
+  const handleWebhookEventToggle = (event) => {
+    setFormData((prev) => {
+      const events = prev.webhookEvents || [];
+      if (events.includes(event)) {
+        return { ...prev, webhookEvents: events.filter((e) => e !== event) };
+      }
+      return { ...prev, webhookEvents: [...events, event] };
+    });
   };
 
   const handleDelete = async () => {
@@ -382,7 +459,7 @@ const HelpChatIntegrations = () => {
           </>
         )}
 
-        {(type === 'n8n' || type === 'webhook') && (
+        {type === 'n8n' && (
           <Grid size={12}>
             <TextField
               fullWidth
@@ -393,6 +470,168 @@ const HelpChatIntegrations = () => {
               required
             />
           </Grid>
+        )}
+
+        {type === 'webhook' && (
+          <>
+            <Grid size={12}>
+              <Divider sx={{ my: 1 }}>
+                <Chip label="Configurações do Webhook" size="small" />
+              </Divider>
+            </Grid>
+
+            <Grid size={{ xs: 12, md: 8 }}>
+              <TextField
+                fullWidth
+                size="small"
+                label="URL de Destino"
+                placeholder="https://..."
+                value={formData.webhookUrl}
+                onChange={(e) => handleFormChange('webhookUrl', e.target.value)}
+                required
+              />
+            </Grid>
+            <Grid size={{ xs: 12, md: 4 }}>
+              <FormControlLabel
+                control={
+                  <Switch
+                    checked={formData.webhookActive}
+                    onChange={(e) => handleFormChange('webhookActive', e.target.checked)}
+                    color="success"
+                  />
+                }
+                label="Webhook Ativo"
+              />
+            </Grid>
+
+            <Grid size={12}>
+              <TextField
+                fullWidth
+                size="small"
+                label="Token Secreto (HMAC-SHA256)"
+                type="password"
+                placeholder={selectedIntegration ? '(manter atual ou digitar novo)' : 'Opcional'}
+                value={formData.webhookSecret}
+                onChange={(e) => handleFormChange('webhookSecret', e.target.value)}
+                helperText="Usado para assinar o payload. O destino pode validar via header X-Webhook-Signature."
+              />
+            </Grid>
+
+            <Grid size={12}>
+              <Typography variant="subtitle2" sx={{ mb: 1 }}>Eventos</Typography>
+              <FormGroup row>
+                {WEBHOOK_EVENTS.map((evt) => (
+                  <FormControlLabel
+                    key={evt.value}
+                    control={
+                      <Checkbox
+                        size="small"
+                        checked={(formData.webhookEvents || []).includes(evt.value)}
+                        onChange={() => handleWebhookEventToggle(evt.value)}
+                      />
+                    }
+                    label={evt.label}
+                  />
+                ))}
+              </FormGroup>
+            </Grid>
+
+            <Grid size={{ xs: 12, md: 6 }}>
+              <FormControl fullWidth size="small">
+                <InputLabel>Mídia</InputLabel>
+                <Select
+                  value={formData.webhookMediaMethod}
+                  label="Mídia"
+                  onChange={(e) => handleFormChange('webhookMediaMethod', e.target.value)}
+                >
+                  <MenuItem value="none">Nenhum</MenuItem>
+                  <MenuItem value="base64">Base64 (inline)</MenuItem>
+                  <MenuItem value="url">URL Temporária (24h)</MenuItem>
+                </Select>
+              </FormControl>
+            </Grid>
+            <Grid size={{ xs: 12, md: 6 }}>
+              <TextField
+                fullWidth
+                size="small"
+                label="Tamanho Máx. Mídia (MB)"
+                type="number"
+                value={formData.webhookMediaMaxSize}
+                onChange={(e) => handleFormChange('webhookMediaMaxSize', Number(e.target.value))}
+                inputProps={{ min: 1, max: 50 }}
+              />
+            </Grid>
+
+            {selectedIntegration && (
+              <>
+                <Grid size={12}>
+                  <Divider sx={{ my: 1 }}>
+                    <Chip label="Teste e Histórico" size="small" />
+                  </Divider>
+                </Grid>
+                <Grid size={12}>
+                  <Box sx={{ display: 'flex', alignItems: 'center', gap: 2 }}>
+                    <Button
+                      variant="outlined"
+                      size="small"
+                      onClick={handleTestWebhook}
+                      disabled={testingWebhook}
+                      startIcon={testingWebhook ? <CircularProgress size={16} /> : <IconWebhook size={16} />}
+                    >
+                      Testar Webhook
+                    </Button>
+                    {testResult && (
+                      <Chip
+                        label={testResult.success
+                          ? `OK (${testResult.statusCode}) - ${testResult.responseTime}ms`
+                          : `Falha: ${testResult.error || `HTTP ${testResult.statusCode}`}`
+                        }
+                        color={testResult.success ? 'success' : 'error'}
+                        size="small"
+                      />
+                    )}
+                  </Box>
+                </Grid>
+
+                {selectedIntegration.webhookDispatchLog?.length > 0 && (
+                  <Grid size={12}>
+                    <Typography variant="subtitle2" sx={{ mb: 1 }}>Últimos Dispatches</Typography>
+                    <TableContainer sx={{ maxHeight: 200 }}>
+                      <Table size="small">
+                        <TableHead>
+                          <TableRow>
+                            <TableCell>Data/Hora</TableCell>
+                            <TableCell>Evento</TableCell>
+                            <TableCell>Status</TableCell>
+                            <TableCell>Tempo</TableCell>
+                          </TableRow>
+                        </TableHead>
+                        <TableBody>
+                          {(selectedIntegration.webhookDispatchLog || []).slice(0, 20).map((log, idx) => (
+                            <TableRow key={idx}>
+                              <TableCell sx={{ fontSize: '0.75rem' }}>
+                                {new Date(log.timestamp).toLocaleString('pt-BR')}
+                              </TableCell>
+                              <TableCell sx={{ fontSize: '0.75rem' }}>{log.event}</TableCell>
+                              <TableCell>
+                                <Chip
+                                  label={log.statusCode || 'Erro'}
+                                  color={log.statusCode >= 200 && log.statusCode < 400 ? 'success' : 'error'}
+                                  size="small"
+                                  variant="outlined"
+                                />
+                              </TableCell>
+                              <TableCell sx={{ fontSize: '0.75rem' }}>{log.responseTime}ms</TableCell>
+                            </TableRow>
+                          ))}
+                        </TableBody>
+                      </Table>
+                    </TableContainer>
+                  </Grid>
+                )}
+              </>
+            )}
+          </>
         )}
 
         {type === 'typebot' && (
@@ -527,6 +766,7 @@ const HelpChatIntegrations = () => {
               <TableCell>Tipo</TableCell>
               <TableCell>ID</TableCell>
               <TableCell>Nome</TableCell>
+              <TableCell>Status</TableCell>
               <TableCell align="center">Ações</TableCell>
             </TableRow>
           </TableHead>
@@ -534,6 +774,19 @@ const HelpChatIntegrations = () => {
             {integrations.map((integration) => {
               const typeConfig = getTypeConfig(integration.type);
               const TypeIcon = typeConfig.icon;
+
+              let statusChip = null;
+              if (integration.type === 'webhook') {
+                if (!integration.webhookActive) {
+                  statusChip = <Chip label="Inativo" size="small" color="default" variant="outlined" />;
+                } else if (integration.webhookLastStatus === null || integration.webhookLastStatus === undefined) {
+                  statusChip = <Chip label="Nunca disparado" size="small" color="default" variant="outlined" />;
+                } else if (integration.webhookLastStatus >= 200 && integration.webhookLastStatus < 400) {
+                  statusChip = <Chip label={`OK (${integration.webhookLastStatus})`} size="small" color="success" variant="outlined" />;
+                } else {
+                  statusChip = <Chip label={`Falha (${integration.webhookLastStatus || 'Erro'})`} size="small" color="error" variant="outlined" />;
+                }
+              }
 
               return (
                 <TableRow key={integration.id} hover>
@@ -548,6 +801,7 @@ const HelpChatIntegrations = () => {
                   </TableCell>
                   <TableCell>{integration.id}</TableCell>
                   <TableCell>{integration.name}</TableCell>
+                  <TableCell>{statusChip || '—'}</TableCell>
                   <TableCell align="center">
                     <IconButton
                       size="small"
@@ -577,6 +831,7 @@ const HelpChatIntegrations = () => {
                     <TableCell><Skeleton width={100} /></TableCell>
                     <TableCell><Skeleton width={40} /></TableCell>
                     <TableCell><Skeleton width={150} /></TableCell>
+                    <TableCell><Skeleton width={80} /></TableCell>
                     <TableCell align="center"><Skeleton width={80} /></TableCell>
                   </TableRow>
                 ))}
@@ -584,7 +839,7 @@ const HelpChatIntegrations = () => {
             )}
             {!loading && integrations.length === 0 && (
               <TableRow>
-                <TableCell colSpan={4} align="center">
+                <TableCell colSpan={5} align="center">
                   <Typography variant="body2" color="textSecondary" sx={{ py: 4 }}>
                     Nenhuma integração encontrada
                   </Typography>

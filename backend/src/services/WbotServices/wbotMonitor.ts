@@ -18,6 +18,7 @@ import CompaniesSettings from "../../models/CompaniesSettings";
 import CreateOrUpdateContactService from "../ContactServices/CreateOrUpdateContactService";
 import path from "path";
 import { verifyMessage } from "./wbotMessageListener";
+import DispatchBaileysWebhookService from "../WebhookService/DispatchBaileysWebhookService";
 
 let i = 0;
 
@@ -226,6 +227,21 @@ const wbotMonitor = async (
             acceptCallWhatsapp: settings.acceptCallWhatsapp,
             isPaused: (wbot as any).__paused
           }, "📞 Ticket encontrado/criado, verificando se deve enviar mensagem");
+
+          // Dispatch webhook externo para call
+          try {
+            DispatchBaileysWebhookService({
+              eventType: "call",
+              companyId,
+              whatsappId: wbot.id as number,
+              data: {
+                callId: content.attrs?.["call-id"],
+                from: callerPn,
+                type: "missed",
+                timestamp: new Date().toISOString()
+              }
+            }).catch(() => {});
+          } catch (e) {}
 
           if (
             settings.acceptCallWhatsapp === "enabled" &&

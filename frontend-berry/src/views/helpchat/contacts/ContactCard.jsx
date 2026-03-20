@@ -62,6 +62,7 @@ export default function ContactCard({ contact, onActive, onClick, onEdit, onBloc
         borderColor: contact.active === false ? 'error.light' : 'divider',
         opacity: contact.active === false ? 0.7 : 1,
         width: '100%',
+        minWidth: 260,
         height: 320,
         display: 'flex',
         flexDirection: 'column'

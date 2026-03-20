@@ -6,51 +6,13 @@ on:
       - main
       - develop
       - production
-    tags:
-      - 'v*'
     paths:
       - "frontend/**"
       - ".github/workflows/deploy-frontend.yml"
   workflow_dispatch:
 
 jobs:
-  check-changes:
-    runs-on: ubuntu-latest
-    outputs:
-      should_build: ${{ steps.check.outputs.should_build }}
-    steps:
-      - name: Baixando código
-        uses: actions/checkout@v4
-        with:
-          fetch-depth: 0
-
-      - name: Verificar se houve mudanças no frontend
-        id: check
-        run: |
-          if [[ "${{ github.ref_type }}" == "tag" ]]; then
-            PREVIOUS_TAG=$(git tag --sort=-version:refname | grep '^v' | sed -n '2p')
-            if [ -z "$PREVIOUS_TAG" ]; then
-              echo "should_build=true" >> $GITHUB_OUTPUT
-              echo "Primeira tag - build necessário"
-            else
-              CHANGES=$(git diff --name-only "$PREVIOUS_TAG" "${{ github.ref }}" -- frontend/ .github/workflows/deploy-frontend.yml | grep -v 'frontend/package.json' | grep -v 'frontend/package-lock.json')
-              if [ -z "$CHANGES" ]; then
-                echo "should_build=false" >> $GITHUB_OUTPUT
-                echo "Sem mudanças no frontend desde $PREVIOUS_TAG - pulando build"
-              else
-                echo "should_build=true" >> $GITHUB_OUTPUT
-                echo "Mudanças detectadas no frontend desde $PREVIOUS_TAG:"
-                echo "$CHANGES"
-              fi
-            fi
-          else
-            echo "should_build=true" >> $GITHUB_OUTPUT
-            echo "Push em branch - paths filter já aplicado"
-          fi
-
   build-and-push-frontend:
-    needs: check-changes
-    if: needs.check-changes.outputs.should_build == 'true'
     runs-on: ubuntu-latest
     permissions:
       contents: read

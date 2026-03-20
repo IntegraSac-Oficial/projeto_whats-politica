@@ -19,6 +19,12 @@ interface Request {
   typebotDelayMessage?: number;
   typebotKeywordRestart?: string;
   typebotRestartMessage?: string;
+  webhookUrl?: string;
+  webhookSecret?: string;
+  webhookActive?: boolean;
+  webhookEvents?: string[];
+  webhookMediaMethod?: string;
+  webhookMediaMaxSize?: number;
 }
 
 const CreateQueueIntegrationService = async ({
@@ -35,7 +41,13 @@ const CreateQueueIntegrationService = async ({
   typebotUnknownMessage,
   typebotDelayMessage,
   typebotKeywordRestart,
-  typebotRestartMessage 
+  typebotRestartMessage,
+  webhookUrl,
+  webhookSecret,
+  webhookActive,
+  webhookEvents,
+  webhookMediaMethod,
+  webhookMediaMaxSize
 }: Request): Promise<QueueIntegrations> => {
   const schema = Yup.object().shape({
     name: Yup.string()
@@ -76,7 +88,13 @@ const CreateQueueIntegrationService = async ({
       typebotUnknownMessage,
       typebotDelayMessage,
       typebotKeywordRestart,
-      typebotRestartMessage 
+      typebotRestartMessage,
+      webhookUrl,
+      webhookSecret,
+      webhookActive,
+      webhookEvents,
+      webhookMediaMethod,
+      webhookMediaMaxSize
     }
   );
 
