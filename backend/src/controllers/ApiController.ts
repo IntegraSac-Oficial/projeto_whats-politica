@@ -2212,3 +2212,195 @@ export const changeTicketQueue = async (req: Request, res: Response): Promise<Re
     }
   });
 };
+
+/**
+ * Envia status "digitando..." (composing) ou "gravando..." (recording) para um contato.
+ * POST /api/messages/send/typing
+ * Body: { number, duration?, presence? }
+ *   - number: número do contato (obrigatório)
+ *   - duration: duração em ms para manter o status (padrão: 3000, max: 25000)
+ *   - presence: "composing" | "recording" (padrão: "composing")
+ */
+export const sendTyping = async (
+  req: Request,
+  res: Response
+): Promise<Response> => {
+  const { number, duration = 3000, presence = "composing" } = req.body;
+
+  const authHeader = req.headers.authorization;
+  const [, token] = authHeader.split(" ");
+  const whatsapp = await Whatsapp.findOne({ where: { token } });
+
+  if (!whatsapp) {
+    throw new AppError("Invalid token: WhatsApp not found", 401);
+  }
+
+  const companyId = whatsapp.companyId;
+
+  const schema = Yup.object().shape({
+    number: Yup.string()
+      .required("Number is required")
+      .matches(/^\d+$/, "Invalid number format. Only numbers allowed."),
+    duration: Yup.number()
+      .min(500, "Duration must be at least 500ms")
+      .max(25000, "Duration must be at most 25000ms"),
+    presence: Yup.string().oneOf(
+      ["composing", "recording"],
+      "Presence must be 'composing' or 'recording'"
+    )
+  });
+
+  try {
+    await schema.validate({
+      number: number.replace("-", "").replace(" ", ""),
+      duration,
+      presence
+    });
+  } catch (err: any) {
+    throw new AppError(err.message);
+  }
+
+  const cleanNumber = number.replace("-", "").replace(" ", "");
+  const remoteJid = `${cleanNumber}@s.whatsapp.net`;
+
+  try {
+    const wbot = await getWbot(whatsapp.id);
+    await (wbot as any).sendPresenceUpdate(presence, remoteJid);
+
+    // Parar o status após a duração especificada
+    const safeDuration = Math.min(Math.max(duration, 500), 25000);
+    setTimeout(async () => {
+      try {
+        await (wbot as any).sendPresenceUpdate("paused", remoteJid);
+      } catch {
+        // Ignorar erro ao pausar
+      }
+    }, safeDuration);
+  } catch (err: any) {
+    logger.error(`❌ Erro ao enviar typing: ${err?.message || err}`);
+    throw new AppError("ERR_SENDING_TYPING");
+  }
+
+  return res.send({
+    status: "SUCCESS",
+    message: `Presence '${presence}' sent to ${cleanNumber} for ${duration}ms`
+  });
+};
+
+/**
+ * Marca mensagens como lidas (✓✓ azul) para um contato no WhatsApp.
+ * POST /api/messages/send/read
+ * Body: { number }
+ *   - number: número do contato (obrigatório)
+ */
+export const sendRead = async (
+  req: Request,
+  res: Response
+): Promise<Response> => {
+  const { number } = req.body;
+
+  const authHeader = req.headers.authorization;
+  const [, token] = authHeader.split(" ");
+  const whatsapp = await Whatsapp.findOne({ where: { token } });
+
+  if (!whatsapp) {
+    throw new AppError("Invalid token: WhatsApp not found", 401);
+  }
+
+  const companyId = whatsapp.companyId;
+
+  const schema = Yup.object().shape({
+    number: Yup.string()
+      .required("Number is required")
+      .matches(/^\d+$/, "Invalid number format. Only numbers allowed.")
+  });
+
+  try {
+    await schema.validate({
+      number: number.replace("-", "").replace(" ", "")
+    });
+  } catch (err: any) {
+    throw new AppError(err.message);
+  }
+
+  const cleanNumber = number.replace("-", "").replace(" ", "");
+
+  // Buscar contato e ticket ativo
+  const contact = await Contact.findOne({
+    where: { number: cleanNumber, companyId }
+  });
+
+  if (!contact) {
+    throw new AppError("Contact not found", 404);
+  }
+
+  const ticket = await Ticket.findOne({
+    where: {
+      contactId: contact.id,
+      whatsappId: whatsapp.id,
+      companyId,
+      status: { [Op.or]: ["open", "pending", "group"] }
+    }
+  });
+
+  if (!ticket) {
+    throw new AppError("No active ticket found for this contact", 404);
+  }
+
+  // Buscar mensagens não lidas recebidas (fromMe: false)
+  const unreadMessages = await Message.findAll({
+    where: {
+      ticketId: ticket.id,
+      fromMe: false,
+      read: false
+    },
+    order: [["createdAt", "DESC"]]
+  });
+
+  let markedCount = 0;
+
+  if (unreadMessages.length > 0) {
+    try {
+      const wbot = await getWbot(whatsapp.id);
+
+      // Marcar cada mensagem como lida no WhatsApp via Baileys
+      for (const message of unreadMessages) {
+        try {
+          if (message.dataJson) {
+            const msgData = JSON.parse(message.dataJson);
+            if (msgData.key && msgData.key.fromMe === false) {
+              await (wbot as any).readMessages([msgData.key]);
+              markedCount++;
+            }
+          }
+        } catch {
+          // Ignorar mensagens individuais que falham
+        }
+      }
+    } catch (err: any) {
+      logger.error(`❌ Erro ao enviar read receipt via Baileys: ${err?.message || err}`);
+    }
+
+    // Marcar como lidas no banco de dados
+    await Message.update(
+      { read: true },
+      { where: { ticketId: ticket.id, read: false, fromMe: false } }
+    );
+  }
+
+  // Zerar contador de não lidas
+  await ticket.update({ unreadMessages: 0 }, { silent: true });
+
+  // Emitir evento Socket.IO para atualizar frontend
+  const io = getIO();
+  io.of(String(companyId)).emit(`company-${companyId}-ticket`, {
+    action: "updateUnread",
+    ticketId: ticket.id
+  });
+
+  return res.send({
+    status: "SUCCESS",
+    message: `${markedCount} messages marked as read for ${cleanNumber}`,
+    data: { ticketId: ticket.id, messagesRead: markedCount }
+  });
+};

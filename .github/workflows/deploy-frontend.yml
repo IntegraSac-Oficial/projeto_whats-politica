@@ -6,13 +6,67 @@ on:
       - main
       - develop
       - production
+    tags:
+      - 'v*'
     paths:
       - "frontend/**"
       - ".github/workflows/deploy-frontend.yml"
   workflow_dispatch:
 
 jobs:
+  check-changes:
+    runs-on: ubuntu-latest
+    outputs:
+      should_build: ${{ steps.check.outputs.should_build }}
+    steps:
+      - name: Baixando código
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Verificar se houve mudanças reais no frontend
+        id: check
+        run: |
+          if [[ "${{ github.event_name }}" == "workflow_dispatch" ]]; then
+            echo "should_build=true" >> $GITHUB_OUTPUT
+            echo "Dispatch manual - build necessário"
+            exit 0
+          fi
+
+          # Para tags, comparar com tag anterior
+          if [[ "${{ github.ref_type }}" == "tag" ]]; then
+            PREVIOUS_TAG=$(git tag --sort=-version:refname | grep '^v' | sed -n '2p')
+            if [ -z "$PREVIOUS_TAG" ]; then
+              BASE_REF=""
+            else
+              BASE_REF="$PREVIOUS_TAG"
+            fi
+          else
+            # Para branches, comparar com commit anterior
+            BASE_REF="HEAD~1"
+          fi
+
+          if [ -z "$BASE_REF" ]; then
+            echo "should_build=true" >> $GITHUB_OUTPUT
+            echo "Primeira tag/commit - build necessário"
+            exit 0
+          fi
+
+          # Verificar mudanças ignorando package.json e package-lock.json
+          CHANGES=$(git diff --name-only "$BASE_REF" HEAD -- frontend/ .github/workflows/deploy-frontend.yml | grep -v 'package.json' | grep -v 'package-lock.json' || true)
+
+          if [ -z "$CHANGES" ]; then
+            echo "should_build=false" >> $GITHUB_OUTPUT
+            echo "Sem mudanças reais no frontend (apenas package.json) - pulando build"
+          else
+            echo "should_build=true" >> $GITHUB_OUTPUT
+            echo "Mudanças detectadas no frontend:"
+            echo "$CHANGES"
+          fi
+
   build-and-push-frontend:
+    needs: check-changes
+    if: needs.check-changes.outputs.should_build == 'true'
     runs-on: ubuntu-latest
     permissions:
       contents: read

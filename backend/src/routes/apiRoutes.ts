@@ -689,6 +689,168 @@ ApiRoutes.post("/send/buttons", tokenAuth, ApiController.sendButtons);
  */
 ApiRoutes.post("/send/list", tokenAuth, ApiController.sendList);
 
+/**
+ * @swagger
+ * /api/messages/send/typing:
+ *   post:
+ *     summary: Enviar status "Digitando" ou "Gravando áudio"
+ *     description: |
+ *       Envia presença de digitação ou gravação de áudio para um contato no WhatsApp.
+ *       
+ *       ### Características:
+ *       - 💬 Simula "digitando..." no chat do contato
+ *       - 🎙️ Simula "gravando áudio..." no chat do contato
+ *       - ⏱️ Duração configurável (500ms a 25000ms)
+ *       - ⏸️ Pausa automática após a duração especificada
+ *     tags:
+ *       - Mensagens
+ *     security:
+ *       - bearerAuth: []
+ *     requestBody:
+ *       required: true
+ *       content:
+ *         application/json:
+ *           schema:
+ *             type: object
+ *             required:
+ *               - number
+ *             properties:
+ *               number:
+ *                 type: string
+ *                 pattern: '^\d+$'
+ *                 description: 'Número do destinatário no formato DDI+DDD+NÚMERO (apenas números)'
+ *                 example: "5585999999999"
+ *               duration:
+ *                 type: integer
+ *                 description: 'Duração em milissegundos (mín: 500, máx: 25000, padrão: 3000)'
+ *                 minimum: 500
+ *                 maximum: 25000
+ *                 default: 3000
+ *                 example: 5000
+ *               presence:
+ *                 type: string
+ *                 enum: [composing, recording]
+ *                 description: 'Tipo de presença: "composing" (digitando) ou "recording" (gravando áudio)'
+ *                 default: composing
+ *                 example: "composing"
+ *           examples:
+ *             digitando:
+ *               summary: Enviar status digitando por 3 segundos
+ *               value:
+ *                 number: "5585999999999"
+ *                 duration: 3000
+ *                 presence: "composing"
+ *             gravando_audio:
+ *               summary: Enviar status gravando áudio por 5 segundos
+ *               value:
+ *                 number: "5585999999999"
+ *                 duration: 5000
+ *                 presence: "recording"
+ *     responses:
+ *       200:
+ *         description: Presença enviada com sucesso
+ *         content:
+ *           application/json:
+ *             schema:
+ *               type: object
+ *               properties:
+ *                 status:
+ *                   type: string
+ *                   example: "SUCCESS"
+ *                 message:
+ *                   type: string
+ *                   example: "Presence 'composing' sent to 5585999999999 for 3000ms"
+ *       400:
+ *         description: Erro na validação dos dados
+ *         content:
+ *           application/json:
+ *             schema:
+ *               $ref: '#/components/schemas/ErrorResponse'
+ *       401:
+ *         $ref: '#/components/responses/UnauthorizedError'
+ *       403:
+ *         $ref: '#/components/responses/ForbiddenError'
+ */
+ApiRoutes.post("/send/typing", tokenAuth, ApiController.sendTyping);
+
+/**
+ * @swagger
+ * /api/messages/send/read:
+ *   post:
+ *     summary: Marcar mensagens como lidas (✓✓ azul)
+ *     description: |
+ *       Marca todas as mensagens não lidas de um contato como lidas no WhatsApp (confirmação de visualização).
+ *       
+ *       ### Características:
+ *       - ✅ Envia confirmação de leitura (✓✓ azul) no WhatsApp
+ *       - 📊 Atualiza status de leitura no banco de dados
+ *       - 🔄 Emite evento Socket.IO para atualizar o frontend
+ *       - 📋 Retorna quantidade de mensagens marcadas como lidas
+ *     tags:
+ *       - Mensagens
+ *     security:
+ *       - bearerAuth: []
+ *     requestBody:
+ *       required: true
+ *       content:
+ *         application/json:
+ *           schema:
+ *             type: object
+ *             required:
+ *               - number
+ *             properties:
+ *               number:
+ *                 type: string
+ *                 pattern: '^\d+$'
+ *                 description: 'Número do contato no formato DDI+DDD+NÚMERO (apenas números)'
+ *                 example: "5585999999999"
+ *           examples:
+ *             marcar_lido:
+ *               summary: Marcar mensagens como lidas
+ *               value:
+ *                 number: "5585999999999"
+ *     responses:
+ *       200:
+ *         description: Mensagens marcadas como lidas com sucesso
+ *         content:
+ *           application/json:
+ *             schema:
+ *               type: object
+ *               properties:
+ *                 status:
+ *                   type: string
+ *                   example: "SUCCESS"
+ *                 message:
+ *                   type: string
+ *                   example: "5 messages marked as read for 5585999999999"
+ *                 data:
+ *                   type: object
+ *                   properties:
+ *                     ticketId:
+ *                       type: integer
+ *                       example: 1234
+ *                     messagesRead:
+ *                       type: integer
+ *                       example: 5
+ *       400:
+ *         description: Erro na validação dos dados
+ *         content:
+ *           application/json:
+ *             schema:
+ *               $ref: '#/components/schemas/ErrorResponse'
+ *       401:
+ *         $ref: '#/components/responses/UnauthorizedError'
+ *       403:
+ *         $ref: '#/components/responses/ForbiddenError'
+ *       404:
+ *         description: Contato ou ticket não encontrado
+ *         content:
+ *           application/json:
+ *             schema:
+ *               $ref: '#/components/schemas/ErrorResponse'
+ */
+ApiRoutes.post("/send/read", tokenAuth, ApiController.sendRead);
+
 // Rotas de tickets e contacts movidas para arquivos separados:
 // - /api/tickets/* -> api/apiTicketRoutes.ts
 // - /api/contacts/* -> api/apiContactTagRoutes.ts

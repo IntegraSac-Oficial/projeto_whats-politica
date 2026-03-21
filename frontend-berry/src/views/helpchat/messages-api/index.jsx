@@ -58,6 +58,8 @@ const TAB_LABELS = [
   'Localização',
   'Enquete',
   'Reação',
+  'Digitando',
+  'Leitura',
   'Tickets',
   'Tags'
 ];
@@ -333,6 +335,8 @@ const HelpChatMessagesAPI = () => {
           { title: 'Localização', desc: 'Envie localização geográfica.', ct: 'application/json' },
           { title: 'Enquete', desc: 'Envie enquetes interativas.', ct: 'application/json' },
           { title: 'Reação', desc: 'Reaja a mensagens com emojis.', ct: 'application/json' },
+          { title: 'Digitando', desc: 'Envie status "digitando" ou "gravando áudio".', ct: 'application/json' },
+          { title: 'Leitura', desc: 'Marque mensagens como lidas (✓✓ azul).', ct: 'application/json' },
           { title: 'Tickets', desc: 'Gerencie tickets via API.', ct: 'application/json' },
           { title: 'Tags', desc: 'Gerencie tags de contatos.', ct: 'application/json' }
         ].map((item, i) => (
@@ -768,6 +772,71 @@ const response = await axios.post(
     </Box>
   );
 
+  const renderTyping = () => (
+    <Box>
+      <Typography variant="h5" color="primary" gutterBottom>Digitando</Typography>
+      <Typography variant="body2" sx={{ mb: 2 }}>Envie status &quot;digitando&quot; ou &quot;gravando áudio&quot; para um contato. Pausa automaticamente após a duração.</Typography>
+
+      <EndpointBox url={`${BACKEND_URL}/api/messages/send/typing`} onCopy={copyToClipboard} />
+
+      <ParamTable params={[
+        { name: 'number', type: 'string', required: true, desc: 'Número do destinatário (DDI+DDD+NÚMERO)' },
+        { name: 'duration', type: 'integer', required: false, desc: 'Duração em ms (mín: 500, máx: 25000, padrão: 3000)' },
+        { name: 'presence', type: 'string', required: false, desc: '"composing" (digitando) ou "recording" (gravando áudio). Padrão: "composing"' }
+      ]} />
+
+      <Typography variant="h6" gutterBottom sx={{ mt: 3 }}>Exemplo cURL — Digitando</Typography>
+      <CodeBlock
+        onCopy={copyToClipboard}
+        code={`curl -X POST '${BACKEND_URL}/api/messages/send/typing' \\
+  -H 'Content-Type: application/json' \\
+  -H 'Authorization: Bearer SEU_TOKEN_AQUI' \\
+  -d '{
+    "number": "558599999999",
+    "duration": 3000,
+    "presence": "composing"
+  }'`}
+      />
+
+      <Typography variant="h6" gutterBottom sx={{ mt: 3 }}>Exemplo cURL — Gravando Áudio</Typography>
+      <CodeBlock
+        onCopy={copyToClipboard}
+        code={`curl -X POST '${BACKEND_URL}/api/messages/send/typing' \\
+  -H 'Content-Type: application/json' \\
+  -H 'Authorization: Bearer SEU_TOKEN_AQUI' \\
+  -d '{
+    "number": "558599999999",
+    "duration": 5000,
+    "presence": "recording"
+  }'`}
+      />
+    </Box>
+  );
+
+  const renderRead = () => (
+    <Box>
+      <Typography variant="h5" color="primary" gutterBottom>Confirmação de Leitura</Typography>
+      <Typography variant="body2" sx={{ mb: 2 }}>Marca todas as mensagens não lidas de um contato como lidas no WhatsApp (✓✓ azul).</Typography>
+
+      <EndpointBox url={`${BACKEND_URL}/api/messages/send/read`} onCopy={copyToClipboard} />
+
+      <ParamTable params={[
+        { name: 'number', type: 'string', required: true, desc: 'Número do contato (DDI+DDD+NÚMERO)' }
+      ]} />
+
+      <Typography variant="h6" gutterBottom sx={{ mt: 3 }}>Exemplo cURL</Typography>
+      <CodeBlock
+        onCopy={copyToClipboard}
+        code={`curl -X POST '${BACKEND_URL}/api/messages/send/read' \\
+  -H 'Content-Type: application/json' \\
+  -H 'Authorization: Bearer SEU_TOKEN_AQUI' \\
+  -d '{
+    "number": "558599999999"
+  }'`}
+      />
+    </Box>
+  );
+
   const renderTickets = () => (
     <Box>
       <Typography variant="h5" color="primary" gutterBottom>Gerenciamento de Tickets</Typography>
@@ -874,6 +943,8 @@ const response = await axios.post(
     renderLocation,
     renderPoll,
     renderReaction,
+    renderTyping,
+    renderRead,
     renderTickets,
     renderTags
   ];
