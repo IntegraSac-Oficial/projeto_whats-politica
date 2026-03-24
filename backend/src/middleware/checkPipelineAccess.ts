@@ -39,6 +39,10 @@ const checkPipelineAccess = async (
   // Verificar se o usuário tem permissão
   if (userId) {
     const user = await User.findByPk(userId);
+    if (user && (user.profile === "admin" || user.super)) {
+      (req as any).plan = plan;
+      return next();
+    }
     if (user && user.allowPipeline !== "enabled") {
       throw new AppError("ERR_USER_PIPELINE_ACCESS_DENIED", 403);
     }

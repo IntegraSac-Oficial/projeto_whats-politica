@@ -636,7 +636,7 @@ function MessageBubble({ message, ticket, isGroup, onReply, onEdit, onForward, h
         {/* Render vCard separately without Paper wrapper */}
         {isVcard ? (
           <Box
-            sx={{ maxWidth: '70%', position: 'relative' }}
+            sx={{ maxWidth: { xs: '90%', sm: '70%' }, position: 'relative' }}
           >
             {/* Hover actions - inside top corner */}
             {(hover || menuAnchor) && (
@@ -680,7 +680,7 @@ function MessageBubble({ message, ticket, isGroup, onReply, onEdit, onForward, h
           <Paper
             elevation={0}
             sx={{
-              maxWidth: isSticker ? 200 : '70%',
+              maxWidth: isSticker ? 200 : { xs: '90%', sm: '70%' },
               minWidth: isSticker ? 'auto' : ((message.quotedMsg?.mediaType === 'audio' || message.quotedMsg?.mediaType === 'ptt') ? 280 : 80),
               px: isSticker ? 0.5 : 1.25,
               py: isSticker ? 0.5 : 0.75,
@@ -813,29 +813,30 @@ function MessageBubble({ message, ticket, isGroup, onReply, onEdit, onForward, h
                 }}
               >
                 {formatTime(message.createdAt)}
+                {message.isEdited && (
+                  <Typography component="span" sx={{ fontSize: 9, fontStyle: 'italic', ml: 0.5, opacity: 0.7 }}>editada</Typography>
+                )}
               </Typography>
               {isFromMe && getAckIcon(message.ack, messageTextColor, message.mediaType)}
+              {!isFromMe && !message.isDeleted && (hover || reactionAnchor) && (
+                <IconButton
+                  size="small"
+                  onClick={(e) => setReactionAnchor(e.currentTarget)}
+                  sx={{
+                    p: 0.5,
+                    ml: 0.5,
+                    alignSelf: 'center',
+                    color: 'text.secondary',
+                    opacity: reactionAnchor ? 1 : 0.6,
+                    transition: 'opacity 0.15s, transform 0.15s',
+                    '&:hover': { opacity: 1, transform: 'scale(1.15)', bgcolor: 'action.hover' }
+                  }}
+                >
+                  <IconMoodSmile size={16} stroke={1.5} />
+                </IconButton>
+              )}
             </Stack>
           </Paper>
-        )}
-
-        {/* Reaction button — outside the bubble, appears on hover for received messages */}
-        {!isFromMe && !message.isDeleted && (hover || reactionAnchor) && (
-          <IconButton
-            size="small"
-            onClick={(e) => setReactionAnchor(e.currentTarget)}
-            sx={{
-              p: 0.5,
-              ml: 0.5,
-              alignSelf: 'center',
-              color: 'text.secondary',
-              opacity: reactionAnchor ? 1 : 0.6,
-              transition: 'opacity 0.15s, transform 0.15s',
-              '&:hover': { opacity: 1, transform: 'scale(1.15)', bgcolor: 'action.hover' }
-            }}
-          >
-            <IconMoodSmile size={16} stroke={1.5} />
-          </IconButton>
         )}
       </Stack>
 

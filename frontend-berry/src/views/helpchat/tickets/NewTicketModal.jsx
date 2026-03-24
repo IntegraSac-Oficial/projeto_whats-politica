@@ -50,6 +50,7 @@ export default function NewTicketModal({ open, onClose, onCreated, initialContac
   const [selectedQueue, setSelectedQueue] = useState('');
   const [selectedWhatsapp, setSelectedWhatsapp] = useState('');
   const [contactSearch, setContactSearch] = useState('');
+  const [creatingContact, setCreatingContact] = useState(false);
   const { user } = useAuth();
   const navigate = useNavigate();
 
@@ -97,7 +98,23 @@ export default function NewTicketModal({ open, onClose, onCreated, initialContac
         const { data } = await api.get('/contacts', {
           params: { searchParam: contactSearch, pageNumber: 1 }
         });
-        setContacts(data.contacts || []);
+        const results = data.contacts || [];
+
+        // Se a busca parece um número válido e não encontrou correspondência exata,
+        // adicionar opção virtual para criar o contato
+        const digitsOnly = contactSearch.replace(/\D/g, '');
+        const looksLikeNumber = /^\d{10,}$/.test(digitsOnly);
+        const exactMatch = results.some(c => c.number === digitsOnly);
+
+        if (looksLikeNumber && !exactMatch) {
+          results.push({
+            _isNew: true,
+            name: digitsOnly,
+            number: digitsOnly
+          });
+        }
+
+        setContacts(results);
       } catch (err) {
         console.error('Error fetching contacts:', err);
       } finally {
@@ -108,6 +125,28 @@ export default function NewTicketModal({ open, onClose, onCreated, initialContac
     const timer = setTimeout(fetchContacts, 300);
     return () => clearTimeout(timer);
   }, [contactSearch]);
+
+  // Criar contato automaticamente quando selecionado a opção virtual
+  const handleContactChange = async (_, newValue) => {
+    if (newValue && newValue._isNew) {
+      setCreatingContact(true);
+      try {
+        const { data } = await api.post('/contacts', {
+          name: newValue.number,
+          number: newValue.number
+        });
+        setSelectedContact(data);
+        // Atualizar lista para mostrar o contato real
+        setContacts(prev => prev.filter(c => !c._isNew).concat(data));
+      } catch (err) {
+        console.error('Error creating contact:', err);
+      } finally {
+        setCreatingContact(false);
+      }
+    } else {
+      setSelectedContact(newValue);
+    }
+  };
 
   const handleCreate = async () => {
     if (!selectedContact || !selectedQueue) return;
@@ -170,6 +209,7 @@ export default function NewTicketModal({ open, onClose, onCreated, initialContac
     setContacts([]);
     setExistingTicket(null);
     setShowExistingModal(false);
+    setCreatingContact(false);
     onClose();
   };
 
@@ -236,11 +276,13 @@ export default function NewTicketModal({ open, onClose, onCreated, initialContac
             </Stack>
             <Autocomplete
               options={contacts}
-              getOptionLabel={(option) => option.name || option.number || ''}
+              getOptionLabel={(option) => option._isNew ? `Criar contato: ${option.number}` : (option.name || option.number || '')}
+              filterOptions={(x) => x}
               value={selectedContact}
-              onChange={(_, newValue) => setSelectedContact(newValue)}
+              onChange={handleContactChange}
               onInputChange={(_, newValue) => setContactSearch(newValue)}
-              loading={loadingContacts}
+              loading={loadingContacts || creatingContact}
+              isOptionEqualToValue={(option, value) => option.id === value.id}
               renderInput={(params) => (
                 <TextField
                   {...params}
@@ -255,7 +297,7 @@ export default function NewTicketModal({ open, onClose, onCreated, initialContac
                     ),
                     endAdornment: (
                       <>
-                        {loadingContacts && <CircularProgress size={20} />}
+                        {(loadingContacts || creatingContact) && <CircularProgress size={20} />}
                         {params.InputProps.endAdornment}
                       </>
                     )
@@ -263,24 +305,50 @@ export default function NewTicketModal({ open, onClose, onCreated, initialContac
                 />
               )}
               renderOption={(props, option) => (
-                <li {...props} key={option.id}>
-                  <Stack direction="row" spacing={1.5} alignItems="center" sx={{ width: 1, py: 0.5 }}>
-                    <Avatar
-                      size="sm"
-                      src={resolveContactAvatar(option)}
-                      sx={{ width: 36, height: 36 }}
-                    >
-                      <IconUser size={18} />
-                    </Avatar>
-                    <Stack sx={{ flex: 1, minWidth: 0 }}>
-                      <Typography variant="body2" fontWeight={500} noWrap>
-                        {option.name || 'Sem nome'}
-                      </Typography>
-                      <Typography variant="caption" color="textSecondary" noWrap>
-                        {option.number}
-                      </Typography>
+                <li {...props} key={option._isNew ? `new-${option.number}` : option.id}>
+                  {option._isNew ? (
+                    <Stack direction="row" spacing={1.5} alignItems="center" sx={{ width: 1, py: 0.5 }}>
+                      <Box
+                        sx={{
+                          width: 36,
+                          height: 36,
+                          borderRadius: '50%',
+                          bgcolor: 'primary.lighter',
+                          display: 'flex',
+                          alignItems: 'center',
+                          justifyContent: 'center'
+                        }}
+                      >
+                        <IconPlus size={18} style={{ color: 'var(--mui-palette-primary-main)' }} />
+                      </Box>
+                      <Stack sx={{ flex: 1, minWidth: 0 }}>
+                        <Typography variant="body2" fontWeight={500} color="primary">
+                          Criar contato
+                        </Typography>
+                        <Typography variant="caption" color="textSecondary" noWrap>
+                          {option.number}
+                        </Typography>
+                      </Stack>
                     </Stack>
-                  </Stack>
+                  ) : (
+                    <Stack direction="row" spacing={1.5} alignItems="center" sx={{ width: 1, py: 0.5 }}>
+                      <Avatar
+                        size="sm"
+                        src={resolveContactAvatar(option)}
+                        sx={{ width: 36, height: 36 }}
+                      >
+                        <IconUser size={18} />
+                      </Avatar>
+                      <Stack sx={{ flex: 1, minWidth: 0 }}>
+                        <Typography variant="body2" fontWeight={500} noWrap>
+                          {option.name || 'Sem nome'}
+                        </Typography>
+                        <Typography variant="caption" color="textSecondary" noWrap>
+                          {option.number}
+                        </Typography>
+                      </Stack>
+                    </Stack>
+                  )}
                 </li>
               )}
               noOptionsText={

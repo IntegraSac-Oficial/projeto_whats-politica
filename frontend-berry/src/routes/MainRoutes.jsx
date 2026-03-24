@@ -226,6 +226,8 @@ const MainRoutes = {
     </AuthGuard>
   ),
   children: [
+    // Berry demo routes - only available in development
+    ...(import.meta.env.DEV ? [
     {
       path: '/widget/statistics',
       element: <WidgetStatistics />
@@ -766,6 +768,7 @@ const MainRoutes = {
       path: '/dashboard/blog',
       element: <AppBlogDashboard />
     },
+    ] : []),
 
     // ==============================|| HELPCHAT ROUTES ||============================== //
     {
@@ -907,6 +910,12 @@ const MainRoutes = {
     {
       path: '/helpchat/invoices-admin',
       element: <HelpChatInvoicesAdmin />
+    },
+
+    // Catch-all: redirect unknown routes to tickets
+    {
+      path: '*',
+      element: <Navigate to="/helpchat/tickets" replace />
     }
   ]
 };

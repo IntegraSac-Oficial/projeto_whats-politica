@@ -21,6 +21,9 @@ import InputAdornment from '@mui/material/InputAdornment';
 import MainCard from 'ui-component/cards/MainCard';
 import { resolveContactAvatar } from 'utils/avatar';
 
+// third-party
+import { useNavigate } from 'react-router-dom';
+
 // assets
 import { IconX, IconShare, IconSearch } from '@tabler/icons-react';
 
@@ -30,6 +33,7 @@ import api from 'services/api';
 // ==============================|| FORWARD MESSAGE MODAL ||============================== //
 
 export default function ForwardMessageModal({ open, onClose, messages }) {
+  const navigate = useNavigate();
   const [contacts, setContacts] = useState([]);
   const [loading, setLoading] = useState(false);
   const [sending, setSending] = useState(false);
@@ -68,12 +72,15 @@ export default function ForwardMessageModal({ open, onClose, messages }) {
   }, [open]);
 
   const handleForward = async () => {
-    if (!selected || !messages?.length || sending) return;
+    if (!selected || !messages || sending) return;
     setSending(true);
     try {
       const messageIds = Array.isArray(messages) ? messages.map(m => m.id) : [messages.id];
-      await api.post('/message/forward', { messageIds, contactId: selected.id, signMessage: false });
+      const { data } = await api.post('/message/forward', { messageIds, contactId: selected.id, signMessage: false });
       onClose();
+      if (data?.ticket?.uuid) {
+        navigate(`/helpchat/tickets/${data.ticket.uuid}`);
+      }
     } catch (err) {
       console.error('Error forwarding message:', err);
     } finally {

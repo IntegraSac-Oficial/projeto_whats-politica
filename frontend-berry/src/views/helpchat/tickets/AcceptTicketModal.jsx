@@ -29,16 +29,21 @@ export default function AcceptTicketModal({ open, onClose, ticket, onAccepted })
   const [queues, setQueues] = useState([]);
   const [selectedQueue, setSelectedQueue] = useState(null);
 
-  // Fetch queues
+  // Fetch queues — filter by user's assigned queues (admin sees all)
   useEffect(() => {
     if (!open) return;
     const fetchQueues = async () => {
       try {
         const { data } = await api.get('/queue');
-        setQueues(data || []);
+        const allQueues = data || [];
+        // Admin/super vê todas, demais veem apenas suas filas
+        const filtered = (user?.profile === 'admin' || user?.super)
+          ? allQueues
+          : allQueues.filter(q => user?.queues?.some(uq => uq.id === q.id));
+        setQueues(filtered);
         // Pre-selecionar a fila atual do ticket se existir
         if (ticket?.queueId) {
-          const current = (data || []).find(q => q.id === ticket.queueId);
+          const current = filtered.find(q => q.id === ticket.queueId);
           if (current) setSelectedQueue(current);
         }
       } catch (err) {
@@ -46,7 +51,7 @@ export default function AcceptTicketModal({ open, onClose, ticket, onAccepted })
       }
     };
     fetchQueues();
-  }, [open, ticket?.queueId]);
+  }, [open, ticket?.queueId, user]);
 
   const handleAccept = async () => {
     setLoading(true);

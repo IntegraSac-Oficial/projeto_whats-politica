@@ -672,6 +672,7 @@ export default function SalesPipelinePage() {
 
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
+  const [accessDenied, setAccessDenied] = useState(false);
   const [pipelines, setPipelines] = useState([]);
   const [selectedPipeline, setSelectedPipeline] = useState(null);
   const [stages, setStages] = useState([]);
@@ -693,6 +694,11 @@ export default function SalesPipelinePage() {
       return pipelinesList;
     } catch (err) {
       console.error('Error fetching pipelines:', err);
+      if (err.response?.status === 403) {
+        setError('Você não tem permissão para acessar o Pipeline. Solicite ao administrador que habilite essa permissão no seu perfil de usuário.');
+        setAccessDenied(true);
+        setLoading(false);
+      }
       setPipelines([]);
       return [];
     }
@@ -754,6 +760,8 @@ export default function SalesPipelinePage() {
       const pipelinesList = await fetchPipelines();
       if (pipelinesList.length > 0) {
         await fetchStages(pipelinesList[0].id);
+      } else {
+        setLoading(false);
       }
       await fetchContacts();
     };
@@ -897,12 +905,14 @@ export default function SalesPipelinePage() {
   if (error) {
     return (
       <MainCard title="Pipeline de Vendas">
-        <Alert severity="error" sx={{ mb: 2 }}>{error}</Alert>
-        <Box sx={{ textAlign: 'center' }}>
-          <Button variant="outlined" startIcon={<IconRefresh />} onClick={handleRefresh}>
-            Tentar Novamente
-          </Button>
-        </Box>
+        <Alert severity={accessDenied ? 'warning' : 'error'} sx={{ mb: 2 }}>{error}</Alert>
+        {!accessDenied && (
+          <Box sx={{ textAlign: 'center' }}>
+            <Button variant="outlined" startIcon={<IconRefresh />} onClick={handleRefresh}>
+              Tentar Novamente
+            </Button>
+          </Box>
+        )}
       </MainCard>
     );
   }

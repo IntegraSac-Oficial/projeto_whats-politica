@@ -44,6 +44,8 @@ const AuthenticationRoutes = {
   path: '/',
   element: <MinimalLayout />,
   children: [
+    // Berry demo auth routes - only available in development
+    ...(import.meta.env.DEV ? [
     {
       path: '/pages/login/login1',
       element: <AuthLogin1 />
@@ -120,14 +122,6 @@ const AuthenticationRoutes = {
     },
 
     {
-      path: '/pages/error',
-      element: <MaintenanceError />
-    },
-    {
-      path: '/pages/500',
-      element: <MaintenanceError500 />
-    },
-    {
       path: '/pages/coming-soon1',
       element: <MaintenanceComingSoon1 />
     },
@@ -143,6 +137,17 @@ const AuthenticationRoutes = {
     {
       path: '/pages/landing',
       element: <PagesLanding />
+    },
+    ] : []),
+
+    // Maintenance routes - always available
+    {
+      path: '/pages/error',
+      element: <MaintenanceError />
+    },
+    {
+      path: '/pages/500',
+      element: <MaintenanceError500 />
     }
   ]
 };

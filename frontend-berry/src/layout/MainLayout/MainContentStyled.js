@@ -54,13 +54,18 @@ const MainContentStyled = styled('main', {
     }),
 
     [theme.breakpoints.down('md')]: {
-      marginLeft: 20,
-      padding: 16,
-      marginTop: 64
+      marginLeft: 10,
+      marginRight: 10,
+      padding: 8,
+      paddingBottom: 0,
+      marginTop: 56
     },
     [theme.breakpoints.down('sm')]: {
-      marginLeft: 10,
-      marginRight: 10
+      marginLeft: 4,
+      marginRight: 4,
+      padding: 8,
+      paddingBottom: 0,
+      marginTop: 56
     }
   };
 });

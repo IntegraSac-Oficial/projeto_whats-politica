@@ -530,9 +530,9 @@ export default function HelpChatTickets() {
     <Box sx={{ 
       display: 'flex', 
       overflow: 'hidden', 
-      height: 'calc(100dvh - 128px)',
+      height: { xs: 'calc(100dvh - 64px)', md: 'calc(100dvh - 128px)' },
       '@supports not (height: 100dvh)': {
-        height: 'calc(100vh - 128px)'
+        height: { xs: 'calc(100vh - 64px)', md: 'calc(100vh - 128px)' }
       },
       gap: downMD ? 0 : 1
     }}>
@@ -585,11 +585,12 @@ export default function HelpChatTickets() {
               sx={{
                 height: 1,
                 bgcolor: 'grey.50',
-                borderRadius: `${borderRadius}px`,
+                borderRadius: { xs: 0, sm: `${borderRadius}px` },
                 overflow: 'hidden',
-                px: 1.5,
-                pt: 1.5,
-                pb: 0.5,
+                px: { xs: 0.5, sm: 1.5 },
+                pt: { xs: 0.5, sm: 1.5 },
+                pb: { xs: 0, sm: 0.5 },
+                border: { xs: 'none', sm: undefined },
                 display: 'flex',
                 flexDirection: 'column',
                 ...theme.applyStyles('dark', { bgcolor: 'dark.main' })

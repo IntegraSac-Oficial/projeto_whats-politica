@@ -15,6 +15,8 @@ const SimpleRoutes = {
   path: '/',
   element: <SimpleLayout />,
   children: [
+    // Berry demo pages - only available in development
+    ...(import.meta.env.DEV ? [
     {
       path: '/pages/contact-us',
       element: <ContactUs />
@@ -27,6 +29,7 @@ const SimpleRoutes = {
       path: '/pages/privacy-policy',
       element: <SaasPagePrivacyPolicy />
     }
+    ] : [])
   ]
 };
 

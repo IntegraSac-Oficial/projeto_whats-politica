@@ -242,35 +242,44 @@ export default function TicketChat({ ticket, onDrawerToggle, onToggleContactInfo
       const finalBody = (signMessage || isPrivate) && !editMsg
         ? `*${userName}:*\n${body.trim()}`
         : body.trim();
-      const payload = { body: finalBody, fromMe: true, isPrivate: isPrivate ? 'true' : 'false', ...(replyMsg?.id && { quotedMsg: replyMsg }), ...(editMsg?.id && { editedMsg: editMsg }) };
+
+      // Edit existing message — use dedicated edit endpoint
+      if (editMsg?.id) {
+        await api.post(`/messages/edit/${editMsg.id}`, { body: finalBody });
+        // Update message locally immediately
+        setMessages(prev => prev.map(m => m.id === editMsg.id ? { ...m, body: finalBody, isEdited: true } : m));
+        setReplyingMessage(null); setEditingMessage(null);
+        return;
+      }
+
+      // New message flow
+      const payload = { body: finalBody, fromMe: true, isPrivate: isPrivate ? 'true' : 'false', ...(replyMsg?.id && { quotedMsg: replyMsg }) };
 
       // Optimistic local message — shows immediately even if socket is slow/disconnected
       const optimisticId = `optimistic_${Date.now()}`;
-      if (!editMsg?.id) {
-        const optimisticMsg = {
-          id: optimisticId,
-          body: finalBody,
-          fromMe: true,
-          isPrivate: isPrivate === true || isPrivate === 'true',
-          read: true,
-          ack: 0,
-          mediaType: 'extendedTextMessage',
-          ticketId: ticket.id,
-          createdAt: new Date().toISOString(),
-          quotedMsg: replyMsg || null,
-          _optimistic: true
-        };
-        setMessages(prev => {
-          if (prev.some(m => m.id === optimisticId)) return prev;
-          return [...prev, optimisticMsg];
-        });
-        setTimeout(scrollToBottom, 50);
-      }
+      const optimisticMsg = {
+        id: optimisticId,
+        body: finalBody,
+        fromMe: true,
+        isPrivate: isPrivate === true || isPrivate === 'true',
+        read: true,
+        ack: 0,
+        mediaType: 'extendedTextMessage',
+        ticketId: ticket.id,
+        createdAt: new Date().toISOString(),
+        quotedMsg: replyMsg || null,
+        _optimistic: true
+      };
+      setMessages(prev => {
+        if (prev.some(m => m.id === optimisticId)) return prev;
+        return [...prev, optimisticMsg];
+      });
+      setTimeout(scrollToBottom, 50);
 
       const { data } = await api.post(`/messages/${ticket.id}`, payload);
 
       // Replace optimistic message with real one from server response if available
-      if (!editMsg?.id && data?.id) {
+      if (data?.id) {
         setMessages(prev => prev.map(m => m.id === optimisticId ? { ...data, _optimistic: false } : m));
       }
       setReplyingMessage(null); setEditingMessage(null);
@@ -515,7 +524,7 @@ export default function TicketChat({ ticket, onDrawerToggle, onToggleContactInfo
       <CameraModal open={cameraModalOpen} onClose={() => setCameraModalOpen(false)} ticket={ticket} />
       <ProductSelectorModal open={productSelectorModalOpen} onClose={() => setProductSelectorModalOpen(false)} ticket={ticket} />
       <CreateOrderModal open={orderModalOpen} onClose={() => setOrderModalOpen(false)} ticket={ticket} />
-      <ForwardMessageModal open={forwardMessageModalOpen} onClose={() => { setForwardMessageModalOpen(false); setForwardingMessage(null); }} message={forwardingMessage} />
+      <ForwardMessageModal open={forwardMessageModalOpen} onClose={() => { setForwardMessageModalOpen(false); setForwardingMessage(null); }} messages={forwardingMessage} />
       <DispatchFlowModal open={dispatchFlowModalOpen} onClose={() => setDispatchFlowModalOpen(false)} ticket={ticket} />
       <ScheduleMessageModal open={scheduleModalOpen} onClose={() => setScheduleModalOpen(false)} ticket={ticket} />
       <Popover open={Boolean(tagsAnchorEl)} anchorEl={tagsAnchorEl} onClose={handleTagsClose} anchorOrigin={{ vertical: 'bottom', horizontal: 'right' }} transformOrigin={{ vertical: 'top', horizontal: 'right' }} slotProps={{ paper: { sx: { width: 320, p: 2 } } }}>

@@ -66,7 +66,7 @@ export default function MainLayout() {
         <MainContentStyled {...{ borderRadius, menuOrientation, open: drawerOpen }}>
           <Container
             maxWidth={container ? 'lg' : false}
-            sx={{ ...(!container && { px: { xs: 0 } }), minHeight: 'calc(100vh - 128px)', display: 'flex', flexDirection: 'column' }}
+            sx={{ ...(!container && { px: { xs: 0 } }), minHeight: { xs: 0, md: 'calc(100vh - 128px)' }, display: 'flex', flexDirection: 'column' }}
           >
             <Breadcrumbs />
             <GracePeriodBanner />

@@ -121,7 +121,12 @@ export default function TicketDrawer({
           api.get('/whatsapp')
         ]);
         
-        setQueues(queuesRes.data || []);
+        const allQueues = queuesRes.data || [];
+        // Admin/super vê todas, demais veem apenas suas filas
+        const filteredQueues = (user?.profile === 'admin' || user?.super)
+          ? allQueues
+          : allQueues.filter(q => user?.queues?.some(uq => uq.id === q.id));
+        setQueues(filteredQueues);
         setUsers(usersRes.data?.users || []);
         setConnections(connectionsRes.data || []);
       } catch (err) {
