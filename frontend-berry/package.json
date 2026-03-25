@@ -1,6 +1,6 @@
 {
   "name": "berry-material-react-js",
-  "version": "2.3.2",
+  "version": "2.3.3",
   "private": true,
   "dependencies": {
     "@auth0/auth0-react": "2.8.0",

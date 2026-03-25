@@ -43,6 +43,7 @@ import { formatDistanceToNow } from 'date-fns';
 import { ptBR } from 'date-fns/locale';
 import { resolveContactAvatar } from 'utils/avatar';
 import { getContrastText } from 'utils/colorUtils';
+import useLgpdSettings from 'hooks/useLgpdSettings';
 
 // ==============================|| TICKET LIST ITEM ||============================== //
 
@@ -87,6 +88,7 @@ const getChannelColor = (channel) => {
 export default function TicketListItem({ ticket, selected, onClick, onAccept, onTransfer, onResolve, isPinned, onPin, onUnpin }) {
   const theme = useTheme();
   const { state: { borderRadius } } = useConfig();
+  const { hideNumber, maskPhone } = useLgpdSettings();
   const [hover, setHover] = useState(false);
   const contact = ticket.contact || {};
   const hasUnread = ticket.unreadMessages > 0;
@@ -300,7 +302,7 @@ export default function TicketListItem({ ticket, selected, onClick, onAccept, on
               {/* Linha 1: Nome + Tempo */}
               <Stack direction="row" sx={{ alignItems: 'center', justifyContent: 'space-between', mb: 0.25 }}>
                 <Stack direction="row" sx={{ alignItems: 'center', gap: 0.75, flex: 1, minWidth: 0 }}>
-                  <Tooltip title={contact.name || contact.number || 'Sem nome'} placement="top">
+                  <Tooltip title={contact.name || (hideNumber ? maskPhone(contact.number) : contact.number) || 'Sem nome'} placement="top">
                     <Typography
                       variant="subtitle1"
                       component="div"
@@ -314,7 +316,7 @@ export default function TicketListItem({ ticket, selected, onClick, onAccept, on
                         fontSize: '0.875rem'
                       }}
                     >
-                      {contact.name || contact.number || 'Sem nome'}
+                      {contact.name || (hideNumber ? maskPhone(contact.number) : contact.number) || 'Sem nome'}
                     </Typography>
                   </Tooltip>
                   {(() => {

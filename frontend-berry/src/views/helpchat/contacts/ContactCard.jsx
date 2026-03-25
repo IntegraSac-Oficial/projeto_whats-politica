@@ -18,6 +18,7 @@ import Typography from '@mui/material/Typography';
 import { gridSpacing } from 'store/constant';
 import { resolveContactAvatar } from 'utils/avatar';
 import { getContrastText } from 'utils/colorUtils';
+import useLgpdSettings from 'hooks/useLgpdSettings';
 
 // assets
 import { IconDots, IconMessage, IconEdit, IconBan, IconCircleCheck, IconTrash } from '@tabler/icons-react';
@@ -49,6 +50,7 @@ const formatPhoneNumber = (number) => {
 
 export default function ContactCard({ contact, onActive, onClick, onEdit, onBlock, onDelete }) {
   const [anchorEl, setAnchorEl] = useState(null);
+  const { hideNumber, maskPhone } = useLgpdSettings();
 
   const handleMenuClick = (e) => { e.stopPropagation(); setAnchorEl(e.currentTarget); };
   const handleMenuClose = () => setAnchorEl(null);
@@ -115,7 +117,7 @@ export default function ContactCard({ contact, onActive, onClick, onEdit, onBloc
         {/* Phone - fixed height */}
         <Box sx={{ height: 38, overflow: 'hidden' }}>
           <Typography variant="caption" color="textSecondary">Telefone</Typography>
-          <Typography variant="h6" noWrap>{formatPhoneNumber(contact.number)}</Typography>
+          <Typography variant="h6" noWrap>{hideNumber ? maskPhone(contact.number) : formatPhoneNumber(contact.number)}</Typography>
         </Box>
 
         {/* Email and Connection - fixed height */}

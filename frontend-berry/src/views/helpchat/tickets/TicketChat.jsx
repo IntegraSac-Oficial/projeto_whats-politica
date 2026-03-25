@@ -19,6 +19,7 @@ import Autocomplete from '@mui/material/Autocomplete';
 import TextField from '@mui/material/TextField';
 import Avatar from 'ui-component/extended/Avatar';
 import useAuth from 'hooks/useAuth';
+import useLgpdSettings from 'hooks/useLgpdSettings';
 import ChatInputBar from './ChatInputBar';
 import MessagesList from './MessagesList';
 import { getDocumentIcon } from './MessageBubble';
@@ -55,6 +56,7 @@ import { getContrastText } from 'utils/colorUtils';
 // ==============================|| TICKET CHAT (Orchestrator) ||============================== //
 export default function TicketChat({ ticket, onDrawerToggle, onToggleContactInfo, showContactInfo, onAcceptTicket, isMobile = false, onMobileBack }) {
   const { user, socket } = useAuth();
+  const { hideNumber, maskPhone } = useLgpdSettings();
   const messagesEndRef = useRef(null);
   const fileInputRef = useRef(null);
   const [messages, setMessages] = useState([]);
@@ -435,7 +437,7 @@ export default function TicketChat({ ticket, onDrawerToggle, onToggleContactInfo
             </Stack>
             <Stack direction="row" spacing={0.5} sx={{ alignItems: 'center' }}>
               <Typography variant="caption" color="textSecondary" noWrap>
-                {contact.number} • #{ticket?.id}
+                {hideNumber ? maskPhone(contact.number) : contact.number} • #{ticket?.id}
               </Typography>
               <Tooltip title={isPinned ? 'Desafixar ticket' : 'Fixar ticket'}>
                 <IconButton size="small" onClick={handleTogglePin} sx={{ p: 0.25 }} color={isPinned ? 'primary' : 'default'}>

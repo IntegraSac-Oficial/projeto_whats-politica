@@ -1,5 +1,6 @@
 import { useEffect, useState, useCallback, useMemo } from 'react';
 import PropTypes from 'prop-types';
+import { useNavigate } from 'react-router-dom';
 
 // third party - drag and drop
 import { DragDropContext, Droppable, Draggable } from '@hello-pangea/dnd';
@@ -26,6 +27,7 @@ import DialogContent from '@mui/material/DialogContent';
 import DialogActions from '@mui/material/DialogActions';
 import Divider from '@mui/material/Divider';
 import InputAdornment from '@mui/material/InputAdornment';
+import Autocomplete from '@mui/material/Autocomplete';
 import Tab from '@mui/material/Tab';
 import Tabs from '@mui/material/Tabs';
 import List from '@mui/material/List';
@@ -43,16 +45,18 @@ import useConfig from 'hooks/useConfig';
 import {
   IconRefresh, IconLayoutKanban, IconPlus, IconCurrencyDollar,
   IconPhone, IconBuilding, IconCalendar, IconSettings,
-  IconX, IconEdit, IconTrash, IconCirclePlus
+  IconX, IconEdit, IconTrash, IconCirclePlus, IconBrandWhatsapp
 } from '@tabler/icons-react';
 
 // Pipeline components
 import StageFormModal from './StageFormModal';
+import ContactModal from '../contacts/ContactModal';
+import NewTicketModal from '../tickets/NewTicketModal';
 import { enqueueSnackbar } from 'notistack';
 
 // ==============================|| OPPORTUNITY CARD ||============================== //
 
-function OpportunityCard({ opportunity, index, onClick }) {
+function OpportunityCard({ opportunity, index, onClick, onWhatsAppClick }) {
   const theme = useTheme();
   const { state: { borderRadius } } = useConfig();
   const isDark = theme.palette.mode === 'dark';
@@ -121,8 +125,20 @@ function OpportunityCard({ opportunity, index, onClick }) {
 
             {/* Contact info */}
             {opportunity.contact?.number && (
-              <Stack direction="row" spacing={0.5} alignItems="center">
-                <IconPhone size={12} />
+              <Stack
+                direction="row"
+                spacing={0.5}
+                alignItems="center"
+                onClick={(e) => { e.stopPropagation(); onWhatsAppClick?.(opportunity); }}
+                sx={{
+                  cursor: 'pointer',
+                  borderRadius: 1,
+                  px: 0.5,
+                  mx: -0.5,
+                  '&:hover': { bgcolor: alpha(theme.palette.success.main, 0.1) }
+                }}
+              >
+                <IconBrandWhatsapp size={14} style={{ color: '#25D366' }} />
                 <Typography variant="caption" color="text.secondary">
                   {opportunity.contact.number}
                 </Typography>
@@ -152,7 +168,7 @@ OpportunityCard.propTypes = {
 
 // ==============================|| PIPELINE COLUMN ||============================== //
 
-function PipelineColumn({ stage, onCardClick }) {
+function PipelineColumn({ stage, onCardClick, onWhatsAppClick }) {
   const theme = useTheme();
   const { state: { borderRadius } } = useConfig();
   const isDark = theme.palette.mode === 'dark';
@@ -233,6 +249,7 @@ function PipelineColumn({ stage, onCardClick }) {
                   opportunity={opportunity}
                   index={index}
                   onClick={onCardClick}
+                  onWhatsAppClick={onWhatsAppClick}
                 />
               ))}
               {provided.placeholder}
@@ -254,7 +271,8 @@ function PipelineColumn({ stage, onCardClick }) {
 
 PipelineColumn.propTypes = {
   stage: PropTypes.object.isRequired,
-  onCardClick: PropTypes.func.isRequired
+  onCardClick: PropTypes.func.isRequired,
+  onWhatsAppClick: PropTypes.func
 };
 
 // ==============================|| OPPORTUNITY MODAL ||============================== //
@@ -267,6 +285,11 @@ const OpportunityModal = ({ open, onClose, opportunity, stages, contacts, onSave
     contactId: '',
     stageId: ''
   });
+  const [contactSearch, setContactSearch] = useState('');
+  const [contactOptions, setContactOptions] = useState([]);
+  const [selectedContact, setSelectedContact] = useState(null);
+  const [loadingContacts, setLoadingContacts] = useState(false);
+  const [contactModalOpen, setContactModalOpen] = useState(false);
 
   useEffect(() => {
     if (opportunity) {
@@ -277,6 +300,17 @@ const OpportunityModal = ({ open, onClose, opportunity, stages, contacts, onSave
         contactId: opportunity.contactId || '',
         stageId: opportunity.stageId || ''
       });
+      // Pre-select existing contact
+      if (opportunity.contact) {
+        setSelectedContact(opportunity.contact);
+        setContactOptions([opportunity.contact]);
+      } else if (opportunity.contactId && contacts.length > 0) {
+        const found = contacts.find(c => c.id === opportunity.contactId);
+        if (found) {
+          setSelectedContact(found);
+          setContactOptions([found]);
+        }
+      }
     } else {
       setFormData({
         title: '',
@@ -285,8 +319,37 @@ const OpportunityModal = ({ open, onClose, opportunity, stages, contacts, onSave
         contactId: '',
         stageId: stages[0]?.id || ''
       });
+      setSelectedContact(null);
+      setContactOptions([]);
+      setContactSearch('');
     }
-  }, [opportunity, open, stages]);
+  }, [opportunity, open, stages, contacts]);
+
+  // Fetch contacts with debounce
+  useEffect(() => {
+    if (!open) return;
+    if (contactSearch.length < 2) {
+      setContactOptions(selectedContact ? [selectedContact] : []);
+      return;
+    }
+    const timer = setTimeout(async () => {
+      setLoadingContacts(true);
+      try {
+        const { data } = await api.get('/contacts', { params: { searchParam: contactSearch, pageNumber: 1 } });
+        const results = data?.contacts || [];
+        // Keep selected contact in options if not in results
+        if (selectedContact && !results.some(c => c.id === selectedContact.id)) {
+          results.unshift(selectedContact);
+        }
+        setContactOptions(results);
+      } catch (err) {
+        console.error('Error fetching contacts:', err);
+      } finally {
+        setLoadingContacts(false);
+      }
+    }, 300);
+    return () => clearTimeout(timer);
+  }, [contactSearch, open, selectedContact]);
 
   const handleChange = (field) => (event) => {
     setFormData(prev => ({ ...prev, [field]: event.target.value }));
@@ -317,18 +380,55 @@ const OpportunityModal = ({ open, onClose, opportunity, stages, contacts, onSave
               input: { startAdornment: <InputAdornment position="start">R$</InputAdornment> }
             }}
           />
-          <FormControl fullWidth>
-            <InputLabel>Contato</InputLabel>
-            <Select
-              value={formData.contactId}
-              onChange={handleChange('contactId')}
-              label="Contato"
-            >
-              {contacts.map(contact => (
-                <MenuItem key={contact.id} value={contact.id}>{contact.name}</MenuItem>
-              ))}
-            </Select>
-          </FormControl>
+          <Autocomplete
+            options={contactOptions}
+            getOptionLabel={(option) => option.name || option.number || ''}
+            filterOptions={(x) => x}
+            value={selectedContact}
+            onChange={(_, newValue) => {
+              setSelectedContact(newValue);
+              setFormData(prev => ({ ...prev, contactId: newValue?.id || '' }));
+            }}
+            onInputChange={(_, newValue) => setContactSearch(newValue)}
+            loading={loadingContacts}
+            isOptionEqualToValue={(option, value) => option.id === value.id}
+            renderInput={(params) => (
+              <TextField
+                {...params}
+                label="Contato"
+                placeholder="Digite para buscar contato..."
+                InputProps={{
+                  ...params.InputProps,
+                  endAdornment: (
+                    <>
+                      {loadingContacts && <CircularProgress size={20} />}
+                      {params.InputProps.endAdornment}
+                    </>
+                  )
+                }}
+              />
+            )}
+            renderOption={(props, option) => (
+              <li {...props} key={option.id}>
+                <Stack direction="row" spacing={1} alignItems="center">
+                  <Typography variant="body2">{option.name || 'Sem nome'}</Typography>
+                  <Typography variant="caption" color="textSecondary">{option.number}</Typography>
+                </Stack>
+              </li>
+            )}
+            noOptionsText={
+              contactSearch.length < 2
+                ? 'Digite pelo menos 2 caracteres'
+                : (
+                  <Stack spacing={1} alignItems="center">
+                    <Typography variant="body2" color="textSecondary">Nenhum contato encontrado</Typography>
+                    <Button size="small" startIcon={<IconPlus size={16} />} onClick={() => setContactModalOpen(true)}>
+                      Criar contato
+                    </Button>
+                  </Stack>
+                )
+            }
+          />
           <FormControl fullWidth>
             <InputLabel>Estágio</InputLabel>
             <Select
@@ -362,6 +462,18 @@ const OpportunityModal = ({ open, onClose, opportunity, stages, contacts, onSave
           {opportunity ? 'Salvar' : 'Criar'}
         </Button>
       </DialogActions>
+      <ContactModal
+        open={contactModalOpen}
+        onClose={() => setContactModalOpen(false)}
+        onSave={(savedContact) => {
+          if (savedContact?.id) {
+            setSelectedContact(savedContact);
+            setContactOptions([savedContact]);
+            setFormData(prev => ({ ...prev, contactId: savedContact.id }));
+          }
+          setContactModalOpen(false);
+        }}
+      />
     </Dialog>
   );
 };
@@ -680,6 +792,9 @@ export default function SalesPipelinePage() {
   const [modalOpen, setModalOpen] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [selectedOpportunity, setSelectedOpportunity] = useState(null);
+  const [newTicketModalOpen, setNewTicketModalOpen] = useState(false);
+  const [newTicketContact, setNewTicketContact] = useState(null);
+  const navigate = useNavigate();
 
   // Fetch pipelines
   const fetchPipelines = useCallback(async () => {
@@ -820,6 +935,33 @@ export default function SalesPipelinePage() {
   const handleCardClick = (opportunity) => {
     setSelectedOpportunity(opportunity);
     setModalOpen(true);
+  };
+
+  // Handle WhatsApp click - navigate to ticket or open new ticket modal
+  const handleWhatsAppClick = async (opportunity) => {
+    if (!opportunity.contact?.id) return;
+    try {
+      // Check if there's an open/pending ticket for this contact
+      const { data } = await api.get('/tickets', {
+        params: { searchParam: '', pageNumber: 1, status: 'open', contactId: opportunity.contact.id }
+      });
+      const tickets = data?.tickets || [];
+      const openTicket = tickets.find(t =>
+        t.contactId === opportunity.contact.id && (t.status === 'open' || t.status === 'pending')
+      );
+      if (openTicket?.uuid) {
+        navigate(`/helpchat/tickets/${openTicket.uuid}`);
+      } else {
+        // No open ticket, open NewTicketModal with contact pre-selected
+        setNewTicketContact(opportunity.contact);
+        setNewTicketModalOpen(true);
+      }
+    } catch (err) {
+      console.error('Error checking tickets:', err);
+      // Fallback: open new ticket modal
+      setNewTicketContact(opportunity.contact);
+      setNewTicketModalOpen(true);
+    }
   };
 
   // Handle save opportunity
@@ -994,6 +1136,7 @@ export default function SalesPipelinePage() {
                 key={stage.id}
                 stage={stage}
                 onCardClick={handleCardClick}
+                onWhatsAppClick={handleWhatsAppClick}
               />
             ))}
           </DragDropContext>
@@ -1036,6 +1179,18 @@ export default function SalesPipelinePage() {
         selectedPipeline={selectedPipeline}
         onSelectPipeline={handleSelectPipeline}
         onPipelinesChanged={handlePipelinesChanged}
+      />
+
+      {/* New Ticket Modal for WhatsApp click */}
+      <NewTicketModal
+        open={newTicketModalOpen}
+        onClose={() => { setNewTicketModalOpen(false); setNewTicketContact(null); }}
+        initialContact={newTicketContact}
+        onCreated={(ticket) => {
+          setNewTicketModalOpen(false);
+          setNewTicketContact(null);
+          if (ticket?.uuid) navigate(`/helpchat/tickets/${ticket.uuid}`);
+        }}
       />
     </MainCard>
   );
