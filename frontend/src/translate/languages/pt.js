@@ -251,6 +251,88 @@ const messages = {
           serviceTime: "Tempo de Atendimento",
         },
       },
+      dashboardHome: {
+        greeting: {
+          morning: "Bom dia",
+          afternoon: "Boa tarde",
+          evening: "Boa noite",
+          dawn: "Boa madrugada",
+          dateFormat: "EEEE, dd 'de' MMMM 'de' yyyy",
+          realtimeActive: "Tempo real ativo",
+          disconnected: "Desconectado",
+        },
+        kpi: {
+          totalContacts: "Total de Contatos",
+          attendances: "Atendimentos",
+          propositions: "Proposições",
+          conversionRate: "Taxa de Conversão",
+          newThisMonth: "novos este mês",
+          pending: "pendentes",
+          open: "em aberto",
+          stages: "estágios",
+          completedThisMonth: "concluídos este mês",
+          resolvedThisMonth: "resolvidos este mês",
+          ofPipeline: "do pipeline",
+          vsLastMonth: "vs mês anterior",
+        },
+        whatsapp: {
+          title: "WhatsApp",
+          open: "Abrir →",
+          activeConversations: "Conversas ativas",
+          unread: "Não lidas",
+          totalConversations: "Total conversas",
+        },
+        agenda: {
+          title: "Agenda de Hoje",
+          viewFull: "Ver agenda completa →",
+          noAppointments: "Nenhum compromisso para hoje",
+          appointment: "Compromisso",
+        },
+        birthdays: {
+          title: "Aniversariantes",
+          next7days: "Próximos 7 dias",
+          noUpcoming: "Nenhum aniversariante nos próximos dias",
+        },
+        pipeline: {
+          title: "Contatos por Estágio do Pipeline",
+          noStages: "Nenhum estágio configurado",
+          contacts: "contatos",
+          noName: "Sem nome",
+        },
+        urgent: {
+          title: "Urgente",
+          noItems: "Nenhum item urgente",
+        },
+        today: {
+          title: "Para Hoje",
+          noItems: "Nenhum item para hoje",
+        },
+        priority: {
+          title: "Atendimentos por Prioridade",
+          noData: "Nenhum atendimento cadastrado",
+        },
+        kanban: {
+          title: "Cards por Coluna Kanban",
+          noData: "Nenhum atendimento cadastrado",
+        },
+        origin: {
+          title: "Contatos por Origem",
+          noData: "Sem dados de origem",
+          other: "Outro",
+        },
+        activities: {
+          title: "Atividades Recentes",
+          noRecent: "Nenhuma atividade recente",
+          hint: "As atividades aparecerão aqui conforme você usar o sistema",
+        },
+        sections: {
+          kpiRealtime: "KPIs em Tempo Real",
+        },
+        errors: {
+          fetchData: "Erro ao buscar dados",
+          refreshData: "Erro ao atualizar dados",
+        },
+      },
       todo: {
         newTask: "Nova Tarefa",
         add: "Adicionar",

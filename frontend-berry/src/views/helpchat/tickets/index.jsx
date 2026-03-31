@@ -47,6 +47,7 @@ export default function HelpChatTickets() {
 
   // Get user's queue IDs (like original frontend)
   const userQueueIds = useMemo(() => user?.queues?.map(q => q.id) || [], [user?.queues]);
+  const isAdmin = user?.profile === 'admin' || user?.super;
 
   // States
   const [loading, setLoading] = useState(true);
@@ -74,7 +75,11 @@ export default function HelpChatTickets() {
     if (userQueueIds.length > 0) {
       setSelectedQueueIds(userQueueIds);
     }
-  }, [userQueueIds]);
+    // Admin always starts with showAll enabled to see all tickets
+    if (isAdmin) {
+      setShowAll(true);
+    }
+  }, [userQueueIds, isAdmin]);
 
   // Sync mobileView with ticket selection
   useEffect(() => {

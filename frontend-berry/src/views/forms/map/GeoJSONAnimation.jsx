@@ -4,25 +4,9 @@ import { useState, useEffect } from 'react';
 import { useColorScheme, useTheme } from '@mui/material/styles';
 
 // third party
-import { RMap, RSource, RLayer, RNavigationControl } from 'maplibre-react-components';
+import { MapContainer, TileLayer, CircleMarker } from 'react-leaflet';
 
-// project imports
-import osm_bright from './map-data/osm_bright.json';
-
-function createGeoJSONFeature(coordinates) {
-  return {
-    type: 'FeatureCollection',
-    features: [
-      {
-        type: 'Feature',
-        geometry: { type: 'Point', coordinates },
-        properties: {}
-      }
-    ]
-  };
-}
-
-// ==============================|| MAPLIBRE - GEO JSON ANIMATION ||============================== //
+// ==============================|| LEAFLET - GEO JSON ANIMATION ||============================== //
 
 export default function GeoJSONAnimation() {
   const theme = useTheme();
@@ -33,19 +17,19 @@ export default function GeoJSONAnimation() {
 
   const currentPalette = schemeTheme ? schemeTheme.palette : theme.palette;
 
-  const [pointData, setPointData] = useState(null);
+  const [position, setPosition] = useState(null);
 
   useEffect(() => {
     let animationFrameId;
 
     const animate = () => {
       const angle = Date.now() / 1000;
-      const center = [72.8636084, 21.2335611];
+      const center = [21.2335611, 72.8636084];
       const radius = 2;
 
-      const newPoint = [center[0] + Math.cos(angle) * radius, center[1] + Math.sin(angle) * radius];
+      const newPosition = [center[0] + Math.sin(angle) * radius, center[1] + Math.cos(angle) * radius];
 
-      setPointData(createGeoJSONFeature(newPoint));
+      setPosition(newPosition);
 
       animationFrameId = window.requestAnimationFrame(animate);
     };
@@ -56,19 +40,18 @@ export default function GeoJSONAnimation() {
   }, []);
 
   return (
-    <RMap initialCenter={[72.8691665, 21.2330191]} initialZoom={5} mapStyle={osm_bright}>
-      <RNavigationControl position="top-left" />
-      {pointData && (
-        <>
-          <RSource id="point-source" type="geojson" data={pointData} />
-          <RLayer
-            id="point"
-            type="circle"
-            source="point-source"
-            paint={{ 'circle-radius': 10, 'circle-color': currentPalette.error.main }}
-          />
-        </>
+    <MapContainer center={[21.2330191, 72.8691665]} zoom={5} style={{ height: '100%', width: '100%' }}>
+      <TileLayer
+        url="https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png"
+        attribution='&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors'
+      />
+      {position && (
+        <CircleMarker
+          center={position}
+          radius={10}
+          pathOptions={{ color: currentPalette.error.main, fillColor: currentPalette.error.main, fillOpacity: 1 }}
+        />
       )}
-    </RMap>
+    </MapContainer>
   );
 }

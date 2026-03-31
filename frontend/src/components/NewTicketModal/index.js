@@ -8,13 +8,15 @@ import {
   Select,
   MenuItem,
   Box,
+  IconButton,
+  Tooltip,
 } from "@material-ui/core";
 import Autocomplete, {
   createFilterOptions,
 } from "@material-ui/lab/Autocomplete";
 import TextField from "@material-ui/core/TextField";
 import CircularProgress from "@material-ui/core/CircularProgress";
-import { PersonAdd } from "@material-ui/icons";
+import { PersonAdd, Add as AddIcon } from "@material-ui/icons";
 
 import { i18n } from "../../translate/i18n";
 import api from "../../services/api";
@@ -160,6 +162,23 @@ const useStyles = makeStyles((theme) => ({
   gridContainer: {
     marginTop: theme.spacing(1),
   },
+  addContactButton: {
+    borderRadius: 12,
+    border: `1px solid ${theme.palette.divider}`,
+    width: 40,
+    height: 40,
+    minWidth: 40,
+    color: theme.palette.primary.main,
+    "&:hover": {
+      backgroundColor: theme.palette.primary.main + "10",
+      borderColor: theme.palette.primary.main,
+    },
+  },
+  contactSearchRow: {
+    display: "flex",
+    alignItems: "flex-start",
+    gap: theme.spacing(1),
+  },
 }));
 
 const filter = createFilterOptions({
@@ -180,6 +199,7 @@ const NewTicketModal = ({ modalOpen, onClose, initialContact }) => {
   const [newContact, setNewContact] = useState({});
   const [whatsapps, setWhatsapps] = useState([]);
   const [contactModalOpen, setContactModalOpen] = useState(false);
+  const [newContactModalOpen, setNewContactModalOpen] = useState(false);
   const { user } = useContext(AuthContext);
   const { companyId, whatsappId } = user;
 
@@ -329,6 +349,26 @@ const NewTicketModal = ({ modalOpen, onClose, initialContact }) => {
 
   const handleAddNewContactTicket = (contact) => {
     setSelectedContact(contact);
+    // Also add to options so it shows in the autocomplete
+    if (contact && contact.id) {
+      setOptions((prev) => {
+        const exists = prev.some((c) => c.id === contact.id);
+        return exists ? prev : [contact, ...prev];
+      });
+    }
+  };
+
+  const handleOpenNewContactModal = () => {
+    setNewContactModalOpen(true);
+  };
+
+  const handleCloseNewContactModal = () => {
+    setNewContactModalOpen(false);
+  };
+
+  const handleSaveNewContact = (contact) => {
+    handleAddNewContactTicket(contact);
+    setNewContactModalOpen(false);
   };
 
   const createAddContactOption = (filterOptions, params) => {
@@ -376,53 +416,66 @@ const NewTicketModal = ({ modalOpen, onClose, initialContact }) => {
     if (initialContact === undefined || initialContact.id === undefined) {
       return (
         <Grid xs={12} item>
-          <Autocomplete
-            fullWidth
-            options={options}
-            loading={loading}
-            clearOnBlur
-            autoHighlight
-            freeSolo
-            clearOnEscape
-            getOptionLabel={renderOptionLabel}
-            renderOption={renderOption}
-            filterOptions={createAddContactOption}
-            onChange={(e, newValue) => {
-              setChannelFilter(newValue ? newValue.channel : "whatsapp");
-              handleSelectOption(e, newValue);
-            }}
-            className={classes.autoComplete}
-            renderInput={(params) => (
-              <TextField
-                {...params}
-                label={i18n.t("newTicketModal.fieldLabel")}
-                variant="outlined"
-                autoFocus
-                onChange={(e) => setSearchParam(e.target.value)}
-                onKeyPress={(e) => {
-                  if (loading || !selectedContact) return;
-                  else if (e.key === "Enter") {
-                    handleSaveTicket();
-                  }
+          <Box className={classes.contactSearchRow}>
+            <Box flex={1}>
+              <Autocomplete
+                fullWidth
+                options={options}
+                loading={loading}
+                clearOnBlur
+                autoHighlight
+                freeSolo
+                clearOnEscape
+                getOptionLabel={renderOptionLabel}
+                renderOption={renderOption}
+                filterOptions={createAddContactOption}
+                onChange={(e, newValue) => {
+                  setChannelFilter(newValue ? newValue.channel : "whatsapp");
+                  handleSelectOption(e, newValue);
                 }}
-                className={classes.contactNameInput}
-                InputLabelProps={{
-                  className: classes.inputLabel,
-                }}
-                InputProps={{
-                  ...params.InputProps,
-                  endAdornment: (
-                    <React.Fragment>
-                      {loading ? (
-                        <CircularProgress color="inherit" size={20} />
-                      ) : null}
-                      {params.InputProps.endAdornment}
-                    </React.Fragment>
-                  ),
-                }}
+                className={classes.autoComplete}
+                renderInput={(params) => (
+                  <TextField
+                    {...params}
+                    label={i18n.t("newTicketModal.fieldLabel")}
+                    variant="outlined"
+                    autoFocus
+                    onChange={(e) => setSearchParam(e.target.value)}
+                    onKeyPress={(e) => {
+                      if (loading || !selectedContact) return;
+                      else if (e.key === "Enter") {
+                        handleSaveTicket();
+                      }
+                    }}
+                    className={classes.contactNameInput}
+                    InputLabelProps={{
+                      className: classes.inputLabel,
+                    }}
+                    InputProps={{
+                      ...params.InputProps,
+                      endAdornment: (
+                        <React.Fragment>
+                          {loading ? (
+                            <CircularProgress color="inherit" size={20} />
+                          ) : null}
+                          {params.InputProps.endAdornment}
+                        </React.Fragment>
+                      ),
+                    }}
+                  />
+                )}
               />
-            )}
-          />
+            </Box>
+            <Tooltip title="Criar novo contato">
+              <IconButton
+                className={classes.addContactButton}
+                onClick={handleOpenNewContactModal}
+                size="small"
+              >
+                <AddIcon />
+              </IconButton>
+            </Tooltip>
+          </Box>
         </Grid>
       );
     }
@@ -593,6 +646,14 @@ const NewTicketModal = ({ modalOpen, onClose, initialContact }) => {
           initialValues={newContact}
           onClose={handleCloseContactModal}
           onSave={handleAddNewContactTicket}
+        />
+      )}
+
+      {newContactModalOpen && (
+        <ContactModal
+          open={newContactModalOpen}
+          onClose={handleCloseNewContactModal}
+          onSave={handleSaveNewContact}
         />
       )}
 

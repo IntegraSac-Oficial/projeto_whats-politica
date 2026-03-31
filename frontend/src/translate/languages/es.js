@@ -166,6 +166,88 @@ const messages = {
           exportTitle: "Relación de Atenciones en Grupos Realizadas",
         },
       },
+      dashboardHome: {
+        greeting: {
+          morning: "Buenos días",
+          afternoon: "Buenas tardes",
+          evening: "Buenas noches",
+          dawn: "Buena madrugada",
+          dateFormat: "EEEE, dd 'de' MMMM 'de' yyyy",
+          realtimeActive: "Tiempo real activo",
+          disconnected: "Desconectado",
+        },
+        kpi: {
+          totalContacts: "Total de Contactos",
+          attendances: "Atenciones",
+          propositions: "Proposiciones",
+          conversionRate: "Tasa de Conversión",
+          newThisMonth: "nuevos este mes",
+          pending: "pendientes",
+          open: "abiertos",
+          stages: "etapas",
+          completedThisMonth: "completados este mes",
+          resolvedThisMonth: "resueltos este mes",
+          ofPipeline: "del pipeline",
+          vsLastMonth: "vs mes anterior",
+        },
+        whatsapp: {
+          title: "WhatsApp",
+          open: "Abrir →",
+          activeConversations: "Conversaciones activas",
+          unread: "No leídas",
+          totalConversations: "Total conversaciones",
+        },
+        agenda: {
+          title: "Agenda de Hoy",
+          viewFull: "Ver agenda completa →",
+          noAppointments: "Sin compromisos para hoy",
+          appointment: "Compromiso",
+        },
+        birthdays: {
+          title: "Cumpleaños",
+          next7days: "Próximos 7 días",
+          noUpcoming: "Sin cumpleaños próximos",
+        },
+        pipeline: {
+          title: "Contactos por Etapa del Pipeline",
+          noStages: "Sin etapas configuradas",
+          contacts: "contactos",
+          noName: "Sin nombre",
+        },
+        urgent: {
+          title: "Urgente",
+          noItems: "Sin ítems urgentes",
+        },
+        today: {
+          title: "Para Hoy",
+          noItems: "Sin ítems para hoy",
+        },
+        priority: {
+          title: "Atenciones por Prioridad",
+          noData: "Sin atenciones registradas",
+        },
+        kanban: {
+          title: "Tarjetas por Columna Kanban",
+          noData: "Sin atenciones registradas",
+        },
+        origin: {
+          title: "Contactos por Origen",
+          noData: "Sin datos de origen",
+          other: "Otro",
+        },
+        activities: {
+          title: "Actividades Recientes",
+          noRecent: "Sin actividades recientes",
+          hint: "Las actividades aparecerán aquí conforme uses el sistema",
+        },
+        sections: {
+          kpiRealtime: "KPIs en Tiempo Real",
+        },
+        errors: {
+          fetchData: "Error al buscar datos",
+          refreshData: "Error al actualizar datos",
+        },
+      },
       todo: {
         newTask: "Nueva Tarea",
         add: "Agregar",

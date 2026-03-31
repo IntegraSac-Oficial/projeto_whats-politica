@@ -174,6 +174,11 @@ class Ticket extends Model<Ticket> {
   @Default(false)
   @Column
   flowStopped: boolean
+
+  @AllowNull(true)
+  @Default(null)
+  @Column
+  sentiment: string;
 }
 
 export default Ticket;

@@ -40,6 +40,88 @@ const messages = {
           },
         },
       },
+      dashboardHome: {
+        greeting: {
+          morning: "Good morning",
+          afternoon: "Good afternoon",
+          evening: "Good evening",
+          dawn: "Good dawn",
+          dateFormat: "EEEE, MMMM dd, yyyy",
+          realtimeActive: "Real-time active",
+          disconnected: "Disconnected",
+        },
+        kpi: {
+          totalContacts: "Total Contacts",
+          attendances: "Attendances",
+          propositions: "Propositions",
+          conversionRate: "Conversion Rate",
+          newThisMonth: "new this month",
+          pending: "pending",
+          open: "open",
+          stages: "stages",
+          completedThisMonth: "completed this month",
+          resolvedThisMonth: "resolved this month",
+          ofPipeline: "of pipeline",
+          vsLastMonth: "vs last month",
+        },
+        whatsapp: {
+          title: "WhatsApp",
+          open: "Open →",
+          activeConversations: "Active conversations",
+          unread: "Unread",
+          totalConversations: "Total conversations",
+        },
+        agenda: {
+          title: "Today's Agenda",
+          viewFull: "View full agenda →",
+          noAppointments: "No appointments for today",
+          appointment: "Appointment",
+        },
+        birthdays: {
+          title: "Birthdays",
+          next7days: "Next 7 days",
+          noUpcoming: "No upcoming birthdays",
+        },
+        pipeline: {
+          title: "Contacts by Pipeline Stage",
+          noStages: "No stages configured",
+          contacts: "contacts",
+          noName: "No name",
+        },
+        urgent: {
+          title: "Urgent",
+          noItems: "No urgent items",
+        },
+        today: {
+          title: "For Today",
+          noItems: "No items for today",
+        },
+        priority: {
+          title: "Attendance by Priority",
+          noData: "No attendance registered",
+        },
+        kanban: {
+          title: "Cards by Kanban Column",
+          noData: "No attendance registered",
+        },
+        origin: {
+          title: "Contacts by Origin",
+          noData: "No origin data",
+          other: "Other",
+        },
+        activities: {
+          title: "Recent Activities",
+          noRecent: "No recent activities",
+          hint: "Activities will appear here as you use the system",
+        },
+        sections: {
+          kpiRealtime: "Real-time KPIs",
+        },
+        errors: {
+          fetchData: "Error fetching data",
+          refreshData: "Error refreshing data",
+        },
+      },
       connections: {
         title: "Connections",
         toasts: {

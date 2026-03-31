@@ -41,6 +41,7 @@ import Grid from '@mui/material/Grid';
 import InputAdornment from '@mui/material/InputAdornment';
 import Tooltip from '@mui/material/Tooltip';
 import Popover from '@mui/material/Popover';
+import Autocomplete from '@mui/material/Autocomplete';
 import { visuallyHidden } from '@mui/utils';
 
 // project imports
@@ -50,6 +51,7 @@ import AnimateButton from 'ui-component/extended/AnimateButton';
 import api from 'services/api';
 import useAuth from 'hooks/useAuth';
 import WhitelabelPage from '../whitelabel';
+import SmtpSettingsTab from './SmtpSettingsTab';
 
 // assets
 import SettingsTwoToneIcon from '@mui/icons-material/SettingsTwoTone';
@@ -58,6 +60,7 @@ import BusinessTwoToneIcon from '@mui/icons-material/BusinessTwoTone';
 import MonetizationOnTwoToneIcon from '@mui/icons-material/MonetizationOnTwoTone';
 import HelpTwoToneIcon from '@mui/icons-material/HelpTwoTone';
 import PaletteTwoToneIcon from '@mui/icons-material/PaletteTwoTone';
+import EmailTwoToneIcon from '@mui/icons-material/EmailTwoTone';
 import EditTwoToneIcon from '@mui/icons-material/EditTwoTone';
 import DeleteTwoToneIcon from '@mui/icons-material/DeleteTwoTone';
 import SearchIcon from '@mui/icons-material/Search';
@@ -103,11 +106,120 @@ function a11yProps(index) {
   return { id: `settings-tab-${index}`, 'aria-controls': `settings-tabpanel-${index}` };
 }
 
+// ==============================|| BRAZILIAN UF LIST ||============================== //
+
+const BRAZILIAN_UFS = [
+  { uf: 'AC', name: 'Acre' }, { uf: 'AL', name: 'Alagoas' }, { uf: 'AP', name: 'Amapá' },
+  { uf: 'AM', name: 'Amazonas' }, { uf: 'BA', name: 'Bahia' }, { uf: 'CE', name: 'Ceará' },
+  { uf: 'DF', name: 'Distrito Federal' }, { uf: 'ES', name: 'Espírito Santo' }, { uf: 'GO', name: 'Goiás' },
+  { uf: 'MA', name: 'Maranhão' }, { uf: 'MT', name: 'Mato Grosso' }, { uf: 'MS', name: 'Mato Grosso do Sul' },
+  { uf: 'MG', name: 'Minas Gerais' }, { uf: 'PA', name: 'Pará' }, { uf: 'PB', name: 'Paraíba' },
+  { uf: 'PR', name: 'Paraná' }, { uf: 'PE', name: 'Pernambuco' }, { uf: 'PI', name: 'Piauí' },
+  { uf: 'RJ', name: 'Rio de Janeiro' }, { uf: 'RN', name: 'Rio Grande do Norte' },
+  { uf: 'RS', name: 'Rio Grande do Sul' }, { uf: 'RO', name: 'Rondônia' }, { uf: 'RR', name: 'Roraima' },
+  { uf: 'SC', name: 'Santa Catarina' }, { uf: 'SP', name: 'São Paulo' }, { uf: 'SE', name: 'Sergipe' },
+  { uf: 'TO', name: 'Tocantins' }
+];
+
+// ==============================|| CITY AUTOCOMPLETE ||============================== //
+
+function CityAutocomplete({ value, uf, onChange }) {
+  const [options, setOptions] = useState([]);
+  const [loading, setLoading] = useState(false);
+  const [inputValue, setInputValue] = useState(value || '');
+
+  useEffect(() => {
+    if (!uf) { setOptions([]); return; }
+    let cancelled = false;
+    const fetchCities = async () => {
+      setLoading(true);
+      try {
+        const res = await fetch(`https://servicodados.ibge.gov.br/api/v1/localidades/estados/${uf}/municipios?orderBy=nome`);
+        const data = await res.json();
+        if (!cancelled) setOptions(data.map(c => c.nome));
+      } catch { if (!cancelled) setOptions([]); }
+      finally { if (!cancelled) setLoading(false); }
+    };
+    fetchCities();
+    return () => { cancelled = true; };
+  }, [uf]);
+
+  return (
+    <Autocomplete
+      freeSolo size="small" sx={{ flex: 1 }}
+      options={options} loading={loading}
+      value={value || null}
+      inputValue={inputValue}
+      onInputChange={(_, v) => setInputValue(v)}
+      onChange={(_, v) => onChange(v || '')}
+      onBlur={() => { if (inputValue && inputValue !== value) onChange(inputValue); }}
+      noOptionsText={uf ? 'Nenhuma cidade encontrada' : 'Selecione o estado primeiro'}
+      loadingText="Buscando cidades..."
+      renderInput={(params) => (
+        <TextField {...params} label="Cidade de Atuação"
+          slotProps={{ input: { ...params.InputProps, endAdornment: (<>{loading ? <CircularProgress size={16} /> : null}{params.InputProps.endAdornment}</>) } }}
+        />
+      )}
+    />
+  );
+}
+
 // ==============================|| SETTINGS - OPTIONS TAB ||============================== //
 
 const OptionsTab = ({ settings, onChange, isSuper, onTestTTS, testingTTS }) => (
   <SubCard title="Configurações de Atendimento">
     <Stack sx={{ gap: 3 }}>
+      {/* Perfil Político */}
+      <Typography variant="h5" component="span" sx={{ ...titleSX, textTransform: 'uppercase' }}>
+        🏛️ Perfil Político
+      </Typography>
+      <Stack spacing={2}>
+        <Stack direction={{ xs: 'column', sm: 'row' }} spacing={2}>
+          <FormControl size="small" sx={{ minWidth: 200 }}>
+            <InputLabel>Tipo de Mandato</InputLabel>
+            <Select value={settings.mandateType || ''} label="Tipo de Mandato" onChange={(e) => onChange('mandateType', e.target.value)}>
+              <MenuItem value="">Selecione</MenuItem>
+              <MenuItem value="vereador">Vereador(a)</MenuItem>
+              <MenuItem value="prefeito">Prefeito(a)</MenuItem>
+              <MenuItem value="deputado_estadual">Deputado(a) Estadual</MenuItem>
+              <MenuItem value="deputado_federal">Deputado(a) Federal</MenuItem>
+              <MenuItem value="senador">Senador(a)</MenuItem>
+              <MenuItem value="governador">Governador(a)</MenuItem>
+            </Select>
+          </FormControl>
+          <TextField size="small" label="Nome Completo" value={settings.politicianName || ''} onChange={(e) => onChange('politicianName', e.target.value)} sx={{ flex: 1 }} />
+        </Stack>
+        <Stack direction={{ xs: 'column', sm: 'row' }} spacing={2}>
+          <TextField size="small" label="Nome Político" value={settings.politicianAlias || ''} onChange={(e) => onChange('politicianAlias', e.target.value)} sx={{ flex: 1 }} />
+          <TextField size="small" label="Partido" value={settings.politicalParty || ''} onChange={(e) => onChange('politicalParty', e.target.value)} sx={{ minWidth: 120 }} />
+          <FormControl size="small" sx={{ minWidth: 160 }}>
+            <InputLabel>Estado Civil</InputLabel>
+            <Select value={settings.politicianMaritalStatus || ''} label="Estado Civil" onChange={(e) => onChange('politicianMaritalStatus', e.target.value)}>
+              <MenuItem value="">Selecione</MenuItem>
+              <MenuItem value="solteiro">Solteiro(a)</MenuItem>
+              <MenuItem value="casado">Casado(a)</MenuItem>
+              <MenuItem value="divorciado">Divorciado(a)</MenuItem>
+              <MenuItem value="viuvo">Viúvo(a)</MenuItem>
+              <MenuItem value="uniao_estavel">União Estável</MenuItem>
+            </Select>
+          </FormControl>
+        </Stack>
+        <Stack direction={{ xs: 'column', sm: 'row' }} spacing={2}>
+          <TextField size="small" label="E-mail" type="email" value={settings.politicianEmail || ''} onChange={(e) => onChange('politicianEmail', e.target.value)} sx={{ flex: 1 }} />
+          <TextField size="small" label="Telefone" value={settings.politicianPhone || ''} onChange={(e) => onChange('politicianPhone', e.target.value)} sx={{ minWidth: 180 }} />
+        </Stack>
+        <Stack direction={{ xs: 'column', sm: 'row' }} spacing={2}>
+          <CityAutocomplete value={settings.politicianCity || ''} uf={settings.politicianState || ''} onChange={(v) => onChange('politicianCity', v)} />
+          <FormControl size="small" sx={{ minWidth: 160 }}>
+            <InputLabel>Estado</InputLabel>
+            <Select value={settings.politicianState || ''} label="Estado" onChange={(e) => onChange('politicianState', e.target.value)}>
+              <MenuItem value="">Selecione</MenuItem>
+              {BRAZILIAN_UFS.map(s => <MenuItem key={s.uf} value={s.uf}>{s.uf} - {s.name}</MenuItem>)}
+            </Select>
+          </FormControl>
+        </Stack>
+      </Stack>
+      <Divider />
       {/* Super Admin Only */}
       {isSuper && (
         <>
@@ -803,11 +915,14 @@ const CompaniesTab = () => {
       setFormData({
         id: company.id, name: company.name || '', email: company.email || '', phone: company.phone || '',
         document: company.document || '', planId: company.planId || '', status: company.status !== false,
-        dueDate: company.dueDate ? company.dueDate.split('T')[0] : '', recurrence: company.recurrence || '', password: ''
+        dueDate: company.dueDate ? company.dueDate.split('T')[0] : '', recurrence: company.recurrence || '', password: '',
+        street: company.street || '', addressNumber: company.addressNumber || '', complement: company.complement || '',
+        neighborhood: company.neighborhood || '', city: company.city || '', state: company.state || '', cep: company.cep || ''
       });
       setSelectedCompany(company);
     } else {
-      setFormData({ name: '', email: '', phone: '', document: '', planId: '', status: true, dueDate: '', recurrence: '', password: '' });
+      setFormData({ name: '', email: '', phone: '', document: '', planId: '', status: true, dueDate: '', recurrence: '', password: '',
+        street: '', addressNumber: '', complement: '', neighborhood: '', city: '', state: '', cep: '' });
       setSelectedCompany(null);
     }
     setModalOpen(true);
@@ -815,15 +930,32 @@ const CompaniesTab = () => {
 
   const handleSave = async () => {
     try {
+      const payload = { ...formData };
+      // Remove empty optional fields to avoid backend issues
+      ['street', 'addressNumber', 'complement', 'neighborhood', 'city', 'state', 'cep'].forEach(key => {
+        if (payload[key] === '') delete payload[key];
+      });
+      // Don't send empty email/password
+      if (!payload.email) delete payload.email;
+      if (!payload.password) delete payload.password;
+      // Don't send empty date (PostgreSQL rejects empty string for timestamp)
+      if (!payload.dueDate) delete payload.dueDate;
+      // Don't send empty planId (PostgreSQL rejects empty string for integer)
+      if (!payload.planId && payload.planId !== 0) delete payload.planId;
+      // Don't send empty recurrence
+      if (!payload.recurrence) delete payload.recurrence;
+
       if (selectedCompany) {
-        await api.put(`/companies/${selectedCompany.id}`, formData);
+        await api.put(`/companies/${selectedCompany.id}`, payload);
       } else {
-        await api.post('/companies/', formData);
+        await api.post('/companies/', payload);
       }
       setModalOpen(false);
       fetchData();
     } catch (err) {
       console.error('Error saving company:', err);
+      console.error('Response data:', err.response?.data);
+      alert(err.response?.data?.error || err.response?.data?.message || err.message || 'Erro ao salvar empresa');
     }
   };
 
@@ -1064,6 +1196,22 @@ const CompaniesTab = () => {
               </FormControl>
             </Stack>
             <TextField fullWidth label="Senha" type="password" value={formData.password} onChange={(e) => setFormData({ ...formData, password: e.target.value })} size="small" helperText="Deixe vazio para manter a senha atual" disabled={String(selectedCompany?.id) === '1'} />
+
+            {/* Endereço */}
+            <Typography variant="subtitle2" color="text.secondary" sx={{ mt: 1 }}>Endereço</Typography>
+            <Stack direction={{ xs: 'column', sm: 'row' }} spacing={2}>
+              <TextField fullWidth label="Rua" value={formData.street} onChange={(e) => setFormData({ ...formData, street: e.target.value })} size="small" sx={{ flex: 3 }} />
+              <TextField label="Número" value={formData.addressNumber} onChange={(e) => setFormData({ ...formData, addressNumber: e.target.value })} size="small" sx={{ flex: 1, minWidth: 100 }} />
+            </Stack>
+            <Stack direction={{ xs: 'column', sm: 'row' }} spacing={2}>
+              <TextField fullWidth label="Complemento" value={formData.complement} onChange={(e) => setFormData({ ...formData, complement: e.target.value })} size="small" />
+              <TextField fullWidth label="Bairro" value={formData.neighborhood} onChange={(e) => setFormData({ ...formData, neighborhood: e.target.value })} size="small" />
+            </Stack>
+            <Stack direction={{ xs: 'column', sm: 'row' }} spacing={2}>
+              <TextField fullWidth label="Cidade" value={formData.city} onChange={(e) => setFormData({ ...formData, city: e.target.value })} size="small" />
+              <TextField label="Estado" value={formData.state} onChange={(e) => setFormData({ ...formData, state: e.target.value })} size="small" sx={{ minWidth: 120 }} />
+              <TextField label="CEP" value={formData.cep} onChange={(e) => setFormData({ ...formData, cep: e.target.value })} size="small" sx={{ minWidth: 130 }} />
+            </Stack>
           </Stack>
         </DialogContent>
         <DialogActions>
@@ -2348,7 +2496,8 @@ export default function HelpChatSettings() {
     { label: 'Empresas', icon: <BusinessTwoToneIcon sx={{ fontSize: '1.3rem' }} />, show: isSuper },
     { label: 'Planos', icon: <MonetizationOnTwoToneIcon sx={{ fontSize: '1.3rem' }} />, show: isSuper },
     { label: 'Ajuda', icon: <HelpTwoToneIcon sx={{ fontSize: '1.3rem' }} />, show: isSuper },
-    { label: 'Whitelabel', icon: <PaletteTwoToneIcon sx={{ fontSize: '1.3rem' }} />, show: isSuper }
+    { label: 'Whitelabel', icon: <PaletteTwoToneIcon sx={{ fontSize: '1.3rem' }} />, show: isSuper },
+    { label: 'Email / SMTP', icon: <EmailTwoToneIcon sx={{ fontSize: '1.3rem' }} />, show: true }
   ].filter(tab => tab.show);
 
   const fetchSettings = useCallback(async () => {
@@ -2363,7 +2512,16 @@ export default function HelpChatSettings() {
       setSettings({
         ...(settingsRes.data || {}),
         ttsProvider: companyData.ttsProvider || 'disabled',
-        ttsConfig: companyData.ttsConfig || {}
+        ttsConfig: companyData.ttsConfig || {},
+        mandateType: companyData.mandateType || '',
+        politicianName: companyData.politicianName || '',
+        politicalParty: companyData.politicalParty || '',
+        politicianCity: companyData.politicianCity || '',
+        politicianState: companyData.politicianState || '',
+        politicianAlias: companyData.politicianAlias || '',
+        politicianMaritalStatus: companyData.politicianMaritalStatus || '',
+        politicianEmail: companyData.politicianEmail || '',
+        politicianPhone: companyData.politicianPhone || ''
       });
     } catch (err) {
       console.error('Error fetching settings:', err);
@@ -2389,7 +2547,7 @@ export default function HelpChatSettings() {
     setSaving(true);
     try {
       // Campos que pertencem à tabela Companies (não CompaniesSettings)
-      const companyFields = ['ttsProvider', 'ttsConfig'];
+      const companyFields = ['ttsProvider', 'ttsConfig', 'mandateType', 'politicianName', 'politicalParty', 'politicianCity', 'politicianState', 'politicianAlias', 'politicianMaritalStatus', 'politicianEmail', 'politicianPhone'];
 
       // Salvar configurações TTS via endpoint de Company
       const ttsData = {};
@@ -2398,6 +2556,38 @@ export default function HelpChatSettings() {
       });
       if (Object.keys(ttsData).length > 0) {
         await api.put(`/companies/${user.companyId}`, ttsData);
+      }
+
+      // Sincronizar Perfil Político com Área de Operação do Mapa
+      if (settings.politicianCity || settings.politicianState || settings.mandateType) {
+        try {
+          // Converter nome do estado para UF
+          const stateToUF = {
+            'acre': 'AC', 'alagoas': 'AL', 'amapá': 'AP', 'amazonas': 'AM', 'bahia': 'BA',
+            'ceará': 'CE', 'distrito federal': 'DF', 'espírito santo': 'ES', 'goiás': 'GO',
+            'maranhão': 'MA', 'mato grosso': 'MT', 'mato grosso do sul': 'MS', 'minas gerais': 'MG',
+            'pará': 'PA', 'paraíba': 'PB', 'paraná': 'PR', 'pernambuco': 'PE', 'piauí': 'PI',
+            'rio de janeiro': 'RJ', 'rio grande do norte': 'RN', 'rio grande do sul': 'RS',
+            'rondônia': 'RO', 'roraima': 'RR', 'santa catarina': 'SC', 'são paulo': 'SP',
+            'sergipe': 'SE', 'tocantins': 'TO',
+            'ac': 'AC', 'al': 'AL', 'ap': 'AP', 'am': 'AM', 'ba': 'BA', 'ce': 'CE', 'df': 'DF',
+            'es': 'ES', 'go': 'GO', 'ma': 'MA', 'mt': 'MT', 'ms': 'MS', 'mg': 'MG', 'pa': 'PA',
+            'pb': 'PB', 'pr': 'PR', 'pe': 'PE', 'pi': 'PI', 'rj': 'RJ', 'rn': 'RN', 'rs': 'RS',
+            'ro': 'RO', 'rr': 'RR', 'sc': 'SC', 'sp': 'SP', 'se': 'SE', 'to': 'TO'
+          };
+          const uf = stateToUF[(settings.politicianState || '').toLowerCase().trim()] || settings.politicianState;
+          // Map mandateType to valid politicalRole (governador maps to deputado_estadual scope)
+          const roleMap = { governador: 'deputado_estadual' };
+          const role = roleMap[settings.mandateType] || settings.mandateType;
+
+          await api.put('/geo-kpis/area-of-operation', {
+            politicalRole: role || null,
+            operationState: uf || null,
+            operationCity: settings.politicianCity || null
+          });
+        } catch (syncErr) {
+          console.warn('Sync area of operation:', syncErr.message);
+        }
       }
 
       // Colunas válidas do CompaniesSettings (whitelist)
@@ -2480,6 +2670,7 @@ export default function HelpChatSettings() {
       case 'Planos': return <PlansTab />;
       case 'Ajuda': return <HelpsTab />;
       case 'Whitelabel': return <WhitelabelTab />;
+      case 'Email / SMTP': return <SmtpSettingsTab settings={settings} onChange={handleChange} />;
       default: return null;
     }
   };

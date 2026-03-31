@@ -1,0 +1,170 @@
+# Ambiente de Desenvolvimento Local — Helpchat
+# Uso: docker compose -f docker-compose.local.yml up -d --build
+#
+# ATENÇÃO: Este arquivo é EXCLUSIVO para desenvolvimento local.
+#          NÃO altere o docker-compose.yml de produção.
+
+x-logging: &default-logging
+  driver: "json-file"
+  options:
+    max-size: "10m"
+    max-file: "3"
+
+services:
+  # ─── Infraestrutura ─────────────────────────────────────────────────────────
+
+  onticket-postgres:
+    image: postgis/postgis:16-3.4
+    container_name: onticket-postgres
+    restart: unless-stopped
+    shm_size: 128mb
+    entrypoint: docker-entrypoint.sh
+    command:
+      [
+        postgres,
+        --max_connections=200,
+        --wal_level=minimal,
+        --max_wal_senders=0,
+        --port=5432,
+        --shared_preload_libraries=pg_stat_statements,
+        --work_mem=8MB,
+        --effective_cache_size=512MB,
+        --maintenance_work_mem=64MB,
+        --checkpoint_completion_target=0.9,
+        --wal_buffers=16MB,
+        --default_statistics_target=100,
+      ]
+    environment:
+      - POSTGRES_PASSWORD=${DB_PASS:-123456}
+      - POSTGRES_USER=${DB_USER:-onticket}
+      - POSTGRES_DB=${DB_NAME:-onticket}
+      - POSTGRES_INITDB_ARGS=--auth-host=md5 --encoding=UTF8 --locale=C
+      - PGUSER=${DB_USER:-onticket}
+      - PGDATABASE=${DB_NAME:-onticket}
+      - PGPASSWORD=${DB_PASS:-123456}
+      - PGPORT=5432
+      - PGTZ=America/Sao_Paulo
+      - TZ=America/Sao_Paulo
+      - LANG=C.UTF-8
+      - LC_ALL=C.UTF-8
+    volumes:
+      - postgres_volume:/var/lib/postgresql/data
+    ports:
+      - "5432:5432"
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${DB_USER:-onticket} -d ${DB_NAME:-onticket} -h localhost"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 30s
+    logging: *default-logging
+
+  onticket-pgbouncer:
+    image: edoburu/pgbouncer
+    container_name: onticket-pgbouncer
+    restart: unless-stopped
+    ports:
+      - "6432:6432"
+    environment:
+      - DB_USER=${DB_USER:-onticket}
+      - DB_PASSWORD=${DB_PASS:-123456}
+      - TZ=America/Sao_Paulo
+    volumes:
+      - ./config/pgbouncer/pgbouncer.ini:/etc/pgbouncer/pgbouncer.ini:ro
+      - ./config/pgbouncer/userlist.txt:/etc/pgbouncer/userlist.txt:ro
+    depends_on:
+      onticket-postgres:
+        condition: service_healthy
+    logging: *default-logging
+
+  onticket-dragonfly:
+    image: docker.dragonflydb.io/dragonflydb/dragonfly:latest
+    container_name: onticket-dragonfly
+    restart: unless-stopped
+    command: [
+      "--requirepass", "${REDIS_PASSWORD:-123456}",
+      "--dir", "/data",
+      "--maxmemory", "${DRAGONFLY_MAXMEMORY:-1gb}",
+      "--proactor_threads", "${DRAGONFLY_THREADS:-4}",
+      "--maxclients", "10000",
+      "--tcp_keepalive", "300",
+      "--timeout", "0",
+      "--notify_keyspace_events", "Ex",
+      "--cache_mode", "false"
+    ]
+    environment:
+      - REDIS_PASSWORD=${REDIS_PASSWORD:-123456}
+      - TZ=America/Sao_Paulo
+    volumes:
+      - dragonfly_volume:/data
+    ports:
+      - "6379:6379"
+    healthcheck:
+      test: ["CMD-SHELL", "redis-cli -a ${REDIS_PASSWORD:-123456} ping | grep PONG"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    ulimits:
+      nofile:
+        soft: 50000
+        hard: 100000
+    logging: *default-logging
+
+  onticket-rabbitmq:
+    image: rabbitmq:3.13-management
+    container_name: onticket-rabbitmq
+    restart: unless-stopped
+    environment:
+      - RABBITMQ_DEFAULT_USER=${RABBITMQ_USER:-admin}
+      - RABBITMQ_DEFAULT_PASS=${RABBITMQ_PASS:-123456}
+      - TZ=America/Sao_Paulo
+    volumes:
+      - ./config/rabbitmq/rabbitmq.conf:/etc/rabbitmq/rabbitmq.conf:ro
+      - rabbitmq_volume:/var/lib/rabbitmq
+    ports:
+      - "5672:5672"
+      - "15672:15672"
+    healthcheck:
+      test: ["CMD", "rabbitmqctl", "status"]
+      interval: 30s
+      timeout: 10s
+      retries: 5
+      start_period: 30s
+    ulimits:
+      nofile:
+        soft: 65536
+        hard: 65536
+    logging: *default-logging
+
+  # ─── Serviços da Aplicação ───────────────────────────────────────────────────
+  # NOTA: backend, frontend e frontend-berry rodam localmente via npm (não Docker)
+  # Ver DEV_SETUP.md para instruções de como iniciar cada serviço
+
+  whatsmeow-service:
+    build:
+      context: ./whatsmeow-service
+      dockerfile: Dockerfile
+    container_name: whatsmeow-service
+    restart: unless-stopped
+    environment:
+      # Conecta direto ao postgres (não via pgbouncer — conexões persistentes longas)
+      - DATABASE_URL=postgres://${DB_USER:-onticket}:${DB_PASS:-123456}@onticket-postgres:5432/${DB_NAME:-onticket}?sslmode=disable
+      - API_KEY=${WHATSMEOW_API_KEY:-whatsmeow-secret-key-123}
+      - PORT=8080
+      - LOG_LEVEL=info
+      - WHATSAPP_SESSION_DIR=/app/sessions
+      - TZ=America/Sao_Paulo
+    ports:
+      - "8081:8080"
+    depends_on:
+      onticket-postgres:
+        condition: service_healthy
+    volumes:
+      - whatsmeow_sessions:/app/sessions
+    logging: *default-logging
+
+volumes:
+  postgres_volume:
+  dragonfly_volume:
+  rabbitmq_volume:
+  whatsmeow_sessions:

@@ -4,44 +4,45 @@ import { useState } from 'react';
 // material-ui
 import Stack from '@mui/material/Stack';
 import Typography from '@mui/material/Typography';
-import Box from '@mui/material/Box';
 
 // third party
-import { RMap, RMarker, RPopup, RNavigationControl, markerPopupOffset } from 'maplibre-react-components';
+import { MapContainer, TileLayer, Marker, Popup } from 'react-leaflet';
+import L from 'leaflet';
 
 // project imports
 import SubCard from 'ui-component/cards/SubCard';
-import osm_bright from './map-data/osm_bright.json';
 
-// ==============================|| MAPLIBRE - MARKERS AND POPUP ||============================== //
+// Fix default marker icon for Leaflet + bundlers
+delete L.Icon.Default.prototype._getIconUrl;
+L.Icon.Default.mergeOptions({
+  iconRetinaUrl: 'https://unpkg.com/leaflet@1.9.4/dist/images/marker-icon-2x.png',
+  iconUrl: 'https://unpkg.com/leaflet@1.9.4/dist/images/marker-icon.png',
+  shadowUrl: 'https://unpkg.com/leaflet@1.9.4/dist/images/marker-shadow.png'
+});
+
+// ==============================|| LEAFLET - MARKERS AND POPUP ||============================== //
 
 export default function MarkersPopups({ data }) {
   const [popupInfo, setPopupInfo] = useState(null);
 
   return (
-    <RMap initialZoom={3.5} initialCenter={[78.96, 20.59]} mapStyle={osm_bright}>
-      <RNavigationControl position="top-left" />
+    <MapContainer center={[20.59, 78.96]} zoom={3} style={{ height: '100%', width: '100%' }}>
+      <TileLayer
+        url="https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png"
+        attribution='&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors'
+      />
       {data.map((city, index) => (
-        <RMarker
+        <Marker
           key={`marker-${index}`}
-          latitude={city.latlng[0]}
-          longitude={city.latlng[1]}
-          onClick={(event) => {
-            event.stopPropagation();
-            setPopupInfo(city);
+          position={[city.latlng[0], city.latlng[1]]}
+          eventHandlers={{
+            click: () => setPopupInfo(city)
           }}
-        >
-          <Box sx={{ cursor: 'pointer', width: 20, height: 20, backgroundColor: 'secondary.main', borderRadius: '50%' }} />
-        </RMarker>
+        />
       ))}
 
       {popupInfo && (
-        <RPopup
-          longitude={popupInfo.latlng[1]}
-          latitude={popupInfo.latlng[0]}
-          offset={markerPopupOffset}
-          onMapClick={() => setPopupInfo(null)}
-        >
+        <Popup position={[popupInfo.latlng[0], popupInfo.latlng[1]]} onClose={() => setPopupInfo(null)}>
           <SubCard title={popupInfo.name}>
             <Stack>
               <Stack direction="row" sx={{ gap: 1, alignItems: 'center' }}>
@@ -62,9 +63,9 @@ export default function MarkersPopups({ data }) {
               </Stack>
             </Stack>
           </SubCard>
-        </RPopup>
+        </Popup>
       )}
-    </RMap>
+    </MapContainer>
   );
 }
 

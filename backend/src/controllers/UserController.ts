@@ -153,9 +153,10 @@ export const store = async (req: Request, res: Response): Promise<Response> => {
 
     try {
       const _email = {
+        companyId: user.id,
         to: email,
         subject: `Login e senha da Empresa ${companyName}`,
-        text: `Olá ${name}, este é um email sobre o cadastro da ${companyName}!<br><br>
+        html: `Olá ${name}, este é um email sobre o cadastro da ${companyName}!<br><br>
         Segue os dados da sua empresa:<br><br>Nome: ${companyName}<br>Email: ${email}<br>Senha: ${password}<br>Data Vencimento Trial: ${dateToClient(
           date
         )}`

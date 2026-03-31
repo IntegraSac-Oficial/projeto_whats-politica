@@ -1,5 +1,6 @@
 import { useState, useEffect } from 'react';
 import PropTypes from 'prop-types';
+import { useNavigate } from 'react-router-dom';
 
 // material-ui
 import { useColorScheme, useTheme } from '@mui/material/styles';
@@ -92,6 +93,7 @@ export default function TicketDrawer({
   const theme = useTheme();
   const { colorScheme } = useColorScheme();
   const { user } = useAuth();
+  const navigate = useNavigate();
   const {
     state: { borderRadius }
   } = useConfig();
@@ -156,7 +158,7 @@ export default function TicketDrawer({
   ];
 
   const handleNewTicket = () => {
-    setNewTicketModalOpen(true);
+    navigate('/helpchat/tickets/new');
   };
 
   const handleToggleSearch = () => {

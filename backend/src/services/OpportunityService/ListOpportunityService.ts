@@ -2,6 +2,7 @@ import { Op, Sequelize } from "sequelize";
 import Opportunity from "../../models/Opportunity";
 import Contact from "../../models/Contact";
 import User from "../../models/User";
+import Tag from "../../models/Tag";
 import PipelineStage from "../../models/PipelineStage";
 import Pipeline from "../../models/Pipeline";
 import Ticket from "../../models/Ticket";
@@ -143,7 +144,16 @@ const ListOpportunityService = async (data: Request): Promise<Response> => {
       {
         model: Contact,
         as: "contact",
-        attributes: ["id", "name", "number", "email", "profilePicUrl"]
+        attributes: ["id", "name", "number", "email", "profilePicUrl"],
+        include: [
+          {
+            model: Tag,
+            as: "tags",
+            attributes: ["id", "name", "color"],
+            through: { attributes: [] },
+            required: false
+          }
+        ]
       },
       {
         model: User,
@@ -187,7 +197,7 @@ const ListOpportunityService = async (data: Request): Promise<Response> => {
     ],
     limit,
     offset,
-    order: [[orderBy, order]]
+    order: [[orderBy, order], ["position", "ASC"]]
   });
 
   const hasMore = count > offset + records.length;

@@ -130,6 +130,12 @@ class Campaign extends Model<Campaign> {
 
   @Column({ defaultValue: 0 })
   currentBatch: number;
+
+  @Column({ defaultValue: "whatsapp" })
+  channel: string;
+
+  @Column
+  emailSubject: string;
 }
 
 export default Campaign;

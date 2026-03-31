@@ -1,5 +1,6 @@
 import { useState, useEffect, useRef, useCallback } from 'react';
 import PropTypes from 'prop-types';
+import { useNavigate } from 'react-router-dom';
 import Box from '@mui/material/Box';
 import Stack from '@mui/material/Stack';
 import Typography from '@mui/material/Typography';
@@ -27,7 +28,6 @@ import TransferTicketModal from './TransferTicketModal';
 import ResolveTicketModal from './ResolveTicketModal';
 import TicketHistoryModal from './TicketHistoryModal';
 import ExportPdfModal from './ExportPdfModal';
-import CreateOpportunityModal from './CreateOpportunityModal';
 import SendVideoLinkModal from './SendVideoLinkModal';
 import SendContactModal from './SendContactModal';
 import CameraModal from './CameraModal';
@@ -48,7 +48,7 @@ import ImageIcon from '@mui/icons-material/Image';
 import VideocamIcon from '@mui/icons-material/Videocam';
 import AudiotrackIcon from '@mui/icons-material/Audiotrack';
 import InsertDriveFileIcon from '@mui/icons-material/InsertDriveFile';
-import { IconPhoto, IconCamera, IconFileText, IconUser, IconVideo, IconShoppingCart, IconReceipt, IconTrendingUp, IconFileExport, IconHistory, IconSearch, IconTag, IconChevronUp, IconChevronDown, IconX, IconArrowLeft, IconPaperclip, IconPinned, IconPinnedOff } from '@tabler/icons-react';
+import { IconPhoto, IconCamera, IconFileText, IconUser, IconVideo, IconShoppingCart, IconReceipt, IconFileExport, IconHistory, IconSearch, IconTag, IconChevronUp, IconChevronDown, IconX, IconArrowLeft, IconPaperclip, IconPinned, IconPinnedOff, IconEdit, IconUserPlus } from '@tabler/icons-react';
 import api from 'services/api';
 import { resolveContactAvatar } from 'utils/avatar';
 import { getContrastText } from 'utils/colorUtils';
@@ -56,6 +56,7 @@ import { getContrastText } from 'utils/colorUtils';
 // ==============================|| TICKET CHAT (Orchestrator) ||============================== //
 export default function TicketChat({ ticket, onDrawerToggle, onToggleContactInfo, showContactInfo, onAcceptTicket, isMobile = false, onMobileBack }) {
   const { user, socket } = useAuth();
+  const navigate = useNavigate();
   const { hideNumber, maskPhone } = useLgpdSettings();
   const messagesEndRef = useRef(null);
   const fileInputRef = useRef(null);
@@ -68,7 +69,6 @@ export default function TicketChat({ ticket, onDrawerToggle, onToggleContactInfo
   const [resolveModalOpen, setResolveModalOpen] = useState(false);
   const [historyModalOpen, setHistoryModalOpen] = useState(false);
   const [exportPdfModalOpen, setExportPdfModalOpen] = useState(false);
-  const [opportunityModalOpen, setOpportunityModalOpen] = useState(false);
   const [videoLinkModalOpen, setVideoLinkModalOpen] = useState(false);
   const [sendContactModalOpen, setSendContactModalOpen] = useState(false);
   const [cameraModalOpen, setCameraModalOpen] = useState(false);
@@ -92,13 +92,13 @@ export default function TicketChat({ ticket, onDrawerToggle, onToggleContactInfo
   const dragCounter = useRef(0);
   const [textCorrectorEnabled, setTextCorrectorEnabled] = useState(false);
   const [signMessageEnabled, setSignMessageEnabled] = useState(false);
-  const [showPipeline, setShowPipeline] = useState(false);
   const [chatSearchOpen, setChatSearchOpen] = useState(false);
   const [tagsAnchorEl, setTagsAnchorEl] = useState(null);
   const [availableTags, setAvailableTags] = useState([]);
   const contact = ticket?.contact || {};
   const [contactTags, setContactTags] = useState(contact?.tags || []);
   const [isPinned, setIsPinned] = useState(false);
+  const [contactComplete, setContactComplete] = useState(true);
   const scrollToBottom = useCallback(() => { messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' }); }, []);
   useEffect(() => {
     if (!user?.companyId) return;
@@ -118,11 +118,6 @@ export default function TicketChat({ ticket, onDrawerToggle, onToggleContactInfo
         const sendSignMessageSetting = settingsArr.find?.(s => s.key === 'sendSignMessage');
         const signEnabled = sendSignMessageSetting ? sendSignMessageSetting.value === 'enabled' : settings.sendSignMessage === 'enabled';
         setSignMessageEnabled(signEnabled);
-        if (planData.usePipeline) {
-          if (user?.profile === 'admin' || user?.allowPipeline === 'enabled') {
-            setShowPipeline(true);
-          }
-        }
       } catch (err) { console.error('Error checking text corrector:', err); }
     })();
   }, [user?.companyId]);
@@ -144,6 +139,21 @@ export default function TicketChat({ ticket, onDrawerToggle, onToggleContactInfo
     };
     fetchContactTags();
   }, [contact?.id]);
+
+  // Check if contact profile is complete
+  useEffect(() => {
+    if (!contact?.id) return;
+    const checkContactComplete = async () => {
+      try {
+        const { data } = await api.get(`/contacts/${contact.id}`);
+        const requiredFields = ['name', 'number', 'email', 'cpf', 'birthDate', 'gender', 'cep', 'street', 'neighborhood', 'city', 'state'];
+        const isComplete = requiredFields.every(f => data[f] && String(data[f]).trim() !== '');
+        setContactComplete(isComplete);
+      } catch { setContactComplete(true); }
+    };
+    checkContactComplete();
+  }, [contact?.id]);
+
   // Check if ticket is pinned
   useEffect(() => {
     if (!ticket?.id) return;
@@ -444,6 +454,24 @@ export default function TicketChat({ ticket, onDrawerToggle, onToggleContactInfo
                   {isPinned ? <IconPinned size={14} stroke={1.5} /> : <IconPinnedOff size={14} stroke={1.5} />}
                 </IconButton>
               </Tooltip>
+              {!ticket?.isGroup && contact?.id && (
+                <Chip
+                  icon={contactComplete ? <IconEdit size={12} /> : <IconUserPlus size={12} />}
+                  label={contactComplete ? 'Editar' : 'Completar Cadastro'}
+                  size="small"
+                  variant={contactComplete ? 'outlined' : 'filled'}
+                  color={contactComplete ? 'default' : 'warning'}
+                  onClick={() => navigate(`/helpchat/contacts/${contact.id}/edit`)}
+                  sx={{
+                    height: 20,
+                    fontSize: '0.65rem',
+                    fontWeight: contactComplete ? 400 : 600,
+                    cursor: 'pointer',
+                    ml: 0.5,
+                    '& .MuiChip-icon': { fontSize: 12 }
+                  }}
+                />
+              )}
             </Stack>
           </Stack>
           <Stack direction="row" spacing={0} sx={{ flexShrink: 0 }}>
@@ -502,7 +530,7 @@ export default function TicketChat({ ticket, onDrawerToggle, onToggleContactInfo
         }}><ListItemIcon><CheckCircleIcon fontSize="small" /></ListItemIcon><ListItemText>Resolver</ListItemText></MenuItem>
         <MenuItem onClick={handleReturnTicket}><ListItemIcon><ReplayIcon fontSize="small" /></ListItemIcon><ListItemText>Retornar à fila</ListItemText></MenuItem>
         <MenuItem onClick={() => { setTransferModalOpen(true); handleMenuClose(); }}><ListItemIcon><SwapHorizIcon fontSize="small" /></ListItemIcon><ListItemText>Transferir</ListItemText></MenuItem>
-        {showPipeline && <MenuItem onClick={() => { setOpportunityModalOpen(true); handleMenuClose(); }}><ListItemIcon><IconTrendingUp size={20} stroke={1.5} /></ListItemIcon><ListItemText>Criar Oportunidade</ListItemText></MenuItem>}
+
         <MenuItem onClick={() => { setExportPdfModalOpen(true); handleMenuClose(); }}><ListItemIcon><IconFileExport size={20} stroke={1.5} /></ListItemIcon><ListItemText>Exportar PDF</ListItemText></MenuItem>
         <MenuItem onClick={() => { setHistoryModalOpen(true); handleMenuClose(); }}><ListItemIcon><IconHistory size={20} stroke={1.5} /></ListItemIcon><ListItemText>Logs do Ticket</ListItemText></MenuItem>
 
@@ -520,7 +548,6 @@ export default function TicketChat({ ticket, onDrawerToggle, onToggleContactInfo
       <ResolveTicketModal open={resolveModalOpen} onClose={() => setResolveModalOpen(false)} ticket={ticket} />
       <TicketHistoryModal open={historyModalOpen} onClose={() => setHistoryModalOpen(false)} ticket={ticket} />
       <ExportPdfModal open={exportPdfModalOpen} onClose={() => setExportPdfModalOpen(false)} ticket={ticket} messages={messages} />
-      <CreateOpportunityModal open={opportunityModalOpen} onClose={() => setOpportunityModalOpen(false)} ticket={ticket} />
       <SendVideoLinkModal open={videoLinkModalOpen} onClose={() => setVideoLinkModalOpen(false)} ticket={ticket} />
       <SendContactModal open={sendContactModalOpen} onClose={() => setSendContactModalOpen(false)} ticket={ticket} />
       <CameraModal open={cameraModalOpen} onClose={() => setCameraModalOpen(false)} ticket={ticket} />

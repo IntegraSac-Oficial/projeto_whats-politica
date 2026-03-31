@@ -1,13 +1,17 @@
 // third party
-import { RMap, RNavigationControl, RScaleControl } from 'maplibre-react-components';
+import { MapContainer, TileLayer, ZoomControl, ScaleControl } from 'react-leaflet';
 
-// ==============================|| MAPLIBRE - REGIONAL MAP ||============================== //
+// ==============================|| LEAFLET - REGIONAL MAP ||============================== //
 
 export default function RegionalMap() {
   return (
-    <RMap initialCenter={[72.8636084, 21.2335611]} initialZoom={1} mapStyle="https://demotiles.maplibre.org/style.json">
-      <RNavigationControl position="top-left" />
-      <RScaleControl position="bottom-left" />
-    </RMap>
+    <MapContainer center={[21.2335611, 72.8636084]} zoom={1} zoomControl={false} style={{ height: '100%', width: '100%' }}>
+      <TileLayer
+        url="https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png"
+        attribution='&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors'
+      />
+      <ZoomControl position="topleft" />
+      <ScaleControl position="bottomleft" />
+    </MapContainer>
   );
 }

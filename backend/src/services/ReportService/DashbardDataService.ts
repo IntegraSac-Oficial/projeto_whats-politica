@@ -10,6 +10,7 @@ export interface DashboardData {
   counters: {
     avgSupportTime: number;
     avgWaitTime: number;
+    contacts: number;
     supportFinished: number;
     supportHappening: number;
     supportPending: number;
@@ -170,7 +171,8 @@ export default async function DashboardDataService(
       counters as (
         select
           (select avg("supportTime") from traking where "supportTime" > 0) "avgSupportTime",
-          (select avg("waitTime") from traking where "waitTime" > 0) "avgWaitTime",        
+          (select avg("waitTime") from traking where "waitTime" > 0) "avgWaitTime",
+          (select count(id) from "Contacts" where "companyId" = ?) "contacts",
           (select count(id) from traking where finished) "supportFinished",
           (
             select count(distinct "id")
@@ -284,6 +286,7 @@ export default async function DashboardDataService(
       replacements.push(...params.queueIds);
     }
 
+    replacements.push(companyId);
     replacements.push(companyId);
     replacements.push(companyId);
     replacements.push(

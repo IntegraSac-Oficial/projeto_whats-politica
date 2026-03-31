@@ -3,6 +3,7 @@ import ShowPipelineStageService from "../services/PipelineStageService/ShowPipel
 import CreatePipelineStageService from "../services/PipelineStageService/CreatePipelineStageService";
 import UpdatePipelineStageService from "../services/PipelineStageService/UpdatePipelineStageService";
 import DeletePipelineStageService from "../services/PipelineStageService/DeletePipelineStageService";
+import ListPipelineStageContactsCountService from "../services/PipelineStageService/ListPipelineStageContactsCountService";
 
 type StoreData = {
   name: string;
@@ -84,5 +85,16 @@ export const remove = async (
   });
 
   return res.status(200).json({ message: "Estágio removido" });
+};
+
+export const contactsCount = async (
+  req: Request,
+  res: Response
+): Promise<Response> => {
+  const { companyId } = req.user;
+
+  const stages = await ListPipelineStageContactsCountService({ companyId });
+
+  return res.status(200).json(stages);
 };
 

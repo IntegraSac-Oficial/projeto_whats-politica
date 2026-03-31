@@ -3,16 +3,14 @@ import { useNavigate } from 'react-router-dom';
 import * as XLSX from 'xlsx';
 
 // material-ui
-import { useColorScheme, useTheme } from '@mui/material/styles';
+import { useColorScheme, useTheme, alpha } from '@mui/material/styles';
 import Avatar from '@mui/material/Avatar';
 import Badge from '@mui/material/Badge';
 import Box from '@mui/material/Box';
 import Button from '@mui/material/Button';
 import Chip from '@mui/material/Chip';
-import Checkbox from '@mui/material/Checkbox';
 import CircularProgress from '@mui/material/CircularProgress';
 import Collapse from '@mui/material/Collapse';
-import FormControlLabel from '@mui/material/FormControlLabel';
 import Grid from '@mui/material/Grid';
 import InputAdornment from '@mui/material/InputAdornment';
 import Menu from '@mui/material/Menu';
@@ -24,6 +22,13 @@ import ToggleButton from '@mui/material/ToggleButton';
 import ToggleButtonGroup from '@mui/material/ToggleButtonGroup';
 import Tooltip from '@mui/material/Tooltip';
 import Typography from '@mui/material/Typography';
+import Table from '@mui/material/Table';
+import TableBody from '@mui/material/TableBody';
+import TableContainer from '@mui/material/TableContainer';
+import Dialog from '@mui/material/Dialog';
+import DialogTitle from '@mui/material/DialogTitle';
+import DialogContent from '@mui/material/DialogContent';
+import DialogActions from '@mui/material/DialogActions';
 
 // project imports
 import MainCard from 'ui-component/cards/MainCard';
@@ -32,7 +37,7 @@ import useConfig from 'hooks/useConfig';
 import { gridSpacing } from 'store/constant';
 import api from 'services/api';
 import ContactCard from './ContactCard';
-import ContactList from './ContactList';
+import ContactList, { ContactListHeader } from './ContactList';
 import ContactDetails from './ContactDetails';
 import ContactModal from './ContactModal';
 import AssignTagsModal from './AssignTagsModal';
@@ -43,7 +48,8 @@ import NewTicketModal from '../tickets/NewTicketModal';
 import {
   IconSearch, IconPlus, IconUpload, IconDownload,
   IconList, IconLayoutGrid, IconTag, IconX,
-  IconRefresh, IconFileSpreadsheet, IconTags, IconListDetails
+  IconRefresh, IconFileSpreadsheet, IconTags, IconListDetails, IconTrash,
+  IconUsers, IconUserCheck, IconUserOff
 } from '@tabler/icons-react';
 
 // ==============================|| CONTACTS PAGE ||============================== //
@@ -55,7 +61,7 @@ export default function ContactsPage() {
   const navigate = useNavigate();
 
   // View mode
-  const [viewMode, setViewMode] = useState('card');
+  const [viewMode, setViewMode] = useState('list');
 
   // Contacts data
   const [contacts, setContacts] = useState([]);
@@ -96,6 +102,9 @@ export default function ContactsPage() {
   // New ticket modal
   const [newTicketModalOpen, setNewTicketModalOpen] = useState(false);
   const [ticketContact, setTicketContact] = useState(null);
+
+  // Delete all confirmation dialog
+  const [deleteAllDialogOpen, setDeleteAllDialogOpen] = useState(false);
 
   // Sort: letters first (A-Z), then numbers/symbols
   const sortedContacts = useMemo(() => {
@@ -162,8 +171,8 @@ export default function ContactsPage() {
     else if (ticket?.id) navigate(`/helpchat/tickets`);
   };
 
-  const handleAddContact = () => { setEditingContact(null); setContactModalOpen(true); };
-  const handleEditContact = (contact) => { setEditingContact(contact); setContactModalOpen(true); };
+  const handleAddContact = () => { navigate('/helpchat/contacts/new'); };
+  const handleEditContact = (contact) => { navigate(`/helpchat/contacts/${contact.id}/edit`); };
 
   const handleSaveContact = async () => {
     fetchContacts();
@@ -172,12 +181,29 @@ export default function ContactsPage() {
   };
 
   const handleDeleteContact = async (contactId) => {
+    if (!window.confirm('Tem certeza que deseja excluir este contato?')) return;
     try {
       await api.delete(`/contacts/${contactId}`);
       fetchContacts();
       handleClosePanel();
     } catch (err) {
       console.error('Error deleting contact:', err);
+    }
+  };
+
+  const handleDeleteAll = async () => {
+    try {
+      if (selectAll) {
+        await api.delete('/contacts-all');
+      } else {
+        await Promise.all(selectedIds.map(id => api.delete(`/contacts/${id}`)));
+      }
+      setSelectedIds([]);
+      setSelectAll(false);
+      setDeleteAllDialogOpen(false);
+      fetchContacts();
+    } catch (err) {
+      console.error('Error deleting contacts:', err);
     }
   };
 
@@ -276,22 +302,59 @@ export default function ContactsPage() {
       border={colorScheme === ThemeMode.LIGHT}
     >
       <Box sx={{ p: 2, pb: 1.5 }}>
-        <Stack spacing={1}>
+        <Stack spacing={1.5}>
+          {/* Gradient Header with Stats */}
+          <Box sx={{
+            background: `linear-gradient(135deg, ${theme.palette.primary.dark} 0%, ${theme.palette.secondary.dark} 100%)`,
+            borderRadius: 2, p: 2.5, color: '#fff', position: 'relative', overflow: 'hidden',
+            '&:after': { content: '""', position: 'absolute', width: 210, height: 210, background: 'rgba(255,255,255,0.08)', borderRadius: '50%', top: -85, right: -95, animation: 'pulse 4s ease-in-out infinite' },
+            '&:before': { content: '""', position: 'absolute', width: 210, height: 210, background: 'rgba(255,255,255,0.05)', borderRadius: '50%', bottom: -125, left: -15, opacity: 0.5, animation: 'pulse 4s ease-in-out infinite 1s' },
+            '@keyframes pulse': { '0%, 100%': { transform: 'scale(1)', opacity: 0.5 }, '50%': { transform: 'scale(1.05)', opacity: 0.8 } }
+          }}>
+            <Stack direction="row" justifyContent="space-between" alignItems="center" sx={{ position: 'relative', zIndex: 1 }}>
+              <Box>
+                <Typography variant="h2" sx={{ color: '#fff', mb: 0.5 }}>Contatos</Typography>
+                <Typography variant="body2" sx={{ color: 'rgba(255,255,255,0.7)' }}>
+                  Gerencie seus contatos e conexões
+                </Typography>
+              </Box>
+              <Stack direction="row" spacing={3}>
+                <Box sx={{ textAlign: 'center' }}>
+                  <Avatar sx={{ width: 48, height: 48, bgcolor: 'rgba(255,255,255,0.15)', mx: 'auto', mb: 0.5 }}>
+                    <IconUsers size={24} color="#fff" />
+                  </Avatar>
+                  <Typography variant="h3" sx={{ color: '#fff' }}>{totalContacts}</Typography>
+                  <Typography variant="caption" sx={{ color: 'rgba(255,255,255,0.7)' }}>Total</Typography>
+                </Box>
+                <Box sx={{ textAlign: 'center' }}>
+                  <Avatar sx={{ width: 48, height: 48, bgcolor: 'rgba(255,255,255,0.15)', mx: 'auto', mb: 0.5 }}>
+                    <IconUserCheck size={24} color="#fff" />
+                  </Avatar>
+                  <Typography variant="h3" sx={{ color: '#fff' }}>{contacts.filter(c => c.active !== false).length}</Typography>
+                  <Typography variant="caption" sx={{ color: 'rgba(255,255,255,0.7)' }}>Ativos</Typography>
+                </Box>
+                <Box sx={{ textAlign: 'center' }}>
+                  <Avatar sx={{ width: 48, height: 48, bgcolor: 'rgba(255,255,255,0.15)', mx: 'auto', mb: 0.5 }}>
+                    <IconUserOff size={24} color="#fff" />
+                  </Avatar>
+                  <Typography variant="h3" sx={{ color: '#fff' }}>{contacts.filter(c => c.active === false).length}</Typography>
+                  <Typography variant="caption" sx={{ color: 'rgba(255,255,255,0.7)' }}>Bloqueados</Typography>
+                </Box>
+              </Stack>
+            </Stack>
+          </Box>
+
           {/* Toolbar */}
           <Stack direction="row" sx={{ alignItems: 'center', justifyContent: 'space-between' }}>
             <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
-              <Typography variant="h3">Contatos</Typography>
-              <Chip label={totalContacts} size="small" color="primary" />
+              {/* Add */}
+              <Button variant="contained" size="small" startIcon={<IconPlus stroke={1.5} size={18} />} onClick={handleAddContact}
+                sx={{ bgcolor: 'rgba(255,255,255,0.9)', color: theme.palette.primary.dark, '&:hover': { bgcolor: '#fff' } }}>
+                Novo Contato
+              </Button>
             </Box>
 
             <Stack direction="row" spacing={0.5} sx={{ alignItems: 'center' }}>
-              {/* Add */}
-              <Tooltip title="Novo contato">
-                <Avatar variant="rounded" onClick={handleAddContact} sx={avatarSx()}>
-                  <IconPlus stroke={1.5} size={22} />
-                </Avatar>
-              </Tooltip>
-
               {/* Search Toggle */}
               <Tooltip title={showSearch ? 'Fechar pesquisa' : 'Pesquisar'}>
                 <Avatar variant="rounded" onClick={() => { setShowSearch(p => !p); if (showSearch) setSearchParam(''); }} sx={avatarSx(showSearch)}>
@@ -399,6 +462,9 @@ export default function ContactsPage() {
               <Button variant="contained" size="small" startIcon={<IconListDetails stroke={1.5} size={16} />} onClick={() => setAddToListModalOpen(true)}>
                 Adicionar à Lista
               </Button>
+              <Button variant="contained" size="small" color="error" startIcon={<IconTrash stroke={1.5} size={16} />} onClick={() => setDeleteAllDialogOpen(true)}>
+                {selectAll ? 'Excluir todos' : `Excluir ${selectedIds.length}`}
+              </Button>
               <Button variant="outlined" size="small" color="error" onClick={() => { setSelectedIds([]); setSelectAll(false); }}>
                 Limpar seleção
               </Button>
@@ -413,22 +479,6 @@ export default function ContactsPage() {
           {/* Main content area */}
           <Grid sx={{ display: showDetails || showEdit ? { xs: 'none', md: 'flex' } : 'flex', minWidth: 0, flex: '1 1 auto' }} size="grow">
             <Grid container spacing={gridSpacing}>
-              {/* Select all (list view) */}
-              {viewMode === 'list' && sortedContacts.length > 0 && (
-                <Grid size={12}>
-                  <FormControlLabel
-                    control={
-                      <Checkbox
-                        checked={selectAll}
-                        indeterminate={selectedIds.length > 0 && selectedIds.length < contacts.length}
-                        onChange={handleSelectAll}
-                      />
-                    }
-                    label={`Selecionar todos (${selectedIds.length} selecionados)`}
-                  />
-                </Grid>
-              )}
-
               {/* Contacts display */}
               {loading ? (
                 <Grid size={12}>
@@ -461,21 +511,29 @@ export default function ContactsPage() {
                 </Grid>
               ) : (
                 <Grid size={12}>
-                  <Grid container direction="row" spacing={0}>
-                    {sortedContacts.map((contact) => (
-                      <Grid key={contact.id} size={12}>
-                        <ContactList
-                          contact={contact}
-                          selected={selectedIds.includes(contact.id)}
-                          onSelect={() => handleSelectContact(contact.id)}
-                          onActive={() => handleStartConversation(contact)}
-                          onClick={() => handleContactClick(contact)}
-                          onEdit={() => handleEditContact(contact)}
-                          onDelete={() => handleDeleteContact(contact.id)}
-                        />
-                      </Grid>
-                    ))}
-                  </Grid>
+                  <TableContainer sx={{ width: '100%', overflowX: 'auto' }}>
+                    <Table sx={{ minWidth: 900, tableLayout: 'fixed' }}>
+                      <ContactListHeader
+                        onSelectAll={handleSelectAll}
+                        selectAll={selectAll}
+                        indeterminate={selectedIds.length > 0 && selectedIds.length < contacts.length}
+                      />
+                      <TableBody>
+                        {sortedContacts.map((contact) => (
+                          <ContactList
+                            key={contact.id}
+                            contact={contact}
+                            selected={selectedIds.includes(contact.id)}
+                            onSelect={() => handleSelectContact(contact.id)}
+                            onActive={() => handleStartConversation(contact)}
+                            onClick={() => handleContactClick(contact)}
+                            onEdit={() => handleEditContact(contact)}
+                            onDelete={() => handleDeleteContact(contact.id)}
+                          />
+                        ))}
+                      </TableBody>
+                    </Table>
+                  </TableContainer>
                 </Grid>
               )}
 
@@ -506,7 +564,7 @@ export default function ContactsPage() {
 
           {/* Edit Panel */}
           {showEdit && selectedContact && (
-            <Grid sx={{ width: 342, margin: { xs: '0 auto', md: 'initial' } }}>
+            <Grid sx={{ width: 400, margin: { xs: '0 auto', md: 'initial' } }}>
               <ContactModal
                 contact={selectedContact}
                 inline
@@ -549,6 +607,23 @@ export default function ContactsPage() {
         onCreated={handleTicketCreated}
         initialContact={ticketContact}
       />
+
+      {/* Delete Confirmation Dialog */}
+      <Dialog open={deleteAllDialogOpen} onClose={() => setDeleteAllDialogOpen(false)} maxWidth="xs" fullWidth>
+        <DialogTitle>Confirmar exclusão</DialogTitle>
+        <DialogContent>
+          <Typography>
+            {selectAll
+              ? 'Tem certeza que deseja excluir TODOS os contatos? Esta ação não pode ser desfeita.'
+              : `Tem certeza que deseja excluir ${selectedIds.length} contato(s)? Esta ação não pode ser desfeita.`
+            }
+          </Typography>
+        </DialogContent>
+        <DialogActions>
+          <Button onClick={() => setDeleteAllDialogOpen(false)}>Cancelar</Button>
+          <Button variant="contained" color="error" onClick={handleDeleteAll}>Excluir</Button>
+        </DialogActions>
+      </Dialog>
     </MainCard>
   );
 }

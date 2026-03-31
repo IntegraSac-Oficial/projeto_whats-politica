@@ -1,0 +1,244 @@
+# Implementation Plan: Relatórios Políticos
+
+## Overview
+
+Implementação incremental do módulo de Relatórios Políticos: primeiro o backend (service → controller → routes), depois o frontend (página com 9 seções, filtro de período, exportação PDF), e por fim a integração na sidebar e rotas do frontend.
+
+## Tasks
+
+- [x] 1. Criar o service de agregação do dashboard
+  - [x] 1.1 Criar `backend/src/services/PoliticalReportService/GetPoliticalReportDashboardService.ts`
+    - Recebe `companyId`, `startDate`, `endDate` como parâmetros
+    - Implementar lógica de agrupamento temporal dinâmico: se diferença ≤ 60 dias → `groupBy: "week"`, senão → `groupBy: "month"`
+    - Validar que `startDate` ≤ `endDate`, lançar erro 400 caso contrário
+    - Executar todas as 9 queries de agregação em paralelo via `Promise.all`
+    - Usar `Op.between`, `fn`, `col` do Sequelize seguindo o padrão de `GetFinancialKPIsService.ts`
+    - _Requirements: 3.2, 3.3, 3.4, 3.5, 13.1, 13.2, 13.3, 13.4, 13.5_
+  - [x] 1.2 Implementar query `contactsByPeriod`
+    - `Contact.findAll` com `GROUP BY DATE_TRUNC('week'|'month', "createdAt")` filtrado por `createdAt BETWEEN startDate AND endDate` e `companyId`
+    - Retornar `{ labels, data, groupBy }`
+    - _Requirements: 3.2, 3.3, 3.4, 3.5_
+  - [x] 1.3 Implementar query `demandsByNeighborhood`
+    - `Chamado.findAll` com JOIN em Contact, `GROUP BY Contact.neighborhood, Chamado.category`
+    - Filtrar por `status IN ('resolvido', 'concluído')` e período
+    - Chamados sem bairro agrupados em "Sem Bairro"
+    - Retornar `{ neighborhoods, categories, series }`
+    - _Requirements: 4.2, 4.3, 4.4, 4.5_
+  - [x] 1.4 Implementar query `pipelineEvolution`
+    - `OpportunityHistory.findAll` com JOIN em PipelineStage e Pipeline (`type = 'political'`)
+    - Agrupar por período e stageId, usar cor do PipelineStage
+    - Retornar `{ labels, stages: [{ name, color, data }] }`
+    - _Requirements: 5.2, 5.3, 5.4_
+  - [x] 1.5 Implementar query `activityHeatmap`
+    - Quatro queries paralelas (Visit, PoliticalEvent, TeamTask, Chamado) com JOIN em Contact
+    - Agrupar por `Contact.neighborhood`, omitir bairros sem atividade
+    - Retornar `{ neighborhoods, visits, events, tasks, demands }`
+    - _Requirements: 6.2, 6.3, 6.4, 6.6_
+  - [x] 1.6 Implementar query `leadershipRanking`
+    - `Opportunity.findAll` com JOIN em Contact e PipelineStage (`name IN ['Liderança', 'Fidelizado']`)
+    - Subqueries para contar Visit, TeamTask e PoliticalEvent por contato no período
+    - `totalScore = visits + tasks + events`, ordenar DESC, limitar a 20
+    - Retornar array de `{ contactId, contactName, stageName, visits, tasks, events, totalScore }`
+    - _Requirements: 7.2, 7.3, 7.4, 7.5, 7.6_
+  - [x] 1.7 Implementar query `zoneGoals`
+    - `ZoneGoal.findAll` com subquery para contar Contact por `zonaEleitoral`
+    - Calcular `percentage = (currentContacts / targetContacts) * 100`
+    - Retornar array de `{ zoneName, targetContacts, currentContacts, percentage }`
+    - _Requirements: 8.2, 8.3, 8.4_
+  - [x] 1.8 Implementar query `financialSummary`
+    - Reutilizar padrão de `GetFinancialKPIsService.ts`
+    - Donation com `status = 'confirmada'`, Expense com `status = 'paga'`
+    - `balance = totalDonations - totalExpenses`
+    - Agrupar por mês para `monthlyData`
+    - Retornar `{ totalDonations, totalExpenses, balance, monthlyData: { labels, donations, expenses } }`
+    - _Requirements: 9.2, 9.3, 9.4, 9.5_
+  - [x] 1.9 Implementar query `teamTasks`
+    - `TeamTask.findAll` com JOIN em User, `GROUP BY userId, status`
+    - Filtrar por `dueDate BETWEEN startDate AND endDate`
+    - Retornar array de `{ userId, userName, completed, inProgress, pending, overdue, total }`
+    - _Requirements: 10.2, 10.3, 10.4_
+  - [x] 1.10 Implementar query `eventsSummary`
+    - `PoliticalEvent.findAll` com `GROUP BY type, status`
+    - Filtrar por `startDate BETWEEN startDate AND endDate`
+    - Retornar `{ byStatus: { planned, confirmed, done, cancelled }, byType: { types, series } }`
+    - _Requirements: 11.2, 11.3, 11.4, 11.5_
+
+- [x] 2. Criar controller e rotas do backend
+  - [x] 2.1 Criar `backend/src/controllers/PoliticalReportController.ts`
+    - Exportar função `dashboard` seguindo padrão de `DonationController.ts`
+    - Extrair `startDate`, `endDate` de `req.query` e `companyId` de `req.user`
+    - Chamar `GetPoliticalReportDashboardService` e retornar JSON
+    - Tratar erros com try/catch, retornar 400 para validação e 500 para erros internos
+    - _Requirements: 13.1, 13.5_
+  - [x] 2.2 Criar `backend/src/routes/politicalReportRoutes.ts`
+    - Definir rota `GET /political-reports/dashboard` com middleware `isAuth`
+    - Seguir padrão de `donationRoutes.ts`
+    - _Requirements: 13.1, 13.6_
+  - [x] 2.3 Registrar rotas em `backend/src/routes/index.ts`
+    - Importar `politicalReportRoutes` e adicionar `routes.use(politicalReportRoutes)`
+    - _Requirements: 13.1_
+
+- [x] 3. Checkpoint — Backend completo
+  - Ensure all tests pass, ask the user if questions arise.
+  - Verificar que o endpoint `GET /political-reports/dashboard` responde corretamente com dados de teste
+
+- [x] 4. Criar a página frontend de Relatórios Políticos
+  - [x] 4.1 Criar `frontend-berry/src/views/helpchat/relatorios/index.jsx`
+    - Página principal `PoliticalReportsPage` com MainCard, título "Relatórios Políticos"
+    - State para `startDate`/`endDate` (padrão: últimos 30 dias), `loading`, `data`, `error`
+    - Chamada API `GET /political-reports/dashboard?startDate=...&endDate=...` via axios com token
+    - LinearProgress no topo durante loading
+    - Snackbar para erros de API
+    - Layout em Grid vertical com todas as 9 seções
+    - _Requirements: 1.3, 2.1, 2.2, 2.3, 13.1_
+  - [x] 4.2 Implementar componente `DateRangeFilter` (inline ou no mesmo arquivo)
+    - Dois campos MUI DatePicker para data inicial e data final
+    - Botão "Filtrar" que dispara a chamada API
+    - Validação: bloquear requisição se startDate > endDate, exibir mensagem inline
+    - _Requirements: 2.1, 2.2, 2.3, 2.4_
+  - [x] 4.3 Implementar seção `ContactsChart`
+    - Gráfico de barras react-apexcharts com dados de `contactsByPeriod`
+    - SubCard com título "Contatos Conquistados por Período"
+    - Mensagem "Sem dados para o período selecionado" quando vazio
+    - _Requirements: 3.1, 3.2_
+  - [x] 4.4 Implementar seção `DemandsChart`
+    - Gráfico de barras empilhadas react-apexcharts com dados de `demandsByNeighborhood`
+    - SubCard com título "Demandas Atendidas por Bairro/Categoria"
+    - _Requirements: 4.1, 4.3, 4.4_
+  - [x] 4.5 Implementar seção `PipelineChart`
+    - Gráfico de linhas react-apexcharts com dados de `pipelineEvolution`
+    - Usar cores dos estágios do pipeline
+    - SubCard com título "Evolução do Pipeline"
+    - _Requirements: 5.1, 5.2, 5.3, 5.4_
+  - [x] 4.6 Implementar seção `ActivityHeatmap`
+    - MUI Table com cores de fundo proporcionais ao valor (gradiente de intensidade)
+    - Colunas: Bairro, Visitas, Eventos, Tarefas, Atendimentos
+    - Função de cor monotonicamente não-decrescente
+    - SubCard com título "Mapa de Calor de Atividade"
+    - _Requirements: 6.1, 6.2, 6.3, 6.4, 6.5_
+  - [x] 4.7 Implementar seção `LeadershipRanking`
+    - MUI Table com colunas: Nome, Estágio, Visitas, Tarefas, Eventos, Pontuação Total
+    - SubCard com título "Ranking de Lideranças"
+    - _Requirements: 7.1, 7.2, 7.3, 7.4, 7.5, 7.6_
+  - [x] 4.8 Implementar seção `ZoneGoalsProgress`
+    - MUI LinearProgress para cada zona com cores condicionais (verde ≥100%, amarela 50-99%, vermelha <50%)
+    - Exibir nome da zona, atual/meta e percentual
+    - SubCard com título "Comparativo de Metas por Zona Eleitoral"
+    - _Requirements: 8.1, 8.2, 8.3, 8.4, 8.5, 8.6, 8.7_
+  - [x] 4.9 Implementar seção `FinancialSummary`
+    - Cards MUI com total doações, total despesas e saldo (cor verde/vermelha conforme sinal)
+    - Gráfico de barras react-apexcharts com doações vs despesas por mês
+    - SubCard com título "Resumo Financeiro"
+    - _Requirements: 9.1, 9.2, 9.3, 9.4, 9.5, 9.6, 9.7_
+  - [x] 4.10 Implementar seção `TeamTasksSummary`
+    - MUI Table com colunas: Usuário, Concluídas, Em Andamento, Pendentes, Atrasadas, Total
+    - Célula de atrasadas em vermelho quando > 0
+    - SubCard com título "Tarefas da Equipe"
+    - _Requirements: 10.1, 10.2, 10.3, 10.4, 10.5_
+  - [x] 4.11 Implementar seção `EventsSummary`
+    - Cards de resumo por status (Planejado, Confirmado, Realizado, Cancelado)
+    - Gráfico de barras agrupadas react-apexcharts por tipo e status
+    - SubCard com título "Eventos Realizados"
+    - _Requirements: 11.1, 11.2, 11.3, 11.4, 11.5_
+  - [x] 4.12 Implementar botão `ExportPdfButton`
+    - Botão "Exportar PDF" no topo ao lado do filtro
+    - Usar html2canvas + jsPDF para capturar a página e gerar PDF
+    - Incluir período no cabeçalho e data/hora de geração no rodapé
+    - Loading state no botão durante geração
+    - Toast de erro se falhar
+    - _Requirements: 12.1, 12.2, 12.3, 12.4, 12.5, 12.6_
+
+- [x] 5. Checkpoint — Frontend page completa
+  - Ensure all tests pass, ask the user if questions arise.
+  - Verificar que a página renderiza todas as 9 seções com dados mockados
+
+- [x] 6. Integrar sidebar, rotas e traduções
+  - [x] 6.1 Adicionar item na sidebar em `frontend-berry/src/menu-items/helpchat.js`
+    - Adicionar `hc-relatorios-politicos` no array `children` do grupo `helpchatTickets` (Atendimentos)
+    - Usar `IconReportAnalytics` como ícone, título "Relatórios", url `/helpchat/relatorios`
+    - _Requirements: 1.1, 1.2_
+  - [x] 6.2 Adicionar rota em `frontend-berry/src/routes/MainRoutes.jsx`
+    - Importar `HelpChatRelatorios` com lazy loading via `Loadable`
+    - Adicionar rota `{ path: '/helpchat/relatorios', element: <HelpChatRelatorios /> }` na seção HELPCHAT ROUTES
+    - _Requirements: 1.2_
+  - [x] 6.3 Adicionar traduções nos arquivos de locale
+    - Adicionar chave para o título "Relatórios" em `pt.json` e `en.json` (se react-intl for usado para sidebar titles)
+    - _Requirements: 1.1_
+
+- [x] 7. Checkpoint final
+  - Ensure all tests pass, ask the user if questions arise.
+  - Verificar navegação completa: sidebar → rota → página com dados do endpoint
+
+- [x]* 8. Testes baseados em propriedades (opcional)
+  - [x]* 8.1 Write property test for dynamic temporal grouping
+    - **Property 1: Agrupamento temporal dinâmico**
+    - **Validates: Requirements 3.2, 3.3, 3.4**
+  - [x]* 8.2 Write property test for date range validation
+    - **Property 2: Validação de intervalo de datas inválido**
+    - **Validates: Requirements 2.4, 13.5**
+  - [x]* 8.3 Write property test for contacts count consistency
+    - **Property 3: Contagem de contatos por período**
+    - **Validates: Requirements 3.5, 13.3**
+  - [x]* 8.4 Write property test for demands status filtering
+    - **Property 4: Filtragem de demandas por status**
+    - **Validates: Requirements 4.2**
+  - [x]* 8.5 Write property test for demands neighborhood grouping
+    - **Property 5: Agrupamento de demandas por bairro**
+    - **Validates: Requirements 4.3, 4.5**
+  - [x]* 8.6 Write property test for pipeline political type filter
+    - **Property 6: Pipeline filtra apenas tipo político**
+    - **Validates: Requirements 5.2**
+  - [x]* 8.7 Write property test for pipeline stage colors
+    - **Property 7: Cores dos estágios do pipeline**
+    - **Validates: Requirements 5.4**
+  - [x]* 8.8 Write property test for activity heatmap counts
+    - **Property 8: Contagem de atividades por bairro no heatmap**
+    - **Validates: Requirements 6.4**
+  - [x]* 8.9 Write property test for heatmap color intensity monotonicity
+    - **Property 9: Intensidade de cor proporcional ao valor no heatmap**
+    - **Validates: Requirements 6.5**
+  - [x]* 8.10 Write property test for leadership ranking stage filter
+    - **Property 10: Ranking filtra apenas estágios Liderança/Fidelizado**
+    - **Validates: Requirements 7.2**
+  - [x]* 8.11 Write property test for total score calculation
+    - **Property 11: Pontuação total é soma das atividades**
+    - **Validates: Requirements 7.4**
+  - [x]* 8.12 Write property test for ranking order and limit
+    - **Property 12: Ranking ordenado e limitado**
+    - **Validates: Requirements 7.5, 7.6**
+  - [x]* 8.13 Write property test for zone goals percentage
+    - **Property 13: Cálculo de percentual de metas por zona**
+    - **Validates: Requirements 8.3**
+  - [x]* 8.14 Write property test for progress bar color ranges
+    - **Property 14: Cor da barra de progresso por faixa de percentual**
+    - **Validates: Requirements 8.5, 8.6, 8.7**
+  - [x]* 8.15 Write property test for financial status filtering
+    - **Property 15: Filtragem financeira por status**
+    - **Validates: Requirements 9.2, 9.3**
+  - [x]* 8.16 Write property test for financial balance calculation
+    - **Property 16: Saldo financeiro é diferença entre doações e despesas**
+    - **Validates: Requirements 9.4**
+  - [x]* 8.17 Write property test for balance color
+    - **Property 17: Cor do saldo financeiro**
+    - **Validates: Requirements 9.6, 9.7**
+  - [x]* 8.18 Write property test for team tasks aggregation
+    - **Property 18: Agregação de tarefas por usuário e período**
+    - **Validates: Requirements 10.2, 10.4**
+  - [x]* 8.19 Write property test for events by type and status
+    - **Property 19: Agregação de eventos por tipo e status**
+    - **Validates: Requirements 11.3, 11.4**
+  - [x]* 8.20 Write property test for events status totals consistency
+    - **Property 20: Totais de eventos por status são consistentes**
+    - **Validates: Requirements 11.5**
+  - [x]* 8.21 Write property test for response completeness
+    - **Property 21: Resposta do endpoint contém todas as seções**
+    - **Validates: Requirements 13.4**
+
+## Notes
+
+- Tasks marked with `*` are optional and can be skipped for faster MVP
+- Each task references specific requirements for traceability
+- Checkpoints ensure incremental validation
+- Backend uses TypeScript with sequelize-typescript decorators, frontend uses JSX with Berry theme
+- All UI text in Portuguese (pt-BR)
+- Property tests validate universal correctness properties from the design document

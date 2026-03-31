@@ -220,6 +220,22 @@ const queryAvgTicketsPerDay = `
     AND t."isGroup" = false
 `;
 
+const queryPropositions = `
+  SELECT
+    COUNT(*) as total,
+    COUNT(CASE WHEN c.status NOT IN ('resolved', 'closed', 'cancelled') THEN 1 END) as open
+  FROM "Chamados" c
+  WHERE c."companyId" = :companyId
+    AND c."createdAt" BETWEEN :startDate AND :endDate
+`;
+
+const queryContactsWithTags = `
+  SELECT COUNT(DISTINCT ct."contactId") as count
+  FROM "ContactTags" ct
+  INNER JOIN "Contacts" co ON co.id = ct."contactId"
+  WHERE co."companyId" = :companyId
+`;
+
 interface FirstResponseTimeResult {
   avg_first_response_time: number;
 }
@@ -234,6 +250,15 @@ interface ReopenedTicketsResult {
 
 interface AvgTicketsPerDayResult {
   avg_tickets_per_day: number;
+}
+
+interface PropositionsResult {
+  total: number;
+  open: number;
+}
+
+interface ContactsWithTagsResult {
+  count: number;
 }
 
 const generateCacheKey = (
@@ -309,7 +334,9 @@ const ExtendedDashboardMetrics = async ({
       firstResponseTimeResult,
       resolutionRateResult,
       reopenedTicketsResult,
-      avgTicketsPerDayResult
+      avgTicketsPerDayResult,
+      propositionsResult,
+      contactsWithTagsResult
     ] = await Promise.all([
       executeQueryWithFallback(
         "tickets_by_channel_mv",
@@ -360,6 +387,16 @@ const ExtendedDashboardMetrics = async ({
         replacements,
         type: QueryTypes.SELECT,
         plain: true
+      }),
+      sequelize.query<PropositionsResult>(queryPropositions, {
+        replacements,
+        type: QueryTypes.SELECT,
+        plain: true
+      }),
+      sequelize.query<ContactsWithTagsResult>(queryContactsWithTags, {
+        replacements: { companyId },
+        type: QueryTypes.SELECT,
+        plain: true
       })
     ]);
 
@@ -373,6 +410,12 @@ const ExtendedDashboardMetrics = async ({
     const avgTicketsPerDay =
       (avgTicketsPerDayResult as AvgTicketsPerDayResult)?.avg_tickets_per_day ||
       0;
+    const propositions =
+      Number((propositionsResult as PropositionsResult)?.total) || 0;
+    const openPropositions =
+      Number((propositionsResult as PropositionsResult)?.open) || 0;
+    const contactsWithTags =
+      Number((contactsWithTagsResult as ContactsWithTagsResult)?.count) || 0;
 
     const result = {
       ticketsByChannel,
@@ -383,7 +426,10 @@ const ExtendedDashboardMetrics = async ({
       firstResponseTime,
       resolutionRate,
       reopenedTickets,
-      avgTicketsPerDay
+      avgTicketsPerDay,
+      propositions,
+      openPropositions,
+      contactsWithTags
     };
 
     await redisClient.setex(cacheKey, CACHE_EXPIRY, JSON.stringify(result));

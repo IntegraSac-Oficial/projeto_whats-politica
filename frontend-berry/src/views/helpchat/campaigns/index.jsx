@@ -36,6 +36,7 @@ import Tabs from '@mui/material/Tabs';
 import TextField from '@mui/material/TextField';
 import Tooltip from '@mui/material/Tooltip';
 import Typography from '@mui/material/Typography';
+import Alert from '@mui/material/Alert';
 import { visuallyHidden } from '@mui/utils';
 
 // project imports
@@ -120,19 +121,32 @@ CampaignsTableHead.propTypes = { order: PropTypes.string.isRequired, orderBy: Pr
 function CampaignModal({ open, campaign, onClose, onSave, whatsapps, contactLists, tags }) {
   const [tab, setTab] = useState(0);
   const [formData, setFormData] = useState({
-    name: '', status: 'INATIVA', whatsappId: '', contactListId: '', tagListId: '', scheduledAt: '',
+    name: '', status: 'INATIVA', channel: 'whatsapp', emailSubject: '',
+    whatsappId: '', contactListId: '', tagListId: '', scheduledAt: '',
     message1: '', message2: '', message3: '', message4: '', message5: '',
     confirmation: false, confirmationMessage1: '', confirmationMessage2: '', confirmationMessage3: '',
     confirmationTimeoutHours: '', statusTicket: 'closed', openTicket: 'disabled'
   });
   const [saving, setSaving] = useState(false);
   const [errors, setErrors] = useState({});
+  const [smtpEnabled, setSmtpEnabled] = useState(false);
+  const { user } = useHelpChatAuth();
 
   useEffect(() => {
     if (open) {
+      // Fetch company SMTP settings
+      if (user?.companyId) {
+        api.get(`/companySettings/${user.companyId}`).then(({ data }) => {
+          const settings = Array.isArray(data) ? data : [];
+          const smtpEnabledSetting = settings.find((s) => s.key === 'smtpEnabled');
+          setSmtpEnabled(smtpEnabledSetting?.value === 'true');
+        }).catch(() => setSmtpEnabled(false));
+      }
+
       if (campaign) {
         setFormData({
           name: campaign.name || '', status: campaign.status || 'INATIVA',
+          channel: campaign.channel || 'whatsapp', emailSubject: campaign.emailSubject || '',
           whatsappId: campaign.whatsappId || '', contactListId: campaign.contactListId || '',
           tagListId: campaign.tagListId || '',
           scheduledAt: campaign.scheduledAt ? new Date(campaign.scheduledAt).toISOString().slice(0, 16) : '',
@@ -146,7 +160,8 @@ function CampaignModal({ open, campaign, onClose, onSave, whatsapps, contactList
         });
       } else {
         setFormData({
-          name: '', status: 'INATIVA', whatsappId: '', contactListId: '', tagListId: '', scheduledAt: '',
+          name: '', status: 'INATIVA', channel: 'whatsapp', emailSubject: '',
+          whatsappId: '', contactListId: '', tagListId: '', scheduledAt: '',
           message1: '', message2: '', message3: '', message4: '', message5: '',
           confirmation: false, confirmationMessage1: '', confirmationMessage2: '', confirmationMessage3: '',
           confirmationTimeoutHours: '', statusTicket: 'closed', openTicket: 'disabled'
@@ -166,7 +181,9 @@ function CampaignModal({ open, campaign, onClose, onSave, whatsapps, contactList
   const validate = () => {
     const newErrors = {};
     if (!formData.name.trim()) newErrors.name = 'Nome obrigatório';
-    if (!formData.whatsappId) newErrors.whatsappId = 'Conexão obrigatória';
+    if (formData.channel === 'whatsapp' && !formData.whatsappId) newErrors.whatsappId = 'Conexão obrigatória';
+    if (formData.channel === 'email' && !formData.emailSubject.trim()) newErrors.emailSubject = 'Assunto obrigatório para campanha de email';
+    if (formData.channel === 'email' && !smtpEnabled) newErrors.channel = 'SMTP não está configurado. Ative o SMTP nas configurações da empresa.';
     if (!formData.message1.trim()) newErrors.message1 = 'Mensagem obrigatória';
     setErrors(newErrors);
     return Object.keys(newErrors).length === 0;
@@ -206,13 +223,34 @@ function CampaignModal({ open, campaign, onClose, onSave, whatsapps, contactList
               <TextField fullWidth label="Nome da Campanha" name="name" value={formData.name} onChange={handleChange} error={!!errors.name} helperText={errors.name} required />
             </Grid>
             <Grid size={{ xs: 12, md: 6 }}>
-              <FormControl fullWidth required error={!!errors.whatsappId}>
-                <InputLabel>Conexão WhatsApp</InputLabel>
-                <Select name="whatsappId" value={formData.whatsappId} label="Conexão WhatsApp" onChange={handleChange}>
-                  {whatsapps.map((w) => <MenuItem key={w.id} value={w.id}>{w.name}</MenuItem>)}
+              <FormControl fullWidth>
+                <InputLabel>Canal de Envio</InputLabel>
+                <Select name="channel" value={formData.channel} label="Canal de Envio" onChange={handleChange}>
+                  <MenuItem value="whatsapp">WhatsApp</MenuItem>
+                  <MenuItem value="email">Email</MenuItem>
                 </Select>
               </FormControl>
             </Grid>
+            {formData.channel === 'email' && !smtpEnabled && (
+              <Grid size={12}>
+                <Alert severity="warning">SMTP não está configurado para esta empresa. Ative o SMTP nas configurações antes de criar uma campanha de email.</Alert>
+              </Grid>
+            )}
+            {formData.channel === 'email' && (
+              <Grid size={{ xs: 12, md: 6 }}>
+                <TextField fullWidth label="Assunto do Email" name="emailSubject" value={formData.emailSubject} onChange={handleChange} error={!!errors.emailSubject} helperText={errors.emailSubject} required />
+              </Grid>
+            )}
+            {formData.channel === 'whatsapp' && (
+              <Grid size={{ xs: 12, md: 6 }}>
+                <FormControl fullWidth required error={!!errors.whatsappId}>
+                  <InputLabel>Conexão WhatsApp</InputLabel>
+                  <Select name="whatsappId" value={formData.whatsappId} label="Conexão WhatsApp" onChange={handleChange}>
+                    {whatsapps.map((w) => <MenuItem key={w.id} value={w.id}>{w.name}</MenuItem>)}
+                  </Select>
+                </FormControl>
+              </Grid>
+            )}
             <Grid size={{ xs: 12, md: 6 }}>
               <FormControl fullWidth>
                 <InputLabel>Lista de Contatos</InputLabel>

@@ -21,7 +21,7 @@ import useAuth from 'hooks/useAuth';
 import { IconChevronDown } from '@tabler/icons-react';
 
 // menu items
-import helpchatManagement, { helpchatTickets, helpchatSales, helpchatCampaigns, helpchatAdmin } from 'menu-items/helpchat';
+import helpchatManagement, { helpchatTickets, helpchatMapa, helpchatContatos, helpchatAdmin } from 'menu-items/helpchat';
 
 // ==============================|| HEADER MENU - DROPDOWN ||============================== //
 
@@ -158,7 +158,7 @@ function MenuDropdown({ menu, isSuper }) {
 
 // ==============================|| HEADER MENU ||============================== //
 
-const menuGroups = [helpchatManagement, helpchatTickets, helpchatSales, helpchatCampaigns, helpchatAdmin];
+const menuGroups = [helpchatManagement, helpchatTickets, helpchatMapa, helpchatContatos, helpchatAdmin];
 
 export default function HeaderMenu() {
   const { user } = useAuth();

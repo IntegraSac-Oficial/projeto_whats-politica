@@ -11,9 +11,9 @@ import bodyParser from "body-parser";
 
 import "./database";
 import uploadConfig from "./config/upload";
-import AppError from "./errors/AppError";
 import routes from "./routes";
 import logger from "./utils/logger";
+import errorHandler from "./middleware/errorHandler";
 
 dotenvConfig();
 
@@ -145,14 +145,6 @@ app.use(routes);
 
 app.use(Sentry.Handlers.errorHandler());
 
-app.use(async (err: Error, req: Request, res: Response, _: NextFunction) => {
-  if (err instanceof AppError) {
-    logger.warn(err);
-    return res.status(err.statusCode).json({ error: err.message });
-  }
-
-  logger.error(err);
-  return res.status(500).json({ error: "Internal server error" });
-});
+app.use(errorHandler);
 
 export default app;

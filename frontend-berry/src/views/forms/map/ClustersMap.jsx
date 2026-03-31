@@ -1,13 +1,22 @@
+import { useState, useEffect } from 'react';
+
 // material-ui
 import { useColorScheme, useTheme } from '@mui/material/styles';
 
 // third-party
-import { RMap, RLayer, RSource } from 'maplibre-react-components';
+import { MapContainer, TileLayer, CircleMarker } from 'react-leaflet';
+import MarkerClusterGroup from 'react-leaflet-cluster';
+import L from 'leaflet';
 
-// project imports
-import osm_bright from './map-data/osm_bright.json';
+// Fix default marker icon for Leaflet + bundlers
+delete L.Icon.Default.prototype._getIconUrl;
+L.Icon.Default.mergeOptions({
+  iconRetinaUrl: 'https://unpkg.com/leaflet@1.9.4/dist/images/marker-icon-2x.png',
+  iconUrl: 'https://unpkg.com/leaflet@1.9.4/dist/images/marker-icon.png',
+  shadowUrl: 'https://unpkg.com/leaflet@1.9.4/dist/images/marker-shadow.png'
+});
 
-// ==============================|| MAPLIBRE - CLUSTERS MAP ||============================== //
+// ==============================|| LEAFLET - CLUSTERS MAP ||============================== //
 
 export default function ClustersMap() {
   const theme = useTheme();
@@ -15,64 +24,81 @@ export default function ClustersMap() {
 
   const scheme = colorScheme ?? 'light';
   const schemeTheme = theme.colorSchemes?.[scheme];
-
   const currentPalette = schemeTheme ? schemeTheme.palette : theme.palette;
 
-  const clusterLayer = {
-    id: 'clusters',
-    type: 'circle',
-    source: 'earthquakes',
-    filter: ['has', 'point_count'],
-    paint: {
-      'circle-color': [
-        'step',
-        ['get', 'point_count'],
-        currentPalette.primary[200],
-        100,
-        currentPalette.secondary[200],
-        750,
-        currentPalette.warning.main
-      ],
-      'circle-radius': ['step', ['get', 'point_count'], 20, 100, 30, 750, 40]
-    }
+  const [features, setFeatures] = useState([]);
+
+  useEffect(() => {
+    fetch('https://maplibre.org/maplibre-gl-js/docs/assets/earthquakes.geojson')
+      .then((resp) => resp.json())
+      .then((json) => {
+        const validFeatures = (json.features || []).filter(
+          (f) => f.geometry && f.geometry.coordinates && f.geometry.coordinates.length >= 2
+        );
+        setFeatures(validFeatures);
+      })
+      .catch(() => {});
+  }, []);
+
+  const getClusterColor = (count) => {
+    if (count >= 750) return currentPalette.warning.main;
+    if (count >= 100) return currentPalette.secondary[200];
+    return currentPalette.primary[200];
   };
 
-  const clusterCountLayer = {
-    id: 'cluster-count',
-    type: 'symbol',
-    source: 'earthquakes',
-    filter: ['has', 'point_count'],
-    layout: {
-      'text-field': ['get', 'point_count_abbreviated'],
-      'text-size': 12
-    }
+  const getClusterRadius = (count) => {
+    if (count >= 750) return 40;
+    if (count >= 100) return 30;
+    return 20;
   };
 
-  const unclusteredPointLayer = {
-    id: 'unclustered-point',
-    type: 'circle',
-    source: 'earthquakes',
-    filter: ['!', ['has', 'point_count']],
-    paint: {
-      'circle-color': currentPalette.primary[200],
-      'circle-radius': 4,
-      'circle-stroke-width': 1,
-      'circle-stroke-color': '#FFFFFF'
-    }
+  const createClusterIcon = (cluster) => {
+    const count = cluster.getChildCount();
+    const size = getClusterRadius(count) * 2;
+    const color = getClusterColor(count);
+
+    return L.divIcon({
+      html: `<div style="
+        background-color: ${color};
+        width: ${size}px;
+        height: ${size}px;
+        border-radius: 50%;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        font-size: 12px;
+        font-weight: bold;
+        color: #333;
+      ">${count}</div>`,
+      className: '',
+      iconSize: L.point(size, size)
+    });
   };
 
   return (
-    <RMap initialCenter={[-0.5, 47.5]} initialZoom={1} mapStyle={osm_bright}>
-      <RSource
-        id="earthquakes"
-        type="geojson"
-        data="https://maplibre.org/maplibre-gl-js/docs/assets/earthquakes.geojson"
-        cluster={true}
-        clusterRadius={50}
+    <MapContainer center={[47.5, -0.5]} zoom={1} style={{ height: '100%', width: '100%' }}>
+      <TileLayer
+        url="https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png"
+        attribution='&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors'
       />
-      <RLayer {...clusterLayer} />
-      <RLayer {...clusterCountLayer} />
-      <RLayer {...unclusteredPointLayer} />
-    </RMap>
+      <MarkerClusterGroup chunkedLoading iconCreateFunction={createClusterIcon} maxClusterRadius={50}>
+        {features.map((feature, idx) => {
+          const [lng, lat] = feature.geometry.coordinates;
+          return (
+            <CircleMarker
+              key={idx}
+              center={[lat, lng]}
+              radius={4}
+              pathOptions={{
+                fillColor: currentPalette.primary[200],
+                color: '#FFFFFF',
+                weight: 1,
+                fillOpacity: 1
+              }}
+            />
+          );
+        })}
+      </MarkerClusterGroup>
+    </MapContainer>
   );
 }

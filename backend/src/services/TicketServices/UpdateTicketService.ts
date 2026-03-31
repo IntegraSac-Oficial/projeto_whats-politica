@@ -22,6 +22,7 @@ import FindOrCreateTicketService from "./FindOrCreateTicketService";
 import formatBody from "../../helpers/Mustache";
 import { sendText } from "../FacebookServices/graphAPI";
 import { CacheInvalidationService } from "../../services/Statistics";
+import DispatchBaileysWebhookService from "../WebhookService/DispatchBaileysWebhookService";
 
 interface TicketData {
   status?: string;
@@ -93,6 +94,27 @@ const UpdateTicketService = async ({
     const oldUserId = ticket.user?.id;
     const oldQueueId = ticket?.queueId;
 
+    // Helper to dispatch ticket.statusChanged webhook when status actually changes
+    const dispatchTicketStatusWebhook = (updatedTicket: Ticket, previousStatus: string) => {
+      try {
+        if (updatedTicket.status && updatedTicket.status !== previousStatus) {
+          DispatchBaileysWebhookService({
+            eventType: "ticket.statusChanged",
+            companyId,
+            whatsappId: updatedTicket.whatsappId || undefined,
+            data: {
+              ticketId: updatedTicket.id,
+              oldStatus: previousStatus,
+              newStatus: updatedTicket.status,
+              contact: updatedTicket.contact ? updatedTicket.contact.toJSON() : null,
+              queueId: updatedTicket.queueId,
+              userId: updatedTicket.userId
+            }
+          }).catch(() => {});
+        }
+      } catch (e) {}
+    };
+
     if (isNil(ticket.whatsappId) && status === "closed") {
       await CreateLogTicketService({
         userId,
@@ -112,6 +134,8 @@ const UpdateTicketService = async ({
           action: "delete",
           ticketId: ticket.id
         });
+
+      dispatchTicketStatusWebhook(ticket, oldStatus);
 
       return { ticket, oldStatus, oldUserId };
     }
@@ -199,6 +223,8 @@ const UpdateTicketService = async ({
               ticketId: ticket.id
             });
 
+          dispatchTicketStatusWebhook(ticket, oldStatus);
+
           return { ticket, oldStatus, oldUserId };
 
         }
@@ -255,6 +281,8 @@ const UpdateTicketService = async ({
           action: "delete",
           ticketId: ticket.id
         });
+
+      dispatchTicketStatusWebhook(ticket, oldStatus);
 
       return { ticket, oldStatus, oldUserId };
     }
@@ -409,6 +437,8 @@ const UpdateTicketService = async ({
             action: "update",
             ticket: { ...newTicketTransfer.toJSON(), isTransfered: true }
           });
+
+        dispatchTicketStatusWebhook(newTicketTransfer, oldStatus);
 
         return { ticket: newTicketTransfer, oldStatus, oldUserId };
 
@@ -649,6 +679,8 @@ const UpdateTicketService = async ({
         }
       }
     }
+
+    dispatchTicketStatusWebhook(ticket, oldStatus);
 
     return { ticket, oldStatus, oldUserId };
   } catch (err) {

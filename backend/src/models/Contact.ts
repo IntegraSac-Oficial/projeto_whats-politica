@@ -12,7 +12,8 @@ import {
   HasMany,
   ForeignKey,
   BelongsTo,
-  BelongsToMany
+  BelongsToMany,
+  DataType
 } from "sequelize-typescript";
 import ContactCustomField from "./ContactCustomField";
 import Ticket from "./Ticket";
@@ -23,6 +24,7 @@ import Tag from "./Tag";
 import ContactWallet from "./ContactWallet";
 import User from "./User";
 import Whatsapp from "./Whatsapp";
+import Chamado from "./Chamado";
 
 @Table
 class Contact extends Model<Contact> {
@@ -71,6 +73,212 @@ class Contact extends Model<Contact> {
   @Column
   channel: string;
 
+  // Aba Essenciais — IntegraSac
+  @AllowNull(true)
+  @Column
+  cpf: string;
+
+  @AllowNull(true)
+  @Column
+  rg: string;
+
+  @AllowNull(true)
+  @Column(DataType.DATEONLY)
+  birthDate: Date;
+
+  @AllowNull(true)
+  @Column
+  gender: string;
+
+  // Endereço
+  @AllowNull(true)
+  @Column
+  street: string;
+
+  @AllowNull(true)
+  @Column
+  addressNumber: string;
+
+  @AllowNull(true)
+  @Column
+  complement: string;
+
+  @AllowNull(true)
+  @Column
+  neighborhood: string;
+
+  @AllowNull(true)
+  @Column
+  city: string;
+
+  @AllowNull(true)
+  @Column
+  state: string;
+
+  @AllowNull(true)
+  @Column
+  cep: string;
+
+  // Geoespacial
+  @AllowNull(true)
+  @Column(DataType.DECIMAL(10, 8))
+  latitude: number;
+
+  @AllowNull(true)
+  @Column(DataType.DECIMAL(11, 8))
+  longitude: number;
+
+  // Eleitoral
+  @AllowNull(true)
+  @Column
+  zonaEleitoral: string;
+
+  @AllowNull(true)
+  @Column
+  secaoEleitoral: string;
+
+  @AllowNull(true)
+  @Column
+  tituloEleitor: string;
+
+  // Aba Profissional
+  @AllowNull(true)
+  @Column
+  profession: string;
+
+  @AllowNull(true)
+  @Column
+  workplace: string;
+
+  @Default(false)
+  @Column
+  worksForPolitician: boolean;
+
+  @AllowNull(true)
+  @Column
+  functionRole: string;
+
+  // Perfil Político
+  @AllowNull(true)
+  @Column
+  politicalParty: string;
+
+  @AllowNull(true)
+  @Default("neutro")
+  @Column
+  voto: string;
+
+  // Campos extras do formulário
+  @AllowNull(true)
+  @Column
+  sobrenome: string;
+
+  @AllowNull(true)
+  @Column
+  nomeTratamento: string;
+
+  @AllowNull(true)
+  @Column
+  pessoaRelacionada: string;
+
+  @AllowNull(true)
+  @Column
+  unidadeVinculada: string;
+
+  @AllowNull(true)
+  @Column
+  orgaoEmissor: string;
+
+  @AllowNull(true)
+  @Column
+  estadoCivil: string;
+
+  @AllowNull(true)
+  @Column
+  escolaridade: string;
+
+  @AllowNull(true)
+  @Column
+  tratamento: string;
+
+  @AllowNull(true)
+  @Column
+  telefoneResidencial: string;
+
+  @AllowNull(true)
+  @Column
+  telefoneComercial: string;
+
+  @AllowNull(true)
+  @Column
+  naturalidadePais: string;
+
+  @AllowNull(true)
+  @Column
+  naturalidadeUF: string;
+
+  @AllowNull(true)
+  @Column
+  naturalidadeCidade: string;
+
+  @AllowNull(true)
+  @Column
+  filiacaoPai: string;
+
+  @AllowNull(true)
+  @Column
+  filiacaoMae: string;
+
+  @AllowNull(true)
+  @Column(DataType.JSONB)
+  familiares: object;
+
+  // Endereço Comercial
+  @AllowNull(true)
+  @Column
+  cepComercial: string;
+
+  @AllowNull(true)
+  @Column
+  streetComercial: string;
+
+  @AllowNull(true)
+  @Column
+  addressNumberComercial: string;
+
+  @AllowNull(true)
+  @Column
+  complementComercial: string;
+
+  @AllowNull(true)
+  @Column
+  neighborhoodComercial: string;
+
+  @AllowNull(true)
+  @Column
+  cityComercial: string;
+
+  @AllowNull(true)
+  @Column
+  stateComercial: string;
+
+  @AllowNull(true)
+  @Column(DataType.JSONB)
+  socialMedia: object;
+
+  @AllowNull(true)
+  @Column(DataType.TEXT)
+  observations: string;
+
+  @AllowNull(true)
+  @Column
+  sourceOrigin: string;
+
+  @AllowNull(true)
+  @Default(null)
+  @Column
+  isWhatsappValid: boolean;
+
   @CreatedAt
   createdAt: Date;
 
@@ -82,6 +290,9 @@ class Contact extends Model<Contact> {
 
   @HasMany(() => ContactCustomField)
   extraInfo: ContactCustomField[];
+
+  @HasMany(() => Chamado)
+  chamados: Chamado[];
 
   @HasMany(() => ContactTag)
   contactTags: ContactTag[];

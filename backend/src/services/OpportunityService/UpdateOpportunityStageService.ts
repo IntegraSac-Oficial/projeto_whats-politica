@@ -10,12 +10,13 @@ interface Request {
   stageId: number | string;
   companyId: number | string;
   userId?: number; // ID do usuário que está movendo (para histórico)
+  clientUpdatedAt?: string; // Timestamp from client for concurrency check
 }
 
 const UpdateOpportunityStageService = async (
   data: Request
 ): Promise<Opportunity> => {
-  const { opportunityId, stageId, companyId, userId } = data;
+  const { opportunityId, stageId, companyId, userId, clientUpdatedAt } = data;
 
   // Validação
   const schema = Yup.object().shape({
@@ -41,6 +42,15 @@ const UpdateOpportunityStageService = async (
 
   if (!opportunity) {
     throw new AppError("ERR_NO_OPPORTUNITY_FOUND", 404);
+  }
+
+  // Concurrency check: if client sent updatedAt, compare with current value
+  if (clientUpdatedAt) {
+    const clientTime = new Date(clientUpdatedAt).getTime();
+    const serverTime = new Date(opportunity.updatedAt).getTime();
+    if (clientTime < serverTime) {
+      throw new AppError("ERR_OPPORTUNITY_CONFLICT", 409);
+    }
   }
 
   const previousStageId = opportunity.stageId;

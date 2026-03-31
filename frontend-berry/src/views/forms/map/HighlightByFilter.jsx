@@ -1,15 +1,16 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useCallback, useRef } from 'react';
 
 // material-ui
 import { useColorScheme, useTheme } from '@mui/material/styles';
 import Typography from '@mui/material/Typography';
 
-import { RMap, RSource, RLayer, RPopup } from 'maplibre-react-components';
+// third party
+import { MapContainer, TileLayer, GeoJSON, Popup } from 'react-leaflet';
 
 // project imports
 import SubCard from 'ui-component/cards/SubCard';
 
-// ==============================|| MAPLIBRE - HIGHLIGHT BY FILTER WITH TOOLTIP ||============================== //
+// ==============================|| LEAFLET - HIGHLIGHT BY FILTER WITH TOOLTIP ||============================== //
 
 export default function HighlightByFilter() {
   const theme = useTheme();
@@ -22,52 +23,70 @@ export default function HighlightByFilter() {
 
   const [popup, setPopup] = useState(null);
   const [highlightState, setHighlightState] = useState('Gujarat');
+  const [geoData, setGeoData] = useState(null);
+  const geoJsonRef = useRef(null);
 
   useEffect(() => {
     setPopup({ lng: 71.57, lat: 23.02, name: 'Gujarat' });
   }, []);
 
-  function handleClick(e) {
-    const features = e.target.queryRenderedFeatures(e.point, { layers: ['states-layer'] });
+  useEffect(() => {
+    fetch('https://raw.githubusercontent.com/geohacker/india/master/state/india_state.geojson')
+      .then((res) => res.json())
+      .then((data) => setGeoData(data))
+      .catch(() => {});
+  }, []);
 
-    if (features.length > 0) {
-      const stateName = features[0].properties?.NAME_1 || 'Unknown';
-      setPopup({ lng: e.lngLat.lng, lat: e.lngLat.lat, name: stateName });
-      setHighlightState(stateName);
-    } else {
-      setPopup(null);
-      setHighlightState(null);
-    }
-  }
+  const getStyle = useCallback(
+    (feature) => {
+      const name = feature.properties?.NAME_1;
+      if (highlightState && name === highlightState) {
+        return {
+          fillColor: currentPalette.secondary.main,
+          fillOpacity: 0.6,
+          color: currentPalette.primary[200],
+          weight: 1.2
+        };
+      }
+      return {
+        fillColor: currentPalette.primary.light,
+        fillOpacity: 0.2,
+        color: currentPalette.primary[200],
+        weight: 1.2
+      };
+    },
+    [highlightState, currentPalette]
+  );
+
+  const onEachFeature = useCallback((feature, layer) => {
+    layer.on({
+      click: (e) => {
+        const stateName = feature.properties?.NAME_1 || 'Unknown';
+        setPopup({ lng: e.latlng.lng, lat: e.latlng.lat, name: stateName });
+        setHighlightState(stateName);
+      }
+    });
+  }, []);
+
+  // Force re-render of GeoJSON when highlight or palette changes
+  const geoJsonKey = `${highlightState}-${currentPalette.primary.light}-${currentPalette.secondary.main}`;
 
   return (
-    <RMap
-      initialZoom={3.5}
-      initialCenter={[80.9629, 20.5937]}
-      onClick={handleClick}
-      mapStyle="https://openmaptiles.geo.data.gouv.fr/styles/osm-bright/style.json"
-    >
-      <RSource id="states" type="geojson" data="https://raw.githubusercontent.com/geohacker/india/master/state/india_state.geojson" />
-      <RLayer id="states-layer" type="fill" source="states" paint={{ 'fill-color': currentPalette.primary.light, 'fill-opacity': 0.2 }} />
-      <RLayer id="states-outline" type="line" source="states" paint={{ 'line-color': currentPalette.primary[200], 'line-width': 1.2 }} />
+    <MapContainer center={[20.5937, 80.9629]} zoom={4} style={{ height: '100%', width: '100%' }}>
+      <TileLayer
+        url="https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png"
+        attribution='&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors'
+      />
 
-      {highlightState && (
-        <RLayer
-          id="highlight-layer"
-          type="fill"
-          source="states"
-          paint={{ 'fill-color': currentPalette.secondary.main, 'fill-opacity': 0.6 }}
-          filter={['==', 'NAME_1', highlightState]}
-        />
-      )}
+      {geoData && <GeoJSON key={geoJsonKey} ref={geoJsonRef} data={geoData} style={getStyle} onEachFeature={onEachFeature} />}
 
       {popup && (
-        <RPopup longitude={popup.lng} latitude={popup.lat}>
+        <Popup position={[popup.lat, popup.lng]} onClose={() => setPopup(null)}>
           <SubCard sx={{ borderWidth: 0 }} contentSX={{ p: 1, '&:last-child': { pb: 1 } }}>
             <Typography variant="h5">{popup.name}</Typography>
           </SubCard>
-        </RPopup>
+        </Popup>
       )}
-    </RMap>
+    </MapContainer>
   );
 }

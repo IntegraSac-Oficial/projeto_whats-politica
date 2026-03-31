@@ -20,6 +20,10 @@ export default function IsSensitiveCompanySetting({ column }: IProps): boolean {
     case "textCorrectorGeminiApiKey":
       return true;
 
+    // SMTP
+    case "smtpPass":
+      return true;
+
     default:
       return false;
   }

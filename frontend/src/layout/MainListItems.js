@@ -48,6 +48,8 @@ import {
   ShoppingCart,
   Receipt,
   TrendingUp,
+  ClipboardList,
+  MapPin,
 } from "lucide-react";
 
 import { WhatsAppsContext } from "../context/WhatsApp/WhatsAppsContext";
@@ -382,6 +384,7 @@ const MainListItems = ({ isMobile = false, closeDrawer }) => {
     location.pathname.startsWith("/schedules") ||
     location.pathname.startsWith("/tags") ||
     location.pathname.startsWith("/chats") ||
+    location.pathname.startsWith("/chamados") ||
     location.pathname.startsWith("/helps");
 
   const isSalesActive =
@@ -804,6 +807,16 @@ const MainListItems = ({ isMobile = false, closeDrawer }) => {
             "/tags",
             i18n.t("mainDrawer.listItems.tags"),
             <Tag className="hero-icon" />
+          )}
+          {renderMenuItem(
+            "/chamados",
+            "Chamados",
+            <ClipboardList className="hero-icon" />
+          )}
+          {renderMenuItem(
+            "/voting-locations",
+            "Locais de Votação",
+            <MapPin className="hero-icon" />
           )}
           {/* {showInternalChat &&
             renderMenuItem(

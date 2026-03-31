@@ -48,6 +48,13 @@ opportunityRoutes.put(
   OpportunityController.updateStage
 );
 
+opportunityRoutes.put(
+  "/opportunities/:opportunityId/reorder",
+  isAuth,
+  checkPipelineAccess,
+  OpportunityController.reorder
+);
+
 opportunityRoutes.delete(
   "/opportunities/:opportunityId",
   isAuth,

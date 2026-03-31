@@ -46,6 +46,7 @@ import { publishDelayedSchedule } from "./rabbitmq/producers/delayedScheduleProd
 import { publishDelayedCampaignStart } from "./rabbitmq/producers/delayedCampaignStartProducer";
 import { literal } from "sequelize";
 import { sendWebhook } from "./services/CampaignService/WebhookService";
+import { SendMail } from "./helpers/SendMail";
 
 interface CampaignSettings {
   messageInterval: number;
@@ -167,7 +168,7 @@ async function handleVerifySchedules() {
       message: e.message,
       stack: e.stack
     });
-    throw e;
+    // Não re-lançar para evitar unhandledRejection que mata o processo
   }
 }
 
@@ -444,6 +445,17 @@ async function handleVerifyCampaigns() {
 
 async function getCampaign(id) {
   try {
+    // First fetch the campaign to check its channel
+    const campaignBasic = await Campaign.findByPk(id, {
+      attributes: ["id", "channel"]
+    });
+
+    const isEmailCampaign = campaignBasic?.channel === "email";
+
+    const contactWhere: any = isEmailCampaign
+      ? { email: { [Op.and]: [{ [Op.ne]: null }, { [Op.ne]: "" }] } }
+      : { isWhatsappValid: true };
+
     return await Campaign.findOne({
       where: { id },
       include: [
@@ -463,7 +475,7 @@ async function getCampaign(id) {
                 "isWhatsappValid",
                 "isGroup"
               ],
-              where: { isWhatsappValid: true }
+              where: contactWhere
             }
           ]
         },
@@ -700,12 +712,22 @@ export async function handleProcessCampaign(jobLike: { data: { id: number } }) {
 
     const settings = await getSettings(campaign);
     
+    const isEmailCampaign = campaign.channel === "email";
+
+    // Definir filtro de contatos baseado no canal
+    const contactWhereClause: any = isEmailCampaign
+      ? {
+          contactListId: campaign.contactListId,
+          email: { [Op.and]: [{ [Op.ne]: null }, { [Op.ne]: "" }] }
+        }
+      : {
+          contactListId: campaign.contactListId,
+          isWhatsappValid: true
+        };
+
     // Contar total de contatos válidos
     const totalContacts = await ContactListItem.count({
-      where: {
-        contactListId: campaign.contactListId,
-        isWhatsappValid: true
-      }
+      where: contactWhereClause
     });
 
     if (totalContacts === 0) {
@@ -730,10 +752,7 @@ export async function handleProcessCampaign(jobLike: { data: { id: number } }) {
     // Processar em batches
     while (processedCount < totalContacts) {
       const contacts = await ContactListItem.findAll({
-        where: {
-          contactListId: campaign.contactListId,
-          isWhatsappValid: true
-        },
+        where: contactWhereClause,
         attributes: ["id", "name", "number", "email", "isGroup"],
         limit: BATCH_SIZE,
         offset: currentBatch * BATCH_SIZE
@@ -890,6 +909,65 @@ async function handlePrepareContact(jobLike: { data: PrepareContactData }) {
       return;
     }
 
+    // Email campaign: send directly via SendMail instead of RabbitMQ
+    if (campaign.channel === "email") {
+      if (
+        record.deliveredAt === null &&
+        record.confirmationRequestedAt === null
+      ) {
+        try {
+          // Fetch smtpRateLimitDelay from CompaniesSettings
+          const companySettings = await CompaniesSettings.findOne({
+            where: { companyId: campaign.companyId }
+          });
+          const smtpRateLimitDelay = parseInt(
+            companySettings?.smtpRateLimitDelay || "1000",
+            10
+          );
+
+          // Apply rate limit delay before sending
+          if (smtpRateLimitDelay > 0) {
+            await new Promise(resolve =>
+              setTimeout(resolve, smtpRateLimitDelay)
+            );
+          }
+
+          const emailBody = campaignShipping.message || "";
+          const emailSubject = campaign.emailSubject || campaign.name || "Campanha";
+
+          await SendMail({
+            companyId: campaign.companyId,
+            to: contact.email,
+            subject: emailSubject,
+            html: emailBody
+          });
+
+          await record.update({
+            deliveredAt: moment().toDate(),
+            jobId: String(`email-${campaign.id}-${record.id}`)
+          });
+
+          logger.info(
+            `📧 Email enviado para ${contact.email} (campanha ${campaign.id}, shipping ${record.id})`
+          );
+        } catch (emailErr: any) {
+          await record.update({
+            error: true,
+            errorMessage: emailErr.message || "Erro ao enviar email",
+            jobId: String(`email-err-${campaign.id}-${record.id}`)
+          });
+
+          logger.error(
+            `❌ Erro ao enviar email para ${contact.email} (campanha ${campaign.id}): ${emailErr.message}`
+          );
+        }
+      }
+
+      await verifyAndFinalizeCampaign(campaign);
+      return;
+    }
+
+    // WhatsApp campaign: publish to RabbitMQ as before
     if (
       record.deliveredAt === null &&
       record.confirmationRequestedAt === null

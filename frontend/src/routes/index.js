@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from "react";
-import { BrowserRouter, Switch, Redirect } from "react-router-dom";
+import { BrowserRouter, Switch, Redirect, Route as RouterRoute } from "react-router-dom";
 import Landing from "../pages/Landing";
 
 import LoggedInLayout from "../layout";
@@ -48,6 +48,9 @@ import FlowBuilderConfig from "../pages/FlowBuilderConfig";
 import Catalog from "../pages/Catalog";
 import Orders from "../pages/Orders";
 import Pipeline from "../pages/Pipeline";
+import EmbedChat from "../pages/EmbedChat";
+import Chamados from "../pages/Chamados";
+import VotingLocations from "../pages/VotingLocations";
 const Routes = () => {
   const [showCampaigns, setShowCampaigns] = useState(false);
   const [loading, setLoading] = useState(true);
@@ -79,6 +82,11 @@ const Routes = () => {
                 exact
                 path="/signup"
                 render={() => <Redirect to="/login" />}
+              />
+              <RouterRoute
+                exact
+                path="/embed/chat/:ticketId?"
+                component={EmbedChat}
               />
               <AuthContext.Consumer>
                 {({ isAuth, loading: authLoading }) =>
@@ -299,6 +307,18 @@ const Routes = () => {
                           exact
                           path="/pipeline"
                           component={Pipeline}
+                          isPrivate
+                        />
+                        <Route
+                          exact
+                          path="/chamados"
+                          component={Chamados}
+                          isPrivate
+                        />
+                        <Route
+                          exact
+                          path="/voting-locations"
+                          component={VotingLocations}
                           isPrivate
                         />
                         </LoggedInLayout>

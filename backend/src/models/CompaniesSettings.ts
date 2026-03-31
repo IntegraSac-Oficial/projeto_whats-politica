@@ -13,7 +13,9 @@ import {
     AutoIncrement,
     ForeignKey,
     BelongsTo,
-    Default
+    Default,
+    DataType,
+    AllowNull
   } from "sequelize-typescript";
   import Company from "./Company";
  
@@ -172,6 +174,62 @@ import {
 
     @Column
     textCorrectorGeminiApiKey: string;
+
+    // * Configurações SMTP
+    @Column
+    smtpHost: string;
+
+    @Default("587")
+    @Column
+    smtpPort: string;
+
+    @Column
+    smtpUser: string;
+
+    @Column
+    smtpPass: string;
+
+    @Default("false")
+    @Column
+    smtpSecure: string;
+
+    @Column
+    smtpFromName: string;
+
+    @Column
+    smtpFromEmail: string;
+
+    @Default("false")
+    @Column
+    smtpEnabled: string;
+
+    @Default("false")
+    @Column
+    smtpNotificationsEnabled: string;
+
+    @Column(DataType.TEXT)
+    smtpBirthdayTemplate: string;
+
+    @Default("1000")
+    @Column
+    smtpRateLimitDelay: string;
+
+    // * Área de Atuação Política
+    @AllowNull(true)
+    @Column
+    politicalRole: string;
+
+    @AllowNull(true)
+    @Column
+    operationState: string;
+
+    @AllowNull(true)
+    @Column
+    operationCity: string;
+
+    @AllowNull(true)
+    @Column(DataType.JSONB)
+    focusCities: string[];
   }
   
   export default CompaniesSettings;

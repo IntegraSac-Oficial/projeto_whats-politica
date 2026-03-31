@@ -65,6 +65,21 @@ import WhatsappTemplate from "../models/WhatsappTemplate";
 import ContactConsent from "../models/ContactConsent";
 import UserWhatsapp from "../models/UserWhatsapp";
 import PinnedTicket from "../models/PinnedTicket";
+import Chamado from "../models/Chamado";
+import ZoneGoal from "../models/ZoneGoal";
+import Visit from "../models/Visit";
+import ElectoralZone from "../models/ElectoralZone";
+import ElectoralResult from "../models/ElectoralResult";
+import FieldTrackingRecord from "../models/FieldTrackingRecord";
+import VotingLocation from "../models/VotingLocation";
+import Donation from "../models/Donation";
+import Expense from "../models/Expense";
+import CampaignGoal from "../models/CampaignGoal";
+import AttendanceCategory from "../models/AttendanceCategory";
+import PoliticalEvent from "../models/PoliticalEvent";
+import PoliticalEventContact from "../models/PoliticalEventContact";
+import TeamTask from "../models/TeamTask";
+import TeamTaskItem from "../models/TeamTaskItem";
 // eslint-disable-next-line
 const dbConfig = require("../config/database");
 
@@ -136,7 +151,22 @@ const models = [
   WhatsappTemplate,
   ContactConsent,
   UserWhatsapp,
-  PinnedTicket
+  PinnedTicket,
+  Chamado,
+  ZoneGoal,
+  Visit,
+  ElectoralZone,
+  ElectoralResult,
+  FieldTrackingRecord,
+  VotingLocation,
+  Donation,
+  Expense,
+  CampaignGoal,
+  AttendanceCategory,
+  PoliticalEvent,
+  PoliticalEventContact,
+  TeamTask,
+  TeamTaskItem
 ];
 
 sequelize.addModels(models);

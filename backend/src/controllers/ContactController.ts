@@ -8,7 +8,7 @@ import ShowContactService from "../services/ContactServices/ShowContactService";
 import UpdateContactService from "../services/ContactServices/UpdateContactService";
 import DeleteContactService from "../services/ContactServices/DeleteContactService";
 import GetContactService from "../services/ContactServices/GetContactService";
-import CheckContactNumber from "../services/WbotServices/CheckNumber";
+import CheckContactNumber, { normalizeNumber } from "../services/WbotServices/CheckNumber";
 import GetProfilePicUrl from "../services/WbotServices/GetProfilePicUrl";
 import AppError from "../errors/AppError";
 import SimpleListService, {
@@ -31,6 +31,8 @@ import * as Sentry from "@sentry/node";
 import { publishMessage } from "../rabbitmq";
 import { ImportContactsBulkService } from "../services/ContactServices/ImportContactsBulkService";
 import AssignTagsBulkService from "../services/ContactServices/AssignTagsBulkService";
+import DispatchBaileysWebhookService from "../services/WebhookService/DispatchBaileysWebhookService";
+import BirthdayService from "../services/BirthdayService";
 
 type IndexQuery = {
   searchParam: string;
@@ -56,6 +58,60 @@ interface ContactData {
   extraInfo?: ExtraInfo[];
   disableBot?: boolean;
   remoteJid?: string;
+  // IntegraSac fields — Essenciais
+  cpf?: string;
+  rg?: string;
+  birthDate?: Date | null;
+  gender?: string;
+  // Endereço
+  street?: string;
+  addressNumber?: string;
+  complement?: string;
+  neighborhood?: string;
+  city?: string;
+  state?: string;
+  cep?: string;
+  // Geoespacial
+  latitude?: number | null;
+  longitude?: number | null;
+  // Eleitoral
+  zonaEleitoral?: string;
+  secaoEleitoral?: string;
+  tituloEleitor?: string;
+  // Profissional
+  profession?: string;
+  workplace?: string;
+  worksForPolitician?: boolean;
+  functionRole?: string;
+  // Perfil Político
+  politicalParty?: string;
+  socialMedia?: object | null;
+  observations?: string;
+  sourceOrigin?: string;
+  voto?: string;
+  sobrenome?: string;
+  nomeTratamento?: string;
+  pessoaRelacionada?: string;
+  unidadeVinculada?: string;
+  orgaoEmissor?: string;
+  estadoCivil?: string;
+  escolaridade?: string;
+  tratamento?: string;
+  telefoneResidencial?: string;
+  telefoneComercial?: string;
+  naturalidadePais?: string;
+  naturalidadeUF?: string;
+  naturalidadeCidade?: string;
+  filiacaoPai?: string;
+  filiacaoMae?: string;
+  familiares?: object;
+  cepComercial?: string;
+  streetComercial?: string;
+  addressNumberComercial?: string;
+  complementComercial?: string;
+  neighborhoodComercial?: string;
+  cityComercial?: string;
+  stateComercial?: string;
 }
 
 export const importXls = async (
@@ -252,7 +308,61 @@ export const store = async (req: Request, res: Response): Promise<Response> => {
         name: Yup.string().required(),
         value: Yup.string().required()
       })
-    )
+    ),
+    // IntegraSac fields — Essenciais
+    cpf: Yup.string().optional(),
+    rg: Yup.string().optional(),
+    birthDate: Yup.date().nullable().optional(),
+    gender: Yup.string().optional(),
+    // Endereço
+    street: Yup.string().optional(),
+    addressNumber: Yup.string().optional(),
+    complement: Yup.string().optional(),
+    neighborhood: Yup.string().optional(),
+    city: Yup.string().optional(),
+    state: Yup.string().optional(),
+    cep: Yup.string().optional(),
+    // Geoespacial
+    latitude: Yup.number().nullable().optional(),
+    longitude: Yup.number().nullable().optional(),
+    // Eleitoral
+    zonaEleitoral: Yup.string().optional(),
+    secaoEleitoral: Yup.string().optional(),
+    tituloEleitor: Yup.string().optional(),
+    // Profissional
+    profession: Yup.string().optional(),
+    workplace: Yup.string().optional(),
+    worksForPolitician: Yup.boolean().optional(),
+    functionRole: Yup.string().optional(),
+    // Perfil Político
+    politicalParty: Yup.string().optional(),
+    socialMedia: Yup.object().nullable().optional(),
+    observations: Yup.string().optional(),
+    sourceOrigin: Yup.string().optional(),
+    voto: Yup.string().optional(),
+    sobrenome: Yup.string().optional(),
+    nomeTratamento: Yup.string().optional(),
+    pessoaRelacionada: Yup.string().optional(),
+    unidadeVinculada: Yup.string().optional(),
+    orgaoEmissor: Yup.string().optional(),
+    estadoCivil: Yup.string().optional(),
+    escolaridade: Yup.string().optional(),
+    tratamento: Yup.string().optional(),
+    telefoneResidencial: Yup.string().optional(),
+    telefoneComercial: Yup.string().optional(),
+    naturalidadePais: Yup.string().optional(),
+    naturalidadeUF: Yup.string().optional(),
+    naturalidadeCidade: Yup.string().optional(),
+    filiacaoPai: Yup.string().optional(),
+    filiacaoMae: Yup.string().optional(),
+    familiares: Yup.mixed().optional(),
+    cepComercial: Yup.string().optional(),
+    streetComercial: Yup.string().optional(),
+    addressNumberComercial: Yup.string().optional(),
+    complementComercial: Yup.string().optional(),
+    neighborhoodComercial: Yup.string().optional(),
+    cityComercial: Yup.string().optional(),
+    stateComercial: Yup.string().optional()
   });
 
   try {
@@ -261,11 +371,48 @@ export const store = async (req: Request, res: Response): Promise<Response> => {
     throw new AppError(err.message);
   }
 
-  const validNumber = await CheckContactNumber(newContact.number, companyId);
+  let validNumber = newContact.number;
+  let isWhatsappValid = false;
+  let whatsappValidated = true;
+
+  try {
+    validNumber = await CheckContactNumber(newContact.number, companyId);
+    isWhatsappValid = true;
+  } catch (err: any) {
+    const isWbotUnavailable =
+      err.message?.includes("ERR_WAPP_NOT_INITIALIZED") ||
+      err.message?.includes("ERR_NO_DEF_WAPP_FOUND") ||
+      err.message?.includes("não foi possível verificar");
+
+    if (isWbotUnavailable) {
+      // Wbot indisponível — salvar com fallback
+      isWhatsappValid = false;
+      whatsappValidated = false;
+      validNumber = normalizeNumber(newContact.number);
+    } else if (
+      err.message?.includes("timeout") ||
+      err.message?.includes("ETIMEDOUT") ||
+      err.message?.includes("ECONNREFUSED") ||
+      err.message?.includes("ENOTFOUND") ||
+      err.message?.includes("network") ||
+      err.message?.includes("rate")
+    ) {
+      // Erro de rede/timeout — não salvar contato
+      return res.status(503).json({
+        error: "ERR_NETWORK_TIMEOUT",
+        message:
+          "Não foi possível verificar o número devido a um erro de rede ou timeout. Tente novamente mais tarde."
+      });
+    } else {
+      // Número realmente inválido no WhatsApp — manter comportamento atual
+      throw err;
+    }
+  }
 
   const contact = await CreateContactService({
     ...newContact,
     number: validNumber,
+    isWhatsappValid,
     companyId
   });
 
@@ -275,7 +422,17 @@ export const store = async (req: Request, res: Response): Promise<Response> => {
     contact
   });
 
-  return res.status(200).json(contact);
+  // Dispatch webhook for contact.created
+  try {
+    DispatchBaileysWebhookService({
+      eventType: "contact.created",
+      companyId,
+      whatsappId: contact.whatsappId || undefined,
+      data: contact.toJSON()
+    }).catch(() => {});
+  } catch (e) {}
+
+  return res.status(200).json({ ...contact.toJSON(), whatsappValidated });
 };
 
 export const show = async (req: Request, res: Response): Promise<Response> => {
@@ -306,7 +463,61 @@ export const update = async (
         name: Yup.string().required(),
         value: Yup.string().required()
       })
-    )
+    ),
+    // IntegraSac fields — Essenciais
+    cpf: Yup.string().optional(),
+    rg: Yup.string().optional(),
+    birthDate: Yup.date().nullable().optional(),
+    gender: Yup.string().optional(),
+    // Endereço
+    street: Yup.string().optional(),
+    addressNumber: Yup.string().optional(),
+    complement: Yup.string().optional(),
+    neighborhood: Yup.string().optional(),
+    city: Yup.string().optional(),
+    state: Yup.string().optional(),
+    cep: Yup.string().optional(),
+    // Geoespacial
+    latitude: Yup.number().nullable().optional(),
+    longitude: Yup.number().nullable().optional(),
+    // Eleitoral
+    zonaEleitoral: Yup.string().optional(),
+    secaoEleitoral: Yup.string().optional(),
+    tituloEleitor: Yup.string().optional(),
+    // Profissional
+    profession: Yup.string().optional(),
+    workplace: Yup.string().optional(),
+    worksForPolitician: Yup.boolean().optional(),
+    functionRole: Yup.string().optional(),
+    // Perfil Político
+    politicalParty: Yup.string().optional(),
+    socialMedia: Yup.object().nullable().optional(),
+    observations: Yup.string().optional(),
+    sourceOrigin: Yup.string().optional(),
+    voto: Yup.string().optional(),
+    sobrenome: Yup.string().optional(),
+    nomeTratamento: Yup.string().optional(),
+    pessoaRelacionada: Yup.string().optional(),
+    unidadeVinculada: Yup.string().optional(),
+    orgaoEmissor: Yup.string().optional(),
+    estadoCivil: Yup.string().optional(),
+    escolaridade: Yup.string().optional(),
+    tratamento: Yup.string().optional(),
+    telefoneResidencial: Yup.string().optional(),
+    telefoneComercial: Yup.string().optional(),
+    naturalidadePais: Yup.string().optional(),
+    naturalidadeUF: Yup.string().optional(),
+    naturalidadeCidade: Yup.string().optional(),
+    filiacaoPai: Yup.string().optional(),
+    filiacaoMae: Yup.string().optional(),
+    familiares: Yup.mixed().optional(),
+    cepComercial: Yup.string().optional(),
+    streetComercial: Yup.string().optional(),
+    addressNumberComercial: Yup.string().optional(),
+    complementComercial: Yup.string().optional(),
+    neighborhoodComercial: Yup.string().optional(),
+    cityComercial: Yup.string().optional(),
+    stateComercial: Yup.string().optional()
   });
 
   try {
@@ -346,6 +557,16 @@ export const update = async (
     action: "update",
     contact
   });
+
+  // Dispatch webhook for contact.updated
+  try {
+    DispatchBaileysWebhookService({
+      eventType: "contact.updated",
+      companyId,
+      whatsappId: contact.whatsappId || undefined,
+      data: contact.toJSON()
+    }).catch(() => {});
+  } catch (e) {}
 
   return res.status(200).json(contact);
 };
@@ -786,4 +1007,61 @@ export const listConsents = async (
     logger.error({ error }, "Erro ao listar consentimentos");
     return res.status(400).json({ error: error.message });
   }
+};
+
+export const revalidateWhatsapp = async (
+  req: Request,
+  res: Response
+): Promise<Response> => {
+  const { contactId } = req.params;
+  const { companyId } = req.user;
+
+  const contact = await Contact.findOne({
+    where: { id: contactId, companyId }
+  });
+
+  if (!contact) {
+    throw new AppError("Contact not found", 404);
+  }
+
+  const validNumber = await CheckContactNumber(contact.number, companyId);
+  await contact.update({ number: validNumber, isWhatsappValid: true });
+
+  return res.status(200).json(contact);
+};
+
+export const birthdaysToday = async (
+  req: Request,
+  res: Response
+): Promise<Response> => {
+  try {
+    const { companyId } = req.user;
+    const result = await BirthdayService.getBirthdaysToday(companyId);
+    return res.status(200).json(result);
+  } catch (error: any) {
+    logger.error({ error }, "Erro ao buscar aniversariantes");
+    return res.status(500).json({ error: "Erro ao buscar aniversariantes" });
+  }
+};
+
+
+export const updateCoordinates = async (
+  req: Request,
+  res: Response
+): Promise<Response> => {
+  const { contactId } = req.params;
+  const { companyId } = req.user;
+  const { latitude, longitude } = req.body;
+
+  if (latitude === undefined || longitude === undefined) {
+    return res.status(400).json({ error: "latitude e longitude são obrigatórios" });
+  }
+
+  const contact = await Contact.findOne({ where: { id: contactId, companyId } });
+  if (!contact) {
+    return res.status(404).json({ error: "Contato não encontrado" });
+  }
+
+  await contact.update({ latitude: parseFloat(latitude), longitude: parseFloat(longitude) });
+  return res.status(200).json({ id: contact.id, latitude: contact.latitude, longitude: contact.longitude });
 };

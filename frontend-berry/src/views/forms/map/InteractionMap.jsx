@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useState, useEffect } from 'react';
 
 // material-ui
 import Checkbox from '@mui/material/Checkbox';
@@ -8,22 +8,37 @@ import FormGroup from '@mui/material/FormGroup';
 import Box from '@mui/material/Box';
 
 // third party
-import { RMap, RNavigationControl, RGeolocateControl, RFullscreenControl, RScaleControl } from 'maplibre-react-components';
-
-// project imports
-import osm_bright from './map-data/osm_bright.json';
+import { MapContainer, TileLayer, ZoomControl, ScaleControl, useMap } from 'react-leaflet';
 
 const interactionList = [
-  { key: 'dragPan', label: 'Drag Pan' },
-  { key: 'scrollZoom', label: 'Scroll Zoom' },
+  { key: 'dragging', label: 'Drag Pan' },
+  { key: 'scrollWheelZoom', label: 'Scroll Zoom' },
   { key: 'boxZoom', label: 'Box Zoom' },
-  { key: 'dragRotate', label: 'Drag Rotate' },
   { key: 'doubleClickZoom', label: 'Double Click Zoom' },
-  { key: 'touchZoomRotate', label: 'Touch Zoom Rotate' },
+  { key: 'touchZoom', label: 'Touch Zoom' },
   { key: 'keyboard', label: 'Keyboard Navigation' }
 ];
 
-// ==============================|| MAPLIBRE - INTERACTION ||============================== //
+// ==============================|| LEAFLET - INTERACTION ||============================== //
+
+function InteractionHandler({ interactions }) {
+  const map = useMap();
+
+  useEffect(() => {
+    interactionList.forEach(({ key }) => {
+      const handler = map[key];
+      if (handler) {
+        if (interactions[key]) {
+          handler.enable();
+        } else {
+          handler.disable();
+        }
+      }
+    });
+  }, [map, interactions]);
+
+  return null;
+}
 
 export default function InteractionMap() {
   const [interactions, setInteractions] = useState(Object.fromEntries(interactionList.map((i) => [i.key, true])));
@@ -34,12 +49,15 @@ export default function InteractionMap() {
 
   return (
     <Box sx={{ height: 1 }}>
-      <RMap initialCenter={[72.8, 21.1]} initialZoom={4} mapStyle={osm_bright} {...interactions}>
-        <RGeolocateControl position="top-left" />
-        <RFullscreenControl position="top-left" />
-        <RNavigationControl position="top-left" />
-        <RScaleControl position="bottom-left" />
-      </RMap>
+      <MapContainer center={[21.1, 72.8]} zoom={4} zoomControl={false} style={{ height: '100%', width: '100%' }}>
+        <TileLayer
+          url="https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png"
+          attribution='&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors'
+        />
+        <ZoomControl position="topleft" />
+        <ScaleControl position="bottomleft" />
+        <InteractionHandler interactions={interactions} />
+      </MapContainer>
 
       <ControlPanel>
         <FormGroup>

@@ -23,7 +23,8 @@ const ListPipelineService = async ({
   status
 }: Request): Promise<Response> => {
   let whereCondition: any = {
-    companyId
+    companyId,
+    status: true
   };
 
   if (status !== undefined) {

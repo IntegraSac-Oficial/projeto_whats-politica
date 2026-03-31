@@ -52,6 +52,14 @@ type CompanyData = {
   recurrence?: string;
   document?: string;
   paymentMethod?: string;
+  street?: string;
+  addressNumber?: string;
+  complement?: string;
+  neighborhood?: string;
+  city?: string;
+  state?: string;
+  cep?: string;
+  mandateType?: string;
 };
 
 type SchedulesData = {

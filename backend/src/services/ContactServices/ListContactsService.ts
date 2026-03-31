@@ -101,9 +101,27 @@ const ListContactsService = async ({
       "email",
       "isGroup",
       "urlPicture",
+      "profilePicUrl",
       "active",
       "companyId",
-      "channel"
+      "channel",
+      "city",
+      "state",
+      "street",
+      "addressNumber",
+      "neighborhood",
+      "birthDate",
+      "gender",
+      "profession",
+      "workplace",
+      "worksForPolitician",
+      "functionRole",
+      "sourceOrigin",
+      "observations",
+      "latitude",
+      "longitude",
+      "isWhatsappValid",
+      "createdAt"
     ],
     limit,
     offset,
@@ -111,7 +129,7 @@ const ListContactsService = async ({
       {
         model: Tag,
         as: "tags",
-        attributes: ["id", "name"]
+        attributes: ["id", "name", "color"]
       },
       {
         model: ContactCustomField,

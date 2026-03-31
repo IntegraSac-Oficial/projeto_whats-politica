@@ -29,16 +29,15 @@ const DeletePipelineService = async (data: Request): Promise<void> => {
     throw new AppError("ERR_CANNOT_DELETE_DEFAULT_ORDERS_PIPELINE", 403);
   }
 
-  // Verificar se há oportunidades ativas
-  const activeOpportunitiesCount = await Opportunity.count({
+  // Verificar se há oportunidades (abertas ou não)
+  const opportunitiesCount = await Opportunity.count({
     where: {
       pipelineId,
-      companyId,
-      status: "open"
+      companyId
     }
   });
 
-  if (activeOpportunitiesCount > 0) {
+  if (opportunitiesCount > 0) {
     if (transferPipelineId) {
       // Transferir oportunidades para outro pipeline
       const transferPipeline = await Pipeline.findOne({
@@ -82,12 +81,27 @@ const DeletePipelineService = async (data: Request): Promise<void> => {
         }
       );
     } else {
-      throw new AppError("ERR_PIPELINE_HAS_ACTIVE_OPPORTUNITIES", 400);
+      // Sem pipeline de transferência: deletar as oportunidades também
+      await Opportunity.destroy({
+        where: {
+          pipelineId,
+          companyId
+        }
+      });
     }
   }
 
-  // Soft delete (status = false)
-  await pipeline.update({ status: false });
+  // Deletar estágios do pipeline
+  const PipelineStage = require("../../models/PipelineStage").default;
+  await PipelineStage.destroy({
+    where: {
+      pipelineId,
+      companyId
+    }
+  });
+
+  // Deletar o pipeline de verdade
+  await pipeline.destroy();
 
   // Emitir evento socket
   const io = getIO();

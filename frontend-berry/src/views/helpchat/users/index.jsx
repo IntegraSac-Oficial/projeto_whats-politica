@@ -16,7 +16,6 @@ import DialogContentText from '@mui/material/DialogContentText';
 import DialogTitle from '@mui/material/DialogTitle';
 import Divider from '@mui/material/Divider';
 import FormControl from '@mui/material/FormControl';
-import FormControlLabel from '@mui/material/FormControlLabel';
 import Grid from '@mui/material/Grid';
 import IconButton from '@mui/material/IconButton';
 import InputAdornment from '@mui/material/InputAdornment';
@@ -25,9 +24,6 @@ import Menu from '@mui/material/Menu';
 import MenuItem from '@mui/material/MenuItem';
 import Select from '@mui/material/Select';
 import Stack from '@mui/material/Stack';
-import Switch from '@mui/material/Switch';
-import Tab from '@mui/material/Tab';
-import Tabs from '@mui/material/Tabs';
 import Table from '@mui/material/Table';
 import TableBody from '@mui/material/TableBody';
 import TableCell from '@mui/material/TableCell';
@@ -85,7 +81,7 @@ const headCells = [
   { id: 'online', label: 'Status', align: 'center', sx: { width: 80 } },
   { id: 'name', label: 'Usuário', align: 'left' },
   { id: 'email', label: 'Email', align: 'left' },
-  { id: 'profile', label: 'Perfil', align: 'center', sx: { width: 120 } },
+  { id: 'profile', label: 'Função', align: 'center', sx: { width: 140 } },
   { id: 'startWork', label: 'Horário', align: 'center', sx: { width: 130 } },
   { id: 'queues', label: 'Filas', align: 'left', disableSorting: true },
 ];
@@ -170,7 +166,32 @@ const UserCard = ({ user, onEdit, onDelete }) => {
 
   const canDelete = !(user.id === 1 && user.companyId === 1);
   const isAdmin = user.profile === 'admin';
+  const isLider = user.profile === 'lider';
+  const isApoiador = user.profile === 'apoiador';
   const coverUrl = getCoverUrl();
+
+  const getCardGradient = () => {
+    if (isAdmin) return `linear-gradient(135deg, ${theme.vars.palette.primary.dark} 0%, ${theme.vars.palette.primary.main} 50%, ${theme.vars.palette.primary.light} 100%)`;
+    if (isLider) return `linear-gradient(135deg, ${theme.vars.palette.warning.dark} 0%, ${theme.vars.palette.warning.main} 50%, ${theme.vars.palette.warning.light} 100%)`;
+    if (isApoiador) return `linear-gradient(135deg, ${theme.vars.palette.success.dark} 0%, ${theme.vars.palette.success.main} 50%, ${theme.vars.palette.success.light} 100%)`;
+    if (['coordenador', 'diretor', 'chefe_gabinete'].includes(user.profile)) return `linear-gradient(135deg, ${theme.vars.palette.info.dark} 0%, ${theme.vars.palette.info.main} 50%, ${theme.vars.palette.info.light} 100%)`;
+    if (['assessor', 'secretario'].includes(user.profile)) return `linear-gradient(135deg, ${theme.vars.palette.secondary.dark} 0%, ${theme.vars.palette.secondary.main} 50%, ${theme.vars.palette.secondary.light} 100%)`;
+    return `linear-gradient(135deg, ${theme.vars.palette.grey[600]} 0%, ${theme.vars.palette.grey[400]} 50%, ${theme.vars.palette.grey[300]} 100%)`;
+  };
+
+  const getProfileChipProps = () => {
+    const map = {
+      admin: { label: 'Admin', color: 'primary', icon: <AdminPanelSettingsIcon /> },
+      lider: { label: 'Líder', color: 'warning', icon: <PersonIcon /> },
+      apoiador: { label: 'Apoiador', color: 'success', icon: <PersonIcon /> },
+      coordenador: { label: 'Coordenador', color: 'info', icon: <PersonIcon /> },
+      diretor: { label: 'Diretor', color: 'info', icon: <PersonIcon /> },
+      chefe_gabinete: { label: 'Chefe Gab.', color: 'error', icon: <PersonIcon /> },
+      assessor: { label: 'Assessor', color: 'secondary', icon: <PersonIcon /> },
+      secretario: { label: 'Secretário', color: 'secondary', icon: <PersonIcon /> },
+    };
+    return map[user.profile] || { label: getProfileLabel(user.profile), color: 'default', icon: <PersonIcon /> };
+  };
 
   return (
     <Card
@@ -198,14 +219,8 @@ const UserCard = ({ user, onEdit, onDelete }) => {
           ...(coverUrl
             ? { backgroundImage: `url(${coverUrl})`, backgroundSize: 'contain', backgroundPosition: 'center', backgroundRepeat: 'no-repeat', backgroundColor: 'rgba(0,0,0,0.3)' }
             : {
-                background: isAdmin
-                  ? `linear-gradient(135deg, ${theme.vars.palette.primary.dark} 0%, ${theme.vars.palette.primary.main} 50%, ${theme.vars.palette.primary.light} 100%)`
-                  : `linear-gradient(135deg, ${theme.vars.palette.grey[600]} 0%, ${theme.vars.palette.grey[400]} 50%, ${theme.vars.palette.grey[300]} 100%)`,
-                ...theme.applyStyles('dark', {
-                  background: isAdmin
-                    ? `linear-gradient(135deg, ${theme.vars.palette.primary.dark} 0%, ${theme.vars.palette.primary.main} 100%)`
-                    : `linear-gradient(135deg, ${theme.vars.palette.dark.dark} 0%, ${theme.vars.palette.dark.main} 100%)`
-                })
+                background: getCardGradient(),
+                ...theme.applyStyles('dark', { background: getCardGradient() })
               }
           )
         }}
@@ -271,10 +286,8 @@ const UserCard = ({ user, onEdit, onDelete }) => {
           <Grid size={12}>
             <Stack direction="row" justifyContent="center" spacing={1}>
               <Chip
-                label={isAdmin ? 'Admin' : 'Usuário'}
+                {...getProfileChipProps()}
                 size="small"
-                color={isAdmin ? 'primary' : 'default'}
-                icon={isAdmin ? <AdminPanelSettingsIcon /> : <PersonIcon />}
               />
               {user.online
                 ? <Chip label="Online" size="small" color="success" sx={{ height: 24 }} />
@@ -349,7 +362,6 @@ const HelpChatUsers = () => {
     userClosePendingTicket: 'enabled', showDashboard: 'disabled',
     allowRealTime: 'disabled', allowConnections: 'disabled', allowPipeline: 'disabled'
   });
-  const [userTab, setUserTab] = useState('general');
   const [queues, setQueues] = useState([]);
   const [selectedQueueIds, setSelectedQueueIds] = useState([]);
   const [whatsapps, setWhatsapps] = useState([]);
@@ -424,7 +436,6 @@ const HelpChatUsers = () => {
   const handleViewModeChange = (_, newMode) => { if (newMode !== null) setViewMode(newMode); };
 
   const handleOpenUserModal = async (user = null) => {
-    setUserTab('general');
     setAvatarFile(null);
     setAvatarPreview(null);
     if (user) {
@@ -539,7 +550,23 @@ const HelpChatUsers = () => {
     }
   };
 
-  const getProfileLabel = (profile) => profile === 'admin' ? 'Administrador' : 'Usuário';
+  const getProfileLabel = (profile) => {
+    const labels = {
+      admin: 'Administrador',
+      user: 'Usuário',
+      lider: 'Líder',
+      apoiador: 'Apoiador',
+      assessor: 'Assessor(a)',
+      secretario: 'Secretário(a)',
+      coordenador: 'Coordenador(a)',
+      diretor: 'Diretor(a)',
+      chefe_gabinete: 'Chefe de Gabinete',
+      motorista: 'Motorista',
+      seguranca: 'Segurança',
+      outro: 'Outro'
+    };
+    return labels[profile] || profile || 'Usuário';
+  };
 
   const getAvatarUrl = (user) => {
     if (user.profileImage) return `${getBackendUrl()}/public/company${user.companyId}/user/${user.profileImage}`;
@@ -624,7 +651,9 @@ const HelpChatUsers = () => {
                       </TableCell>
                       <TableCell>{user.email}</TableCell>
                       <TableCell align="center">
-                        <Chip label={getProfileLabel(user.profile)} size="small" color={user.profile === 'admin' ? 'primary' : 'default'} />
+                        <Chip label={getProfileLabel(user.profile)} size="small" color={
+                          { admin: 'primary', lider: 'warning', apoiador: 'success', coordenador: 'info', diretor: 'info', chefe_gabinete: 'error' }[user.profile] || 'default'
+                        } />
                       </TableCell>
                       <TableCell align="center">
                         <Typography variant="caption">{user.startWork} - {user.endWork}</Typography>
@@ -709,12 +738,9 @@ const HelpChatUsers = () => {
             </Box>
           </Box>
 
-          <Tabs value={userTab} onChange={(_, v) => setUserTab(v)} sx={{ mb: 2, borderBottom: 1, borderColor: 'divider' }}>
-            <Tab label="Geral" value="general" />
-            <Tab label="Permissões" value="permissions" />
-          </Tabs>
+          <Divider sx={{ mb: 2 }} />
 
-          {userTab === 'general' && (
+          {/* General tab content - always visible */}
             <Grid container spacing={2}>
               <Grid size={12}>
                 <Typography variant="subtitle1" sx={{ mb: 1 }}>Dados Pessoais</Typography>
@@ -731,10 +757,20 @@ const HelpChatUsers = () => {
               </Grid>
               <Grid size={{ xs: 12, md: 6 }}>
                 <FormControl fullWidth>
-                  <InputLabel>Perfil</InputLabel>
-                  <Select value={formData.profile} label="Perfil" onChange={(e) => setFormData({ ...formData, profile: e.target.value })}>
+                  <InputLabel>Função</InputLabel>
+                  <Select value={formData.profile} label="Função" onChange={(e) => setFormData({ ...formData, profile: e.target.value })}>
                     <MenuItem value="admin">Administrador</MenuItem>
                     <MenuItem value="user">Usuário</MenuItem>
+                    <MenuItem value="lider">Líder</MenuItem>
+                    <MenuItem value="apoiador">Apoiador</MenuItem>
+                    <MenuItem value="assessor">Assessor(a)</MenuItem>
+                    <MenuItem value="secretario">Secretário(a)</MenuItem>
+                    <MenuItem value="coordenador">Coordenador(a)</MenuItem>
+                    <MenuItem value="diretor">Diretor(a)</MenuItem>
+                    <MenuItem value="chefe_gabinete">Chefe de Gabinete</MenuItem>
+                    <MenuItem value="motorista">Motorista</MenuItem>
+                    <MenuItem value="seguranca">Segurança</MenuItem>
+                    <MenuItem value="outro">Outro</MenuItem>
                   </Select>
                 </FormControl>
               </Grid>
@@ -771,102 +807,6 @@ const HelpChatUsers = () => {
                 <TextField fullWidth label="Mensagem de Despedida" value={formData.farewellMessage} onChange={(e) => setFormData({ ...formData, farewellMessage: e.target.value })} multiline rows={2} />
               </Grid>
             </Grid>
-          )}
-
-          {userTab === 'permissions' && (
-            <Grid container spacing={1.5}>
-              <Grid size={12}>
-                <Tooltip title="Quando ativado, permite visualizar tickets sem fila atribuída. Caso contrário, o usuário só verá tickets de suas filas." arrow placement="top">
-                  <FormControlLabel
-                    control={<Switch checked={formData.allTicket === 'enabled'} onChange={(e) => setFormData({ ...formData, allTicket: e.target.checked ? 'enabled' : 'disabled' })} />}
-                    label="Visualizar chamados sem fila"
-                    sx={{ width: '100%', ml: 0, py: 0.5, borderBottom: '1px solid', borderColor: 'divider' }}
-                  />
-                </Tooltip>
-              </Grid>
-              <Grid size={12}>
-                <Tooltip title="Quando ativado, permite ver todo o histórico de tickets, incluindo tickets de outros atendentes e de todas as filas" arrow placement="top">
-                  <FormControlLabel
-                    control={<Switch checked={formData.allHistoric === 'enabled'} onChange={(e) => setFormData({ ...formData, allHistoric: e.target.checked ? 'enabled' : 'disabled' })} />}
-                    label="Ver conversas de outras filas"
-                    sx={{ width: '100%', ml: 0, py: 0.5, borderBottom: '1px solid', borderColor: 'divider' }}
-                  />
-                </Tooltip>
-              </Grid>
-              <Grid size={12}>
-                <Tooltip title="Quando ativado, permite ver e responder a conversas de outros atendentes, mas apenas nas filas a que o usuário tem acesso" arrow placement="top">
-                  <FormControlLabel
-                    control={<Switch checked={formData.allUserChat === 'enabled'} onChange={(e) => setFormData({ ...formData, allUserChat: e.target.checked ? 'enabled' : 'disabled' })} />}
-                    label="Ver conversas de outros usuários"
-                    sx={{ width: '100%', ml: 0, py: 0.5, borderBottom: '1px solid', borderColor: 'divider' }}
-                  />
-                </Tooltip>
-              </Grid>
-              <Grid size={12}>
-                <Tooltip title="Quando ativado, permite acessar e responder a conversas em grupo. Se desativado, mensagens de grupo não serão exibidas." arrow placement="top">
-                  <FormControlLabel
-                    control={<Switch checked={formData.allowGroup} onChange={(e) => setFormData({ ...formData, allowGroup: e.target.checked })} />}
-                    label="Permitir Grupos"
-                    sx={{ width: '100%', ml: 0, py: 0.5, borderBottom: '1px solid', borderColor: 'divider' }}
-                  />
-                </Tooltip>
-              </Grid>
-              <Grid size={12}>
-                <Tooltip title="Quando desativado, o usuário não receberá notificações sonoras e alertas de mensagens recebidas em grupos do WhatsApp" arrow placement="top">
-                  <FormControlLabel
-                    control={<Switch checked={formData.showGroupNotifications} onChange={(e) => setFormData({ ...formData, showGroupNotifications: e.target.checked })} />}
-                    label="Notificações de Grupos"
-                    sx={{ width: '100%', ml: 0, py: 0.5, borderBottom: '1px solid', borderColor: 'divider' }}
-                  />
-                </Tooltip>
-              </Grid>
-              <Grid size={12}>
-                <Tooltip title="Quando ativado, permite fechar tickets pendentes" arrow placement="top">
-                  <FormControlLabel
-                    control={<Switch checked={formData.userClosePendingTicket === 'enabled'} onChange={(e) => setFormData({ ...formData, userClosePendingTicket: e.target.checked ? 'enabled' : 'disabled' })} />}
-                    label="Permitir fechar tickets pendentes"
-                    sx={{ width: '100%', ml: 0, py: 0.5, borderBottom: '1px solid', borderColor: 'divider' }}
-                  />
-                </Tooltip>
-              </Grid>
-              <Grid size={12}>
-                <Tooltip title="Quando ativado, permite realizar ações nas conexões (conectar, desconectar, etc.)" arrow placement="top">
-                  <FormControlLabel
-                    control={<Switch checked={formData.allowConnections === 'enabled'} onChange={(e) => setFormData({ ...formData, allowConnections: e.target.checked ? 'enabled' : 'disabled' })} />}
-                    label="Permitir ações nas conexões"
-                    sx={{ width: '100%', ml: 0, py: 0.5, borderBottom: '1px solid', borderColor: 'divider' }}
-                  />
-                </Tooltip>
-              </Grid>
-              <Grid size={12}>
-                <Tooltip title="Quando ativado, permite visualizar o dashboard" arrow placement="top">
-                  <FormControlLabel
-                    control={<Switch checked={formData.showDashboard === 'enabled'} onChange={(e) => setFormData({ ...formData, showDashboard: e.target.checked ? 'enabled' : 'disabled' })} />}
-                    label="Ver Dashboard"
-                    sx={{ width: '100%', ml: 0, py: 0.5, borderBottom: '1px solid', borderColor: 'divider' }}
-                  />
-                </Tooltip>
-              </Grid>
-              <Grid size={12}>
-                <Tooltip title="Quando ativado, permite visualizar o painel de atendimentos em tempo real" arrow placement="top">
-                  <FormControlLabel
-                    control={<Switch checked={formData.allowRealTime === 'enabled'} onChange={(e) => setFormData({ ...formData, allowRealTime: e.target.checked ? 'enabled' : 'disabled' })} />}
-                    label="Ver Painel de Atendimentos"
-                    sx={{ width: '100%', ml: 0, py: 0.5, borderBottom: '1px solid', borderColor: 'divider' }}
-                  />
-                </Tooltip>
-              </Grid>
-              <Grid size={12}>
-                <Tooltip title="Quando ativado, permite acessar o pipeline" arrow placement="top">
-                  <FormControlLabel
-                    control={<Switch checked={formData.allowPipeline === 'enabled'} onChange={(e) => setFormData({ ...formData, allowPipeline: e.target.checked ? 'enabled' : 'disabled' })} />}
-                    label="Pipeline"
-                    sx={{ width: '100%', ml: 0, py: 0.5 }}
-                  />
-                </Tooltip>
-              </Grid>
-            </Grid>
-          )}
         </DialogContent>
         <DialogActions>
           <Button onClick={handleCloseUserModal}>Cancelar</Button>

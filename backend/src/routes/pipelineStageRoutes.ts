@@ -6,6 +6,12 @@ import checkPipelineAccess from "../middleware/checkPipelineAccess";
 const pipelineStageRoutes = express.Router();
 
 pipelineStageRoutes.get(
+  "/pipeline-stages/contacts-count",
+  isAuth,
+  PipelineStageController.contactsCount
+);
+
+pipelineStageRoutes.get(
   "/stages/:stageId",
   isAuth,
   checkPipelineAccess,

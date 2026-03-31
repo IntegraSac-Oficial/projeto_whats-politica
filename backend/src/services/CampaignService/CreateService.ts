@@ -5,6 +5,7 @@ import ContactList from "../../models/ContactList";
 import Whatsapp from "../../models/Whatsapp";
 import User from "../../models/User";
 import Queue from "../../models/Queue";
+import CompaniesSettings from "../../models/CompaniesSettings";
 import logger from "../../utils/logger";
 
 interface Data {
@@ -30,6 +31,8 @@ interface Data {
   statusTicket: string;
   openTicket: string;
   confirmationTimeoutHours?: number | null;
+  channel?: string;
+  emailSubject?: string;
 }
 
 const CreateService = async (data: Data): Promise<Campaign> => {
@@ -61,6 +64,25 @@ const CreateService = async (data: Data): Promise<Campaign> => {
     if (whatsapp.status !== "CONNECTED") {
       throw new AppError(
         `WhatsApp "${whatsapp.name}" não está conectado. Conecte o WhatsApp antes de criar a campanha.`
+      );
+    }
+  }
+
+  // Validar configurações SMTP para campanhas de email
+  if (data.channel === "email") {
+    const companySettings = await CompaniesSettings.findOne({
+      where: { companyId: data.companyId }
+    });
+
+    if (
+      !companySettings ||
+      companySettings.smtpEnabled !== "true" ||
+      !companySettings.smtpHost ||
+      companySettings.smtpHost.trim() === ""
+    ) {
+      throw new AppError(
+        "SMTP não está configurado ou habilitado para esta empresa. Configure o SMTP antes de criar uma campanha de email.",
+        400
       );
     }
   }

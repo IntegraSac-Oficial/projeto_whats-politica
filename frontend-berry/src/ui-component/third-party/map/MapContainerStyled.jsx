@@ -2,7 +2,7 @@
 import { styled } from '@mui/material/styles';
 import Box from '@mui/material/Box';
 
-// ==============================|| MAP BOX - CONTAINER STYLED ||============================== //
+// ==============================|| MAP - CONTAINER STYLED ||============================== //
 
 const MapContainerStyled = styled(Box)({
   zIndex: 0,
@@ -10,7 +10,7 @@ const MapContainerStyled = styled(Box)({
   overflow: 'hidden',
   position: 'relative',
   borderRadius: 4,
-  '& .maplibregl-ctrl-logo, .maplibregl-ctrl-bottom-right': {
+  '& .leaflet-control-attribution': {
     display: 'none'
   }
 });

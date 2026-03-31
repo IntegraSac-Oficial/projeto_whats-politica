@@ -1,25 +1,44 @@
-import { useState, useCallback } from 'react';
+import { useState, useRef, useMemo } from 'react';
 
-import { RMap, RMarker } from 'maplibre-react-components';
+import { MapContainer, TileLayer, Marker } from 'react-leaflet';
+import L from 'leaflet';
 
-// project imports
-import osm_bright from './map-data/osm_bright.json';
+// Fix default marker icon for Leaflet + bundlers
+delete L.Icon.Default.prototype._getIconUrl;
+L.Icon.Default.mergeOptions({
+  iconRetinaUrl: 'https://unpkg.com/leaflet@1.9.4/dist/images/marker-icon-2x.png',
+  iconUrl: 'https://unpkg.com/leaflet@1.9.4/dist/images/marker-icon.png',
+  shadowUrl: 'https://unpkg.com/leaflet@1.9.4/dist/images/marker-shadow.png'
+});
 
-// ==============================|| MAPLIBRE - DRAGGABLE MARKER MAP ||============================== //
+// ==============================|| LEAFLET - DRAGGABLE MARKER MAP ||============================== //
+
+function DraggableMarkerInner({ position, setPosition }) {
+  const markerRef = useRef(null);
+
+  const eventHandlers = useMemo(
+    () => ({
+      dragend() {
+        const marker = markerRef.current;
+        if (marker != null) {
+          const latlng = marker.getLatLng();
+          setPosition({ latitude: latlng.lat, longitude: latlng.lng });
+        }
+      }
+    }),
+    [setPosition]
+  );
+
+  return <Marker draggable={true} eventHandlers={eventHandlers} position={[position.latitude, position.longitude]} ref={markerRef} />;
+}
 
 export default function DraggableMarker() {
   const [marker, setMarker] = useState({ latitude: 21.2335611, longitude: 72.8636084 });
 
-  const onMarkerDrag = useCallback((e) => {
-    const lngLat = e.target.getLngLat();
-    setMarker({ latitude: lngLat.lat, longitude: lngLat.lng });
-  }, []);
-
-  const center = [marker.longitude, marker.latitude];
-
   return (
-    <RMap initialCenter={center} initialZoom={4} mapStyle={osm_bright}>
-      <RMarker longitude={marker.longitude} latitude={marker.latitude} draggable={true} initialAnchor="bottom" onDrag={onMarkerDrag} />
-    </RMap>
+    <MapContainer center={[marker.latitude, marker.longitude]} zoom={4} style={{ height: '100%', width: '100%' }}>
+      <TileLayer url="https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png" attribution='&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors' />
+      <DraggableMarkerInner position={marker} setPosition={setMarker} />
+    </MapContainer>
   );
 }

@@ -2,6 +2,7 @@ import { getIO } from "../../libs/socket";
 import CompaniesSettings from "../../models/CompaniesSettings";
 import Contact from "../../models/Contact";
 import ContactCustomField from "../../models/ContactCustomField";
+import Ticket from "../../models/Ticket";
 import fs from "fs";
 import path from "path";
 import logger from "../../utils/logger";
@@ -26,6 +27,7 @@ interface Request {
   whatsappId?: number;
   wbot?: any;
   lid?: string;
+  cpf?: string;
 }
 
 const getProfilePicUrl = async (
@@ -584,6 +586,105 @@ const findOrCreateContact = async (request: Request): Promise<Contact> => {
   } else {
     shouldUpdateImage = true;
   }
+
+  // --- CPF Identity Consolidation (secondary matching) ---
+  // Only run when cpf is provided, non-empty, and the contact is not a group
+  const cpf = request.cpf;
+  if (cpf && cpf.trim() !== "" && !isGroup) {
+    try {
+      const strippedCpf = cpf.replace(/\D/g, "");
+      if (strippedCpf.length === 11) {
+        const existingByCpf = await Contact.findOne({
+          where: { cpf: strippedCpf, companyId }
+        });
+
+        if (existingByCpf && existingByCpf.id !== contact.id) {
+          // CPF match found with a different contact record
+          if (existingByCpf.number !== contact.number) {
+            // Different phone number → conflict: emit event for manual review
+            logger.info({
+              event: "contact-cpf-conflict",
+              cpf: strippedCpf,
+              existingContactId: existingByCpf.id,
+              existingNumber: existingByCpf.number,
+              newContactId: contact.id,
+              newNumber: contact.number,
+              companyId
+            }, `🔀 CPF conflict detected: CPF ${strippedCpf} found on contact #${existingByCpf.id} (phone ${existingByCpf.number}) but new contact #${contact.id} has phone ${contact.number}`);
+
+            io.of(String(companyId)).emit(`company-${companyId}-contact-conflict`, {
+              action: "cpf-conflict",
+              existingContact: {
+                id: existingByCpf.id,
+                name: existingByCpf.name,
+                number: existingByCpf.number,
+                cpf: existingByCpf.cpf
+              },
+              newContact: {
+                id: contact.id,
+                name: contact.name,
+                number: contact.number,
+                cpf: strippedCpf
+              },
+              companyId
+            });
+          } else {
+            // Same phone number but different records with same CPF → merge
+            // This can happen if CPF was added later to one record
+            // Reassign tickets from the duplicate to the primary (existingByCpf)
+            const ticketCount = await Ticket.update(
+              { contactId: existingByCpf.id },
+              { where: { contactId: contact.id } }
+            );
+
+            logger.info({
+              event: "contact-cpf-merge",
+              cpf: strippedCpf,
+              primaryContactId: existingByCpf.id,
+              mergedContactId: contact.id,
+              ticketsReassigned: ticketCount[0],
+              companyId
+            }, `🔗 CPF merge: merged contact #${contact.id} into #${existingByCpf.id} (CPF ${strippedCpf}), reassigned ${ticketCount[0]} tickets`);
+
+            // Update the primary contact with any new data from the merged contact
+            const mergeFields: any = {};
+            if (!existingByCpf.email && contact.email) mergeFields.email = contact.email;
+            if (!existingByCpf.profilePicUrl && contact.profilePicUrl) mergeFields.profilePicUrl = contact.profilePicUrl;
+
+            if (Object.keys(mergeFields).length > 0) {
+              await existingByCpf.update(mergeFields);
+            }
+
+            // Use the primary contact going forward
+            contact = existingByCpf;
+            await contact.reload();
+          }
+        } else if (!existingByCpf) {
+          // No CPF match — store CPF on the current contact if not already set
+          if (!contact.cpf || contact.cpf !== strippedCpf) {
+            await contact.update({ cpf: strippedCpf });
+            logger.info({
+              event: "contact-cpf-assigned",
+              contactId: contact.id,
+              cpf: strippedCpf,
+              companyId
+            }, `📋 CPF ${strippedCpf} assigned to contact #${contact.id}`);
+          }
+        }
+      }
+    } catch (cpfError) {
+      // CPF consolidation should never block contact creation/update
+      logger.warn({
+        event: "contact-cpf-consolidation-error",
+        cpf,
+        contactId: contact.id,
+        companyId,
+        error: cpfError?.message || String(cpfError)
+      }, `⚠️ CPF consolidation error for contact #${contact.id}: ${cpfError?.message || cpfError}`);
+    }
+  }
+
+  // --- End CPF Identity Consolidation ---
 
   // Para grupos via WhatsMeow, profilePicUrl já vem com URL local (baixada em setupProviderMessageListener)
   // NÃO chamar updateContactImage se URL já é local (evitar tentar baixar URL local novamente)

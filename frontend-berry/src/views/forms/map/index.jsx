@@ -18,17 +18,22 @@ import MapContainerStyled from 'ui-component/third-party/map/MapContainerStyled'
 
 import { countries } from 'data/location';
 
-import osm_bright from './map-data/osm_bright.json';
-import alidade_smooth from './map-data/alidade_smooth.json';
-import alidade_smooth_dark from './map-data/alidade_smooth_dark.json';
-
-export const MAPBOX_THEMES = {
-  light: alidade_smooth,
-  dark: alidade_smooth_dark,
-  streets: osm_bright
+export const LEAFLET_THEMES = {
+  streets: {
+    url: 'https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png',
+    attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors'
+  },
+  light: {
+    url: 'https://{s}.basemaps.cartocdn.com/light_all/{z}/{x}/{y}{r}.png',
+    attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors &copy; <a href="https://carto.com/">CARTO</a>'
+  },
+  dark: {
+    url: 'https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png',
+    attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors &copy; <a href="https://carto.com/">CARTO</a>'
+  }
 };
 
-// ==============================|| MAPLIBRE - MAP ||============================== //
+// ==============================|| LEAFLET - MAP ||============================== //
 
 export default function Map() {
   return (
@@ -36,7 +41,7 @@ export default function Map() {
       <Grid size={12}>
         <MainCard title="Theme Variants">
           <MapContainerStyled>
-            <ThemeVariants themes={MAPBOX_THEMES} />
+            <ThemeVariants themes={LEAFLET_THEMES} />
           </MapContainerStyled>
         </MainCard>
       </Grid>

@@ -336,7 +336,7 @@ function UserColumn({ group, companyId, onViewTicket, maxTickets }) {
               </Typography>
               {!group.isPending && (
                 <Typography sx={{ fontSize: '0.68rem', opacity: 0.8 }}>
-                  {onlineUsers ? 'Online' : 'Offline'} · {group.user.profile === 'admin' ? 'Admin' : 'Atendente'}
+                  {onlineUsers ? 'Online' : 'Offline'} · {{ admin: 'Admin', lider: 'Líder', apoiador: 'Apoiador' }[group.user.profile] || 'Atendente'}
                 </Typography>
               )}
             </Box>

@@ -26,6 +26,23 @@ interface CompanyData {
     expressiveness?: number;
     sentenceSilence?: number;
   };
+  // Endereço
+  street?: string;
+  addressNumber?: string;
+  complement?: string;
+  neighborhood?: string;
+  city?: string;
+  state?: string;
+  cep?: string;
+  mandateType?: string;
+  politicianName?: string;
+  politicalParty?: string;
+  politicianCity?: string;
+  politicianState?: string;
+  politicianAlias?: string;
+  politicianMaritalStatus?: string;
+  politicianEmail?: string;
+  politicianPhone?: string;
 }
 
 const UpdateCompanyService = async (
@@ -45,7 +62,23 @@ const UpdateCompanyService = async (
     paymentMethod,
     password,
     ttsProvider,
-    ttsConfig
+    ttsConfig,
+    street,
+    addressNumber,
+    complement,
+    neighborhood,
+    city,
+    state,
+    cep,
+    mandateType,
+    politicianName,
+    politicalParty,
+    politicianCity,
+    politicianState,
+    politicianAlias,
+    politicianMaritalStatus,
+    politicianEmail,
+    politicianPhone
   } = companyData;
 
   if (!company) {
@@ -111,6 +144,22 @@ const UpdateCompanyService = async (
   if (paymentMethod !== undefined) updateData.paymentMethod = paymentMethod;
   if (ttsProvider !== undefined) updateData.ttsProvider = ttsProvider;
   if (ttsConfig !== undefined) updateData.ttsConfig = ttsConfig;
+  if (street !== undefined) updateData.street = street;
+  if (addressNumber !== undefined) updateData.addressNumber = addressNumber;
+  if (complement !== undefined) updateData.complement = complement;
+  if (neighborhood !== undefined) updateData.neighborhood = neighborhood;
+  if (city !== undefined) updateData.city = city;
+  if (state !== undefined) updateData.state = state;
+  if (cep !== undefined) updateData.cep = cep;
+  if (mandateType !== undefined) updateData.mandateType = mandateType;
+  if (politicianName !== undefined) updateData.politicianName = politicianName;
+  if (politicalParty !== undefined) updateData.politicalParty = politicalParty;
+  if (politicianCity !== undefined) updateData.politicianCity = politicianCity;
+  if (politicianState !== undefined) updateData.politicianState = politicianState;
+  if (politicianAlias !== undefined) updateData.politicianAlias = politicianAlias;
+  if (politicianMaritalStatus !== undefined) updateData.politicianMaritalStatus = politicianMaritalStatus;
+  if (politicianEmail !== undefined) updateData.politicianEmail = politicianEmail;
+  if (politicianPhone !== undefined) updateData.politicianPhone = politicianPhone;
 
   await company.update(updateData);
 

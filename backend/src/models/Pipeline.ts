@@ -40,7 +40,7 @@ class Pipeline extends Model<Pipeline> {
 
   @Default("custom")
   @Column
-  type: string; // 'sales', 'orders', 'support', 'custom'
+  type: string; // 'sales', 'orders', 'support', 'custom', 'political'
 
   @Default(false)
   @Column

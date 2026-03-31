@@ -7,7 +7,7 @@ import { useTheme } from '@mui/material/styles';
 import SubCard from 'ui-component/cards/SubCard';
 import { withAlpha } from 'utils/colorUtils';
 
-// ==============================|| MAPLIBRE - CONTROL PANEL ||============================== //
+// ==============================|| LEAFLET - CONTROL PANEL ||============================== //
 
 export default function ControlPanel({ title, children }) {
   const theme = useTheme();

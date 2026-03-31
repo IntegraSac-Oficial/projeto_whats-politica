@@ -46,7 +46,12 @@ export default function ProfileSection() {
     ? `${getBackendUrl()}/public/company${user.companyId}/user/${user.profileImage}`
     : null;
 
-  const profileLabel = user?.profile === 'admin' ? 'Administrador' : 'Atendente';
+  const profileLabel = {
+    admin: 'Administrador', user: 'Atendente', lider: 'Líder', apoiador: 'Apoiador',
+    assessor: 'Assessor(a)', secretario: 'Secretário(a)', coordenador: 'Coordenador(a)',
+    diretor: 'Diretor(a)', chefe_gabinete: 'Chefe de Gabinete', motorista: 'Motorista',
+    seguranca: 'Segurança', outro: 'Outro'
+  }[user?.profile] || 'Atendente';
 
   const handleLogout = async () => {
     try {

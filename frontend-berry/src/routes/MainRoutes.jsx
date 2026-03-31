@@ -185,8 +185,10 @@ const SamplePage = Loadable(lazy(() => import('views/sample-page')));
 const HelpChatDashboard = Loadable(lazy(() => import('views/helpchat/dashboard')));
 const HelpChatMoments = Loadable(lazy(() => import('views/helpchat/moments')));
 const HelpChatTickets = Loadable(lazy(() => import('views/helpchat/tickets')));
+const HelpChatNewTicket = Loadable(lazy(() => import('views/helpchat/tickets/NewTicketPage')));
 const HelpChatContacts = Loadable(lazy(() => import('views/helpchat/contacts')));
 const HelpChatContactImport = Loadable(lazy(() => import('views/helpchat/contacts/ContactImportPage')));
+const HelpChatContactForm = Loadable(lazy(() => import('views/helpchat/contacts/ContactFormPage')));
 const HelpChatConnections = Loadable(lazy(() => import('views/helpchat/connections')));
 const HelpChatQueues = Loadable(lazy(() => import('views/helpchat/queues')));
 const HelpChatTags = Loadable(lazy(() => import('views/helpchat/tags')));
@@ -202,6 +204,7 @@ const HelpChatCatalog = Loadable(lazy(() => import('views/helpchat/catalog')));
 const HelpChatOrders = Loadable(lazy(() => import('views/helpchat/orders')));
 const HelpChatPipeline = Loadable(lazy(() => import('views/helpchat/pipeline')));
 const HelpChatUsers = Loadable(lazy(() => import('views/helpchat/users')));
+const HelpChatFunctions = Loadable(lazy(() => import('views/helpchat/functions')));
 const HelpChatAnnouncements = Loadable(lazy(() => import('views/helpchat/announcements')));
 const HelpChatFiles = Loadable(lazy(() => import('views/helpchat/files')));
 const HelpChatPrompts = Loadable(lazy(() => import('views/helpchat/prompts')));
@@ -215,6 +218,21 @@ const HelpChatAdminConnections = Loadable(lazy(() => import('views/helpchat/admi
 const HelpChatMessagesAPI = Loadable(lazy(() => import('views/helpchat/messages-api')));
 const HelpChatGatewaySettings = Loadable(lazy(() => import('views/helpchat/gateway-settings')));
 const HelpChatInvoicesAdmin = Loadable(lazy(() => import('views/helpchat/invoices-admin')));
+const HelpChatChamados = Loadable(lazy(() => import('views/helpchat/chamados')));
+const HelpChatNewChamado = Loadable(lazy(() => import('views/helpchat/chamados/NewChamadoPage')));
+const HelpChatProposicoes = Loadable(lazy(() => import('views/helpchat/proposicoes')));
+const HelpChatMapaInterativo = Loadable(lazy(() => import('views/helpchat/mapa-interativo')));
+const HelpChatMapaConfig = Loadable(lazy(() => import('views/helpchat/mapa-config')));
+const HelpChatOrganizacoes = Loadable(lazy(() => import('views/helpchat/organizacoes')));
+const HelpChatProfissoes = Loadable(lazy(() => import('views/helpchat/profissoes')));
+const HelpChatTratamentos = Loadable(lazy(() => import('views/helpchat/tratamentos')));
+const HelpChatProductivityReport = Loadable(lazy(() => import('views/helpchat/reports/productivity')));
+const HelpChatDoacoes = Loadable(lazy(() => import('views/helpchat/doacoes')));
+const HelpChatAttendanceCategories = Loadable(lazy(() => import('views/helpchat/attendance-categories')));
+const HelpChatAgenda = Loadable(lazy(() => import('views/helpchat/agenda')));
+const HelpChatTarefas = Loadable(lazy(() => import('views/helpchat/tarefas')));
+const HelpChatRelatorios = Loadable(lazy(() => import('views/helpchat/relatorios')));
+const HelpChatWhatsAppDashboard = Loadable(lazy(() => import('views/helpchat/whatsapp-dashboard')));
 
 // ==============================|| MAIN ROUTING ||============================== //
 
@@ -780,8 +798,16 @@ const MainRoutes = {
       element: <HelpChatMoments />
     },
     {
+      path: '/helpchat/whatsapp-dashboard',
+      element: <HelpChatWhatsAppDashboard />
+    },
+    {
       path: '/helpchat/tickets',
       element: <HelpChatTickets />
+    },
+    {
+      path: '/helpchat/tickets/new',
+      element: <HelpChatNewTicket />
     },
     {
       path: '/helpchat/tickets/:ticketId',
@@ -794,6 +820,14 @@ const MainRoutes = {
     {
       path: '/helpchat/contacts/import',
       element: <HelpChatContactImport />
+    },
+    {
+      path: '/helpchat/contacts/new',
+      element: <HelpChatContactForm />
+    },
+    {
+      path: '/helpchat/contacts/:contactId/edit',
+      element: <HelpChatContactForm />
     },
     {
       path: '/helpchat/connections',
@@ -856,6 +890,10 @@ const MainRoutes = {
       element: <HelpChatUsers />
     },
     {
+      path: '/helpchat/functions',
+      element: <HelpChatFunctions />
+    },
+    {
       path: '/helpchat/announcements',
       element: <HelpChatAnnouncements />
     },
@@ -888,6 +926,10 @@ const MainRoutes = {
       element: <HelpChatReports />
     },
     {
+      path: '/helpchat/reports/productivity',
+      element: <HelpChatProductivityReport />
+    },
+    {
       path: '/helpchat/help',
       element: <HelpChatHelp />
     },
@@ -910,6 +952,58 @@ const MainRoutes = {
     {
       path: '/helpchat/invoices-admin',
       element: <HelpChatInvoicesAdmin />
+    },
+    {
+      path: '/helpchat/atendimentos',
+      element: <HelpChatChamados />
+    },
+    {
+      path: '/helpchat/atendimentos/new',
+      element: <HelpChatNewChamado />
+    },
+    {
+      path: '/helpchat/proposicoes',
+      element: <HelpChatProposicoes />
+    },
+    {
+      path: '/helpchat/mapa-interativo',
+      element: <HelpChatMapaInterativo />
+    },
+    {
+      path: '/helpchat/mapa-config',
+      element: <HelpChatMapaConfig />
+    },
+    {
+      path: '/helpchat/organizacoes',
+      element: <HelpChatOrganizacoes />
+    },
+    {
+      path: '/helpchat/profissoes',
+      element: <HelpChatProfissoes />
+    },
+    {
+      path: '/helpchat/tratamentos',
+      element: <HelpChatTratamentos />
+    },
+    {
+      path: '/helpchat/doacoes',
+      element: <HelpChatDoacoes />
+    },
+    {
+      path: '/helpchat/attendance-categories',
+      element: <HelpChatAttendanceCategories />
+    },
+    {
+      path: '/helpchat/agenda',
+      element: <HelpChatAgenda />
+    },
+    {
+      path: '/helpchat/tarefas',
+      element: <HelpChatTarefas />
+    },
+    {
+      path: '/helpchat/relatorios',
+      element: <HelpChatRelatorios />
     },
 
     // Catch-all: redirect unknown routes to tickets

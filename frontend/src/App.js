@@ -16,6 +16,7 @@ import defaultLogoFavicon from "./assets/favicon.ico";
 import useSettings from "./hooks/useSettings";
 import ServiceWorkerUpdate from "./components/ServiceWorkerUpdate";
 import { HelpButton, HelpDrawer } from "./components/Help";
+import ErrorBoundary from "./components/ErrorBoundary";
 
 const queryClient = new QueryClient();
 
@@ -469,7 +470,9 @@ const App = () => {
           <ThemeProvider theme={theme}>
             <QueryClientProvider client={queryClient}>
               <ActiveMenuProvider>
-                <Routes />
+                <ErrorBoundary>
+                  <Routes />
+                </ErrorBoundary>
               </ActiveMenuProvider>
             </QueryClientProvider>
             <ServiceWorkerUpdate />

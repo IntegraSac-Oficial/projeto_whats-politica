@@ -18,8 +18,7 @@ import 'assets/scss/style.scss';
 import 'yet-another-react-lightbox/styles.css';
 
 // map
-import 'maplibre-gl/dist/maplibre-gl.css';
-import 'maplibre-react-components/style.css';
+import 'leaflet/dist/leaflet.css';
 
 // google-fonts
 // Preload critical fonts (for example, Roboto) to reduce FOUC.

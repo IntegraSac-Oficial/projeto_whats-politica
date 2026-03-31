@@ -1,75 +1,70 @@
 import { useState, useEffect } from 'react';
 
-// material-ui
-import { useColorScheme, useTheme } from '@mui/material/styles';
+// third party
+import L from 'leaflet';
+import 'leaflet.heat';
+import { MapContainer, TileLayer, useMap } from 'react-leaflet';
 
-import { RMap, RSource, RLayer } from 'maplibre-react-components';
+// ==============================|| HEAT LAYER CHILD COMPONENT ||============================== //
 
-// project imports
-import { withAlpha } from 'utils/colorUtils';
+function HeatLayer({ points }) {
+  const map = useMap();
+
+  useEffect(() => {
+    if (!points || points.length === 0) return;
+
+    const heat = L.heatLayer(points, {
+      radius: 25,
+      blur: 15,
+      maxZoom: 17,
+      gradient: {
+        0.2: 'blue',
+        0.4: 'cyan',
+        0.6: 'lime',
+        0.8: 'yellow',
+        1.0: 'red'
+      }
+    });
+
+    heat.addTo(map);
+
+    return () => {
+      map.removeLayer(heat);
+    };
+  }, [map, points]);
+
+  return null;
+}
 
 // ==============================|| HEAT MAP ||============================== //
 
 export default function Heatmap() {
-  const theme = useTheme();
-  const { colorScheme } = useColorScheme();
-
-  const scheme = colorScheme ?? 'light';
-  const schemeTheme = theme.colorSchemes?.[scheme];
-
-  const currentPalette = schemeTheme ? schemeTheme.palette : theme.palette;
-
-  const [earthquakes, setEarthquakes] = useState(null);
+  const [heatPoints, setHeatPoints] = useState([]);
 
   useEffect(() => {
     fetch('https://maplibre.org/maplibre-gl-js/docs/assets/earthquakes.geojson')
       .then((resp) => resp.json())
       .then((json) => {
-        const validFeatures = json.features.filter(
-          (f) => f.properties && typeof f.properties.time === 'number' && typeof f.properties.mag === 'number'
-        );
+        const points = json.features
+          .filter((f) => f.geometry && f.geometry.coordinates && f.properties && typeof f.properties.mag === 'number')
+          .map((f) => {
+            const [lng, lat] = f.geometry.coordinates;
+            const intensity = Math.max(f.properties.mag / 6, 0);
+            return [lat, lng, intensity];
+          });
 
-        setEarthquakes({
-          type: 'FeatureCollection',
-          features: validFeatures
-        });
+        setHeatPoints(points);
       })
       .catch((e) => console.error('Failed to load data', e));
   }, []);
 
   return (
-    <RMap initialZoom={3} initialCenter={[-110, 30]} mapStyle="https://tiles.openfreemap.org/styles/bright">
-      {earthquakes && <RSource id="earthquakes" type="geojson" data={earthquakes} />}
-      {earthquakes && (
-        <RLayer
-          id="earthquakes-heat"
-          type="heatmap"
-          source="earthquakes"
-          paint={{
-            'heatmap-weight': ['interpolate', ['linear'], ['get', 'mag'], 0, 0, 6, 1],
-            'heatmap-intensity': ['interpolate', ['linear'], ['zoom'], 0, 1, 9, 3],
-            'heatmap-color': [
-              'interpolate',
-              ['linear'],
-              ['heatmap-density'],
-              0,
-              withAlpha(currentPalette.grey[50], 0),
-              0.2,
-              currentPalette.primary[200],
-              0.4,
-              currentPalette.primary.light,
-              0.6,
-              currentPalette.orange.main,
-              0.8,
-              currentPalette.orange.dark,
-              0.9,
-              currentPalette.warning.main
-            ],
-            'heatmap-radius': ['interpolate', ['linear'], ['zoom'], 0, 2, 9, 20],
-            'heatmap-opacity': ['interpolate', ['linear'], ['zoom'], 7, 1, 9, 0]
-          }}
-        />
-      )}
-    </RMap>
+    <MapContainer center={[30, -110]} zoom={3} style={{ height: '100%', width: '100%' }}>
+      <TileLayer
+        url="https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png"
+        attribution='&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors'
+      />
+      {heatPoints.length > 0 && <HeatLayer points={heatPoints} />}
+    </MapContainer>
   );
 }

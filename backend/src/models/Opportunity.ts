@@ -65,6 +65,10 @@ class Opportunity extends Model<Opportunity> {
   @Column
   source: string; // Origin of the lead
 
+  @Default(0)
+  @Column
+  position: number;
+
   @ForeignKey(() => Pipeline)
   @Column
   pipelineId: number;

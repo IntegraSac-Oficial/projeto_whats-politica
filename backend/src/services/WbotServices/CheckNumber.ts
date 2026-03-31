@@ -74,7 +74,7 @@ const getGroupMetadataWithRetry = async (
   throw lastError;
 };
 
-const normalizeNumber = (number: string): string => {
+export const normalizeNumber = (number: string): string => {
   const digits = number.replace(/\D/g, "");
 
   if (digits.startsWith("55")) {

@@ -72,4 +72,4 @@ RUN mkdir -p /backend/dist/backend && \
     ln -sf /backend/public /backend/dist/backend/public
 
 ENTRYPOINT ["dumb-init", "--"]
-CMD ["dockerize", "-wait", "tcp://${DB_HOST}:${DB_PORT}", "-wait", "tcp://${REDIS_HOST}:${REDIS_PORT}", "-wait", "tcp://${RABBITMQ_HOST}:${RABBITMQ_PORT}", "-timeout", "60s"]
+CMD ["/bin/sh", "-c", "dockerize -wait tcp://${DB_HOST}:${DB_PORT} -wait tcp://${REDIS_HOST}:${REDIS_PORT} -wait tcp://${RABBITMQ_HOST}:${RABBITMQ_PORT} -timeout 60s && node dist/backend/src/server.js"]

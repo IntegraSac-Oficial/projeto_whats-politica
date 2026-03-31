@@ -9,7 +9,9 @@ import {
   BelongsToMany,
   ForeignKey,
   BelongsTo,
-  HasMany
+  HasMany,
+  AllowNull,
+  Default
 } from "sequelize-typescript";
 import Company from "./Company";
 import Ticket from "./Ticket";
@@ -32,6 +34,11 @@ class Tag extends Model<Tag> {
 
   @Column
   kanban: number;
+
+  @AllowNull(true)
+  @Default(null)
+  @Column
+  category: string;
 
   @HasMany(() => TicketTag)
   ticketTags: TicketTag[];

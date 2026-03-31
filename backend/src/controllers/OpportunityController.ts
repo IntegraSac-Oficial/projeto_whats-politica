@@ -7,6 +7,7 @@ import UpdateOpportunityService from "../services/OpportunityService/UpdateOppor
 import UpdateOpportunityStageService from "../services/OpportunityService/UpdateOpportunityStageService";
 import DeleteOpportunityService from "../services/OpportunityService/DeleteOpportunityService";
 import ConvertOpportunityToOrderService from "../services/OpportunityService/ConvertOpportunityToOrderService";
+import ReorderOpportunityService from "../services/OpportunityService/ReorderOpportunityService";
 import ListOpportunityHistoryService from "../services/OpportunityHistoryService/ListOpportunityHistoryService";
 import AppError from "../errors/AppError";
 
@@ -203,7 +204,7 @@ export const updateStage = async (
 ): Promise<Response> => {
   const { opportunityId } = req.params;
   const { companyId, id: userId } = req.user;
-  const { stageId } = req.body;
+  const { stageId, updatedAt: clientUpdatedAt } = req.body;
 
   if (!stageId) {
     throw new AppError("ERR_STAGE_ID_REQUIRED", 400);
@@ -213,10 +214,38 @@ export const updateStage = async (
     opportunityId,
     stageId,
     companyId,
-    userId: Number(userId)
+    userId: Number(userId),
+    clientUpdatedAt
   });
 
   return res.status(200).json(record);
+};
+
+export const reorder = async (
+  req: Request,
+  res: Response
+): Promise<Response> => {
+  const { opportunityId } = req.params;
+  const { companyId } = req.user;
+  const { position, stageId, updatedAt: clientUpdatedAt } = req.body;
+
+  if (position === undefined || position === null) {
+    throw new AppError("ERR_POSITION_REQUIRED", 400);
+  }
+
+  if (!stageId) {
+    throw new AppError("ERR_STAGE_ID_REQUIRED", 400);
+  }
+
+  await ReorderOpportunityService({
+    opportunityId,
+    newPosition: Number(position),
+    stageId: Number(stageId),
+    companyId,
+    clientUpdatedAt
+  });
+
+  return res.status(200).json({ message: "Ordem atualizada" });
 };
 
 export const remove = async (

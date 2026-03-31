@@ -2,6 +2,7 @@ import PropTypes from 'prop-types';
 import { useState } from 'react';
 
 // material-ui
+import { alpha } from '@mui/material/styles';
 import Avatar from '@mui/material/Avatar';
 import Box from '@mui/material/Box';
 import Button from '@mui/material/Button';
@@ -15,7 +16,6 @@ import Stack from '@mui/material/Stack';
 import Typography from '@mui/material/Typography';
 
 // project imports
-import { gridSpacing } from 'store/constant';
 import { resolveContactAvatar } from 'utils/avatar';
 import { getContrastText } from 'utils/colorUtils';
 import useLgpdSettings from 'hooks/useLgpdSettings';
@@ -58,7 +58,7 @@ export default function ContactCard({ contact, onActive, onClick, onEdit, onBloc
   return (
     <Card
       sx={{
-        p: 2,
+        p: 0,
         bgcolor: 'background.paper',
         border: '1px solid',
         borderColor: contact.active === false ? 'error.light' : 'divider',
@@ -67,76 +67,97 @@ export default function ContactCard({ contact, onActive, onClick, onEdit, onBloc
         minWidth: 260,
         height: 320,
         display: 'flex',
-        flexDirection: 'column'
+        flexDirection: 'column',
+        overflow: 'hidden',
+        transition: 'all 0.3s ease',
+        '&:hover': {
+          transform: 'translateY(-4px)',
+          boxShadow: (theme) => `0 8px 24px ${alpha(theme.palette.primary.main, 0.15)}`,
+          borderColor: 'primary.light'
+        }
       }}
     >
-      <Stack spacing={1.5} sx={{ height: '100%' }}>
-        {/* Header - Avatar + Menu */}
-        <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start' }}>
-          <Box onClick={() => onClick?.()} sx={{ cursor: 'pointer', position: 'relative', display: 'inline-block' }}>
-            <Avatar alt={contact.name} src={resolveContactAvatar(contact)} sx={{ width: 72, height: 72 }}>
-              {contact.name?.[0]?.toUpperCase()}
-            </Avatar>
-            <Avatar sx={{ position: 'absolute', bottom: 0, right: 0, width: 24, height: 24, bgcolor: 'background.paper', border: '2px solid', borderColor: 'background.paper' }}>
-              {getChannelIcon(contact.channel)}
-            </Avatar>
-          </Box>
-          <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.5 }}>
-            {contact.active === false && <Chip label="Bloqueado" size="small" color="error" />}
-            <IconButton size="small" onClick={handleMenuClick}>
-              <IconDots stroke={1.5} size={18} />
-            </IconButton>
-          </Box>
-          <Menu anchorEl={anchorEl} open={Boolean(anchorEl)} onClose={handleMenuClose} anchorOrigin={{ vertical: 'bottom', horizontal: 'right' }} transformOrigin={{ vertical: 'top', horizontal: 'right' }}>
-            <MenuItem onClick={() => { handleMenuClose(); onEdit?.(); }}>
-              <IconEdit stroke={1.5} size={18} style={{ marginRight: 8 }} /> Editar
-            </MenuItem>
-            <MenuItem onClick={() => { handleMenuClose(); onBlock?.(); }}>
-              {contact.active === false
-                ? <><IconCircleCheck stroke={1.5} size={18} style={{ marginRight: 8 }} /> Desbloquear</>
-                : <><IconBan stroke={1.5} size={18} style={{ marginRight: 8 }} /> Bloquear</>
-              }
-            </MenuItem>
-            <MenuItem onClick={() => { handleMenuClose(); onDelete?.(); }} sx={{ color: 'error.main' }}>
-              <IconTrash stroke={1.5} size={18} style={{ marginRight: 8 }} /> Excluir
-            </MenuItem>
-          </Menu>
+      {/* Gradient top banner */}
+      <Box sx={{
+        height: 80, position: 'relative', overflow: 'hidden',
+        background: (theme) => contact.active === false
+          ? `linear-gradient(135deg, ${theme.palette.error.main} 0%, ${theme.palette.error.dark} 100%)`
+          : `linear-gradient(135deg, ${theme.palette.primary.main} 0%, ${theme.palette.secondary.dark} 100%)`,
+        '&:after': { content: '""', position: 'absolute', width: 120, height: 120, background: 'rgba(255,255,255,0.08)', borderRadius: '50%', top: -50, right: -30 },
+        '&:before': { content: '""', position: 'absolute', width: 100, height: 100, background: 'rgba(255,255,255,0.05)', borderRadius: '50%', bottom: -60, left: -20 }
+      }}>
+        {/* Menu button on banner */}
+        <Box sx={{ position: 'absolute', top: 8, right: 8, display: 'flex', alignItems: 'center', gap: 0.5 }}>
+          {contact.active === false && <Chip label="Bloqueado" size="small" sx={{ bgcolor: 'rgba(255,255,255,0.2)', color: '#fff', height: 20, fontSize: '0.65rem' }} />}
+          <IconButton size="small" onClick={handleMenuClick} sx={{ color: 'rgba(255,255,255,0.8)', '&:hover': { bgcolor: 'rgba(255,255,255,0.15)' } }}>
+            <IconDots stroke={1.5} size={18} />
+          </IconButton>
         </Box>
+        <Menu anchorEl={anchorEl} open={Boolean(anchorEl)} onClose={handleMenuClose} anchorOrigin={{ vertical: 'bottom', horizontal: 'right' }} transformOrigin={{ vertical: 'top', horizontal: 'right' }}>
+          <MenuItem onClick={() => { handleMenuClose(); onEdit?.(); }}>
+            <IconEdit stroke={1.5} size={18} style={{ marginRight: 8 }} /> Editar
+          </MenuItem>
+          <MenuItem onClick={() => { handleMenuClose(); onBlock?.(); }}>
+            {contact.active === false
+              ? <><IconCircleCheck stroke={1.5} size={18} style={{ marginRight: 8 }} /> Desbloquear</>
+              : <><IconBan stroke={1.5} size={18} style={{ marginRight: 8 }} /> Bloquear</>
+            }
+          </MenuItem>
+          <MenuItem onClick={() => { handleMenuClose(); onDelete?.(); }} sx={{ color: 'error.main' }}>
+            <IconTrash stroke={1.5} size={18} style={{ marginRight: 8 }} /> Excluir
+          </MenuItem>
+        </Menu>
+      </Box>
 
+      {/* Avatar overlapping banner */}
+      <Box sx={{ px: 2, mt: -5, position: 'relative', zIndex: 1 }}>
+        <Box onClick={() => onClick?.()} sx={{ cursor: 'pointer', position: 'relative', display: 'inline-block' }}>
+          <Avatar alt={contact.name} src={resolveContactAvatar(contact)} sx={{
+            width: 64, height: 64, border: '3px solid', borderColor: 'background.paper',
+            boxShadow: '0 2px 8px rgba(0,0,0,0.15)', transition: 'transform 0.2s',
+            '&:hover': { transform: 'scale(1.05)' }
+          }}>
+            {contact.name?.[0]?.toUpperCase()}
+          </Avatar>
+          <Avatar sx={{ position: 'absolute', bottom: 0, right: -4, width: 22, height: 22, bgcolor: 'background.paper', border: '2px solid', borderColor: 'background.paper' }}>
+            {getChannelIcon(contact.channel)}
+          </Avatar>
+        </Box>
+      </Box>
 
-        {/* Name and tags - fixed height */}
-        <Box sx={{ height: 58, overflow: 'hidden' }}>
-          <Typography variant="h3" noWrap>{contact.name}</Typography>
-          <Box sx={{ display: 'flex', gap: 0.5, mt: 0.5, flexWrap: 'wrap', maxHeight: 28, overflow: 'hidden' }}>
+      <Stack spacing={1} sx={{ px: 2, pt: 1, pb: 2, flex: 1 }}>
+        {/* Name and tags */}
+        <Box sx={{ height: 50, overflow: 'hidden' }}>
+          <Typography variant="h4" noWrap sx={{ fontWeight: 600 }}>{contact.name}</Typography>
+          <Box sx={{ display: 'flex', gap: 0.5, mt: 0.5, flexWrap: 'wrap', maxHeight: 24, overflow: 'hidden' }}>
             {contact.tags?.length > 0 && contact.tags.map(tag => (
-              <Chip key={tag.id} label={tag.name} size="small" sx={{ backgroundColor: tag.color, color: getContrastText(tag.color), fontSize: '0.7rem', height: 20, border: '1px solid', borderColor: 'divider' }} />
+              <Chip key={tag.id} label={tag.name} size="small" sx={{ backgroundColor: tag.color, color: getContrastText(tag.color), fontSize: '0.65rem', height: 18, border: '1px solid', borderColor: 'divider' }} />
             ))}
           </Box>
         </Box>
 
-        {/* Phone - fixed height */}
-        <Box sx={{ height: 38, overflow: 'hidden' }}>
+        {/* Phone */}
+        <Box>
           <Typography variant="caption" color="textSecondary">Telefone</Typography>
-          <Typography variant="h6" noWrap>{hideNumber ? maskPhone(contact.number) : formatPhoneNumber(contact.number)}</Typography>
+          <Typography variant="body2" noWrap fontWeight={500}>{hideNumber ? maskPhone(contact.number) : formatPhoneNumber(contact.number)}</Typography>
         </Box>
 
-        {/* Email and Connection - fixed height */}
-        <Box sx={{ height: 38, overflow: 'hidden' }}>
-          <Grid container spacing={gridSpacing}>
-            <Grid size={6}>
-              <Typography variant="caption" color="textSecondary">Email</Typography>
-              <Typography variant="h6" noWrap>{contact.email || '-'}</Typography>
-            </Grid>
-            <Grid size={6}>
-              <Typography variant="caption" color="textSecondary">Conexão</Typography>
-              <Typography variant="h6" noWrap>{contact.whatsapp?.name || '-'}</Typography>
-            </Grid>
+        {/* Email and Connection */}
+        <Grid container spacing={1}>
+          <Grid size={6}>
+            <Typography variant="caption" color="textSecondary">Email</Typography>
+            <Typography variant="body2" noWrap>{contact.email || '-'}</Typography>
           </Grid>
-        </Box>
+          <Grid size={6}>
+            <Typography variant="caption" color="textSecondary">Conexão</Typography>
+            <Typography variant="body2" noWrap>{contact.whatsapp?.name || '-'}</Typography>
+          </Grid>
+        </Grid>
 
-        {/* Actions - pushed to bottom */}
+        {/* Action button */}
         <Box sx={{ mt: 'auto' }}>
-          <Button variant="outlined" fullWidth startIcon={<IconMessage stroke={1.5} size={18} />} onClick={() => onActive?.()} disabled={contact.active === false}>
+          <Button variant="outlined" fullWidth startIcon={<IconMessage stroke={1.5} size={18} />} onClick={() => onActive?.()} disabled={contact.active === false}
+            sx={{ borderRadius: 2, transition: 'all 0.2s' }}>
             Conversar
           </Button>
         </Box>

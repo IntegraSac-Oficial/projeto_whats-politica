@@ -16,6 +16,7 @@ import MainContentStyled from './MainContentStyled';
 import Loader from 'ui-component/Loader';
 import Breadcrumbs from 'ui-component/extended/Breadcrumbs';
 import GracePeriodBanner from 'ui-component/GracePeriodBanner';
+import ErrorBoundary from 'ui-component/ErrorBoundary';
 import { HelpProvider } from 'contexts/HelpContext';
 import HelpDrawer from 'ui-component/help/HelpDrawer';
 
@@ -70,7 +71,9 @@ export default function MainLayout() {
           >
             <Breadcrumbs />
             <GracePeriodBanner />
-            <Outlet />
+            <ErrorBoundary>
+              <Outlet />
+            </ErrorBoundary>
             <Footer />
           </Container>
         </MainContentStyled>

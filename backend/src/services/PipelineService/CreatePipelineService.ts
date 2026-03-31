@@ -42,7 +42,7 @@ const CreatePipelineService = async (data: Request): Promise<Pipeline> => {
     description: Yup.string(),
     color: Yup.string(),
     icon: Yup.string(),
-    type: Yup.string().oneOf(["sales", "orders", "support", "custom"]),
+    type: Yup.string().oneOf(["sales", "orders", "support", "custom", "political"]),
     isDefault: Yup.boolean(),
     companyId: Yup.number().required("ERR_COMPANY_ID_REQUIRED")
   });
@@ -186,6 +186,15 @@ const getDefaultStagesForType = (
       { name: "Início", color: "#64B5F6", order: 0 },
       { name: "Em Andamento", color: "#FFD54F", order: 1 },
       { name: "Concluído", color: "#66BB6A", order: 2, isClosed: true, isWon: true }
+    ],
+    political: [
+      { name: "Novo Contato", color: "#9e9e9e", order: 0 },
+      { name: "Primeiro Contato", color: "#42a5f5", order: 1 },
+      { name: "Em Relacionamento", color: "#1976d2", order: 2 },
+      { name: "Engajado", color: "#ff9800", order: 3 },
+      { name: "Apoiador", color: "#66bb6a", order: 4 },
+      { name: "Liderança", color: "#4caf50", order: 5 },
+      { name: "Fidelizado", color: "#9c27b0", order: 6 }
     ]
   };
 

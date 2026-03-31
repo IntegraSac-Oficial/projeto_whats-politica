@@ -15,9 +15,11 @@ contactRoutes.post("/contactsImport", isAuth, ContactController.importXls);
 contactRoutes.post("/contactsImport/bulk", isAuth, ContactController.importBulk);
 contactRoutes.get("/contacts", isAuth, ContactController.index);
 contactRoutes.get("/contacts/list", isAuth, ContactController.list);
+contactRoutes.get("/contacts/birthdays/today", isAuth, ContactController.birthdaysToday);
 contactRoutes.get("/contacts/:contactId", isAuth, ContactController.show);
 contactRoutes.post("/contacts", isAuth, ContactController.store);
 contactRoutes.put("/contacts/:contactId", isAuth, ContactController.update);
+contactRoutes.put("/contacts/:contactId/coordinates", isAuth, ContactController.updateCoordinates);
 contactRoutes.delete("/contacts/:contactId", isAuth, ContactController.remove);
 contactRoutes.delete("/contacts-all", isAuth, ContactController.removeAll);
 contactRoutes.put("/contacts/toggleAcceptAudio/:contactId", isAuth, ContactController.toggleAcceptAudio);
@@ -30,6 +32,9 @@ contactRoutes.get("/contactTags/:contactId", isAuth, ContactController.getContac
 contactRoutes.put("/contacts/toggleDisableBot/:contactId", isAuth, ContactController.toggleDisableBot);
 contactRoutes.put("/contact-wallet/:contactId", isAuth, ContactController.updateContactWallet);
 contactRoutes.post("/contacts/assign-tags-bulk", isAuth, ContactController.assignTagsBulk);
+
+// ========== REVALIDAÇÃO WHATSAPP ==========
+contactRoutes.put("/contacts/:contactId/revalidate-whatsapp", isAuth, ContactController.revalidateWhatsapp);
 
 // ========== CONSENTIMENTO (OPT-IN/OPT-OUT) ==========
 contactRoutes.post("/contacts/:contactId/opt-in", isAuth, ContactController.registerOptIn);

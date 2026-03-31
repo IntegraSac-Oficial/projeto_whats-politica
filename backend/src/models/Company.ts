@@ -175,6 +175,55 @@ class Company extends Model<Company> {
   @Column({ allowNull: true })
   asaasCustomerId: string;
 
+  // Endereço
+  @Column({ allowNull: true })
+  street: string;
+
+  @Column({ allowNull: true })
+  addressNumber: string;
+
+  @Column({ allowNull: true })
+  complement: string;
+
+  @Column({ allowNull: true })
+  neighborhood: string;
+
+  @Column({ allowNull: true })
+  city: string;
+
+  @Column({ allowNull: true })
+  state: string;
+
+  @Column({ allowNull: true })
+  cep: string;
+
+  @Column({ allowNull: true })
+  mandateType: string;
+
+  @Column({ allowNull: true })
+  politicianName: string;
+
+  @Column({ allowNull: true })
+  politicalParty: string;
+
+  @Column({ allowNull: true })
+  politicianCity: string;
+
+  @Column({ allowNull: true })
+  politicianState: string;
+
+  @Column({ allowNull: true })
+  politicianAlias: string;
+
+  @Column({ allowNull: true })
+  politicianMaritalStatus: string;
+
+  @Column({ allowNull: true })
+  politicianEmail: string;
+
+  @Column({ allowNull: true })
+  politicianPhone: string;
+
   @Column({ allowNull: true })
   lastPreExpirationNotification: Date;
 

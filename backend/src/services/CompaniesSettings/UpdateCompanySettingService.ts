@@ -26,6 +26,9 @@ const UpdateCompanySettingsService = async ({ companyId, column, data }: Params)
       "aiTranscriptionModelOnNormalTickets", "aiTranscriptionModelOnGroupTickets",
       "useTextCorrector", "textCorrectorModel", "textCorrectorOpenAiApiKey",
       "textCorrectorGroqApiKey", "textCorrectorGeminiApiKey",
+      "smtpHost", "smtpPort", "smtpUser", "smtpPass", "smtpSecure",
+      "smtpFromName", "smtpFromEmail", "smtpEnabled", "smtpNotificationsEnabled",
+      "smtpBirthdayTemplate", "smtpRateLimitDelay",
       "createdAt", "updatedAt"
     ];
 

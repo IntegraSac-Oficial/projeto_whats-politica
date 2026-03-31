@@ -36,7 +36,7 @@ const UpdatePipelineService = async (data: Request): Promise<Pipeline> => {
     description: Yup.string(),
     color: Yup.string(),
     icon: Yup.string(),
-    type: Yup.string().oneOf(["sales", "orders", "support", "custom"]),
+    type: Yup.string().oneOf(["sales", "orders", "support", "custom", "political"]),
     isDefault: Yup.boolean(),
     status: Yup.boolean()
   });

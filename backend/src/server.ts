@@ -12,6 +12,7 @@ import setupViewsRefresh from "./jobs/DashboardViewsRefreshJob";
 import { scheduleDiskUsageCacheUpdate } from "./jobs/UpdateDiskUsageCacheJob";
 import { FlowExecutionCleanupJob } from "./jobs/FlowExecutionCleanupJob";
 import PreExpirationNotificationJob from "./jobs/PreExpirationNotificationJob";
+import BirthdayNotificationJob from "./jobs/BirthdayNotificationJob";
 import sequelize from "./database";
 import { initUserMonitorQueues } from "./userMonitor";
 import cron from "node-cron";
@@ -95,6 +96,17 @@ let server;
       }
     });
     logger.info("✅ Job de notificação pré-expiração agendado (executa diariamente às 09:00)");
+
+    // Setup birthday notification job (runs daily at 08:00)
+    cron.schedule("0 8 * * *", async () => {
+      logger.info("⏰ Executando job de notificação de aniversário...");
+      try {
+        await BirthdayNotificationJob.run();
+      } catch (error) {
+        logger.error("❌ Erro no job de notificação de aniversário:", error);
+      }
+    });
+    logger.info("✅ Job de notificação de aniversário agendado (executa diariamente às 08:00)");
 
     // Run cleanup job once on startup (after 5 minutes)
     setTimeout(async () => {

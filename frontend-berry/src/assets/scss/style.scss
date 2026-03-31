@@ -6,8 +6,7 @@
 @use 'slick-carousel/slick/slick.css';
 @use 'slick-carousel/slick/slick-theme.css';
 
-@use 'maplibre-gl/dist/maplibre-gl.css';
-@use 'maplibre-react-components/style.css';
+@use 'leaflet/dist/leaflet.css';
 
 @import 'react-responsive-carousel/lib/styles/carousel.min.css';
 @include meta.load-css('yet-another-react-lightbox.scss');
@@ -19,24 +18,24 @@
   -webkit-tap-highlight-color: transparent !important;
 }
 
-// ==============================|| MAPLIBRE GL ||============================== //
+// ==============================|| LEAFLET ||============================== //
 
-.maplibregl-popup-content {
+.leaflet-popup-content-wrapper {
   border-radius: 12px !important;
   padding: 0 !important;
 }
 
-.maplibregl-popup-tip {
+.leaflet-popup-tip {
   margin-top: -1px !important;
 }
 
 html[data-color-scheme='dark'] {
-  .maplibregl-popup-tip {
+  .leaflet-popup-tip {
     border-top-color: var(--palette-background-paper) !important;
   }
 }
 
-html[data-color-scheme='dark'] .maplibregl-popup-anchor-top .maplibregl-popup-tip {
+html[data-color-scheme='dark'] .leaflet-popup .leaflet-popup-tip {
   border-bottom-color: var(--palette-background-paper) !important;
 }
 

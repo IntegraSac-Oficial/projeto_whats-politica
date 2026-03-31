@@ -26,6 +26,13 @@ export default async function DecryptSensitiveSettingsOnCompanySettingsService({
     );
   }
 
+  // SMTP Password
+  if (companiesSettings.smtpPass) {
+    companiesSettings.smtpPass = encryptor.decrypt(
+      companiesSettings.smtpPass
+    );
+  }
+
   // Text Corrector API Keys
   if (companiesSettings.textCorrectorOpenAiApiKey) {
     companiesSettings.textCorrectorOpenAiApiKey = encryptor.decrypt(
